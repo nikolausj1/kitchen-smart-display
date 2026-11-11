@@ -92,7 +92,10 @@ enum FishScullShader {
                 float th = (fs_scull.y + fs_scull.w + er * \(f(k.dorsalFold))) * (0.3 + 0.7 * w);
                 p.x -= r * sin(th);
                 p.y = topY + r * cos(th) - r * er * 0.08;
-                p.z += fs_scull.x * w * w;
+                // behind the body the dorsal's tip overlaps the caudal: there it flexes with the caudal (so in a
+                // hard turn it cannot swing through the tail's plane)
+                float behind = smoothstep(\(f(k.bodyFrac - 0.05)), \(f(k.bodyFrac + 0.06)), s0 + r * 0.55);
+                p.z += fs_scull.x * w * w * mix(1.0, 0.5, behind);
                 float u = s0 + r * 0.85;
                 float trail = 0.45 + 0.55 * smoothstep(0.42, 0.72, s0 + r * 0.3);
                 float ar = rip * pow(w, 1.25) * trail;
@@ -109,7 +112,8 @@ enum FishScullShader {
                 float th = (fs_scull.y - fs_scull.w + er * \(f(k.analFold))) * (0.3 + 0.7 * w);
                 p.x -= r * sin(th);
                 p.y = botY - r * cos(th) + r * er * 0.06;
-                p.z += fs_scull.x * w * w * 1.1;
+                float behindA = smoothstep(\(f(k.bodyFrac - 0.05)), \(f(k.bodyFrac + 0.06)), s0 + r * 0.55);
+                p.z += fs_scull.x * w * w * mix(1.1, 0.5, behindA);
                 float u = s0 + r * 0.85;
                 float trail = 0.45 + 0.55 * smoothstep(0.42, 0.72, s0 + r * 0.3);
                 float ar = rip * pow(w, 1.25) * trail;
@@ -164,7 +168,15 @@ enum FishScullShader {
     float3 d = _surface.diffuse.rgb;
     float pale = smoothstep(0.08, 0.5, max(d.r, max(d.g, d.b)));
     _surface.emission.rgb += d * float3(1.06, 1.04, 0.96) * (0.14 + 0.8 * pale + through) * fs_backlit;
-    _surface.roughness = mix(1.0, _surface.roughness, smoothstep(0.03, 0.35, abs(nv)));
+    // dark pigment is still a wet, thin membrane: a smoky grey where light comes through it, a sheen where
+    // its rays catch the light from above, and a faint rim at grazing angles, so black fins read against
+    // the dark water as a real angelfish's do
+    float dark = 1.0 - pale;
+    float3 R = reflect(-V, N);
+    float glint = pow(clamp(dot(R, Lup), 0.0, 1.0), 5.0);
+    float rim = pow(1.0 - abs(nv), 2.0) * smoothstep(0.03, 0.2, abs(nv));
+    _surface.emission.rgb += float3(0.075, 0.08, 0.085) * dark * (0.45 + 1.6 * glint + 0.9 * rim + 1.4 * through) * fs_backlit * 2.4;
+    _surface.roughness = mix(1.0, _surface.roughness * mix(1.0, 0.6, dark), smoothstep(0.03, 0.35, abs(nv)));
     """
 
     /// Skin surface for silver fish: guanine platelets act as broad, soft mirrors of the bright water

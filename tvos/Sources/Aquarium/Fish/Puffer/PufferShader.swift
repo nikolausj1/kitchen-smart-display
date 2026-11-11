@@ -42,6 +42,9 @@ struct PufferShaderConstants {
     var tailFlatten: Float = 1
     /// Ring body: pull the tip of the snout back into a blunt beak (the outline ends in a point).
     var bluntNose: Float = 0
+    /// Inflated radius bias (fraction): the flank patch over the mesh's fin opening swells a hair proud of
+    /// the mesh, or the two coincide on the ball and the opening's edges show through as dark ticks.
+    var inflateBias: Float = 0
 }
 
 enum PufferShader {
@@ -57,7 +60,7 @@ enum PufferShader {
             float prof = sqrt(max(0.0, 1.0 - q * q));
             float r = length(d);
             float2 dir = r > 1e-5 ? d / r : float2(-1.0, 0.0);
-            float R = \(f(c.inflate.z)) * prof * (1.0 - 0.10 * dir.x);
+            float R = \(f(c.inflate.z * (1 + c.inflateBias))) * prof * (1.0 - 0.10 * dir.x);
             float rt = pf_smax(r, R, 0.035);
             return dir * mix(r, rt, infl);
         }
@@ -65,10 +68,13 @@ enum PufferShader {
         // the axis * a fixed radius), so the geometry's bumps and the surface's prickle normals line up.
         // Returns (distance from the cell's prickle in cells, the offset in cells (s, around)).
         float3 pf_prickle(float s0, float th) {
+            // staggered rows, jittered, each prickle its own size; the bump stays inside its cell (no seams)
             float2 g = float2(s0 / 0.026, th * \(f(c.inflate.z)) / 0.026);
+            g.y += 0.5 * fmod(abs(floor(g.x)), 2.0);
             float2 ci = floor(g);
             float2 jit = fract(sin(float2(dot(ci, float2(127.1, 311.7)), dot(ci, float2(269.5, 183.3)))) * 43758.5453) - 0.5;
-            float2 dd = fract(g) - 0.5 - jit * 0.4;
+            float sz = 0.75 + 0.5 * fract(jit.x * 17.3 + jit.y * 5.1);
+            float2 dd = (fract(g) - 0.5 - jit * 0.3) / sz;
             return float3(length(dd), dd);
         }
         // displacement of the skin at a section point (y, z)
@@ -199,7 +205,7 @@ enum PufferShader {
                     float zone = clamp(1.0 - zq * zq, 0.0, 1.0);
                     float th = atan2(dn.y, dn.x);
                     float3 pk = pf_prickle(s0, th);
-                    float bump = pow(clamp(1.0 - pk.x / 0.45, 0.0, 1.0), 2.0);
+                    float bump = pow(clamp(1.0 - pk.x / 0.34, 0.0, 1.0), 2.0);
                     float belly = smoothstep(0.4, -0.7, cos(th));
                     float wB = smoothstep(0.4, 0.95, infl) * smoothstep(0.1, 0.6, zone) * (0.45 + 0.55 * belly);
                     float2 rd = normalize(dn + float2(1e-5, 0.0));
@@ -263,10 +269,13 @@ enum PufferShader {
     static func skinSurface(_ c: PufferShaderConstants) -> String {
         """
         float3 pf_prickleS(float s0, float th) {
+            // staggered rows, jittered, each prickle its own size; the bump stays inside its cell (no seams)
             float2 g = float2(s0 / 0.026, th * \(f(c.inflate.z)) / 0.026);
+            g.y += 0.5 * fmod(abs(floor(g.x)), 2.0);
             float2 ci = floor(g);
             float2 jit = fract(sin(float2(dot(ci, float2(127.1, 311.7)), dot(ci, float2(269.5, 183.3)))) * 43758.5453) - 0.5;
-            float2 dd = fract(g) - 0.5 - jit * 0.4;
+            float sz = 0.75 + 0.5 * fract(jit.x * 17.3 + jit.y * 5.1);
+            float2 dd = (fract(g) - 0.5 - jit * 0.3) / sz;
             return float3(length(dd), dd);
         }
 
@@ -299,13 +308,13 @@ enum PufferShader {
         // the fleshy root of the caudal fin where the body ends
         c = mix(c, float3(0.30, 0.27, 0.12), smoothstep(\(f(c.bodyFrac - 0.008)), \(f(c.bodyFrac + 0.006)), s0) * 0.8);
         _surface.diffuse.rgb = c;
-        _surface.roughness = mix(_surface.roughness, _surface.roughness * 0.55, st);
+        _surface.roughness = mix(_surface.roughness, _surface.roughness * 0.75, st);
         if (pf_spines > 0.01) {
             // the bumps (geometry) shaded through their slopes, and a sharp pale prickle at each one's top
             float th = atan2(mp.z, yb);
             float3 pk = pf_prickleS(s0, th);
             float w = pf_spines * smoothstep(0.1, 0.6, zone) * (0.45 + 0.55 * smoothstep(0.4, -0.7, cos(th)));
-            float bumpR = clamp(1.0 - pk.x / 0.45, 0.0, 1.0);
+            float bumpR = clamp(1.0 - pk.x / 0.34, 0.0, 1.0);
             float cone = clamp(1.0 - pk.x / 0.13, 0.0, 1.0);
             float3 es = float3(-1.0, 0.0, 0.0);
             float3 ea = float3(0.0, -sin(th), cos(th));
@@ -315,7 +324,7 @@ enum PufferShader {
             float lt = length(tv);
             if (lt > 1e-6) {
                 float slope = bumpR * (1.0 - bumpR) * 2.2 + cone * 1.6;
-                _surface.normal = normalize(N + tv / lt * slope * w);
+                _surface.normal = normalize(N - tv / lt * slope * w);
             }
             _surface.diffuse.rgb = mix(_surface.diffuse.rgb, pale * 1.25, cone * cone * w * 0.7);
             _surface.roughness = mix(_surface.roughness, 0.25, cone * w);

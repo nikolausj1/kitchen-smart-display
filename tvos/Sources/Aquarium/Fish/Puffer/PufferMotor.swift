@@ -310,7 +310,8 @@ struct PufferMotor {
             let fr = 0.75 + 0.5 * flurry
             medA += (0.62 * fr - medA) * k; medF += (8.5 * fr / ps.timeScale - medF) * k
             pR += (0.66 * fr - pR) * k; pL += (0.6 * (1.6 - fr) - pL) * k; pF += (13.5 * fr / ps.timeScale - pF) * k
-            baseR += (1.62 - baseR) * k; baseL += (1.62 - baseL) * k
+            // (swung out about 65 degrees, not straight out: a fan square to the flank is edge on from the side and vanishes)
+            baseR += (1.12 - baseR) * k; baseL += (1.12 - baseL) * k
         }
         if yawnT >= 0 {
             // a yawn: fins spread wide while the mouth gapes
