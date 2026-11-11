@@ -304,9 +304,26 @@ enum AQSleeveShaders {
     texture2d<float> sl_caus;
     float4 sl_causRect;
     float sl_causMode;
+    float sl_clip;
+    float sl_waterline;
 
     #pragma body
     constexpr sampler sl_s(filter::linear, address::clamp_to_edge);
+    // A sleeve crossing the surface is drawn twice: the copy in the water discards what is above the
+    // waterline (sl_clip 1), the copy in the air what is below (sl_clip -1).
+    if (sl_clip != 0.0) {
+        float sl_wy = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).y;
+        if (sl_clip * (sl_wy - sl_waterline) > 0.0) discard_fragment();
+    }
+    // Printed card: ink on board never reflects more than about 70 percent, and wet card behind film
+    // looks a touch richer. A soft shoulder on the albedo keeps a pale cover from burning out to white
+    // under the bar (its art stays visible) while dark covers keep their blacks.
+    {
+        float3 sl_a = _surface.diffuse.rgb;
+        float sl_l = dot(sl_a, float3(0.2126, 0.7152, 0.0722));
+        sl_a = max(float3(0.0), mix(float3(sl_l), sl_a, 1.10));
+        _surface.diffuse.rgb = sl_a / (1.0 + 0.62 * sl_a);
+    }
     // The key light's caustic gobo does not change with depth, so on a steep face it lays down perfectly
     // straight, even streaks (a real caustic refocuses with depth and breaks up down a vertical face),
     // which read as brushed metal. Divide the gobo's pattern out of the albedo and put back a version
@@ -315,15 +332,20 @@ enum AQSleeveShaders {
         constexpr sampler sl_cs(filter::linear, mip_filter::linear, address::repeat);
         float3 sl_wp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
         float2 sl_cuv = (sl_wp.xz - sl_causRect.xy) / sl_causRect.zw;
-        float sl_c0 = max(0.15, sl_caus.sample(sl_cs, sl_cuv, level(0.0)).r);
-        float sl_c1 = sl_caus.sample(sl_cs, sl_cuv + float2(0.0, sl_wp.y * 0.0021), level(2.5 + sl_wp.y * 0.04)).r;
-        float sl_cf = sl_causMode > 1.5 ? 1.0 : mix(1.0, sl_c1, 0.4);
+        // mode 3: lit by the gobo-free key (AquariumLighting.keyClean): nothing to divide out
+        float sl_c0 = sl_causMode > 2.5 ? 1.0 : max(0.15, sl_caus.sample(sl_cs, sl_cuv, level(0.0)).r);
+        // decorrelated with height (a slanted walk across the texture as y rises), so the dapple on a
+        // steep face is blotchy and round, never a column of streaks
+        float sl_c1 = sl_caus.sample(sl_cs, sl_cuv + float2(sl_wp.y * 0.011, sl_wp.y * 0.017), level(3.0 + sl_wp.y * 0.02)).r;
+        // soft: the caustic plays over the print at a third of its strength on the sand
+        float sl_cf = (sl_causMode > 1.5 && sl_causMode < 2.5) ? 1.0 : mix(1.0, sl_c1, 0.30);
         // only where the key light reaches (faces turned down get no caustic to undo)
         float3 sl_wn = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
         float sl_lit = smoothstep(0.02, 0.25, sl_wn.y);
         float sl_ratio = mix(1.0, clamp(sl_cf / sl_c0, 0.0, 3.0), sl_lit);
         _surface.diffuse.rgb *= sl_ratio;
-        _surface.clearCoat *= min(sl_ratio, 1.5);
+        // the film's highlights follow the same soft light (no straight caustic streaks in the gloss)
+        _surface.clearCoat *= sl_ratio;
     }
     float2 sl_uv = _surface.diffuseTexcoord;
     float4 sl_cm = sl_coat.sample(sl_s, sl_uv);

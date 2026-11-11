@@ -14,6 +14,11 @@ import simd
 final class AquariumLighting {
     let node = SCNNode()
     let key = SCNLight()
+    /// The same key without the caustic gobo, for the sleeves only (category `AquariumScene.sleeveCategory`).
+    /// A directional gobo is constant down a steep face, so on a near-vertical printed card it lays straight
+    /// streaks into the specular that no surface modifier can take out again; the sleeve material adds a
+    /// soft, decorrelated dapple of its own instead.
+    let keyClean = SCNLight()
     let bar = SCNLight()
     let tank: AquariumTankSpec
     /// Height of the key spot above the tank floor (cm) and its cone; the gobo covers `causticExtent`.
@@ -47,7 +52,7 @@ final class AquariumLighting {
         key.shadowColor = AQColor.aq(0, 0, 0, 0.72)
         key.zNear = CGFloat(keyHeight - 120)
         key.zFar = CGFloat(keyHeight + 20)
-        key.categoryBitMask = ~0
+        key.categoryBitMask = ~(AquariumScene.sleeveCategory | AquariumScene.reflectedCategory)
         if let c = caustics {
             key.gobo?.contents = c.causticTexture
             key.gobo?.intensity = 1
@@ -60,6 +65,27 @@ final class AquariumLighting {
         kn.simdPosition = SIMD3(0, keyHeight, cz)
         kn.simdEulerAngles = SIMD3(-Float.pi / 2, 0, 0)
         node.addChildNode(kn)
+
+        keyClean.type = .directional
+        keyClean.color = key.color
+        keyClean.intensity = key.intensity
+        keyClean.orthographicScale = key.orthographicScale
+        keyClean.castsShadow = true
+        keyClean.shadowMapSize = CGSize(width: 2048, height: 2048)
+        keyClean.shadowRadius = key.shadowRadius
+        keyClean.shadowSampleCount = 16
+        keyClean.shadowMode = .forward
+        keyClean.shadowBias = key.shadowBias
+        keyClean.shadowColor = key.shadowColor
+        keyClean.zNear = key.zNear
+        keyClean.zFar = key.zFar
+        keyClean.categoryBitMask = AquariumScene.sleeveCategory
+        let kc = SCNNode()
+        kc.name = "lighting.keyClean"
+        kc.light = keyClean
+        kc.simdPosition = kn.simdPosition
+        kc.simdEulerAngles = kn.simdEulerAngles
+        node.addChildNode(kc)
 
         bar.type = .area
         bar.areaType = .rectangle

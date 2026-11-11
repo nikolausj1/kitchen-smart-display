@@ -38,10 +38,12 @@ final class AquariumSleeveSticker {
         self.style = style
         var r = AquariumRandom(seed: UInt64(seed) &+ 301)
         switch style {
-        case .starburst: size = SIMD2(11.5, 11.5)
-        case .blackRectangle: size = SIMD2(12.5, 6.6)
-        case .redOval: size = SIMD2(12.6, 7.8)
-        case .hitSingleStrip: size = SIMD2(15.0, 5.0)
+        // sized for the couch: the title's cap height is about 1.6 to 2.2 cm and the artist about 0.8 cm,
+        // readable at 1080p shown at half size (checked); larger than a real sticker, on purpose
+        case .starburst: size = SIMD2(15.0, 15.0)
+        case .blackRectangle: size = SIMD2(16.5, 8.6)
+        case .redOval: size = SIMD2(17.0, 10.4)
+        case .hitSingleStrip: size = SIMD2(19.0, 7.2)
         }
         // a top corner, chosen by the hash (stores sticker the right more often)
         let right = r.unit() < 0.7
@@ -55,16 +57,18 @@ final class AquariumSleeveSticker {
         material.diffuse.contents = img
         material.diffuse.mipFilter = .linear
         material.diffuse.maxAnisotropy = 8
-        material.roughness.contents = NSNumber(value: 0.32)
+        material.roughness.contents = NSNumber(value: 0.5)
         material.metalness.contents = NSNumber(value: 0)
-        material.clearCoat.contents = NSNumber(value: 0.35)
-        material.clearCoatRoughness.contents = NSNumber(value: 0.12)
+        material.clearCoat.contents = NSNumber(value: 0.12)
+        material.clearCoatRoughness.contents = NSNumber(value: 0.2)
         material.transparencyMode = .aOne
         scene.medium.apply(to: material, extra: [.surface: AQSleeveShaders.sleeveSurface])
         material.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_coat")
         material.setValue(NSNumber(value: 0), forKey: "sl_silt")
         material.setValue(NSNumber(value: 0), forKey: "sl_pocketGain")
         material.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
+        material.setValue(NSNumber(value: 0), forKey: "sl_clip")
+        material.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
         AquariumSleeveModel.setCaustic(on: material, scene: scene)
         let edge = SCNMaterial()
         edge.lightingModel = .physicallyBased
@@ -218,17 +222,17 @@ final class AquariumSleeveSticker {
         switch style {
         case .starburst:
             bg = AQDraw.color(1.0, 0.84, 0.06); titleInk = AQDraw.color(0.82, 0.08, 0.06); artistInk = AQDraw.color(0.08, 0.06, 0.05)
-            box = CGSize(width: w * 0.70, height: h * 0.40); maxS = 2.6 * ppc; minS = 1.25 * ppc
+            box = CGSize(width: w * 0.74, height: h * 0.42); maxS = 3.4 * ppc; minS = 1.9 * ppc
         case .blackRectangle:
             bg = AQDraw.color(0.04, 0.04, 0.04); titleInk = AQDraw.color(0.98, 0.97, 0.94); artistInk = AQDraw.color(0.98, 0.84, 0.10)
-            box = CGSize(width: w * 0.88, height: h * 0.56); maxS = 2.5 * ppc; minS = 1.2 * ppc
+            box = CGSize(width: w * 0.90, height: h * 0.58); maxS = 3.2 * ppc; minS = 1.8 * ppc
         case .redOval:
             bg = AQDraw.color(0.83, 0.07, 0.06); titleInk = AQDraw.color(1, 1, 0.97); artistInk = AQDraw.color(1, 0.93, 0.70)
-            box = CGSize(width: w * 0.74, height: h * 0.50); maxS = 2.5 * ppc; minS = 1.2 * ppc
+            box = CGSize(width: w * 0.78, height: h * 0.52); maxS = 3.2 * ppc; minS = 1.8 * ppc
         case .hitSingleStrip:
             bg = AQDraw.color(0.97, 0.95, 0.88); titleInk = AQDraw.color(0.06, 0.05, 0.05); artistInk = AQDraw.color(0.75, 0.07, 0.05)
-            box = CGSize(width: w * 0.92, height: h * 0.42); maxS = 2.1 * ppc; minS = 1.1 * ppc
-            centerY = h * 0.47
+            box = CGSize(width: w * 0.92, height: h * 0.44); maxS = 2.8 * ppc; minS = 1.6 * ppc
+            centerY = h * 0.50
         }
         // the shape fills the whole image; the geometry cuts it out
         ctx.setFillColor(bg)
@@ -244,14 +248,14 @@ final class AquariumSleeveSticker {
         case .hitSingleStrip:
             ctx.setStrokeColor(AQDraw.color(0.78, 0.07, 0.05)); ctx.setLineWidth(0.14 * ppc)
             ctx.stroke(CGRect(x: 0.22 * ppc, y: 0.22 * ppc, width: w - 0.44 * ppc, height: h - 0.44 * ppc))
-            let hf = AQDraw.font(bold, 0.46 * ppc)
-            AQDraw.draw(AQDraw.line("FEATURING THE HIT SINGLE", hf, artistInk, kern: 0.06 * ppc), in: ctx, centerX: w / 2, baseline: h - 1.0 * ppc)
+            let hf = AQDraw.font(bold, 0.62 * ppc)
+            AQDraw.draw(AQDraw.line("THE HIT SINGLE", hf, artistInk, kern: 0.08 * ppc), in: ctx, centerX: w / 2, baseline: h - 1.15 * ppc)
         case .blackRectangle:
             break
         }
         let (tl, titleSize) = fitTitle(titleText, fonts: condensed, box: box, maxSize: maxS, minSize: minS, color: titleInk, kern: 0.01 * ppc)
         let lineH = titleSize * 0.92
-        let artistSize = max(0.62 * ppc, min(0.85 * ppc, titleSize * 0.42))
+        let artistSize = max(1.05 * ppc, min(1.3 * ppc, titleSize * 0.46))
         let af = AQDraw.font(bold, artistSize)
         var artistLine = AQDraw.line(artist.uppercased(), af, artistInk, kern: 0.03 * ppc)
         if AQDraw.width(artistLine) > box.width {
@@ -274,8 +278,9 @@ final class AquariumSleeveSticker {
             AQDraw.draw(artistLine, in: ctx, centerX: w / 2, baseline: y - artistSize * 1.3)
         } else {
             // the strip names the artist small along the bottom edge
-            let sf = AQDraw.font(bold, 0.42 * ppc)
-            AQDraw.draw(AQDraw.line(artist.uppercased(), sf, artistInk, kern: 0.04 * ppc), in: ctx, centerX: w / 2, baseline: 0.55 * ppc)
+            var sl = AQDraw.line(artist.uppercased(), AQDraw.font(bold, 0.9 * ppc), artistInk, kern: 0.05 * ppc)
+            if AQDraw.width(sl) > w * 0.9 { sl = AQDraw.line(artist.uppercased(), AQDraw.font(bold, 0.9 * ppc * w * 0.9 / AQDraw.width(sl)), artistInk, kern: 0.04 * ppc) }
+            AQDraw.draw(sl, in: ctx, centerX: w / 2, baseline: 0.6 * ppc)
         }
         // printed on paper: a faint tooth and a little ink unevenness
         guard let img = ctx.makeImage() else { return nil }

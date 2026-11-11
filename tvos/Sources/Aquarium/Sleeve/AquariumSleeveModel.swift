@@ -133,19 +133,21 @@ final class AquariumSleeveModel {
             m.clearCoatRoughness.contents = coat
             m.clearCoatRoughness.textureComponents = .green
             m.clearCoatNormal.contents = wrinkles
-            m.clearCoatNormal.intensity = 0.45
+            m.clearCoatNormal.intensity = 0.55
             scene.medium.apply(to: m, extra: [.surface: AQSleeveShaders.sleeveSurface])
             m.setValue(SCNMaterialProperty(contents: coat as Any), forKey: "sl_coat")
             m.setValue(NSNumber(value: 0), forKey: "sl_silt")
-            m.setValue(NSNumber(value: 0.6), forKey: "sl_pocketGain")
+            m.setValue(NSNumber(value: 0.18), forKey: "sl_pocketGain")
+            m.setValue(NSNumber(value: 0), forKey: "sl_clip")
+            m.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
             m.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
             AquariumSleeveModel.setCaustic(on: m, scene: scene)
         }
         setup(frontMaterial, diffuse: front, coat: coatF, wrinkles: wrinklesF, paperRoughness: 0.62)
         setup(backMaterial, diffuse: back, coat: coatB, wrinkles: wrinklesB, paperRoughness: 0.78)
         setup(rimMaterial, diffuse: rim, coat: nil, wrinkles: nil, paperRoughness: 0.7)
-        rimMaterial.clearCoat.contents = NSNumber(value: 0.8)
-        rimMaterial.clearCoatRoughness.contents = NSNumber(value: 0.18)
+        rimMaterial.clearCoat.contents = NSNumber(value: 0.25)
+        rimMaterial.clearCoatRoughness.contents = NSNumber(value: 0.25)
         rimMaterial.setValue(NSNumber(value: 0), forKey: "sl_pocketGain")
         rimMaterial.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_coat")
 
@@ -168,7 +170,8 @@ final class AquariumSleeveModel {
         if let c = scene.caustics, scene.lighting.key.gobo?.contents != nil {
             m.setValue(SCNMaterialProperty(contents: c.causticTexture), forKey: "sl_caus")
             m.setValue(NSValue(scnVector4: SCNVector4(SIMD4<Float>(c.causticOrigin.x, c.causticOrigin.y, c.causticExtent.x, c.causticExtent.y))), forKey: "sl_causRect")
-            m.setValue(NSNumber(value: exp.contains("divideonly") ? 2 : (exp.contains("hardcaustic") ? 0 : 1)), forKey: "sl_causMode")
+            // 3: the sleeves are lit by the gobo-free key and get a soft dapple from the shader (see AquariumLighting)
+            m.setValue(NSNumber(value: exp.contains("divideonly") ? 2 : (exp.contains("hardcaustic") ? 0 : 3)), forKey: "sl_causMode")
         } else {
             m.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_caus")
             m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 1, 1)), forKey: "sl_causRect")
@@ -464,7 +467,7 @@ enum AquariumSleeveArt {
         let wr = wrinkleField(seed: seed, N: N)
         var r = AquariumRandom(seed: UInt64(seed) &+ 41)
         var pockets: [(SIMD2<Float>, SIMD2<Float>, Float)] = []
-        for _ in 0..<(front ? 3 : 2) {
+        for _ in 0..<(front ? 2 : 1) {
             // near the edges and corners, where the film is loose
             var c = SIMD2<Float>(r.range(0.05, 0.95), r.range(0.05, 0.95))
             if r.unit() < 0.7 { if r.unit() < 0.5 { c.x = c.x < 0.5 ? r.range(0.02, 0.12) : r.range(0.88, 0.98) } else { c.y = c.y < 0.5 ? r.range(0.02, 0.12) : r.range(0.88, 0.98) } }
@@ -474,7 +477,7 @@ enum AquariumSleeveArt {
             let u = Float(x) / Float(N), v = Float(y) / Float(N)
             let w = wr[y * N + x]
             let scuff = AQNoise.fbm(u * 9 + 3, v * 9, octaves: 3, seed: seed &+ 43)
-            let rough = 0.10 + 0.22 * min(1, abs(w) * 1.6) + 0.18 * aqSmoothstep(0.7, 0.85, scuff)
+            let rough = 0.14 + 0.16 * min(1, abs(w) * 1.6) + 0.12 * aqSmoothstep(0.7, 0.85, scuff)
             var pocket: Float = 0
             for (c, s, ang) in pockets {
                 let d = SIMD2<Float>(u, v) - c
@@ -482,10 +485,9 @@ enum AquariumSleeveArt {
                 let e = AQNoise.fbm(u * 40, v * 40, octaves: 2, seed: seed &+ 47) * 0.6
                 pocket = max(pocket, aqSmoothstep(1.0 + e, 0.6 + e, simd_length(rd)))
             }
-            // tiny pockets caught along the wrinkle crests
-            pocket = max(pocket, aqSmoothstep(0.7, 0.95, w) * aqSmoothstep(0.66, 0.8, AQNoise.fbm(u * 30, v * 30, octaves: 2, seed: seed &+ 49)) * 0.5)
+            // thin clear film: a low, even gloss, a little more where it is wrinkled (no glinting chips)
             let o = (y * N + x) * 4
-            px[o] = AQBitmap.byte(0.26 + 0.2 * min(1, abs(w))); px[o + 1] = AQBitmap.byte(rough); px[o + 2] = AQBitmap.byte(pocket)
+            px[o] = AQBitmap.byte(0.10 + 0.16 * aqSmoothstep(0.25, 0.9, abs(w))); px[o + 1] = AQBitmap.byte(rough); px[o + 2] = AQBitmap.byte(pocket * 0.6)
         } }
         return AQBitmap.dataImage(width: N, height: N, rgba: px)
     }
@@ -497,22 +499,22 @@ enum AquariumSleeveArt {
         let corners: [SIMD2<Float>] = [SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 1)]
         for c in corners {
             let inward = simd_normalize(SIMD2<Float>(0.5, 0.5) - c)
-            for _ in 0..<Int(r.range(3, 7)) {
+            for _ in 0..<Int(r.range(0, 2.6)) {
                 let ang = r.range(-0.7, 0.7)
                 let d = SIMD2<Float>(inward.x * cos(ang) - inward.y * sin(ang), inward.x * sin(ang) + inward.y * cos(ang))
                 let o = c + SIMD2(r.range(-0.08, 0.08), r.range(-0.08, 0.08)) * SIMD2(c.x < 0.5 ? -1 : 1, c.y < 0.5 ? -1 : 1) * -1
-                creases.append((o, d, r.range(0.06, 0.22), r.range(0.003, 0.009), r.range(0.4, 1.0) * (r.unit() < 0.5 ? 1 : -1)))
+                creases.append((o, d, r.range(0.08, 0.26), r.range(0.010, 0.022), r.range(0.4, 0.9) * (r.unit() < 0.5 ? 1 : -1)))
             }
         }
         // a few long soft folds along the edges
-        for _ in 0..<6 {
+        for _ in 0..<3 {
             let side = Int(r.unit() * 4) % 4
             let t = r.range(0.1, 0.9)
             let o: SIMD2<Float> = side == 0 ? SIMD2(t, 0.02) : side == 1 ? SIMD2(0.98, t) : side == 2 ? SIMD2(t, 0.98) : SIMD2(0.02, t)
             let inward: SIMD2<Float> = side == 0 ? SIMD2(0, 1) : side == 1 ? SIMD2(-1, 0) : side == 2 ? SIMD2(0, -1) : SIMD2(1, 0)
             let ang = r.range(-0.5, 0.5)
             let d = SIMD2<Float>(inward.x * cos(ang) - inward.y * sin(ang), inward.x * sin(ang) + inward.y * cos(ang))
-            creases.append((o, d, r.range(0.03, 0.08), r.range(0.004, 0.01), r.range(0.3, 0.7)))
+            creases.append((o, d, r.range(0.04, 0.10), r.range(0.012, 0.025), r.range(0.3, 0.6)))
         }
         var f = [Float](repeating: 0, count: N * N)
         for y in 0..<N { for x in 0..<N {
@@ -527,7 +529,8 @@ enum AquariumSleeveArt {
                 h += amp * exp(-across * across / (w * w)) * taper
             }
             // broad waviness of the film
-            h += (AQNoise.fbm(p.x * 6, p.y * 6, octaves: 3, seed: seed &+ 53) - 0.5) * 0.35
+            // broad, gentle undulation of the film: the soft highlights that slide as the sleeve turns
+            h += (AQNoise.fbm(p.x * 2.6, p.y * 2.6, octaves: 2, seed: seed &+ 53) - 0.5) * 0.45
             f[y * N + x] = h
         } }
         return f

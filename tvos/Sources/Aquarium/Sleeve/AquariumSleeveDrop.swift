@@ -205,6 +205,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             if s.state == .buried { if m.node.parent != nil { m.node.removeFromParentNode() }; continue }
             m.node.simdPosition = s.body.x
             m.node.simdOrientation = s.body.q
+            // (attaching the component to the scene marks it reflected, which also adds bit 0: undo that)
+            if m.node.categoryBitMask != AquariumScene.sleeveCategory | AquariumScene.reflectedCategory { scene?.markSleeve(m.node) }
             m.setSilt(s.siltAmount, bottomWeighted: s.state == .resting)
         }
         if buildVisuals {
@@ -248,7 +250,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             m.node.simdPosition = s.body.x
             m.node.simdOrientation = s.body.q
             node.addChildNode(m.node)
-            scene?.markReflected(m.node)
+            scene?.markSleeve(m.node)
         }
     }
 

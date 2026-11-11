@@ -68,6 +68,13 @@ public final class AquariumScene {
     public static let reflectedCategory = 1 << 1
     /// Category bit of the surface underside (seen by the side mirrors, not by its own mirror).
     static let surfaceCategory = 1 << 5
+    /// Category bit of the sleeves: lit by the gobo-free key (`AquariumLighting.keyClean`), not the caustic one.
+    public static let sleeveCategory = 1 << 7
+
+    /// Give a sleeve's nodes the sleeve category (reflected in the mirrors, lit by the gobo-free key).
+    public func markSleeve(_ node: SCNNode) {
+        node.enumerateHierarchy { n, _ in n.categoryBitMask = AquariumScene.sleeveCategory | AquariumScene.reflectedCategory }
+    }
 
     public struct Quality {
         public var mirrors = true
