@@ -61,6 +61,8 @@ extension SCNVector4 {
 
 enum FishShaderPart: Int {
     case body = 0, medianFin = 1, pectoral = 2, eye = 4
+    /// Trailing ventral filaments (angelfish), swung as a lagging two-link pendulum (FishScullShader.swift).
+    case ventral = 5
 }
 
 /// Species constants baked into the shader source (one program per species, part and method).
@@ -79,6 +81,8 @@ struct FishShaderConstants {
     /// Dorsal and anal base heights (TL units) used for folding median fins.
     var dorsalBase: Float
     var analBase: Float
+    /// Sculling species (angelfish): tall soft fins, ventral filaments (FishScullShader.swift).
+    var scull: FishScullConstants? = nil
 }
 
 enum FishSwimShader {
@@ -159,7 +163,10 @@ enum FishSwimShader {
                 p.z *= mix(1.0, \(f(c.tailFlatten)), smoothstep(\(f(c.bodyFrac + 0.005)), \(f(c.bodyFrac + 0.06)), s0));
             }
             """
+        case .ventral:
+            break
         }
+        if let own = FishScullShader.pre(c, part: part) { pre = own }   // sculling species (angelfish)
 
         let tangentLine = tangent ? """
             {
@@ -174,6 +181,7 @@ enum FishSwimShader {
         float4 fs_bend;
         float4 fs_fins;
         float4 fs_life;
+        """ + (c.scull != nil ? "\nfloat4 fs_scull;\nfloat4 fs_vent;\n" : "\n") + """
 
         #pragma body
         float3 p = _geometry.position.xyz;

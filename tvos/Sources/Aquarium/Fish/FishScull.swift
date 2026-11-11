@@ -1,0 +1,321 @@
+import Foundation
+import simd
+
+// The scull gait and the freshwater angelfish (Pterophyllum scalare).
+//
+// Real angelfish are slow and stately: the tall disc stays almost rigid and upright; they row with
+// the pectoral fins (a constant alternating stroke), ripple the trailing parts of the tall dorsal and
+// anal fins, steer with small tail movements and beat the tail only for a burst. The long ventral
+// filaments trail and swing with a lag, the tall fins flex and trail in turns, and the fish tilt a
+// little nose up or nose down as they hover.
+//
+// `FishMotor.stepScull` is the whole gait (FishLocomotion.step hands over to it for `.scull`):
+// - thrust from the pectorals and median fins, a limited push toward the wanted velocity, pulsing with
+//   each rowing stroke; the body stays still (the tail wave is a passive flutter);
+// - strongly anisotropic drag of a disc: sideways motion dies fast, forward glides last seconds;
+// - turning on the spot at a low, acceleration-limited yaw rate, the tail bent as a rudder;
+// - gentle pitch changes (nose up or down) toward the wanted direction plus the brain's bias;
+// - a dart (`scull.dartRequest`): a few real tail beats with the fins folded, then a long glide;
+// - the soft parts as damped springs driven by the body's own accelerations: the tall fins' sideways
+//   flex in turns, their sweep back when accelerating or fast (forward when braking), their pitch lag,
+//   and the ventral filaments as a two-link pendulum in two planes (the tip lags the root).
+// The shader side is FishScullShader.swift; uniforms: fs_life.w (median-fin ripple phase),
+// fs_scull (fin flex, sweep, ripple amplitude, pitch lag), fs_vent (filament angles).
+
+/// Constants of a sculling species (all in total-length units, TL, unless the name says otherwise).
+public struct FishScullSpec {
+    /// How far the tall fins fold back (rad at the tip) when fully lowered in a dart.
+    public var dorsalFold: Float = 0.42
+    public var analFold: Float = 0.36
+    /// Reach of the dorsal and anal fins beyond the body edge, and of the caudal beyond the tail base.
+    public var finHeight: Float = 0.42
+    public var caudalReach: Float = 0.27
+    /// Median-fin ripple: wavelength along the fin (TL) and amplitude at the free edge (TL) per unit effort.
+    public var rippleWavelength: Float = 0.34
+    public var rippleAmp: Float = 0.016
+    public var rippleHz: Float = 1.3
+    /// Ventral filaments (procedural methods): root and tip (s, h), width at the root.
+    public var ventralRoot = SIMD2<Float>(0.174, -0.205)
+    public var ventralTip = SIMD2<Float>(0.60, -0.655)
+    public var ventralWidth: Float = 0.022
+    /// Ventral filaments on the Meshy mesh: root, tip, and how much of their outward splay to keep.
+    public var meshVentralRoot = SIMD2<Float>(0.205, -0.15)
+    public var meshVentralTip = SIMD2<Float>(0.61, -0.56)
+    public var meshVentralSqueeze: Float = 0.22
+    // gait (cm, s; BL = body lengths, i.e. total lengths)
+    public var pecAccelBL: Float = 0.42
+    public var glideTau: Float = 2.4
+    public var lateralTau: Float = 0.22
+    public var verticalTau: Float = 0.6
+    public var yawAccel: Float = 1.7
+    public var dartDrive: Float = 2.4
+    public var dartTime: ClosedRange<Float> = 0.32...0.55
+
+    public init() {}
+}
+
+/// The scull gait's state on a FishMotor: what the brain asks for, and the soft parts' springs.
+public struct FishScullState {
+    // ---- set by the brain before each step
+    /// Face this world yaw while hovering or drifting slowly (the partner, a leaf), instead of the travel direction.
+    public var faceYaw: Float?
+    /// > 0 starts a dart of this strength (0...1); the motor clears it.
+    public var dartRequest: Float = 0
+    /// Added to the wanted pitch (rad, + nose up): the slow tilting of a hovering angelfish.
+    public var pitchBias: Float = 0
+    /// Mouth gape 0...1 (a peck).
+    public var gape: Float = 0
+
+    // ---- dynamics
+    public internal(set) var finPhase: Float = 0
+    var ripple: Float = 0.006
+    var effort: Float = 0
+    var pecAmp: Float = 0.2
+    var lat: Float = 0, latV: Float = 0
+    var sweep: Float = 0, sweepV: Float = 0
+    var pitchLag: Float = 0, pitchLagV: Float = 0
+    var ventLat = SIMD2<Float>.zero, ventLatV = SIMD2<Float>.zero
+    var ventFore = SIMD2<Float>.zero, ventForeV = SIMD2<Float>.zero
+    public internal(set) var dart: Float = 0
+    var dartStrength: Float = 0
+    var prevVel = SIMD3<Float>.zero
+    var prevYawRate: Float = 0
+    var accSmooth = SIMD3<Float>.zero
+    var started = false
+
+    public init() {}
+
+    /// fs_scull: x sideways flex of the fin tips (TL), y sweep back (rad), z ripple amplitude (TL), w pitch lag (rad).
+    var finUniform: SIMD4<Float> { SIMD4(lat, sweep, ripple, pitchLag) }
+    /// fs_vent: sideways angle at the root and the tip, sweep-back angle at the root and the tip (rad).
+    var ventUniform: SIMD4<Float> { SIMD4(ventLat.x, ventLat.y, ventFore.x, ventFore.y) }
+}
+
+extension FishSpecies {
+    /// Freshwater angelfish, Pterophyllum scalare: about 15 cm tall with the fins at 13 cm total length.
+    /// Measurements read off the side plate (art-src/aquarium/fish/angelfish/side.png) on the nose to
+    /// tail-base axis, in total-length units (body fraction 0.724).
+    public static var angelfish: FishSpecies {
+        var s = FishSpecies(id: "angelfish", lengthCM: 13, lengthSpread: 0.04,
+                            pectoral: FishPectoralSpec(hinge: SIMD3(0.19, -0.072, 0.038), length: 0.15, spread: 0.36, droop: 0.12, rays: 11))
+        // a body-caudal swimmer with a rigid disc: tiny, slow, long-wave body motion; real beats only in a dart
+        s.waveE0 = 0.02
+        s.wavelength = 1.3
+        s.tailAmp = 0.075
+        s.beatF0 = 1.1
+        s.beatF1 = 2.3
+        s.beatFMax = 8
+        s.caudalLag = 0.6
+        s.pivot = 0.36
+        s.thrustBL = 2.4
+        s.glideTau = 1.8
+        s.slipTau = 0.22
+        s.quadDrag = 0.012
+        s.turnBeat = 4.0
+        s.turnCoast = 1.2
+        s.turnHover = 0.7
+        s.pitchMax = 0.38
+        s.gait = .scull
+        s.maxDrive = 3
+        s.breathHz = 1.25
+        s.pecHz = 2.4
+        s.gillS = 0.19
+        s.mouthS = 0.035
+        s.eye = SIMD4(0.084, 0.012, 0.027, 0.034)
+        s.depthBand = 20...62
+        s.cruiseBL = 0.45
+        s.escapeSpeedBL = 3
+        s.sectionPow = SIMD3(0.7, 0.66, 0.8)
+        s.meshPecScale = 0.95
+        s.meshTailFlatten = 1
+        // tall fins, read off the plate: dorsal and anal from the body edge to the apex and back to the
+        // rear corner by the peduncle; the caudal's two lobes
+        s.fins = [
+            FishFinSpec(kind: .dorsal, base0: SIMD2(0.296, -0.012), base1: SIMD2(0.628, -0.012), followBody: true,
+                        tip0: SIMD2(0.835, 0.495), tipMid: SIMD2(0.69, 0.262), tip1: SIMD2(0.62, 0.062), rays: 16, nt: 18, nr: 14,
+                        baseAlpha: 0.55, tipAlpha: 0.3),
+            FishFinSpec(kind: .anal, base0: SIMD2(0.30, 0.012), base1: SIMD2(0.645, 0.012), followBody: true,
+                        tip0: SIMD2(0.905, -0.66), tipMid: SIMD2(0.742, -0.33), tip1: SIMD2(0.668, -0.118), rays: 18, nt: 18, nr: 16,
+                        baseAlpha: 0.6, tipAlpha: 0.32),
+            FishFinSpec(kind: .caudal, base0: SIMD2(0.718, -0.05), base1: SIMD2(0.718, 0.047), followBody: false,
+                        tip0: SIMD2(0.995, -0.236), tipMid: SIMD2(0.872, -0.045), tip1: SIMD2(0.988, 0.148), rays: 18, nt: 20, nr: 10,
+                        baseAlpha: 0.32, tipAlpha: 0.12)
+        ]
+        s.scull = FishScullSpec()
+        return s
+    }
+
+    /// Look-up by the render tool's species name.
+    public static func named(_ id: String) -> FishSpecies? {
+        switch id.lowercased() {
+        case "tetra", "cardinal", "cardinaltetra": return .cardinalTetra
+        case "angelfish", "angel": return .angelfish
+        default: return nil
+        }
+    }
+}
+
+extension FishMotor {
+    /// The scull gait: see the file header. Same state and the same integration as `step`.
+    mutating func stepScull(_ h: Float, intent: FishIntent, flow: SIMD3<Float>) {
+        let sp = self.sp, L = self.L
+        let sc = sp.scull ?? FishScullSpec()
+        if !scull.started { scull.started = true; scull.prevVel = vel; scull.finPhase = rng.range(0, 2 * .pi) }
+        let urgent = intent.urgency
+
+        // ---- a dart: a few real tail beats
+        if scull.dartRequest > 0 {
+            scull.dartStrength = min(1, scull.dartRequest)
+            scull.dart = rng.range(sc.dartTime.lowerBound, sc.dartTime.upperBound) * (0.8 + 0.4 * scull.dartStrength)
+            scull.dartRequest = 0
+            exert = min(1, exert + 0.4 * scull.dartStrength)
+        }
+        let darting = scull.dart > 0
+        if darting { scull.dart -= h }
+
+        // ---- heading: face what the brain asks, or the way it is going
+        let dRaw = intent.direction
+        let d = simd_length(dRaw) > 1e-5 ? simd_normalize(dRaw) : forward
+        let moving = intent.speed > 0.12 * L
+        var wantYaw = yaw
+        if darting || (moving && scull.faceYaw == nil) { wantYaw = atan2(-d.z, d.x) }
+        else if let fy = scull.faceYaw { wantYaw = fy }
+        else if moving { wantYaw = atan2(-d.z, d.x) }
+        let err = aqWrap(wantYaw - yaw)
+        let cap = darting ? sp.turnBeat : sp.turnHover * (1 + 0.6 * urgent)
+        let wantRate = max(-cap, min(cap, err * (darting ? 4 : 1.3)))
+        let yAcc = darting ? 14 : sc.yawAccel * (1 + urgent)
+        yawRate += max(-yAcc * h, min(yAcc * h, wantRate - yawRate))
+        yaw = aqWrap(yaw + yawRate * h)
+
+        // ---- pitch: slow, toward the wanted climb plus the brain's tilt
+        let climb = asin(max(-1, min(1, d.y)))
+        let wp = max(-sp.pitchMax, min(sp.pitchMax, climb * (moving ? 0.8 : 0.3) + scull.pitchBias))
+        pitchRate += ((wp - pitch) * 1.1 - pitchRate) * min(1, h * 2.2)
+        pitch += pitchRate * h
+
+        // ---- body frame
+        var fwd = forward
+        let side = SIMD3<Float>(sin(yaw), 0, cos(yaw))
+        let up = simd_normalize(simd_cross(side, fwd))
+
+        // ---- fin thrust: pectorals and median fins push toward the wanted velocity, limited and pulsed
+        pecPhase += 2 * .pi * sp.pecHz * (0.85 + 0.45 * scull.effort) * h
+        let vDes = d * intent.speed
+        var aFin = (vDes - vel) / 1.3
+        let along = simd_dot(aFin, fwd)
+        // a disc rows forward well, backs up poorly, and can barely push itself sideways
+        let alongK: Float = along >= 0 ? 1 : 0.45
+        aFin = fwd * along * alongK + (aFin - fwd * along) * 0.4
+        let aMax = sc.pecAccelBL * L * (0.7 + 0.6 * urgent)
+        let aLen = simd_length(aFin)
+        if aLen > aMax { aFin *= aMax / aLen }
+        let stroke = 0.62 + 0.38 * abs(sin(pecPhase))
+        let effortT = darting ? 0 : min(1, aLen / max(1e-3, aMax))
+        scull.effort += (effortT - scull.effort) * min(1, h * 2)
+        var acc = darting ? aFin * 0.3 : aFin * stroke
+
+        // ---- the tail: a rudder and a passive flutter; real beats only in a dart
+        driveTarget = darting ? sc.dartDrive * (0.6 + 0.4 * scull.dartStrength) : 0
+        let rising = driveTarget > drive
+        drive += (driveTarget - drive) * min(1, h * (rising ? 22 : 5))
+        freq = min(sp.beatFMax, sp.beatF0 + sp.beatF1 * drive)
+        var ampT = sp.tailAmp * pow(min(1, drive / 1.2), 0.8)
+        ampT = max(ampT, sp.tailAmp * (0.05 + 0.08 * min(1, abs(yawRate) / 0.6)))   // steering flicks of the tail
+        amp += (ampT - amp) * min(1, h * (ampT > amp ? 14 : 3))
+        phase += 2 * .pi * freq * h
+        if phase > 2000 { phase -= 2 * .pi * 300 }
+        let K = sp.thrustBL * L
+        acc += fwd * (K * drive * (0.5 + sin(phase) * sin(phase)))
+        vel += acc * h
+
+        // ---- drag of a tall disc: broadside motion dies fast, edgewise slowly
+        fwd = forward
+        var vf = simd_dot(vel, fwd), vs = simd_dot(vel, side), vu = simd_dot(vel, up)
+        vf -= (vf / sc.glideTau + sp.quadDrag * vf * abs(vf)) * h
+        vs *= exp(-h / sc.lateralTau)
+        vu *= exp(-h / sc.verticalTau)
+        vel = fwd * vf + side * vs + up * vu
+        pos += (vel + flow * 0.5) * h
+
+        // ---- spine: a slight bend into the turn, the tail as the rudder
+        let bendT = max(-0.45, min(0.45, -yawRate * 0.32 - (yawRate - scull.prevYawRate) / h * 0.04))
+        bend += (bendT - bend) * min(1, h * 6)
+        cstart *= exp(-h * 18)
+        headLift += (0 - headLift) * min(1, h * 4)
+
+        // ---- stays upright; a slight lean in a fast turn and in the dart
+        let rollT = max(-0.18, min(0.18, -yawRate * max(0, vf) / L * 0.05))
+        roll += (rollT - roll) * min(1, h * 3)
+
+        // ---- accelerations in the body frame (smoothed a little: the strokes jitter)
+        let aW = (vel - scull.prevVel) / h
+        scull.prevVel = vel
+        scull.accSmooth += (aW - scull.accSmooth) * min(1, h * 12)
+        let aF = simd_dot(scull.accSmooth, fwd) / L, aS = simd_dot(scull.accSmooth, side) / L, aU = simd_dot(scull.accSmooth, up) / L
+        let yawAccNow = (yawRate - scull.prevYawRate) / h
+        scull.prevYawRate = yawRate
+
+        // ---- pectorals: alternating rowing, harder with effort and on the outside of a turn; folded in a dart
+        var base: Float = 0.95, pa: Float = 0.16 + 0.42 * scull.effort + 0.18 * min(1, abs(yawRate) / 0.5)
+        if vf > intent.speed + 0.15 * L && !darting { base += 0.35 }    // braking: both fins forward
+        if darting { base = 0.18; pa = 0.04 }
+        scull.pecAmp += (pa - scull.pecAmp) * min(1, h * 4)
+        let asym = max(-0.3, min(0.3, yawRate * 0.35))
+        let tR = base + scull.pecAmp * sin(pecPhase) + max(0, asym)
+        let tL = base + scull.pecAmp * sin(pecPhase + .pi) + max(0, -asym)
+        let pk = min(1, h * (darting ? 20 : 14))
+        pecR += (tR - pecR) * pk; pecL += (tL - pecL) * pk
+        flutter += h * 2 * .pi * (1.6 + 0.6 * scull.effort + 1.5 * drive)
+
+        // ---- median fins: lowered a little in a dart, rippling all the time (harder when holding station)
+        let erectT: Float = darting ? 0.25 : 1
+        erect += (erectT - erect) * min(1, h * (darting ? 10 : 2.5))
+        scull.finPhase += 2 * .pi * sc.rippleHz * (0.75 + 0.7 * scull.effort) * h
+        if scull.finPhase > 2000 { scull.finPhase -= 2 * .pi * 300 }
+        let ripT = darting ? sc.rippleAmp * 0.15 : sc.rippleAmp * (0.38 + 0.62 * scull.effort)
+        scull.ripple += (ripT - scull.ripple) * min(1, h * 2)
+
+        // ---- the tall fins as damped springs: tips trail the body's rotation and acceleration
+        func spring(_ x: inout Float, _ v: inout Float, _ target: Float, hz: Float, zeta: Float) {
+            let w = 2 * Float.pi * hz
+            v += (w * w * (target - x) - 2 * zeta * w * v) * h
+            x += v * h
+        }
+        let latT = max(-0.12, min(0.12, -0.05 * yawRate - 0.014 * yawAccNow - 0.10 * aS))
+        spring(&scull.lat, &scull.latV, latT, hz: 1.5, zeta: 0.32)
+        let sweepT = max(-0.25, min(0.75, 0.32 * min(1, max(0, vf) / (2.2 * L)) + 0.16 * aF + (1 - erect) * sc.dorsalFold))
+        spring(&scull.sweep, &scull.sweepV, sweepT, hz: 1.1, zeta: 0.4)
+        let plT = max(-0.3, min(0.3, -0.35 * pitchRate - 0.05 * aU))
+        spring(&scull.pitchLag, &scull.pitchLagV, plT, hz: 1.2, zeta: 0.35)
+
+        // ---- ventral filaments: a two-link pendulum in two planes, light damping, the tip lagging the root
+        let tw = AQNoise.value(scull.finPhase * 0.21, 5.5, seed: 31) - 0.5
+        let rootLatT = max(-0.6, min(0.6, -0.16 * aS - 0.25 * yawRate - 0.05 * yawAccNow + tw * 0.08))
+        spring(&scull.ventLat.x, &scull.ventLatV.x, rootLatT, hz: 0.9, zeta: 0.2)
+        spring(&scull.ventLat.y, &scull.ventLatV.y, scull.ventLat.x, hz: 0.65, zeta: 0.16)
+        let rootForeT = max(-0.35, min(0.7, 0.5 * min(1, max(0, vf) / (2.5 * L)) + 0.2 * aF - 0.12 * aU + 0.3 * pitch))
+        spring(&scull.ventFore.x, &scull.ventForeV.x, rootForeT, hz: 0.8, zeta: 0.22)
+        spring(&scull.ventFore.y, &scull.ventForeV.y, scull.ventFore.x, hz: 0.6, zeta: 0.18)
+        scull.ventLat = simd_clamp(scull.ventLat, SIMD2(repeating: -0.7), SIMD2(repeating: 0.7))
+        scull.ventFore = simd_clamp(scull.ventFore, SIMD2(repeating: -0.45), SIMD2(repeating: 0.8))
+
+        // ---- breathing and eyes (slow, calm; faster after a dart)
+        exert *= exp(-h / 12)
+        breath += 2 * .pi * sp.breathHz * (1 + 1.0 * exert) * h
+        eyeWait -= h
+        if eyeWait <= 0 { eyeTarget = SIMD2(rng.range(-0.3, 0.3), rng.range(-0.15, 0.12)); eyeWait = rng.range(0.6, 2.6) }
+        let lead = max(-0.35, min(0.35, yawRate * 0.25))
+        eyeYaw += (eyeTarget.x + lead - eyeYaw) * min(1, h * 25)
+        eyePitch += (eyeTarget.y - eyePitch) * min(1, h * 25)
+        scull.gape += (0 - scull.gape) * min(1, h * 6)
+    }
+
+    /// The shader uniforms for a sculling fish: the shared set plus the ripple phase in fs_life.w and the gape.
+    var scullUniforms: FishSwimUniforms {
+        var u = uniforms
+        u.life.w = scull.finPhase
+        u.fins.w = max(u.fins.w * 0.5, scull.gape)
+        return u
+    }
+}

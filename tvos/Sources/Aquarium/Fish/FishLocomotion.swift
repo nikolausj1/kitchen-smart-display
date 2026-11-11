@@ -90,6 +90,8 @@ public struct FishMotor {
     var flash: Float = 0
     var escape: FishEscape?
     var rng: AquariumRandom
+    /// The scull gait's own state (FishScull.swift).
+    var scull = FishScullState()
 
     public init(species: FishSpecies, length: Float, position: SIMD3<Float>, yaw: Float, rng: AquariumRandom) {
         sp = species; L = length; pos = position; self.yaw = yaw; self.rng = rng
@@ -113,6 +115,7 @@ public struct FishMotor {
     }
 
     mutating func step(_ h: Float, intent: FishIntent, flow: SIMD3<Float>) {
+        if intent.gait == .scull { stepScull(h, intent: intent, flow: flow); return }   // FishScull.swift
         let sp = self.sp, L = self.L
         let K = sp.thrustBL * L
         var fwd = forward
@@ -181,6 +184,8 @@ public struct FishMotor {
                 // HOOK (puffer, angelfish): pectoral and dorsal sculling with a still body; see README notes.
                 driveTarget = 0.04
                 beating = false
+            case .scull:
+                break   // stepped by stepScull
             }
         }
         let rising = driveTarget > drive

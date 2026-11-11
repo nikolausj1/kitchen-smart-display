@@ -33,6 +33,7 @@ public final class FishTemplate {
 
     /// Build (or reuse) the template for a species and method. Needs the scene for the water medium.
     public static func make(_ sp: FishSpecies, method: FishMethod, scene: AquariumScene) -> FishTemplate? {
+        if sp.scull != nil { return makeScull(sp, method: method, scene: scene) }   // angelfish: AngelfishModel.swift
         let key = "\(sp.id).\(method.rawValue).\(ObjectIdentifier(scene).hashValue)"
         if let t = cache[key] { return t }
         guard let info = AquariumFishAssets.info(sp.id) else {

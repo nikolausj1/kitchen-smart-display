@@ -28,6 +28,9 @@ public enum FishGait: Equatable {
     case steady
     case hover
     case bottomHop
+    /// Angelfish: pectoral rowing and median-fin rippling with a still, upright body, long glides,
+    /// the tail as a rudder and only real tail beats in a dart (FishScull.swift).
+    case scull
 }
 
 /// A fin as a thin grid between a base line and a tip line (KSK `gridGeometry` / `fillFin`), in
@@ -134,6 +137,9 @@ public struct FishSpecies {
     public var meshPecScale: Float = 0.62
     /// Squeeze of the mesh caudal fin toward the midline (its lobes splay sideways).
     public var meshTailFlatten: Float = 0.25
+
+    /// Sculling species (angelfish): tall-fin, ventral-filament and scull-gait constants (FishScull.swift).
+    public var scull: FishScullSpec?
 
     public init(id: String, lengthCM: Float, lengthSpread: Float, pectoral: FishPectoralSpec) {
         self.id = id; self.lengthCM = lengthCM; self.lengthSpread = lengthSpread; self.pectoral = pectoral
