@@ -1,0 +1,133 @@
+---
+title: "Aquarium scene code and look-development harness"
+created: 2026-11-11
+modified: 2026-11-11
+version: 1.0
+author: Claude Opus 5.5 (claude-opus-5-5)
+tags: [aquarium, scenekit, apple-tv, look-development, rendering]
+---
+
+# Aquarium scene code
+
+The Aquarium Now Playing style (spec: `docs/designs/aquarium.md`) is a life-size planted
+tank rendered natively in SceneKit. The Swift in this folder is platform neutral: the tvOS
+app compiles it (the app target globs `tvos/Sources`), and the macOS tool
+`aquarium-render` (`tvos/Package.swift`) compiles the same files for look development.
+AppKit and UIKit only appear behind the `AQColor` / `AQImage` typealiases in
+`AquariumPlatform.swift`.
+
+Rendering ideas (water tint by distance, caustics on everything, light shafts, the surface
+mirror seen from below, drifting motes, filmic tone mapping) are adapted, with permission,
+from the KSK BAITS Bass Aquarium by kskbaits.
+
+## Coordinate system
+
+One scene unit is one centimetre, in true tank coordinates:
+
+| Axis | Meaning | Range |
+|------|---------|-------|
+| origin | centre of the bottom edge of the front glass's inner face | |
+| x | right | -72 ... +72 |
+| y | up from the tank floor | 0 ... 81 (water to `tank.waterline`, 77) |
+| z | toward the viewer; front glass inner face z = 0 | back glass z = -55 |
+
+- `AquariumScene.waterRoot` holds everything in the water. It scales z by
+  `tank.apparentDepthScale` (0.75): seen through a flat front glass from a distance, depth
+  looks compressed by 1 / n (n = 1.333). Simulation code works in true cm and never sees
+  the scale; just add nodes under `waterRoot`.
+- `AquariumScene.airRoot` holds what is seen through air above the water (the light bar,
+  the room wall), unscaled. So the back of the tank looks closer below the waterline than
+  above it, as in a real tank.
+- The camera is fixed on the centre line 350 cm back, about 13.2 degrees vertical field of
+  view, so the 144 x 81 front glass exactly fills a 16:9 frame. It never moves.
+- `sandHeight(x:z:)` gives the bed height (true cm) for resting things on the sand.
+
+## Files
+
+| File | What it does |
+|------|--------------|
+| `AquariumScene.swift` | Composes the tank, owns the camera and `update(time:)`, holds the extension slots, `Quality` presets |
+| `AquariumExtensionPoints.swift` | `AquariumTankSpec`, `AquariumContext`, the component protocols, `AquariumDisturbance`, placeholder `AquariumConstantFlow` |
+| `AquariumRandom.swift` | `AquariumRandom` (seeded SplitMix64, `fork(_:)` per subsystem) and `AQNoise` (CPU value noise / fbm) |
+| `AquariumMedium.swift` | The water as a medium: extinction and haze per true cm, applied by a fragment modifier |
+| `AquariumCaustics.swift` | 32 seeded capillary-gravity waves on the GPU: the caustic texture (key light gobo, shafts, motes) and the surface slope texture |
+| `AquariumLighting.swift` | Directional key with the caustic gobo and soft shadows, the bar's area light, the underwater environment map |
+| `AquariumMirror.swift` | Band-cropped planar reflections (surface underside, side panes) via a second `SCNRenderer` |
+| `AquariumWater.swift` | The surface seen from below, light shafts, suspended particles |
+| `AquariumTank.swift` | Side panes, back film, silicone seams, meniscus, mineral line, room wall, light bar |
+| `AquariumSand.swift` | Height-field bed, procedural tileable grain (albedo + normal), detritus, contact darkening, the cross-section at the front glass |
+| `AquariumPlaceholders.swift` | PLACEHOLDER stones and an 18% grey test sphere (lighting references only) |
+| `AquariumShaders.swift` | All shader modifiers and the compute kernel source (compiled at runtime) |
+
+## Extension points
+
+Set these on `AquariumScene` before the first update; each lives in its own file.
+
+| Slot | Protocol | Notes |
+|------|----------|-------|
+| `hardscape` | `AquariumHardscape` | Driftwood, rock group, cave; `distance(to:)` for avoidance and landing. Replaces the placeholders |
+| `plants` | `AquariumPlants` | Stems, swords, carpet, moss, floaters; `coverPoints` for hiding |
+| `flowField` | `AquariumFlowField` | `flow(at:time:)` in cm/s; must be cheap. Default `AquariumConstantFlow` |
+| `addAnimals(_:)` | `AquariumAnimals` | One component per species or group |
+| `sleeve` | `AquariumSleeve` | Raises startles with `disturb(_:)` |
+| `disturbances` | `AquariumDisturbance` | Position, strength, time; kept 90 s |
+
+Every component gets an `AquariumContext` (time, dt, tank, flow, disturbances, sand height).
+Updates must be deterministic: functions of (seed, time), or state integrated with fixed
+steps; never the wall clock or unseeded randomness. Use `scene.random.fork("name")`.
+
+Rules for new materials and nodes:
+
+- Call `scene.applyWater(to:)` on every opaque material under water (tint and haze).
+- The mirrors render only nodes in `AquariumScene.reflectedCategory`. Components get it when
+  attached; call `scene.markReflected(_:)` for nodes added later.
+- Do not put a fragment shader modifier on an `SCNFloor` (it switches the reflection off),
+  and do not declare the same `#pragma arguments` name in two entry points of one material
+  (SceneKit fails to compile it and draws magenta).
+- Multi-line Swift string literals drop their final newline: join shader pieces with "\n".
+
+## Building and running the render tool
+
+```sh
+swift build -c release --package-path tvos --scratch-path /tmp/smartdisplay-aquarium-spm
+R=/tmp/smartdisplay-aquarium-spm/release/aquarium-render
+
+$R --still 5 --out tank.png                                 # 3840x2160 PNG
+$R --still 20 --out tank.png --size 1920x1080 --seed 7
+$R --clip 0 12 --fps 30 --size 1920x1080 --out clip.mp4     # frames + ffmpeg (libx264, crf 20)
+```
+
+Options: `--waterline <cm>`, `--quality mac|tv`, `--aa 1|4`, `--crf N`, `--keep-frames <dir>`.
+Debug environment: `AQ_OFF=shafts,particles,mirrors,surface,gobo,ao,dof` switches effects off,
+`AQ_BENCH=N` averages N frames for timing, `AQ_DUMP_CAUSTIC=file.png` writes the caustic
+texture, `AQ_EXP=...` holds ad hoc experiments (see `main.swift`).
+
+It runs headless (SCNRenderer on the default Metal device, no window). Keep the scratch path
+outside the synced tree. The tvOS side builds with the usual `xcodegen generate` and
+`xcodebuild ... -sdk appletvsimulator`.
+
+## Render times (M1 Pro, macOS)
+
+| Case | Time |
+|------|------|
+| 4K still, 4x MSAA, all effects (render + readback) | about 45 to 55 ms |
+| same, without mirrors, surface mirror, shafts, AO, DOF | about 27 ms |
+| 4K frame in a clip, including PNG encode | 0.29 s |
+| 1080p clip frame, including PNG encode | 0.09 s |
+| scene build (textures, pipelines) | 0.2 to 0.9 s |
+
+Effect costs measured by switching each off (4K, noisy): shafts about 9 ms (ten full-height
+additive sheets: fill rate), SSAO about 5 ms, the two side mirrors about 3 ms, depth of field
+about 3 ms, the surface mirror about 2 ms, caustic compute plus gobo about 1 ms, particles about
+1 ms. For the A15 (`Quality.appleTV`): fewer shaft sheets or a half-resolution pass, SSAO and
+DOF off, mirrors refreshed every other frame at half width, 512 caustic texture, and probably
+a render scale below native 4K. Measure on the device early in Phase 1.
+
+## Known limits
+
+- The sand grain texture is generated on the CPU at scene build (1024 x 1024 Voronoi): fast in
+  release, slow in a debug build. Bake it to `tvos/Resources/Aquarium/` if startup matters.
+- Particles drift analytically in the shader (placeholder flow); they should follow the flow
+  field once it exists.
+- The mirror passes render inside `update(time:)`; in the app call it from the SCNView
+  delegate's update callback on the render thread.

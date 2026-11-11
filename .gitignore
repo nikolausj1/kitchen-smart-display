@@ -90,3 +90,6 @@ art-src/
 # Hub runtime folders that only exist on the NUC (the calendar key, synced art)
 frameserver/secrets/
 frameserver/countdown-art/
+
+# SwiftPM build output for the aquarium render tool
+tvos/.build/

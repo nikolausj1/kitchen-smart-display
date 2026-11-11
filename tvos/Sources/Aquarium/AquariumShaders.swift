@@ -1,0 +1,282 @@
+import Foundation
+
+/// Shader sources for the tank. SceneKit shader modifiers (Metal dialect) plus
+/// one compute kernel library compiled at runtime (no .metal file, so the
+/// SwiftPM tool and the app share the exact same source).
+///
+/// Conventions used by every modifier:
+/// - world position = scn_frame.inverseViewTransform * view position;
+/// - the water root is scaled on z by `aq_zScale` (apparent depth, refraction
+///   at the front glass), so true tank z = world z / aq_zScale;
+/// - `aq_medium` applies the water between the front glass and the fragment.
+enum AQShaders {
+
+    // MARK: - Shared water medium
+
+    /// Helper functions, prepended to every modifier that needs them.
+    static let mediumFunctions = """
+    float aq_hash11(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+
+    // Light lost and scattered by the water between the front glass and the point.
+    // sigma: extinction per true cm (rgb); haze: in-scattered radiance (HDR) at mid height.
+    float3 aq_medium(float3 col, float3 wp, float3 cam, float zScale, float waterY, float3 sigma, float3 haze, float additive) {
+        float3 d = wp - cam;
+        float s = (d.z < -1e-4) ? clamp(cam.z / (-d.z), 0.0, 1.0) : 1.0;
+        float3 e = cam + d * s;
+        float3 seg = wp - e; seg.z /= zScale;
+        float L = length(seg);
+        float3 T = exp(-sigma * L);
+        float hy = clamp((wp.y + e.y) * 0.5 / waterY, 0.0, 1.0);
+        float3 hz = haze * mix(float3(0.50, 0.66, 0.78), float3(1.25, 1.18, 1.02), smoothstep(0.1, 1.0, hy));
+        float scatter = 1.0 - (T.r + T.g + T.b) / 3.0;
+        return additive > 0.5 ? col * T : col * T + hz * scatter;
+    }
+    """
+
+    static let mediumArguments = """
+    float aq_zScale;
+    float aq_waterY;
+    float3 aq_sigma;
+    float3 aq_haze;
+    """
+
+    static let worldPos = """
+    float3 aq_wp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    float3 aq_cam = scn_frame.inverseViewTransform[3].xyz;
+    """
+
+    /// Fragment modifier for every opaque thing under water.
+    static let mediumFragment = mediumFunctions + "\n" + """
+
+    #pragma arguments
+    """
+        + "\n" + mediumArguments + "\n" + """
+
+    #pragma body
+    """
+        + "\n" + worldPos + "\n" + """
+    _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
+    """
+
+    // MARK: - Surface seen from below
+
+    /// The underside of the water surface, seen from below. Every ray from this camera meets it far past
+    /// the critical angle (48.6 degrees from the normal), so it is a total-internal-reflection mirror of
+    /// the tank: the mirror texture (AquariumSurfaceMirror) looked up through the wave slopes, so it
+    /// ripples. Snell's window (the bright world above, only within 48.6 degrees of straight up) is kept
+    /// for any camera that would look up steeply. Glints where the ripples are steepest.
+    static let surfaceFragment = """
+    #pragma arguments
+    texture2d<float> aq_mirror;
+    texture2d<float> aq_surf;
+    float4x4 aq_mirrorVP;
+    float aq_zScale;
+    float aq_distort;
+    float aq_glint;
+
+    #pragma body
+    """
+        + "\n" + worldPos + "\n" + """
+    constexpr sampler aq_s(filter::linear, address::clamp_to_edge);
+    float2 suv = float2((aq_wp.x + 72.0) / 144.0, clamp(-aq_wp.z / aq_zScale / 55.0, 0.0, 1.0));
+    float4 sf = aq_surf.sample(aq_s, suv);
+    float3 q = aq_wp + float3(sf.x, 0.0, sf.y * aq_zScale) * aq_distort;
+    float4 clip = aq_mirrorVP * float4(q, 1.0);
+    float2 ndc = clip.xy / clip.w;
+    float3 refl = aq_mirror.sample(aq_s, float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)).rgb;
+    float3 V = aq_cam - aq_wp; V.z /= aq_zScale; V = normalize(V);
+    float3 N = normalize(float3(-sf.x, -1.0, -sf.y));
+    float c = abs(dot(V, N));
+    float win = smoothstep(0.64, 0.70, c);
+    float3 col = mix(refl * 0.96, float3(1.3, 1.36, 1.3), win);
+    float slope = length(sf.xy);
+    col *= 0.94 + 1.6 * dot(sf.xy, float2(0.8, -0.6));
+    col += float3(0.55, 0.68, 0.64) * aq_glint * smoothstep(0.015, 0.06, slope);
+    _output.color = float4(max(col, 0.0), 1.0);
+    """
+
+    /// A side pane seen from inside at a grazing angle: total internal reflection at its outer face, so a
+    /// near-perfect mirror of the tank, tinted by the green of thick float glass.
+    static let sideGlassFragment = """
+    #pragma arguments
+    texture2d<float> aq_mirror;
+    float4x4 aq_mirrorVP;
+    float3 aq_tint;
+
+    #pragma body
+    """
+        + "\n" + worldPos + "\n" + """
+    constexpr sampler aq_s(filter::linear, address::clamp_to_edge);
+    float4 clip = aq_mirrorVP * float4(aq_wp, 1.0);
+    float2 ndc = clip.xy / clip.w;
+    float3 refl = aq_mirror.sample(aq_s, float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)).rgb;
+    _output.color = float4(refl * aq_tint, 1.0);
+    """
+
+    // MARK: - Light shafts
+
+    /// Additive vertical sheets. Each pixel looks up the (blurred) caustic texture where its light came
+    /// through the surface, so the shafts brighten and shift with the same waves as the caustics.
+    static let shaftFragment = mediumFunctions + "\n" + """
+
+    #pragma arguments
+    """
+        + "\n" + mediumArguments + "\n" + """
+    texture2d<float> aq_caustic;
+    float4 aq_causticRect;
+    float aq_shaftGain;
+
+    #pragma transparent
+    #pragma body
+    """
+        + "\n" + worldPos + "\n" + """
+    constexpr sampler aq_s(filter::linear, mip_filter::linear, address::repeat);
+    float below = aq_waterY - aq_wp.y;
+    float2 q = float2(aq_wp.x, aq_wp.z) + float2(0.16, 0.04) * below;
+    float2 uv = (q - aq_causticRect.xy) / aq_causticRect.zw;
+    float c = aq_caustic.sample(aq_s, uv * float2(1.0, 0.35), level(5.0)).r;
+    float c2 = aq_caustic.sample(aq_s, uv * float2(0.5, 0.2) + 0.31, level(5.5)).r;
+    float streak = max(0.0, c * c2 - 0.85);
+    float fall = exp(-below / 26.0) * smoothstep(0.0, 9.0, below) * smoothstep(5.0, 40.0, aq_wp.y);
+    float edge = smoothstep(72.0, 58.0, abs(aq_wp.x));
+    float I = streak * fall * edge * aq_shaftGain;
+    float3 col = float3(0.80, 0.97, 0.90) * I;
+    col = aq_medium(col, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 1.0);
+    _output.color = float4(col, 0.0);
+    """
+
+    // MARK: - Suspended particles
+
+    /// Geometry modifier: each quad carries its id in texcoord0.x (id * 4 + corner), its base position in
+    /// object space (true cm). Drift is analytic in time (placeholder flow until the flow field lands) and
+    /// wraps inside the water; near the front glass the specks grow into soft out-of-focus discs.
+    static let particleGeometry = """
+    #pragma arguments
+    float aq_time;
+    float3 aq_flow;
+    float aq_waterY;
+
+    #pragma body
+    float2 uv = _geometry.texcoords[0];
+    float id = floor(uv.x / 4.0);
+    float2 corner = float2(uv.x - id * 4.0, uv.y) * 2.0 - 1.0;
+    float h1 = fract(sin(id * 12.9898) * 43758.5453);
+    float h2 = fract(sin(id * 78.233 + 1.7) * 24634.6345);
+    float h3 = fract(sin(id * 39.425 + 3.1) * 11345.123);
+    float3 lo = float3(-72.0, 0.5, -55.0);
+    float3 ext = float3(144.0, aq_waterY - 1.0, 55.0);
+    float t = aq_time;
+    float3 p = _geometry.position.xyz + aq_flow * t * (0.5 + h1);
+    p += float3(sin(t * (0.11 + 0.1 * h2) + h3 * 40.0) * 0.9,
+                sin(t * (0.09 + 0.08 * h1) + h2 * 40.0) * 0.5 - t * 0.012 * h3,
+                sin(t * (0.07 + 0.1 * h3) + h1 * 40.0) * 0.7);
+    p = lo + (p - lo) - ext * floor((p - lo) / ext);
+    float r = 0.025 + pow(h2, 5.0) * 0.12;
+    float nearBlur = 1.0 - smoothstep(0.0, 6.0, -p.z);
+    r *= 1.0 + nearBlur * 4.0;
+    p.xy += corner * r;
+    _geometry.position.xyz = p;
+    """
+
+    static let particleFragment = mediumFunctions + "\n" + """
+
+    #pragma arguments
+    """
+        + "\n" + mediumArguments + "\n" + """
+    float aq_particleGain;
+    texture2d<float> aq_caustic;
+    float4 aq_causticRect;
+
+    #pragma transparent
+    #pragma body
+    """
+        + "\n" + worldPos + "\n" + """
+    float2 uv = _surface.diffuseTexcoord;
+    float id = floor(uv.x / 4.0);
+    float2 c = float2(uv.x - id * 4.0, uv.y) * 2.0 - 1.0;
+    float d = length(c);
+    float h1 = fract(sin(id * 12.9898) * 43758.5453);
+    float tz = -aq_wp.z / aq_zScale;
+    float nearBlur = 1.0 - smoothstep(0.0, 6.0, tz);
+    float a = mix(pow(max(0.0, 1.0 - d), 1.5), (1.0 - smoothstep(0.55, 1.0, d)) * 0.25, nearBlur);
+    // motes light up where a shaft passes through them (same lookup as the shafts)
+    constexpr sampler aq_cs(filter::linear, mip_filter::linear, address::repeat);
+    float below = aq_waterY - aq_wp.y;
+    float2 cq = (float2(aq_wp.x, aq_wp.z) + float2(0.16, 0.04) * below - aq_causticRect.xy) / aq_causticRect.zw;
+    float beam = aq_caustic.sample(aq_cs, cq * float2(1.0, 0.35), level(5.0)).r * aq_caustic.sample(aq_cs, cq * float2(0.5, 0.2) + 0.31, level(5.5)).r;
+    float lit = (0.18 + 1.6 * max(0.0, beam - 0.7)) * (0.5 + 0.7 * smoothstep(5.0, aq_waterY, aq_wp.y));
+    float fade = smoothstep(0.5, 2.5, aq_wp.y) * smoothstep(0.0, 2.0, aq_waterY - 0.5 - aq_wp.y) * smoothstep(72.0, 69.0, abs(aq_wp.x)) * smoothstep(0.0, 1.5, tz) * smoothstep(55.0, 53.0, tz);
+    float3 col = float3(0.92, 0.95, 0.85) * a * lit * fade * (0.35 + 0.65 * h1) * aq_particleGain;
+    col = aq_medium(col, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 1.0);
+    _output.color = float4(col, 0.0);
+    """
+
+    // MARK: - Compute: waves, caustics, surface
+
+    static let causticKernel = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    struct AQWave { float2 dir; float k; float amp; float omega; float phase; float pad0; float pad1; };
+    struct AQParams {
+        float2 origin; float2 size;
+        float time; float focus; float zScale; float gain;
+        float2 drift; uint waveCount; float sharp;
+        float blur; float pad;
+    };
+
+    static void aq_waves(float2 p, float t, constant AQWave* W, uint n, float2 drift,
+                         thread float& h, thread float2& g, thread float3& H) {
+        h = 0.0; g = float2(0.0); H = float3(0.0);
+        float2 q = p - drift * t;
+        for (uint i = 0; i < n; i++) {
+            AQWave w = W[i];
+            float th = w.k * dot(w.dir, q) - w.omega * t + w.phase;
+            float s = sin(th), c = cos(th);
+            h += w.amp * s;
+            g += w.amp * w.k * c * w.dir;
+            float a2 = -w.amp * w.k * w.k * s;
+            H += a2 * float3(w.dir.x * w.dir.x, w.dir.x * w.dir.y, w.dir.y * w.dir.y);
+        }
+    }
+
+    kernel void aq_caustics(texture2d<float, access::write> outT [[texture(0)]],
+                            constant AQParams& P [[buffer(0)]],
+                            constant AQWave* W [[buffer(1)]],
+                            uint2 gid [[thread_position_in_grid]]) {
+        uint w = outT.get_width(), hh = outT.get_height();
+        if (gid.x >= w || gid.y >= hh) return;
+        // The light bar is a long source: each point of it throws its own caustic pattern, shifted by its
+        // angle, so the sum is smeared along the bar (x) by `blur` cm and stays sharper front to back.
+        float acc = 0.0;
+        const int NX = 6;
+        for (int sy = 0; sy < 2; sy++) for (int sx = 0; sx < NX; sx++) {
+            float2 uv = (float2(gid) + float2((float(sx) + 0.5) / float(NX), 0.25 + 0.5 * sy)) / float2(w, hh);
+            float2 p = P.origin + uv * P.size;
+            p.y /= P.zScale;
+            p.x += (float(sx) / float(NX - 1) - 0.5) * P.blur;
+            float h; float2 g; float3 H;
+            aq_waves(p, P.time, W, P.waveCount, P.drift, h, g, H);
+            float D = P.focus;
+            float det = (1.0 + D * H.x) * (1.0 + D * H.z) - D * D * H.y * H.y;
+            acc += 1.0 / max(abs(det), P.sharp);
+        }
+        float I = acc / float(NX * 2) * P.gain;
+        outT.write(float4(I, I, I, 1.0), gid);
+    }
+
+    kernel void aq_surface(texture2d<float, access::write> outT [[texture(0)]],
+                           constant AQParams& P [[buffer(0)]],
+                           constant AQWave* W [[buffer(1)]],
+                           uint2 gid [[thread_position_in_grid]]) {
+        uint w = outT.get_width(), hh = outT.get_height();
+        if (gid.x >= w || gid.y >= hh) return;
+        float2 uv = (float2(gid) + 0.5) / float2(w, hh);
+        // u runs along x, v runs from the front glass (z = 0) to the back (z = -depth)
+        float2 p = float2(P.origin.x + uv.x * P.size.x, -uv.y * P.size.y);
+        float h; float2 g; float3 H;
+        aq_waves(p, P.time, W, P.waveCount, P.drift, h, g, H);
+        outT.write(float4(g.x, g.y, h, 1.0), gid);
+    }
+    """
+}

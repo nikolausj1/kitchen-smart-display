@@ -1,0 +1,118 @@
+import Foundation
+import SceneKit
+import Metal
+import simd
+
+/// A planar reflection (the underside of the water surface, or a side pane), rendered by a second SCNRenderer from
+/// the camera mirrored in the surface plane, into a texture the surface shader samples with the wave
+/// slopes as distortion (SCNFloor's built-in mirror cannot be rippled, and any fragment modifier on an
+/// SCNFloor switches its reflection off).
+///
+/// Only a thin band of the frame shows the underside (between the back and the front waterline, about
+/// 12% of the height), so the mirror camera uses an off-axis projection cropped to that band: the extra
+/// pass costs a fraction of a full-screen one. It renders only nodes in `AquariumScene.reflectedCategory`
+/// (the bed, the stones, the back film, later the plants and fish); not the shafts, the glass or the air.
+///
+/// Like KSK's mirror (a Three.js Reflector at 40% resolution), the texture can be refreshed every other
+/// frame on the A15 (`refreshInterval`).
+final class AquariumSurfaceMirror {
+    enum Axis { case x, y }
+    let axis: Axis
+    /// World coordinate of the mirror plane along `axis`.
+    let plane: Float
+    let renderer: SCNRenderer
+    let cameraNode = SCNNode()
+    let colorTexture: MTLTexture
+    private let depthTexture: MTLTexture
+    private let queue: MTLCommandQueue
+    private let pass = MTLRenderPassDescriptor()
+    /// Clip-space crop of the band (centre and half height, in the main camera's NDC y).
+    let bandCenter: Float
+    let bandHalf: Float
+    /// View-projection of the mirror camera, for the surface shader's lookup.
+    private(set) var viewProjection = matrix_identity_float4x4
+    var refreshInterval = 1
+    private var frame = 0
+
+    /// `width` is the resolution of the full frame the band is cut from (16:9).
+    init?(device: MTLDevice, scene: SCNScene, axis: Axis, plane: Float, width: Int, bandCenter: Float, bandHalf: Float, categoryMask: Int) {
+        guard let q = device.makeCommandQueue() else { return nil }
+        queue = q
+        self.axis = axis
+        self.plane = plane
+        self.bandCenter = bandCenter
+        self.bandHalf = bandHalf
+        let fullH = Float(width) * 9 / 16
+        let w = axis == .x ? max(16, Int(Float(width) * bandHalf)) : width
+        let h = axis == .y ? max(16, Int(fullH * bandHalf)) : Int(fullH)
+        let cd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: w, height: h, mipmapped: false)
+        cd.usage = [.renderTarget, .shaderRead]
+        cd.storageMode = .private
+        let dd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: w, height: h, mipmapped: false)
+        dd.usage = [.renderTarget]
+        dd.storageMode = .private
+        guard let ct = device.makeTexture(descriptor: cd), let dt = device.makeTexture(descriptor: dd) else { return nil }
+        colorTexture = ct; depthTexture = dt
+        pass.colorAttachments[0].texture = ct
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0.02, green: 0.05, blue: 0.05, alpha: 1)
+        pass.depthAttachment.texture = dt
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .dontCare
+        pass.depthAttachment.clearDepth = 1
+
+        renderer = SCNRenderer(device: device, options: nil)
+        renderer.scene = scene
+        let cam = SCNCamera()
+        cam.categoryBitMask = categoryMask
+        cam.wantsHDR = false
+        cam.zNear = 100
+        cam.zFar = 900
+        cameraNode.camera = cam
+        cameraNode.name = "mirror.camera"
+        renderer.pointOfView = cameraNode
+    }
+
+    /// Place the mirror camera for the main camera, then render.
+    func update(time: TimeInterval, main: SCNNode) {
+        guard let mc = main.camera, let cam = cameraNode.camera else { return }
+        let p = main.simdWorldPosition
+        // The main camera looks straight down -z with +y up; its reflection in the plane keeps the
+        // forward axis and flips one image axis. A proper (unreflected) camera there sees the mirror
+        // image flipped on that axis, which the band crop (and the shader lookup through the same
+        // matrix) accounts for.
+        cameraNode.simdPosition = axis == .y ? SIMD3(p.x, 2 * plane - p.y, p.z) : SIMD3(2 * plane - p.x, p.y, p.z)
+        cameraNode.simdOrientation = main.simdWorldOrientation
+        cam.fieldOfView = mc.fieldOfView
+        cam.projectionDirection = mc.projectionDirection
+        cam.zNear = mc.zNear; cam.zFar = mc.zFar
+        // base symmetric projection at 16:9, then crop y to the band (flipped: the band sits at -center)
+        let aspect: Float = 16.0 / 9.0
+        let f = 1 / tan(Float(mc.fieldOfView) * Float.pi / 360)
+        let n = Float(mc.zNear), fa = Float(mc.zFar)
+        var proj = simd_float4x4(columns: (SIMD4(f / aspect, 0, 0, 0), SIMD4(0, f, 0, 0),
+                                           SIMD4(0, 0, (fa + n) / (n - fa), -1), SIMD4(0, 0, 2 * fa * n / (n - fa), 0)))
+        var crop = matrix_identity_float4x4
+        let c = -bandCenter, hh = bandHalf
+        if axis == .y {
+            crop.columns.1.y = 1 / hh
+            crop.columns.3.y = -c / hh
+        } else {
+            crop.columns.0.x = 1 / hh
+            crop.columns.3.x = -c / hh
+        }
+        proj = crop * proj
+        cam.projectionTransform = SCNMatrix4(proj)
+        let view = simd_inverse(cameraNode.simdWorldTransform)
+        viewProjection = proj * view
+
+        frame += 1
+        if refreshInterval > 1 && frame % refreshInterval != 1 && frame > 1 { return }
+        guard let cb = queue.makeCommandBuffer() else { return }
+        renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: colorTexture.width, height: colorTexture.height),
+                        commandBuffer: cb, passDescriptor: pass)
+        cb.commit()
+        cb.waitUntilCompleted()
+    }
+}

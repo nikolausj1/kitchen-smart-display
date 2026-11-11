@@ -1,0 +1,105 @@
+import Foundation
+import SceneKit
+import Metal
+import simd
+
+/// The overhead LED bar and what it does under water, physically based:
+/// - `key`: a directional light from overhead standing in for the bar's direct light through the surface. It
+///   carries the animated caustic texture as its gobo, so caustics fall on everything from above, and
+///   it casts the soft shadows (a light bar is a long source: shadows are soft).
+/// - `bar`: a rectangular area light the size of the diffuser just above the water, for the soft top
+///   light and the long specular highlight on wet, glossy things.
+/// - the image-based environment: a dim underwater surround (bright bar overhead, teal water around,
+///   warm sand below), the ambient fill that keeps shadows from crushing to black.
+final class AquariumLighting {
+    let node = SCNNode()
+    let key = SCNLight()
+    let bar = SCNLight()
+    let tank: AquariumTankSpec
+    /// Height of the key spot above the tank floor (cm) and its cone; the gobo covers `causticExtent`.
+    let keyHeight: Float = 900
+
+    init(tank: AquariumTankSpec) { self.tank = tank }
+
+    /// The square, in world (apparent) x and z, that the key light's gobo spans at the sand.
+    func causticRect() -> (origin: SIMD2<Float>, extent: SIMD2<Float>) {
+        let side: Float = 170
+        let cz = -tank.depth * tank.apparentDepthScale / 2
+        return (SIMD2(-side / 2, cz - side / 2), SIMD2(side, side))
+    }
+
+    func build(scene: SCNScene, caustics: AquariumCaustics?) {
+        node.name = "lighting"
+        let cz = -tank.depth * tank.apparentDepthScale / 2
+
+        // Directional (parallel, like light from far overhead): its gobo and shadow map are orthographic
+        // and span 2 * orthographicScale. (A spot this far up is dimmed by inverse-square falloff.)
+        key.type = .directional
+        key.color = AQColor.aq(1.0, 0.975, 0.94)
+        key.intensity = 1100
+        key.orthographicScale = CGFloat(causticRect().extent.x / 2)
+        key.castsShadow = true
+        key.shadowMapSize = CGSize(width: 4096, height: 4096)
+        key.shadowRadius = 10
+        key.shadowSampleCount = 24
+        key.shadowMode = .forward
+        key.shadowBias = 4
+        key.shadowColor = AQColor.aq(0, 0, 0, 0.82)
+        key.zNear = CGFloat(keyHeight - 120)
+        key.zFar = CGFloat(keyHeight + 20)
+        key.categoryBitMask = ~0
+        if let c = caustics {
+            key.gobo?.contents = c.causticTexture
+            key.gobo?.intensity = 1
+            key.gobo?.wrapS = .repeat
+            key.gobo?.wrapT = .repeat
+        }
+        let kn = SCNNode()
+        kn.name = "lighting.key"
+        kn.light = key
+        kn.simdPosition = SIMD3(0, keyHeight, cz)
+        kn.simdEulerAngles = SIMD3(-Float.pi / 2, 0, 0)
+        node.addChildNode(kn)
+
+        bar.type = .area
+        bar.areaType = .rectangle
+        bar.areaExtents = SIMD3(tank.width * 0.9, 7, 0)
+        bar.color = AQColor.aq(1.0, 0.98, 0.95)
+        bar.intensity = 900
+        bar.castsShadow = false
+        let bn = SCNNode()
+        bn.name = "lighting.bar"
+        bn.light = bar
+        bn.simdPosition = SIMD3(0, tank.height + 1.5, cz)
+        bn.simdEulerAngles = SIMD3(-Float.pi / 2, 0, 0)
+        node.addChildNode(bn)
+
+        scene.lightingEnvironment.contents = AquariumLighting.environmentImage()
+        scene.lightingEnvironment.intensity = 2.1
+        scene.background.contents = AQColor.aq(0.012, 0.012, 0.013)
+    }
+
+    /// Equirectangular surround seen from inside the water.
+    static func environmentImage() -> CGImage? {
+        let W = 512, H = 256
+        var px = [UInt8](repeating: 255, count: W * H * 4)
+        for y in 0..<H {
+            let v = 1 - (Float(y) + 0.5) / Float(H) * 2     // +1 up .. -1 down
+            for x in 0..<W {
+                let u = (Float(x) + 0.5) / Float(W) * 2 * Float.pi
+                let top = SIMD3<Float>(0.45, 0.62, 0.60), mid = SIMD3<Float>(0.05, 0.13, 0.13), low = SIMD3<Float>(0.46, 0.40, 0.30)
+                var c = v > 0 ? simd_mix(mid, top, SIMD3(repeating: pow(v, 1.6))) : simd_mix(mid, low, SIMD3(repeating: pow(-v, 0.8)))
+                // the bar overhead, long along x
+                let dir = SIMD3<Float>(sqrt(max(0, 1 - v * v)) * cos(u), v, sqrt(max(0, 1 - v * v)) * sin(u))
+                let bar = exp(-pow(dir.z / 0.18, 2)) * aqSmoothstep(0.75, 0.95, v + abs(dir.x) * 0.25)
+                c += SIMD3<Float>(1.0, 0.98, 0.94) * bar * 0.9
+                // the room, dimly, through the front glass (+z): lifts the faces turned to the viewer
+                let front = max(0, dir.z) * (1 - abs(v))
+                c += SIMD3<Float>(0.30, 0.28, 0.25) * front * front
+                let o = (y * W + x) * 4
+                px[o] = AQBitmap.byte(min(1, c.x)); px[o + 1] = AQBitmap.byte(min(1, c.y)); px[o + 2] = AQBitmap.byte(min(1, c.z))
+            }
+        }
+        return AQBitmap.image(width: W, height: H, rgba: px)
+    }
+}

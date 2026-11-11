@@ -1,0 +1,262 @@
+import Foundation
+import SceneKit
+import Metal
+import simd
+
+// Aquarium: a life-size planted tank as a Now Playing style (docs/designs/aquarium.md).
+//
+// Rendering ideas (water tint by distance, caustics on everything, shafts, the surface mirror seen from
+// below, drifting motes, filmic tone mapping) adapted, with permission, from the KSK BAITS Bass Aquarium
+// by kskbaits (https://ksk-baits-bass-aquarium.pages.dev/).
+//
+// Coordinates (true centimetres, one scene unit = 1 cm):
+//   origin  = centre of the bottom edge of the front glass's inner face;
+//   x       = right, -72 ... +72;
+//   y       = up from the tank floor, 0 ... 81 (water to `tank.waterline`);
+//   z       = toward the viewer; the front glass inner face is z = 0, the back glass z = -55.
+// Everything in the water hangs under `waterRoot`, which scales z by `tank.apparentDepthScale` (0.75):
+// seen through a flat front glass from a distance, depth looks compressed by 1/n. Simulation code
+// works in true cm and never sees the scale. Things seen through air (the light bar, the room) hang
+// under `airRoot`, unscaled.
+//
+// The camera is fixed on the centre line, 350 cm back, with a long lens (about 13 degrees vertical),
+// framing the front glass exactly at 16:9. It never moves.
+
+/// Builds the tank and owns the update loop. Deterministic: `update(time:)` is the only clock.
+public final class AquariumScene {
+    public let scene = SCNScene()
+    public let cameraNode = SCNNode()
+    /// True-cm, apparent-depth-scaled root for everything in the water. Add components here.
+    public let waterRoot = SCNNode()
+    /// Unscaled root for what is seen through air above the water.
+    public let airRoot = SCNNode()
+    public let tank: AquariumTankSpec
+    public let seed: UInt64
+    public let random: AquariumRandom
+
+    /// Camera distance from the front glass (cm).
+    public let viewDistance: Float = 350
+
+    // Extension points (see AquariumExtensionPoints.swift). Set them before the first update.
+    public var flowField: AquariumFlowField
+    public var hardscape: AquariumHardscape? { didSet { attach(hardscape, replacing: oldValue) } }
+    public var plants: AquariumPlants? { didSet { attach(plants, replacing: oldValue) } }
+    public private(set) var animals: [AquariumAnimals] = []
+    public var sleeve: AquariumSleeve? { didSet { attach(sleeve, replacing: oldValue) } }
+    public private(set) var disturbances: [AquariumDisturbance] = []
+
+    let medium: AquariumMedium
+    let sand: AquariumSand
+    let water: AquariumWater
+    let tankGlass: AquariumTank
+    let lighting: AquariumLighting
+    let placeholders: AquariumPlaceholders
+    public let caustics: AquariumCaustics?
+    let surfaceMirror: AquariumSurfaceMirror?
+    let sideMirrors: [AquariumSurfaceMirror]
+    private var lastTime: TimeInterval?
+
+    /// Category bit for things the mirrors (surface, side glass) reflect.
+    public static let reflectedCategory = 1 << 1
+    /// Category bit of the surface underside (seen by the side mirrors, not by its own mirror).
+    static let surfaceCategory = 1 << 5
+
+    public struct Quality {
+        public var mirrors = true
+        public var shafts = true
+        public var particles = 1000
+        public var causticSize = 1024
+        public var ambientOcclusion = true
+        public var depthOfField = true
+        public var causticGobo = true
+        public var surfaceMirror = true
+        public var mirrorWidth = 3840
+        public var mirrorRefreshInterval = 1
+        public init() {}
+        public static let mac = Quality()
+        public static var appleTV: Quality { var q = Quality(); q.mirrorWidth = 1920; q.mirrorRefreshInterval = 2; q.causticSize = 512; q.depthOfField = false; return q }
+    }
+
+    public init(device: MTLDevice?, seed: UInt64 = 1, tank: AquariumTankSpec = AquariumTankSpec(), quality: Quality = .mac) {
+        self.seed = seed
+        self.tank = tank
+        self.random = AquariumRandom(seed: seed)
+        medium = AquariumMedium(tank: tank)
+        sand = AquariumSand(tank: tank, random: random)
+        water = AquariumWater(tank: tank, random: random)
+        tankGlass = AquariumTank(tank: tank)
+        lighting = AquariumLighting(tank: tank)
+        placeholders = AquariumPlaceholders(random: random)
+        flowField = AquariumConstantFlow(waterline: tank.waterline)
+        let rect = lighting.causticRect()
+        if let d = device {
+            caustics = AquariumCaustics(device: d, tank: tank, random: random, causticSize: quality.causticSize,
+                                        causticOrigin: rect.origin, causticExtent: rect.extent)
+        } else {
+            caustics = nil
+        }
+
+        scene.rootNode.name = "aquarium"
+        waterRoot.name = "waterRoot"
+        waterRoot.simdScale = SIMD3(1, 1, tank.apparentDepthScale)
+        airRoot.name = "airRoot"
+        scene.rootNode.addChildNode(waterRoot)
+        scene.rootNode.addChildNode(airRoot)
+
+        sand.contacts = placeholders.contacts
+        sand.build()
+        for m in sand.node.childNodes.compactMap({ $0.geometry?.firstMaterial }) { medium.apply(to: m) }
+        waterRoot.addChildNode(sand.node)
+
+        placeholders.build(sandHeight: { [sand] x, z in sand.height(x: x, z: z) }, medium: medium)
+        waterRoot.addChildNode(placeholders.node)
+
+        var sides = [AquariumSurfaceMirror]()
+        if let d = device, quality.mirrors {
+            let D = viewDistance, zs = tank.apparentDepthScale
+            let back = D / (D + tank.depth * zs)
+            for sgn: Float in [-1, 1] {
+                if let m = AquariumSurfaceMirror(device: d, scene: scene, axis: .x, plane: sgn * tank.width / 2,
+                                                 width: quality.mirrorWidth, bandCenter: sgn * (1 + back) / 2,
+                                                 bandHalf: (1 - back) / 2 + 0.02,
+                                                 categoryMask: AquariumScene.reflectedCategory | AquariumScene.surfaceCategory) {
+                    m.refreshInterval = quality.mirrorRefreshInterval
+                    sides.append(m)
+                }
+            }
+        }
+        sideMirrors = sides
+        tankGlass.build(medium: medium, random: random, mirrors: sides)
+        waterRoot.addChildNode(tankGlass.waterNode)
+        airRoot.addChildNode(tankGlass.airNode)
+
+        water.particleCount = quality.particles
+        water.shaftSheets = quality.shafts ? 10 : 0
+        if let d = device, quality.surfaceMirror {
+            let D = viewDistance, zs = tank.apparentDepthScale
+            let half = tank.height / 2
+            let front = (tank.waterline - half) / half
+            let back = (tank.waterline - half) * D / (D + tank.depth * zs) / half
+            surfaceMirror = AquariumSurfaceMirror(device: d, scene: scene, axis: .y, plane: tank.waterline, width: quality.mirrorWidth,
+                                                  bandCenter: (front + back) / 2, bandHalf: (front - back) / 2 + 0.035,
+                                                  categoryMask: AquariumScene.reflectedCategory)
+            surfaceMirror?.refreshInterval = quality.mirrorRefreshInterval
+        } else {
+            surfaceMirror = nil
+        }
+        water.build(medium: medium, caustics: caustics, mirror: surfaceMirror)
+        waterRoot.addChildNode(water.node)
+
+        lighting.build(scene: scene, caustics: quality.causticGobo ? caustics : nil)
+        scene.rootNode.addChildNode(lighting.node)
+
+        // Opaque things in the water are what the mirrors show.
+        for n in [sand.node, placeholders.node] {
+            n.enumerateHierarchy { c, _ in c.categoryBitMask = 1 | AquariumScene.reflectedCategory }
+        }
+        tankGlass.waterNode.childNodes.filter { $0.name == "tank.backFilm" || $0.name == "tank.seam" }
+            .forEach { $0.categoryBitMask = 1 | AquariumScene.reflectedCategory }
+        // the motes and the shafts show in the mirrors too; the surface underside shows in the side panes
+        water.node.childNodes.forEach {
+            $0.categoryBitMask = $0.name == "water.surfaceUnderside" ? 1 | AquariumScene.surfaceCategory : 1 | AquariumScene.reflectedCategory
+        }
+
+        // Only the bed and what rests on it cast shadows: the surface, the glass, the light bar, the
+        // shafts and the motes must not block the key light.
+        for n in [tankGlass.waterNode, tankGlass.airNode, water.node] {
+            n.enumerateHierarchy { c, _ in c.castsShadow = false }
+        }
+
+        buildCamera(quality: quality)
+        update(time: 0)
+    }
+
+    private func buildCamera(quality: Quality) {
+        let cam = SCNCamera()
+        cam.projectionDirection = .vertical
+        cam.fieldOfView = CGFloat(2 * atan(tank.height / 2 / viewDistance) * 180 / Float.pi)
+        cam.zNear = 100
+        cam.zFar = 800
+        cam.wantsHDR = true
+        cam.wantsExposureAdaptation = false
+        cam.exposureOffset = 0.15
+        cam.averageGray = 0.18
+        cam.whitePoint = 2.4
+        cam.minimumExposure = -10
+        cam.maximumExposure = 10
+        cam.bloomIntensity = 0.18
+        cam.bloomThreshold = 0.95
+        cam.bloomBlurRadius = 10
+        cam.vignettingPower = 0.25
+        cam.vignettingIntensity = 0.35
+        cam.saturation = 1.0
+        cam.contrast = 0.0
+        if quality.ambientOcclusion {
+            cam.screenSpaceAmbientOcclusionIntensity = 0.7
+            cam.screenSpaceAmbientOcclusionRadius = 2.5
+            cam.screenSpaceAmbientOcclusionBias = 0.05
+            cam.screenSpaceAmbientOcclusionDepthThreshold = 0.5
+            cam.screenSpaceAmbientOcclusionNormalThreshold = 0.3
+        }
+        if quality.depthOfField {
+            cam.wantsDepthOfField = true
+            // SceneKit's lens maths treats a scene unit as a metre; ours is a centimetre, so the f-number
+            // that gives a believable, slight softening of the back glass is tiny.
+            cam.focusDistance = CGFloat(viewDistance + 12)
+            cam.fStop = 0.0012
+            cam.apertureBladeCount = 7
+            cam.focalBlurSampleCount = 12
+        }
+        cameraNode.camera = cam
+        cameraNode.name = "camera"
+        cameraNode.simdPosition = SIMD3(0, tank.height / 2, viewDistance)
+        scene.rootNode.addChildNode(cameraNode)
+    }
+
+    /// Height of the sand (true cm) at (x, z).
+    public func sandHeight(x: Float, z: Float) -> Float { sand.height(x: x, z: z) }
+
+    public func addAnimals(_ a: AquariumAnimals) { animals.append(a); waterRoot.addChildNode(a.node); markReflected(a.node) }
+
+    /// Components show in the mirrors (surface underside, side panes). Done for them on attach; call it
+    /// again for nodes a component adds later.
+    public func markReflected(_ node: SCNNode) {
+        node.enumerateHierarchy { n, _ in n.categoryBitMask |= 1 | AquariumScene.reflectedCategory }
+    }
+
+    /// Raise a startle (sleeve splash, landing). Kept for 90 s.
+    public func disturb(_ d: AquariumDisturbance) { disturbances.append(d) }
+
+    /// Advance every animation to `time` (seconds). Deterministic: the same seed and time give the same
+    /// frame. Call once per rendered frame.
+    public func update(time: TimeInterval) {
+        let dt = lastTime.map { max(0, min(0.1, time - $0)) } ?? 0
+        lastTime = time
+        disturbances.removeAll { time - $0.time > 90 || $0.time > time }
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        caustics?.update(time: time)
+        water.update(time: time)
+        let ctx = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,
+                                  sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
+        hardscape?.update(context: ctx)
+        plants?.update(context: ctx)
+        for a in animals { a.update(context: ctx) }
+        sleeve?.update(context: ctx)
+        SCNTransaction.commit()
+        if let m = surfaceMirror {
+            m.update(time: time, main: cameraNode)
+            water.updateSurface(mirror: m)
+        }
+        for m in sideMirrors { m.update(time: time, main: cameraNode) }
+        tankGlass.updateMirrors()
+    }
+
+    private func attach(_ c: AquariumComponent?, replacing old: AquariumComponent?) {
+        old?.node.removeFromParentNode()
+        if let c { waterRoot.addChildNode(c.node); markReflected(c.node) }
+    }
+
+    /// Install the water medium on a material a component built (tint and haze by distance through the water).
+    public func applyWater(to material: SCNMaterial) { medium.apply(to: material) }
+}
