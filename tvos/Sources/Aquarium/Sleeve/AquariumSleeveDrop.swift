@@ -95,6 +95,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var squeezeClock: Float = 0
         var sunk: Float = 0
         var bracedTime: Float = -1
+        /// Knocked: the pose it slides to sideways, still leaning, before it falls back flat.
+        var slide: (center: SIMD3<Float>, q: simd_quatf)?
         init(id: Int, track: Track, model: AquariumSleeveModel?, body: AquariumSleeveBody, samples: Int) {
             self.id = id; self.track = track; self.model = model; self.body = body
             hitCooldown = [Float](repeating: 0, count: samples)
@@ -249,14 +251,17 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let order = keyed.sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.2 < $1.2 }.map(\.0)
         for i in order {
             let sp = spots[i]
-            let lean = rng.range(sp.leanRange.lowerBound, sp.leanRange.upperBound)
-            let yaw = sp.yaw + rng.range(-0.08, 0.08)
-            let base = sp.base + SIMD3(rng.range(-2.5, 2.5), 0, 0)
-            if let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: sp.reach, physics: physics,
-                                                    sand: { [baseSand] x, z in baseSand.height(x, z) },
-                                                    support: { [weak self] p in self?.ground?.distance(to: p) ?? 1e3 }) {
-                return (i, (r.center, r.q))
+            for attempt in 0..<8 {
+                let lean = rng.range(sp.leanRange.lowerBound, sp.leanRange.upperBound)
+                let yaw = sp.yaw + rng.range(-0.08, 0.08) * (attempt < 4 ? 1 : 0.3)
+                let base = sp.base + SIMD3(rng.range(-2.5, 2.5) * (attempt < 4 ? 1 : 0.3), 0, 0)
+                if let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: sp.reach, physics: physics,
+                                                        sand: { [baseSand] x, z in baseSand.height(x, z) },
+                                                        support: { [weak self] p in self?.ground?.distance(to: p) ?? 1e3 }) {
+                    return (i, (r.center, r.q))
+                }
             }
+            if log { print("  spot '\(sp.name)' has no resting pose within reach") }
         }
         return nil
     }
@@ -307,6 +312,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         s.spot = -1
         let standing = visible.filter { $0.state == .resting }
         var arrival = s.arrival
+        if log { print("  begin: asked \(arrival.rawValue), standing \(standing.count), sleeves \(sleeves.map { "\($0.state)" })") }
         if (arrival == .stack || arrival == .knock) && standing.isEmpty { arrival = .lean }
         switch arrival {
         case .lean:
@@ -317,6 +323,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             if let sp, occupants(sp).count < 3, let pose = planStack(for: s, spot: sp) { s.spot = sp; s.target = pose }
             else if let (i, pose) = planLean(for: s, preferFree: true) { s.spot = i; s.target = pose; arrival = .lean }
         case .knock:
+            if log { print("  knock: victim spot \(standing.last?.spot ?? -9)") }
             // knock the front-most standing sleeve over, then lean where it stood
             if let victim = standing.last, victim.spot >= 0, let (i, pose) = planLean(for: s, preferFree: false, only: victim.spot) {
                 s.spot = i; s.target = pose
@@ -408,8 +415,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             r.force += c.force; r.torque += c.torque
             return r
         case .knocked:
-            let k = aqSmoothstep(0, 1.0, t - s.steerStart) * max(0, 1 - (t - s.steerStart - 4) / 3)
-            return AquariumSleeveDrop.steerPose(target: tgt, b, physics: physics, posW: k * 0.8, attW: k * 0.8)
+            // slide sideways along the support while still leaning (in-plane, cheap), then fall back flat
+            let age = t - s.steerStart
+            let k = aqSmoothstep(0, 0.5, age) * max(0, 1 - (age - 6) / 2)
+            if let sl = s.slide, abs(b.x.x - sl.center.x) > 6 && age < 3 {
+                return AquariumSleeveDrop.steerPose(target: sl, b, physics: physics, posW: k * 0.9, attW: k * 0.6)
+            }
+            return AquariumSleeveDrop.steerPose(target: tgt, b, physics: physics, posW: k * 0.5, attW: k * 0.7)
         default:
             return (.zero, .zero)
         }
@@ -603,6 +615,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             o.landTime = -1
             o.contactTime = simTime
             o.target = flatPose(for: o, pushedBy: s)
+            if let ft = o.target { o.slide = (SIMD3(ft.center.x, o.body.x.y, o.body.x.z), o.body.q) }
+            s.contactTime = simTime   // the newcomer gets a fresh hold once the way is clear
             o.spot = -1
             raise(.knock, at: o.body.x, strength: 0.5)
             solver.knockable.remove(ObjectIdentifier(s.body))
@@ -766,20 +780,31 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let d = simd_length(SIMD2(q.p.x - s.body.x.x, q.p.z - s.body.x.z))
                 if d < physics.half + q.R { acc += q.mass / q.settle * exp(-max(0, d - physics.half) / q.R) }
             }
-            s.deposit = min(0.9, s.deposit + acc * dt * (s.state == .resting ? 0.012 : 0.03))
+            s.deposit = min(0.45, s.deposit + acc * dt * (s.state == .resting ? 0.008 : 0.02))
         }
     }
 
+    /// Where a knocked sleeve ends: struck on its upper corner by the newcomer, it tips sideways over its
+    /// lower side edge (it cannot fall back through the support, and there is rarely a sleeve's length of
+    /// sand between the support and the front glass) and lands on its back in the open sand beside.
     private func flatPose(for o: Sleeve, pushedBy s: Sleeve) -> (center: SIMD3<Float>, q: simd_quatf) {
-        // sideways and a little forward, away from the newcomer, into open sand
-        let side: Float = (s.body.x.x > o.body.x.x ? -1 : 1)
-        var c = o.body.x + SIMD3(side * physics.half * 0.95, 0, 9)
-        c.x = max(-tank.width / 2 + physics.half + 1, min(tank.width / 2 - physics.half - 1, c.x))
-        c.z = min(c.z, -physics.half - 1.5)
-        c.z = max(c.z, -tank.depth + physics.half + 1)
-        c.y = baseSand.height(c.x, c.z) + physics.thickness / 2 + 0.2
-        let yaw = atan2(o.body.up.x, -o.body.up.z) * 0.3 + rng.range(-0.3, 0.3)
-        return (c, AquariumSleevePose.flat(yaw: yaw))
+        let side: Float = o.body.x.x > 0 ? -1 : 1     // toward the middle of the tank, where the sand is open
+        var c = o.body.x + SIMD3(side * physics.side * 0.85, 0, -physics.half * 0.55)
+        c.x = max(-tank.width / 2 + physics.half + 1.5, min(tank.width / 2 - physics.half - 1.5, c.x))
+        c.z = max(-tank.depth + physics.half + 1.5, min(-physics.half - 1.5, c.z))
+        // keep clear of the hardscape: walk back until the flat plate does not touch it
+        for _ in 0..<12 {
+            var clear = true
+            for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1), (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let p = c + SIMD3(u * physics.half, 0, v * physics.half)
+                if (ground?.distance(to: SIMD3(p.x, baseSand.height(p.x, p.z) + 0.5, p.z)) ?? 10) < 1.0 { clear = false }
+            }
+            if clear { break }
+            c.z = max(-tank.depth + physics.half + 1.5, c.z - 2)
+            c.x += side * 1.5
+        }
+        c.y = baseSand.height(c.x, c.z) + physics.thickness / 2 + 0.15
+        return (c, AquariumSleevePose.flat(yaw: side * rng.range(0.15, 0.45)))
     }
 
     private func leanDegrees(_ b: AquariumSleeveBody) -> Float { asin(min(1, max(-1, b.up.y))) * 180 / Float.pi }
