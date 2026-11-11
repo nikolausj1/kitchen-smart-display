@@ -11,9 +11,9 @@ final class AquariumSleeveFX {
         var haze = SIMD4<Float>(0, 0, 0, 77)
         var key = SIMD4<Float>(1.0, 0.97, 0.92, 0)
         var ambHigh = SIMD4<Float>(0.22, 0.34, 0.33, 0.75)
-        var ambLow = SIMD4<Float>(0.20, 0.18, 0.14, 2.2)
+        var ambLow = SIMD4<Float>(0.36, 0.32, 0.25, 2.2)
         var causticRect = SIMD4<Float>(-85, -105, 170, 170)
-        var silt = SIMD4<Float>(0.50, 0.45, 0.36, 1)
+        var silt = SIMD4<Float>(0.58, 0.53, 0.43, 1)
         var misc = SIMD4<Float>(1, 1, 10, 1)
     }
     var uniforms = Uniforms()

@@ -95,6 +95,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var squeezeClock: Float = 0
         var sunk: Float = 0
         var bracedTime: Float = -1
+        /// Falling-leaf swing: amplitude (rad), period (s), phase.
+        var sway = SIMD3<Float>(0.3, 1.7, 0)
         /// Knocked: the pose it slides to sideways, still leaning, before it falls back flat.
         var slide: (center: SIMD3<Float>, q: simd_quatf)?
         init(id: Int, track: Track, model: AquariumSleeveModel?, body: AquariumSleeveBody, samples: Int) {
@@ -346,6 +348,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // the tank, so each candidate release is simulated once without contacts, and the release point is
         // shifted by the drift so that the natural fall ends at the spot: no hand pushes it sideways. The
         // candidate whose natural attitude on arrival is closest to the resting pose wins.
+        s.sway = SIMD3(rng.range(0.28, 0.42), rng.range(1.4, 2.0), rng.range(0, 2 * Float.pi))
         var best: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float)?
         for _ in 0..<16 {
             let pitch = rng.range(0.45, 1.2)          // the plate's lean from the horizontal on release
@@ -360,7 +363,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             for _ in 0..<4 {
                 x.x = max(-tank.width / 2 + 20, min(tank.width / 2 - 20, x.x))
                 x.z = max(-tank.depth + 17, min(-14, x.z))
-                guard let pr = predictFall(q: q, v: v, w: w, x: x, target: tgt, warp: s.body.warp) else { break }
+                guard let pr = predictFall(q: q, v: v, w: w, x: x, target: tgt, warp: s.body.warp, sway: s.sway) else { break }
                 let miss = SIMD2<Float>(tgt.center.x - pr.arrival.x, tgt.center.z - pr.arrival.y)
                 var score = pr.att + 0.12 * simd_length(miss)
                 score += max(0, pr.time - 5.0) * 1.5 + max(0, 2.8 - pr.time) * 1.5
@@ -377,7 +380,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         s.body.w = pick.w
         if ProcessInfo.processInfo.environment["AQ_SLEEVE_PCHOSEN"] != nil {
             predictTrace = true
-            _ = predictFall(q: pick.q, v: pick.v, w: pick.w, x: pick.x, target: tgt, warp: s.body.warp)
+            _ = predictFall(q: pick.q, v: pick.v, w: pick.w, x: pick.x, target: tgt, warp: s.body.warp, sway: s.sway)
             predictTrace = false
         }
         if log { print(String(format: "  release (%.1f, %.1f, %.1f), predicted fall %.2f s, score %.2f", pick.x.x, pick.x.y, pick.x.z, pick.time, pick.score)) }
@@ -396,7 +399,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         guard let tgt = s.target else { return (.zero, .zero) }
         switch s.state {
         case .falling:
-            var r = AquariumSleeveDrop.steerFall(target: tgt, b, physics: physics, contactAge: s.contactTime >= 0 ? t - s.contactTime : -1, position: true)
+            var r = AquariumSleeveDrop.steerFall(target: tgt, b, physics: physics, contactAge: s.contactTime >= 0 ? t - s.contactTime : -1, position: true,
+                                                 time: t - s.steerStart, sway: s.sway)
             if s.bracedTime >= 0 {
                 let fade = max(0, 1 - (t - s.bracedTime) / 1.5)
                 r.force *= fade; r.torque *= fade
@@ -450,11 +454,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     }
 
     static func steerFall(target tgt: (center: SIMD3<Float>, q: simd_quatf), _ b: AquariumSleeveBody, physics p: AquariumSleevePhysics,
-                          contactAge: Float, position: Bool) -> (force: SIMD3<Float>, torque: SIMD3<Float>) {
+                          contactAge: Float, position: Bool, time: Float = 0, sway: SIMD3<Float> = .zero) -> (force: SIMD3<Float>, torque: SIMD3<Float>) {
         guard b.immersion > 0.3 else { return (.zero, .zero) }
         let h = b.x.y - tgt.center.y
-        var posW = position ? aqSmoothstep(30, 8, h) : 0
-        var attW = aqSmoothstep(50, 32, h)
+        var posW = position ? aqSmoothstep(18, 5, h) : 0
+        var attW = aqSmoothstep(48, 30, h) * 0.8 + aqSmoothstep(16, 6, h) * 0.2
         if contactAge >= 0 {
             // after touchdown: hold until it is braced on the bed and the support, then let go over a
             // second and a half (contact friction and sleep take over); give up after six seconds
@@ -481,6 +485,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             glide += (0.28 - glide) * flatW
             let w = aqSmoothstep(3, 12, h)
             att = AquariumSleevePose.leaning(lean: finalLean + (glide - finalLean) * w, yaw: yaw)
+            // the falling-leaf swing of a card sinking edge-first: its descending edge tilts one way then
+            // the other (in its own plane), so it swoops from side to side; fades out before it lands
+            let swing = sway.x * sin(2 * Float.pi * time / sway.y + sway.z) * aqSmoothstep(7, 22, h)
+            att = att * simd_quatf(angle: swing, axis: SIMD3(0, 0, 1))
         }
         var r = steerPose(target: (tgt.center, att), b, physics: p, posW: posW, attW: attW)
         let e = AquariumSleeveDrop.rotationError(tgt.q, b.q)
@@ -511,12 +519,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// without the bed and the hardscape: where the centre is when it reaches the resting height, how far
     /// its attitude is from the resting pose then, and how long it took after entering the water.
     private func predictFall(q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, x: SIMD3<Float>, target tgt: (center: SIMD3<Float>, q: simd_quatf),
-                             warp: @escaping (Float, Float) -> Float) -> (arrival: SIMD2<Float>, att: Float, time: Float)? {
+                             warp: @escaping (Float, Float) -> Float, sway: SIMD3<Float> = .zero) -> (arrival: SIMD2<Float>, att: Float, time: Float)? {
         let b = AquariumSleeveBody(x: x, v: v, q: q, w: w)
         b.warp = warp
         let ghost = Sleeve(id: -1, track: Track(cover: nil, title: "", artist: ""), model: nil, body: b, samples: 0)
         ghost.target = tgt
         ghost.state = .falling
+        ghost.sway = sway
+        ghost.steerStart = 0
         let world = AquariumSleeveWorld(tank: tank, sand: { _, _ in -1000 }, hardscape: { _ in 1000 },
                                         flow: { [weak self] p in self?.scene?.flowField.flow(at: p, time: 0) ?? .zero }, dig: { _, _, _ in })
         let free = AquariumSleeveSolver(physics: physics)

@@ -262,11 +262,11 @@ enum AQSleeveShaders {
             if (!hit) { firstHit = p; hit = true; }
             // light from above: through the rest of this puff and the cloud over it
             float chord = max(0.0, sqrt(max(0.0, 1.0 - q.x * q.x - q.z * q.z)) - q.y) * R;
-            float tauL = in.prm.z + chord * dens * 0.38;
+            float tauL = (in.prm.z + chord * dens * 0.38) * 0.55;
             float caus = sl_caustic(sl_caustic_tex, p, sl_u, 3.0);
             float3 sun = sl_u.key.xyz * (0.30 + 0.70 * caus) * exp(-tauL);
             // multiple scattering keeps the inside from going black: ambient decays slower than direct
-            float3 amb = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, saturate(0.55 + 0.45 * q.y)) * exp(-tauL * 0.35);
+            float3 amb = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, saturate(0.55 + 0.45 * q.y)) * (0.45 + 0.55 * exp(-tauL * 0.3));
             float3 S = alb * (sun * sl_u.silt.w + amb);
             float a = 1.0 - exp(-sigma * dt);
             col += T * a * S;
@@ -318,8 +318,12 @@ enum AQSleeveShaders {
         float sl_c0 = max(0.15, sl_caus.sample(sl_cs, sl_cuv, level(0.0)).r);
         float sl_c1 = sl_caus.sample(sl_cs, sl_cuv + float2(0.0, sl_wp.y * 0.0021), level(2.5 + sl_wp.y * 0.04)).r;
         float sl_cf = sl_causMode > 1.5 ? 1.0 : mix(1.0, sl_c1, 0.4);
-        _surface.diffuse.rgb *= clamp(sl_cf / sl_c0, 0.0, 3.0);
-        _surface.clearCoat *= clamp(sl_cf / sl_c0, 0.0, 1.5);
+        // only where the key light reaches (faces turned down get no caustic to undo)
+        float3 sl_wn = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
+        float sl_lit = smoothstep(0.02, 0.25, sl_wn.y);
+        float sl_ratio = mix(1.0, clamp(sl_cf / sl_c0, 0.0, 3.0), sl_lit);
+        _surface.diffuse.rgb *= sl_ratio;
+        _surface.clearCoat *= min(sl_ratio, 1.5);
     }
     float2 sl_uv = _surface.diffuseTexcoord;
     float4 sl_cm = sl_coat.sample(sl_s, sl_uv);
