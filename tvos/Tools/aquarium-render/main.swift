@@ -15,6 +15,7 @@
 //   sleeve:  --drop cover.png@2.0 (repeat)  --title "Golden Hour" --artist "Wandering Lights" (repeat, in order)
 //            --arrival lean|stack|knock (repeat, in order)  --resting cover.png (already in the tank, repeat)
 //            --sleeve-seed N  --sleeve-log  --sleeve-check <seconds> (physics only, prints the outcome)
+//            --sleeve-scale 1.3 (size relative to a real 31.4 cm LP jacket; default 1.3)
 //   puffer (Sources/Aquarium/Fish/Puffer): --fish puffer:A|B|C|D|ABCD (D: the mesh with the photo skin; repeat --fish for a mixed tank,
 //     e.g. --fish puffer:B --fish tetra:B), [--puff t] (force a puff at t, repeatable),
 //     [--puff-interval a,b] (unprompted puff spacing, s), [--puffer-start x,y,z], [--puffer-approach x,y,z]
@@ -61,6 +62,7 @@ struct Options {
     var arrivals: [String] = []
     var resting: [String] = []
     var sleeveSeed: UInt64 = 1
+    var sleeveScale: Float?
     var sleeveLog = false
     var sleeveCheck: Double?
     var reactCheck: Double?
@@ -74,7 +76,7 @@ func usage() -> Never {
            [--layout A|B] [--background black|frosted] [--stone dragon|seiryu] [--bare]
            [--fish species:methods ...] [--fish-count N] [--cast-scale 1.5] [--lineup] [--zoom ...] [--disturb t,x,y,z,s]
            [--drop cover.png@t ...] [--title T ...] [--artist A ...] [--arrival lean|stack|knock ...]
-           [--resting cover.png ...] [--sleeve-seed N] [--sleeve-log] [--sleeve-check seconds]
+           [--resting cover.png ...] [--sleeve-seed N] [--sleeve-scale 1.3] [--sleeve-log] [--sleeve-check seconds]
     """)
     exit(2)
 }
@@ -138,6 +140,7 @@ func parse() -> Options {
         case "--arrival": o.arrivals.append(next())
         case "--resting": o.resting.append(next())
         case "--sleeve-seed": o.sleeveSeed = UInt64(next()) ?? 1
+        case "--sleeve-scale": o.sleeveScale = Float(next())
         case "--sleeve-log": o.sleeveLog = true
         case "--sleeve-check": o.sleeveCheck = Double(next())
         case "--react-check": o.reactCheck = Double(next())
@@ -332,6 +335,7 @@ var sleeveDrop: AquariumSleeveDrop?
 if !opt.drops.isEmpty || !opt.resting.isEmpty {
     let off = (ProcessInfo.processInfo.environment["AQ_OFF"] ?? "").split(separator: ",")
     var phys = AquariumSleevePhysics()
+    if let sc = opt.sleeveScale { phys.scale = sc }
     phys.apply(overrides: ProcessInfo.processInfo.environment["AQ_SLEEVE_PHYS"] ?? "")
     let d = AquariumSleeveDrop(scene: aq, seed: opt.sleeveSeed, physics: phys, buildVisuals: opt.sleeveCheck == nil)
     d.log = opt.sleeveLog || opt.sleeveCheck != nil

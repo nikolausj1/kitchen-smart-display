@@ -45,6 +45,8 @@ final class AquariumSleeveSticker {
         case .redOval: size = SIMD2(17.0, 10.4)
         case .hitSingleStrip: size = SIMD2(19.0, 7.2)
         }
+        // the sticker grows with the sleeve (AquariumSleevePhysics.scale)
+        size *= half / (AquariumSleevePhysics.lpSide / 2)
         // a top corner, chosen by the hash (stores sticker the right more often)
         let right = r.unit() < 0.7
         let inset: Float = 1.0
