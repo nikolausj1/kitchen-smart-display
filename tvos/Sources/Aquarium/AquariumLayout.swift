@@ -6,7 +6,38 @@ public enum AquariumLayoutChoice: String, CaseIterable {
     /// Driftwood left, stacked rock group with the cave right, open sand in the centre.
     case a = "A"
     /// A central island (rocks with the cave, the wood rising out of it like a tree), open sand both sides.
+    /// Selectable, but not in the random pool (no open sand front and centre, one lean spot).
     case b = "B"
+    /// Iwagumi: three big seiryu stones (left, centre back, right) in a hairgrass carpet, a sand path
+    /// running from the open front up between the stones to the back.
+    case c = "C"
+    /// Wood arch: two flared spiderwood trunks that meet high over the middle, a stone under the arch,
+    /// stems framed by the arch, open sand in front.
+    case d = "D"
+    /// Slope and ledge: the bed banks steeply up to the back left where a slab ledge sits on two stones (the
+    /// cave under it), a stone spire on the left, a leaning driftwood log on the right.
+    case e = "E"
+
+    /// Layouts with open sand front and centre and at least three lean spots: what the app picks from.
+    public static let openSandPool: [AquariumLayoutChoice] = [.a, .c, .d, .e]
+
+    /// A seeded pick from `openSandPool` (call per launch or per day, e.g. with the day number as the seed).
+    public static func random(seed: UInt64) -> AquariumLayoutChoice {
+        var r = AquariumRandom(seed: seed &* 0x9E37_79B9_7F4A_7C15 &+ 0x5CA9E)
+        _ = r.next()
+        return openSandPool[Int(r.next() % UInt64(openSandPool.count))]
+    }
+
+    /// One line for logs and the settings UI.
+    public var summary: String {
+        switch self {
+        case .a: return "wood left, rock cave right, open sand centre"
+        case .b: return "central island of rock and wood"
+        case .c: return "iwagumi: three stones, carpet, sand path"
+        case .d: return "wood arch over a stone, stems behind"
+        case .e: return "slope to a ledge with the cave, spire and log"
+        }
+    }
 }
 
 /// What is behind the back glass.
@@ -23,8 +54,8 @@ public enum AquariumStone: String, CaseIterable { case dragon, seiryu }
 /// Scene build options (layout, background). Pass to `AquariumScene(options:)`.
 public struct AquariumOptions {
     public var layout: AquariumLayoutChoice = .a
-    public var background: AquariumBackground = .frosted
-    /// nil: the layout's default (dragon stone for A, seiryu for B).
+    public var background: AquariumBackground = .black
+    /// nil: the layout's default (dragon stone for A and E, seiryu for B, C and D).
     public var stone: AquariumStone?
     /// Build the default aquascape (hardscape, plants, flow field, equipment). Off: the bare tank.
     public var scape = true
@@ -99,6 +130,9 @@ struct AquariumComposition {
         switch choice {
         case .a: self.stone = stone ?? .dragon; buildA(&r)
         case .b: self.stone = stone ?? .seiryu; buildB(&r)
+        case .c: self.stone = stone ?? .seiryu; buildC(&r)
+        case .d: self.stone = stone ?? .seiryu; buildD(&r)
+        case .e: self.stone = stone ?? .dragon; buildE(&r)
         }
         for i in wood.indices { wood[i].seed = UInt32(truncatingIfNeeded: r.next()) }
         for i in rocks.indices { rocks[i].seed = UInt32(truncatingIfNeeded: r.next()) }
@@ -120,15 +154,15 @@ struct AquariumComposition {
         return out
     }
 
-    private mutating func buildA(_ r: inout AquariumRandom) {
+    mutating func buildA(_ r: inout AquariumRandom) {
         func P(_ x: Float, _ y: Float, _ z: Float) -> SIMD3<Float> { SIMD3(x, y, z) }
         // Spiderwood: a crown low at the back left, arms twisting up and across, one low across the front.
         wood = [
             AQBranchSpec(points: Self.arm([P(-64, 6, -46), P(-54, 8.5, -39), P(-44, 12, -31), P(-36, 16, -26)], wander: 1.2, &r), r0: 5.2, r1: 3.4, flare: true),
             AQBranchSpec(points: Self.arm([P(-39, 14, -28), P(-31, 29, -31), P(-22, 46, -34), P(-12, 61, -36), P(-3, 73, -38)], wander: 2.2, &r), r0: 2.9, r1: 0.7),
             AQBranchSpec(points: Self.arm([P(-45, 12, -32), P(-50, 29, -36), P(-55, 47, -39), P(-61, 63, -41), P(-64, 72, -42)], wander: 2.0, &r), r0: 2.6, r1: 0.6),
-            AQBranchSpec(points: Self.arm([P(-37, 15, -26), P(-29, 19, -20), P(-20, 22, -16), P(-12, 24.5, -14.5), P(-7, 27, -15.5)], wander: 1.4, &r), r0: 2.4, r1: 0.6),
-            AQBranchSpec(points: Self.arm([P(-37, 16, -27), P(-39, 32, -22), P(-36, 48, -19), P(-30, 61, -18)], wander: 2.0, &r), r0: 2.1, r1: 0.5),
+            AQBranchSpec(points: Self.arm([P(-37, 15, -26), P(-29, 19, -20), P(-20, 22, -16), P(-15, 24, -14.5)], wander: 1.4, &r), r0: 2.4, r1: 0.6),
+            AQBranchSpec(points: Self.arm([P(-37, 16, -28), P(-39, 32, -31), P(-36, 48, -35), P(-30, 61, -37)], wander: 2.0, &r), r0: 2.1, r1: 0.5),
             AQBranchSpec(points: Self.arm([P(-41, 15, -30), P(-35, 28, -40), P(-27, 41, -46), P(-21, 56, -48)], wander: 1.8, &r), r0: 1.9, r1: 0.5),
             AQBranchSpec(points: Self.arm([P(-52, 9, -37), P(-60, 12, -28), P(-66, 13, -20)], wander: 1.0, &r), r0: 2.0, r1: 0.7)
         ]
@@ -145,18 +179,19 @@ struct AquariumComposition {
             AQRockSpec(x: 64, z: -45, radii: P(6.5, 9, 6), yaw: 1.4, tiltZ: -0.1),
             AQRockSpec(x: 34, z: -31, radii: P(9, 8, 5.5), yaw: 0.1, sink: 0.25),
             AQRockSpec(x: 63, z: -12, radii: P(4.6, 3.6, 4.2), yaw: 2.1, sink: 0.3),
-            AQRockSpec(x: 30, z: -8.5, radii: P(2.6, 1.9, 2.3), yaw: 0.5, sink: 0.3),
             AQRockSpec(x: 15, z: -40, radii: P(4.8, 6.5, 4.5), yaw: 2.6, tiltZ: 0.12),
             AQRockSpec(x: 26, z: -33, radii: P(4.2, 5.5, 4), yaw: 1.1),
-            AQRockSpec(x: -20, z: -9, radii: P(1.8, 1.3, 1.6), yaw: 0.2, sink: 0.35)
+            AQRockSpec(x: -24, z: -28, radii: P(1.8, 1.3, 1.6), yaw: 0.2, sink: 0.35)
         ]
         // capstone rests on the two supports (index 2, 3)
         mounds = [SIMD4(45, -36, 22, 3.0), SIMD4(-50, -40, 16, 1.6), SIMD4(-60, -10, 14, 0.8), SIMD4(60, -10, 12, 0.6)]
         openSand = SIMD4(-16, 30, -22, 0)
         landings = [
-            AQLandingRequest(name: "lean on rock", kind: .leanOnRock, x: 11, z: -9, yaw: -0.2),
-            AQLandingRequest(name: "lean on wood", kind: .leanOnWood, x: -16, z: -8, yaw: 0.10),
-            AQLandingRequest(name: "wedge in the wood fork", kind: .woodFork, x: -36.5, z: -21.5, y: 20, yaw: 0.25),
+            // round 2: spread for 47 cm sleeves (they used to overlap by a few cm at 31.4)
+            // (the wood fork is gone: a 47 cm sleeve wedged up there hid the whole wood)
+            AQLandingRequest(name: "lean on rock", kind: .leanOnRock, x: 5, z: -9, yaw: -0.03),
+            AQLandingRequest(name: "lean on wood", kind: .leanOnWood, x: -44, z: -8, yaw: 0.12),
+            AQLandingRequest(name: "lean on the flank stone", kind: .leanOnRock, x: 48.5, z: -10, yaw: 0),
             AQLandingRequest(name: "open sand", kind: .openSand, x: -1, z: -9, yaw: 0)
         ]
         plants = [
@@ -183,7 +218,7 @@ struct AquariumComposition {
         floaterSpan = -70 ... -36
     }
 
-    private mutating func buildB(_ r: inout AquariumRandom) {
+    mutating func buildB(_ r: inout AquariumRandom) {
         func P(_ x: Float, _ y: Float, _ z: Float) -> SIMD3<Float> { SIMD3(x, y, z) }
         // Central island: the wood rises out of the rocks like a tree, arms reaching to both ends.
         wood = [

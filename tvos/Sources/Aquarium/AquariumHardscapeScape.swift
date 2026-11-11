@@ -23,6 +23,8 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     /// Points on the chosen branches (and the capstone) where anubias rhizomes sit.
     private(set) var anubiasSpots: [(p: SIMD3<Float>, n: SIMD3<Float>)] = []
     public private(set) var triangleCount = 0
+    /// Surface points on the stones (position, outward normal, rock index) for the living decor.
+    private(set) var rockAnchors: [(p: SIMD3<Float>, n: SIMD3<Float>, rock: Int)] = []
 
     let comp: AquariumComposition
     let tank: AquariumTankSpec
@@ -103,6 +105,8 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
                     p.z = max(-tank.depth + 2, min(-3, p.z))
                     pts.append(p)
                 }
+                // a twig across a landing spot would end up across a cover: those are never grown
+                if pts.contains(where: { inLandingColumn($0) }) { continue }
                 let rad = AquariumScape.radiusAt(b, Float(i) / Float(c.count - 1))
                 branches.append(AQBranchSpec(points: pts, r0: min(0.6, rad * 0.4), r1: 0.15, seed: UInt32(truncatingIfNeeded: r.next())))
             }
@@ -203,6 +207,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             for f in [Float(0.28), 0.5] {
                 let i = Int(f * Float(N - 1))
                 let p = c[i] + SIMD3(0, AquariumScape.radiusAt(b, f) * 0.8, 0)
+                if inLandingColumn(p, margin: 8) { continue }
                 anubiasSpots.append((p, SIMD3(0, 1, 0)))
             }
         }
@@ -307,6 +312,11 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             }
             m.idx = b.idx
             m.recomputeNormals()
+            // anchors for the living decor (anemones, worms, urchins): visible, not buried, not under the slab
+            for i in stride(from: k % 7, to: m.pos.count, by: 7) {
+                let q = m.pos[i], n = m.nrm[i]
+                if q.y - sandHeight(q.x, q.z) > 1.0 { rockAnchors.append((q, n, k)) }
+            }
             mesh.append(m)
             // SDF radial table (unit local space, directions of the displaced vertices)
             var table = [Float](repeating: -1, count: tw * th)
@@ -345,7 +355,8 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             // the cave floor is in deep shade
             contacts.append((mx, (l.z + rr.z) / 2 - 2, gapW * 0.55))
             contacts.append((mx, (l.z + rr.z) / 2 - 7, gapW * 0.5))
-            anubiasSpots.append((SIMD3(cap.x - comp.rocks[capIdx].radii.x * 0.45, tops[capIdx] - 0.8, cap.z - 2), SIMD3(0, 1, 0)))
+            let ap = SIMD3(cap.x - comp.rocks[capIdx].radii.x * 0.45, tops[capIdx] - 0.8, cap.z - 2)
+            if !inLandingColumn(ap, margin: 8) { anubiasSpots.append((ap, SIMD3(0, 1, 0))) }
         }
         return mesh
     }
@@ -516,28 +527,58 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
 
     // MARK: - Landing spots
 
-    static let sleeveSide: Float = 31.4
+    /// The sleeve the spots are resolved and kept clear for: the largest planned (1.5x, 47 cm). A 31.4 or 41 cm
+    /// sleeve leans on the same support lower down (the planner touches the plate against the field itself).
+    static var sleeveSide: Float = 47
+
+    /// Inside the volume a requested lean spot's sleeve (and a stack of three in front of it) will take, or in
+    /// front of it to the glass, below the top of a 47 cm sleeve. Used before the spots are resolved (twigs,
+    /// anubias); the resolved spots give `inSleeveVolume`.
+    func inLandingColumn(_ p: SIMD3<Float>, margin: Float = 3) -> Bool {
+        for l in comp.landings where l.kind == .leanOnRock || l.kind == .leanOnWood {
+            let half = AquariumScape.sleeveSide / 2 + margin
+            let dx = (p.x - l.x) * cos(l.yaw) - (p.z - l.z) * sin(l.yaw)
+            let dz = (p.x - l.x) * sin(l.yaw) + (p.z - l.z) * cos(l.yaw)
+            if abs(dx) < half && dz > -12 - margin && p.y < 56 { return true }
+        }
+        return false
+    }
+
+    /// Inside a resolved lean spot's sleeve (footprint plus `margin`), a stack of three in front of it, or the
+    /// column in front of its cover to the glass, below `top` cm above the sand. Plants, decor and anything
+    /// that should never sit across a cover asks this.
+    func inSleeveVolume(_ p: SIMD3<Float>, margin: Float = 2, frontOnly: Bool = false) -> Bool {
+        for s in landingSpots where s.kind == .leanOnRock || s.kind == .leanOnWood {
+            let half = AquariumScape.sleeveSide / 2 + margin
+            let lx = (p.x - s.base.x) * cos(s.yaw) - (p.z - s.base.z) * sin(s.yaw)
+            let lz = (p.x - s.base.x) * sin(s.yaw) + (p.z - s.base.z) * cos(s.yaw)
+            guard abs(lx) < half else { continue }
+            let back = AquariumScape.sleeveSide * cos(s.leanAngle) + 4 + margin
+            if lz > (frontOnly ? -2 : -back) && p.y < s.base.y + AquariumScape.sleeveSide + 4 { return true }
+        }
+        return false
+    }
 
     /// Lowest lean angle (degrees) at which a sleeve standing on `base` with face normal `n` first touches the
     /// hardscape when tipped back from upright, or nil if it falls past 40 degrees.
-    private func contactAngle(base: SIMD3<Float>, n: SIMD3<Float>, skipBottom: Float) -> (Float, SIMD3<Float>)? {
+    private func contactAngle(base: SIMD3<Float>, n: SIMD3<Float>, skipBottom: Float) -> (Float, SIMD3<Float>, Float)? {
         let right = simd_normalize(simd_cross(SIMD3(0, 1, 0), n))
         let S = AquariumScape.sleeveSide
         var th: Float = 89
         while th >= 40 {
             let a = th * Float.pi / 180
             let up = -n * cos(a) + SIMD3(0, 1, 0) * sin(a)
-            var hit: (Float, SIMD3<Float>)?
+            var hit: (Float, SIMD3<Float>, Float)?
             for si in 0...14 {
                 let s = skipBottom + (S - skipBottom) * Float(si) / 14
                 for ui in 0...8 {
                     let u = (Float(ui) / 8 - 0.5) * S * 0.96
                     let p = base + right * u + up * s - n * 0.2
                     let d = exactDistance(to: p)
-                    if d < 0.35 && (hit == nil || d < hit!.0) { hit = (d, p) }
+                    if d < 0.35 && (hit == nil || d < hit!.0) { hit = (d, p, s) }
                 }
             }
-            if let h = hit { return (th, h.1) }
+            if let h = hit { return (th, h.1, h.2) }
             th -= 0.5
         }
         return nil
@@ -556,16 +597,20 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
                 continue
             }
             let skip: Float = req.kind == .woodFork ? 2.5 : 0.8
-            var result: (Float, SIMD3<Float>)?
-            for _ in 0..<30 {
+            // Aim for a steep lean (68 to 76 degrees: the steeper, the less the bed's friction has to hold),
+            // touching the support low enough (within 26 cm of the bottom edge) that a 31.4 or 41 cm sleeve on
+            // the same base touches the same point at the same angle, not a lower one further up.
+            var result: (Float, SIMD3<Float>, Float)?
+            for _ in 0..<40 {
                 if req.y == nil { base.y = sandHeight(base.x, base.z) }
                 guard let c = contactAngle(base: base, n: n, skipBottom: skip) else { base -= n * 1.0; continue }
                 result = c
-                if c.0 > 79 { base += n * 1.0; continue }
-                if c.0 < 62 { base -= n * 1.0; continue }
+                if c.0 > 76 { base += n * 0.7; continue }
+                if c.0 < 68 || c.2 > 26 { base -= n * 0.7; continue }
                 break
             }
-            guard let (ang, sp) = result else {
+            if let c = result, c.2 > 26 { print(String(format: "Aquarium: landing \"%@\" touches %.0f cm up the sleeve (a small sleeve will lean flatter)", req.name, c.2)) }
+            guard let (ang, sp, _) = result else {
                 print("Aquarium: landing \"\(req.name)\" found no support")
                 continue
             }
@@ -575,19 +620,55 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             landingSpots.append(AquariumLandingSpot(name: req.name, kind: req.kind, base: base, yaw: req.yaw, leanAngle: a,
                                                     faceNormal: face, support: sp, supportNormal: normal(at: sp), surface: nearestPiece(sp)))
         }
+        // spots whose 47 cm sleeves would cut through each other when both are taken
+        let leans = landingSpots.filter { $0.kind.leans }
+        for i in leans.indices { for j in leans.indices where j > i {
+            if sleevesIntersect(leans[i], leans[j]) { print("Aquarium: WARNING landing \"\(leans[i].name)\" and \"\(leans[j].name)\" overlap for a \(AquariumScape.sleeveSide) cm sleeve") }
+        } }
         for s in landingSpots {
             print(String(format: "Aquarium: landing \"%@\" base (%.1f, %.1f, %.1f) lean %.1f deg on %@", s.name, s.base.x, s.base.y, s.base.z, s.leanAngle * 180 / .pi, s.surface))
         }
     }
 
+    /// The resting quad of a spot's sleeve: origin (bottom middle), right, up (unit), side.
+    private func sleeveQuad(_ s: AquariumLandingSpot) -> (o: SIMD3<Float>, r: SIMD3<Float>, u: SIMD3<Float>) {
+        let n = SIMD3<Float>(sin(s.yaw), 0, cos(s.yaw))
+        let right = simd_normalize(simd_cross(SIMD3(0, 1, 0), n))
+        let up = -n * cos(s.leanAngle) + SIMD3(0, 1, 0) * sin(s.leanAngle)
+        return (s.base, right, up)
+    }
+
+    private func sleevesIntersect(_ a: AquariumLandingSpot, _ b: AquariumLandingSpot) -> Bool {
+        let S = AquariumScape.sleeveSide
+        let qa = sleeveQuad(a), qb = sleeveQuad(b)
+        let nb = simd_normalize(simd_cross(qb.r, qb.u))
+        var sideSign: Float = 0
+        for j in 0...12 { for i in 0...12 {
+            let p = qa.o + qa.r * ((Float(i) / 12 - 0.5) * S) + qa.u * (Float(j) / 12 * S)
+            let d = p - qb.o
+            let x = simd_dot(d, qb.r), y = simd_dot(d, qb.u)
+            guard abs(x) < S / 2, y > 0, y < S else { continue }
+            let h = simd_dot(d, nb)
+            if abs(h) < 0.8 { return true }
+            if sideSign != 0 && (h > 0) != (sideSign > 0) { return true }
+            sideSign = h
+        } }
+        return false
+    }
+
     /// Ground footprints the plants must keep clear of: every landing spot's sleeve plus margin, and the cave mouth.
-    func clearZones() -> [SIMD4<Float>] {
+    func clearZones(includeLeans: Bool = true) -> [SIMD4<Float>] {
         var z = [SIMD4<Float>]()
-        for s in landingSpots {
+        for s in landingSpots where includeLeans || s.leanAngle == 0 {
             let half = AquariumScape.sleeveSide / 2 + 2
-            let depthBack: Float = s.leanAngle > 0 ? 13 : AquariumScape.sleeveSide
             if s.kind == .woodFork { continue }
-            z.append(SIMD4(s.base.x - half, s.base.x + half, s.base.z - depthBack, min(0, s.base.z + (s.leanAngle > 0 ? 4 : 2))))
+            if s.leanAngle > 0 {
+                // the footprint of a 47 cm sleeve at its lean, and the column in front of it to the glass
+                let back = AquariumScape.sleeveSide * cos(s.leanAngle) + 6
+                z.append(SIMD4(s.base.x - half, s.base.x + half, s.base.z - back, 0))
+            } else {
+                z.append(SIMD4(s.base.x - half * 0.7, s.base.x + half * 0.7, s.base.z - AquariumScape.sleeveSide * 0.6, min(0, s.base.z + 2)))
+            }
         }
         if cave.width > 0 {
             z.append(SIMD4(cave.mouth.x - cave.width / 2 - 2, cave.mouth.x + cave.width / 2 + 2, cave.mouth.z - 14, min(0, cave.mouth.z + 9)))
@@ -631,7 +712,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             m.setValue(NSNumber(value: stone == .dragon ? 1.0 / 30.0 : 1.0 / 26.0), forKey: "aq_triScale")
             m.setValue(NSNumber(value: medium.zScale), forKey: "aq_triZ")
             m.setValue(NSNumber(value: stone == .dragon ? 1.2 : 0.8), forKey: "aq_triBump")
-            if stone == .seiryu { m.multiply.contents = AQColor.aq(0.78, 0.79, 0.80) }
+            if stone == .seiryu { m.multiply.contents = AQColor.aq(1.0, 1.0, 1.02) }
         } else {
             m.diffuse.contents = stone == .dragon ? AQColor.aq(0.55, 0.45, 0.30) : AQColor.aq(0.40, 0.42, 0.44)
             medium.apply(to: m)

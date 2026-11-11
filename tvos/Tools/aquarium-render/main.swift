@@ -15,6 +15,8 @@
 //   sleeve:  --drop cover.png@2.0 (repeat)  --title "Golden Hour" --artist "Wandering Lights" (repeat, in order)
 //            --arrival lean|stack|knock (repeat, in order)  --resting cover.png (already in the tank, repeat)
 //            --sleeve-seed N  --sleeve-log  --sleeve-check <seconds> (physics only, prints the outcome)
+//   aquascape: --layout A|B|C|D|E|random:N  --pusher t0,t1,x0,y0,z0,x1,y1,z1,radius (synthetic plant pusher, repeat)
+//            --sleeve-side cm (physics sleeve for --sleeve-check)
 //   puffer (Sources/Aquarium/Fish/Puffer): --fish puffer:A|B|C|D|ABCD (D: the mesh with the photo skin; repeat --fish for a mixed tank,
 //     e.g. --fish puffer:B --fish tetra:B), [--puff t] (force a puff at t, repeatable),
 //     [--puff-interval a,b] (unprompted puff spacing, s), [--puffer-start x,y,z], [--puffer-approach x,y,z]
@@ -64,6 +66,10 @@ struct Options {
     var sleeveLog = false
     var sleeveCheck: Double?
     var reactCheck: Double?
+    /// --sleeve-side cm: the physics sleeve's side for --sleeve-check (31.4 today; 41 is 1.3x, 47 is 1.5x)
+    var sleeveSide: Float?
+    /// --pusher t0,t1,x0,y0,z0,x1,y1,z1,radius: a synthetic plant pusher moving in a straight line (repeatable)
+    var pushers: [(Double, Double, SIMD3<Float>, SIMD3<Float>, Float)] = []
 }
 
 func usage() -> Never {
@@ -71,7 +77,7 @@ func usage() -> Never {
     usage: aquarium-render --still <t> --out <png> | --clip <start> <duration> --out <mp4>
            [--fps 30] [--size 3840x2160|1920x1080] [--seed N] [--waterline cm] [--quality mac|tv]
            [--aa 1|4] [--crf 20] [--keep-frames dir]
-           [--layout A|B] [--background black|frosted] [--stone dragon|seiryu] [--bare]
+           [--layout A|B|C|D|E|random:N] [--background black|frosted] [--stone dragon|seiryu] [--bare]
            [--fish species:methods ...] [--fish-count N] [--cast-scale 1.5] [--lineup] [--zoom ...] [--disturb t,x,y,z,s]
            [--drop cover.png@t ...] [--title T ...] [--artist A ...] [--arrival lean|stack|knock ...]
            [--resting cover.png ...] [--sleeve-seed N] [--sleeve-log] [--sleeve-check seconds]
@@ -99,7 +105,17 @@ func parse() -> Options {
         case "--aa": o.aa = Int(next()) ?? 4
         case "--crf": o.crf = Int(next()) ?? 20
         case "--keep-frames": o.keepFrames = next()
-        case "--layout": guard let l = AquariumLayoutChoice(rawValue: next().uppercased()) else { usage() }; o.options.layout = l
+        case "--layout":
+            // A|B|C|D|E, or random:N (the seeded pick from the open-sand pool, as the app does per day)
+            let v = next()
+            if v.lowercased().hasPrefix("random") {
+                let seed = UInt64(v.split(separator: ":").last.flatMap { UInt64($0) } ?? 1)
+                o.options.layout = AquariumLayoutChoice.random(seed: seed)
+                print("layout: random:\(seed) -> \(o.options.layout.rawValue) (\(o.options.layout.summary))")
+            } else {
+                guard let l = AquariumLayoutChoice(rawValue: v.uppercased()) else { usage() }; o.options.layout = l
+            }
+        case "--sleeve-side": o.sleeveSide = Float(next())
         case "--background": guard let b = AquariumBackground(rawValue: next().lowercased()) else { usage() }; o.options.background = b
         case "--stone": guard let s = AquariumStone(rawValue: next().lowercased()) else { usage() }; o.options.stone = s
         case "--bare": o.options.scape = false
@@ -141,6 +157,10 @@ func parse() -> Options {
         case "--sleeve-log": o.sleeveLog = true
         case "--sleeve-check": o.sleeveCheck = Double(next())
         case "--react-check": o.reactCheck = Double(next())
+        case "--pusher":
+            let p = next().split(separator: ",").compactMap { Float($0) }
+            guard p.count == 9 else { usage() }
+            o.pushers.append((Double(p[0]), Double(p[1]), SIMD3(p[2], p[3], p[4]), SIMD3(p[5], p[6], p[7]), p[8]))
         case "-h", "--help": usage()
         default: usage()
         }
@@ -333,6 +353,7 @@ if !opt.drops.isEmpty || !opt.resting.isEmpty {
     let off = (ProcessInfo.processInfo.environment["AQ_OFF"] ?? "").split(separator: ",")
     var phys = AquariumSleevePhysics()
     phys.apply(overrides: ProcessInfo.processInfo.environment["AQ_SLEEVE_PHYS"] ?? "")
+    if let side = opt.sleeveSide { phys.side = side }
     let d = AquariumSleeveDrop(scene: aq, seed: opt.sleeveSeed, physics: phys, buildVisuals: opt.sleeveCheck == nil)
     d.log = opt.sleeveLog || opt.sleeveCheck != nil
     if off.contains("silt") { d.siltEnabled = false }
@@ -357,7 +378,7 @@ for k in (ProcessInfo.processInfo.environment["AQ_OFF"] ?? "").split(separator: 
 if let secs = opt.sleeveCheck, let d = sleeveDrop {
     let s = Date()
     var t = 0.0
-    while t <= secs { aq.update(time: t); t += 1.0 / 30 }
+    while t <= secs { feedPushers(t); aq.update(time: t); t += 1.0 / 30 }
     for line in d.summary() { print(line) }
     print(String(format: "checked %.0f s of drop physics in %.2f s", secs, Date().timeIntervalSince(s)))
     exit(0)
@@ -453,7 +474,16 @@ func applyZoom() {
     baseCam.projectionTransform = SCNMatrix4(p)
 }
 
+/// --pusher: synthetic bodies the plants (and the reef) react to, as a fish or a sleeve will at integration.
+func feedPushers(_ t: Double) {
+    for (t0, t1, a, b, r) in opt.pushers where t >= t0 && t <= t1 {
+        let f = Float((t - t0) / max(1e-3, t1 - t0))
+        aq.plantPushers.append(AquariumPlantPusher(position: a + (b - a) * f, radius: r, velocity: (b - a) / Float(max(1e-3, t1 - t0))))
+    }
+}
+
 func render(at t: Double) -> NSImage {
+    feedPushers(t)
     while let d = pendingDisturb.first, d.0 <= t {
         pendingDisturb.removeFirst()
         aq.disturb(AquariumDisturbance(position: SIMD3(d.1, d.2, d.3), strength: d.4, time: d.0))

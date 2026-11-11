@@ -28,6 +28,7 @@ public final class AquariumPlantBed: AquariumPlants {
     private var floaters: [(node: SCNNode, mat: SCNMaterial, p: SIMD2<Float>, v: SIMD2<Float>, yaw: Float, spin: Float, r: Float)] = []
     private var floaterTime: Double = -1
     private var r: AquariumRandom
+    private var carpetClear: [SIMD4<Float>] = []
 
     init(composition: AquariumComposition, tank: AquariumTankSpec, flow: AquariumFilterFlow, scape: AquariumScape,
          random: AquariumRandom, sandHeight: @escaping (Float, Float) -> Float) {
@@ -45,6 +46,7 @@ public final class AquariumPlantBed: AquariumPlants {
     func build(medium: AquariumMedium) {
         let t0 = Date()
         let clear = scape?.clearZones() ?? []
+        carpetClear = scape?.clearZones(includeLeans: false) ?? []
         var meshes: [String: AQMesh] = [:]
         func mesh(_ k: String) -> AQMesh { var m = meshes[k] ?? AQMesh(); m.withSway = true; return m }
         for zone in comp.plants {
@@ -153,8 +155,16 @@ public final class AquariumPlantBed: AquariumPlants {
             tries += 1
             let p = SIMD2<Float>(r.range(z.rect.x, z.rect.y), r.range(z.rect.z, z.rect.w))
             if pts.contains(where: { simd_distance($0, p) < minD }) { continue }
-            if clear.contains(where: { p.x > $0.x && p.x < $0.y && p.y > $0.z && p.y < $0.w }) { continue }
             let y = sandHeight(p.x, p.y)
+            if z.kind == .hairgrass {
+                // the carpet may run under a lean spot (kept low there, see hairgrass), never into open sand or the cave
+                if carpetClear.contains(where: { p.x > $0.x && p.x < $0.y && p.y > $0.z && p.y < $0.w }) { continue }
+            } else {
+                if clear.contains(where: { p.x > $0.x && p.x < $0.y && p.y > $0.z && p.y < $0.w }) { continue }
+                // keep the plant's reach (leaves spread) out of a sleeve and the column in front of its cover
+                let reach: Float = z.kind == .sword ? 14 : (z.kind == .crypt ? 8 : 4)
+                if let s = scape, s.inSleeveVolume(SIMD3(p.x, y + 2, p.y), margin: reach) { continue }
+            }
             if let s = scape, s.distance(to: SIMD3(p.x, y + 0.5, p.y)) < (z.kind == .hairgrass ? 0.6 : 1.5) { continue }
             pts.append(p)
         }
@@ -514,7 +524,9 @@ public final class AquariumPlantBed: AquariumPlants {
         // taller toward the back of the patch, shorter at its front and edges
         let back = (p.y - zone.rect.w) / (zone.rect.z - zone.rect.w)
         let edge = min(p.x - zone.rect.x, zone.rect.y - p.x, (zone.rect.w - p.y) * 2) / 6
-        let Hm = (2.2 + 3.6 * back) * min(1, 0.35 + max(0, edge)) * (0.6 + 0.8 * AQNoise.fbm(p.x / 5, p.y / 5, octaves: 2, seed: 93)) * r.range(0.75, 1.2)
+        var Hm = (2.2 + 3.6 * back) * min(1, 0.35 + max(0, edge)) * (0.6 + 0.8 * AQNoise.fbm(p.x / 5, p.y / 5, octaves: 2, seed: 93)) * r.range(0.75, 1.2)
+        // short in front of a cover and under a sleeve (a trimmed lawn there; the cover stays readable)
+        if let s = scape, s.inSleeveVolume(root, margin: 1) { Hm = min(Hm, 2.2) * 0.8 }
         let n = Int(r.range(7, 15))
         let phase = r.unit()
         let g = SIMD3<Float>(0.20, 0.40, 0.11) * r.range(0.8, 1.12)
