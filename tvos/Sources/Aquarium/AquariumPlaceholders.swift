@@ -8,8 +8,11 @@ final class AquariumPlaceholders {
     let node = SCNNode()
     /// (x, z, footprint radius) for the sand's contact darkening.
     private(set) var contacts: [(x: Float, z: Float, r: Float)] = []
-    private var stones: [(SIMD3<Float>, SIMD3<Float>, Float)] = []   // centre (x, z only), radii, yaw
-    private let seed: UInt32
+    /// centre (x, z only), radii, yaw. Read by the sleeve's collision proxy (Sleeve/AquariumSleeveLanding.swift).
+    private(set) var stones: [(SIMD3<Float>, SIMD3<Float>, Float)] = []
+    let seed: UInt32
+    /// The test sphere, once built: centre (true cm) and radius.
+    private(set) var sphere: (center: SIMD3<Float>, radius: Float) = (.zero, 0)
 
     init(random: AquariumRandom) {
         var r = random.fork("placeholders")
@@ -58,10 +61,16 @@ final class AquariumPlaceholders {
         let sn = SCNNode(geometry: sphere)
         sn.name = "PLACEHOLDER_testSphere"
         sn.simdPosition = SIMD3(12, sandHeight(12, -13) + 4.6, -13)
+        self.sphere = (sn.simdPosition, 5)
         node.addChildNode(sn)
     }
 
     /// A smooth river stone: an ellipsoid, flattened underneath, gently lumpy.
+    /// The pebble's lump factor for a unit-sphere direction (shared with the sleeve's distance field).
+    static func lump(_ d: SIMD3<Float>, seed: UInt32) -> Float {
+        1 + 0.07 * (AQNoise.fbm(d.x * 1.3 + 5, d.y * 1.3 + d.z * 1.1, octaves: 3, seed: seed) - 0.5)
+    }
+
     private func pebble(radii: SIMD3<Float>, seed: UInt32) -> SCNGeometry {
         let seg = 64, rings = 40
         var pos = [SIMD3<Float>](), uv = [SIMD2<Float>](), idx = [UInt32]()
@@ -72,8 +81,7 @@ final class AquariumPlaceholders {
                 let u = Float(i) / Float(seg)
                 let ph = u * 2 * Float.pi
                 var d = SIMD3<Float>(sin(th) * cos(ph), cos(th), sin(th) * sin(ph))
-                let lump = 1 + 0.07 * (AQNoise.fbm(d.x * 1.3 + 5, d.y * 1.3 + d.z * 1.1, octaves: 3, seed: seed) - 0.5)
-                d *= lump
+                d *= AquariumPlaceholders.lump(d, seed: seed)
                 var p = d * radii
                 if p.y < 0 { let u = min(1, -p.y / radii.y); p.y *= 1 - 0.42 * u * u * (3 - 2 * u) }   // flatter underneath
                 pos.append(p)

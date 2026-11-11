@@ -1,0 +1,555 @@
+import Foundation
+import SceneKit
+import CoreGraphics
+import CoreText
+import simd
+
+/// Drawing helpers shared by the sleeve art and the hype sticker (CoreGraphics and CoreText only, so the
+/// same code runs on tvOS and macOS).
+enum AQDraw {
+    static func context(_ w: Int, _ h: Int) -> CGContext? {
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        return CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    }
+
+    static func color(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        return CGColor(colorSpace: cs, components: [r, g, b, a]) ?? CGColor(gray: 0, alpha: 1)
+    }
+
+    /// The first installed font of `names` (tvOS and macOS share most of these), else the system font.
+    static func font(_ names: [String], _ size: CGFloat) -> CTFont {
+        for n in names {
+            let f = CTFontCreateWithName(n as CFString, size, nil)
+            if (CTFontCopyPostScriptName(f) as String) == n { return f }
+        }
+        return CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) ?? CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+    }
+
+    static func line(_ s: String, _ font: CTFont, _ color: CGColor, kern: CGFloat = 0) -> CTLine {
+        let attrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
+            NSAttributedString.Key(kCTKernAttributeName as String): kern
+        ]
+        return CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: attrs))
+    }
+
+    static func width(_ l: CTLine) -> CGFloat { CGFloat(CTLineGetTypographicBounds(l, nil, nil, nil)) }
+
+    /// Draw a line centred on x with its baseline at y (CoreGraphics coordinates, y up).
+    static func draw(_ l: CTLine, in ctx: CGContext, centerX x: CGFloat, baseline y: CGFloat) {
+        ctx.textPosition = CGPoint(x: x - width(l) / 2, y: y)
+        CTLineDraw(l, ctx)
+    }
+
+    /// Average colour of an image (sRGB, 0...1).
+    static func average(_ img: CGImage?) -> SIMD3<Float> {
+        guard let img, let ctx = context(8, 8) else { return SIMD3(0.5, 0.45, 0.4) }
+        ctx.interpolationQuality = .medium
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: 8, height: 8))
+        guard let d = ctx.data else { return SIMD3(0.5, 0.45, 0.4) }
+        let p = d.bindMemory(to: UInt8.self, capacity: 256)
+        var s = SIMD3<Float>(repeating: 0)
+        for i in 0..<64 { s += SIMD3(Float(p[i * 4]), Float(p[i * 4 + 1]), Float(p[i * 4 + 2])) / 255 }
+        return s / 64
+    }
+
+    /// RGBA pixels of an image scaled to w x h (row 0 at the top).
+    static func pixels(_ img: CGImage?, _ w: Int, _ h: Int) -> [UInt8] {
+        guard let img, let ctx = context(w, h) else { return [UInt8](repeating: 128, count: w * h * 4) }
+        ctx.interpolationQuality = .high
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let d = ctx.data else { return [] }
+        let bpr = ctx.bytesPerRow
+        var out = [UInt8](repeating: 0, count: w * h * 4)
+        let p = d.bindMemory(to: UInt8.self, capacity: bpr * h)
+        // CGBitmapContext memory is top row first
+        for y in 0..<h { for x in 0..<(w * 4) { out[y * w * 4 + x] = p[y * bpr + x] } }
+        return out
+    }
+}
+
+/// One sleeve's look: the procedural art, the mesh and the materials. Deterministic from `seed`.
+final class AquariumSleeveModel {
+    let node = SCNNode()
+    let physics: AquariumSleevePhysics
+    let seed: UInt32
+    /// Gentle bend (cm out of plane) at local (x, y): a bow, a slight twist and one softened corner.
+    let warp: (Float, Float) -> Float
+    let frontMaterial = SCNMaterial()
+    let backMaterial = SCNMaterial()
+    let rimMaterial = SCNMaterial()
+    let sticker: AquariumSleeveSticker?
+    private(set) var cornerRadii: [Float] = []
+
+    init(cover: CGImage?, title: String, artist: String, physics: AquariumSleevePhysics, seed: UInt32, scene: AquariumScene) {
+        self.physics = physics
+        self.seed = seed
+        var r = AquariumRandom(seed: UInt64(seed) &* 0x9E37_79B9 &+ 17)
+        let a = physics.half
+        let bowX = r.range(-0.16, 0.16), bowY = r.range(-0.10, 0.10), twist = r.range(-0.10, 0.10)
+        let dog = Int(r.unit() * 4) % 4
+        let dogAmt = r.range(0.10, 0.28), dogSize = r.range(2.5, 5.0)
+        warp = { x, y in
+            let u = x / a, v = y / a
+            var w = bowX * (u * u - 0.33) + bowY * (v * v - 0.33) + twist * u * v
+            let cx: Float = (dog == 1 || dog == 2) ? a : -a, cy: Float = dog >= 2 ? a : -a
+            let d = max(0, dogSize - (abs(x - cx) + abs(y - cy)) * 0.7)
+            w += dogAmt * pow(d / dogSize, 2)
+            return w
+        }
+        cornerRadii = (0..<4).map { _ in r.range(0.25, 0.75) }
+        node.name = "sleeve"
+
+        let accent = AQDraw.average(cover)
+        let style = AquariumSleeveSticker.Style.choose(hash: AquariumSleeveSticker.hash(title + "|" + artist))
+        sticker = AquariumSleeveSticker(style: style, title: title, artist: artist, seed: seed, half: a, halfThick: physics.thickness / 2, warp: warp, scene: scene)
+
+        let front = AquariumSleeveArt.front(cover: cover, seed: seed)
+        let back = AquariumSleeveArt.back(title: title, artist: artist, accent: accent, seed: seed)
+        let (rim, ranges) = (AquariumSleeveArt.rim(cover: cover, accent: accent, seed: seed), ())
+        _ = ranges
+        let coatF = AquariumSleeveArt.coat(seed: seed, front: true)
+        let coatB = AquariumSleeveArt.coat(seed: seed &+ 99, front: false)
+        let wrinklesF = AquariumSleeveArt.wrapNormal(seed: seed, record: true)
+        let wrinklesB = AquariumSleeveArt.wrapNormal(seed: seed &+ 7, record: true)
+        let card = AquariumSleeveArt.cardNormal(seed: seed)
+
+        func setup(_ m: SCNMaterial, diffuse: CGImage?, coat: CGImage?, wrinkles: CGImage?, paperRoughness: Float) {
+            m.lightingModel = .physicallyBased
+            m.diffuse.contents = diffuse
+            m.diffuse.mipFilter = .linear
+            m.diffuse.maxAnisotropy = 8
+            m.roughness.contents = NSNumber(value: paperRoughness)
+            m.metalness.contents = NSNumber(value: 0)
+            m.normal.contents = card
+            m.normal.intensity = 0.5
+            m.normal.wrapS = .repeat; m.normal.wrapT = .repeat
+            // the shrink wrap: a clear, glossy film with its own crinkled normal
+            m.clearCoat.contents = coat
+            m.clearCoat.textureComponents = .red
+            m.clearCoatRoughness.contents = coat
+            m.clearCoatRoughness.textureComponents = .green
+            m.clearCoatNormal.contents = wrinkles
+            m.clearCoatNormal.intensity = 1
+            scene.medium.apply(to: m, extra: [.surface: AQSleeveShaders.sleeveSurface])
+            m.setValue(SCNMaterialProperty(contents: coat as Any), forKey: "sl_coat")
+            m.setValue(NSNumber(value: 0), forKey: "sl_silt")
+            m.setValue(NSNumber(value: 1), forKey: "sl_pocketGain")
+            m.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
+        }
+        setup(frontMaterial, diffuse: front, coat: coatF, wrinkles: wrinklesF, paperRoughness: 0.62)
+        setup(backMaterial, diffuse: back, coat: coatB, wrinkles: wrinklesB, paperRoughness: 0.78)
+        setup(rimMaterial, diffuse: rim, coat: nil, wrinkles: nil, paperRoughness: 0.7)
+        rimMaterial.clearCoat.contents = NSNumber(value: 0.8)
+        rimMaterial.clearCoatRoughness.contents = NSNumber(value: 0.18)
+        rimMaterial.setValue(NSNumber(value: 0), forKey: "sl_pocketGain")
+        rimMaterial.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_coat")
+
+        let geo = buildMesh()
+        geo.materials = [frontMaterial, backMaterial, rimMaterial]
+        let body = SCNNode(geometry: geo)
+        body.name = "sleeve.body"
+        node.addChildNode(body)
+        if let s = sticker { node.addChildNode(s.node) }
+    }
+
+    /// Silt film over the faces (0 clean ... 1 buried); `bottomWeighted` concentrates it on the lower edge
+    /// (a leaning sleeve collects dust only there).
+    func setSilt(_ amount: Float, bottomWeighted: Bool) {
+        for m in [frontMaterial, backMaterial] {
+            m.setValue(NSNumber(value: amount), forKey: "sl_silt")
+            m.setValue(NSNumber(value: bottomWeighted ? 1 : 0), forKey: "sl_siltBottom")
+        }
+        sticker?.setSilt(amount, bottomWeighted: bottomWeighted)
+    }
+
+    // MARK: mesh
+
+    /// Front and back as warped grids inside a rounded square, joined by a fully rounded rim (radius = half
+    /// the thickness). Corners are rounded by slightly different, worn radii.
+    private func buildMesh() -> SCNGeometry {
+        let p = physics
+        let hh = p.thickness / 2
+        let half = p.half
+        let a = half - hh            // where the flat face ends and the rounded rim begins
+        let N = 56
+        var pos = [SIMD3<Float>](), uv = [SIMD2<Float>](), nrm = [SIMD3<Float>]()
+        var elements: [[UInt32]] = []
+        let rc = cornerRadii.map { max(0.05, $0 - hh) }
+        func cornerIndex(_ x: Float, _ y: Float) -> Int { y < 0 ? (x < 0 ? 0 : 1) : (x > 0 ? 2 : 3) }
+        func clampCorner(_ x: Float, _ y: Float) -> SIMD2<Float> {
+            let ci = cornerIndex(x, y)
+            let r = rc[ci]
+            let cx = (x < 0 ? -1 : 1) * (a - r), cy = (y < 0 ? -1 : 1) * (a - r)
+            if abs(x) > a - r && abs(y) > a - r {
+                let d = SIMD2<Float>(x - cx, y - cy)
+                let l = simd_length(d)
+                if l > r { return SIMD2(cx, cy) + d / l * r }
+            }
+            return SIMD2(x, y)
+        }
+        for face in 0..<2 {
+            let base = UInt32(pos.count)
+            let sz: Float = face == 0 ? 1 : -1
+            var fpos = [SIMD3<Float>]()
+            for j in 0...N { for i in 0...N {
+                let x0 = -a + 2 * a * Float(i) / Float(N), y0 = -a + 2 * a * Float(j) / Float(N)
+                let c = clampCorner(x0, y0)
+                fpos.append(SIMD3(c.x, c.y, warp(c.x, c.y) + sz * hh))
+                let u = (c.x + half) / p.side, v = 1 - (c.y + half) / p.side
+                uv.append(face == 0 ? SIMD2(u, v) : SIMD2(1 - u, v))
+            } }
+            var idx = [UInt32]()
+            for j in 0..<N { for i in 0..<N {
+                let a0 = UInt32(j * (N + 1) + i), b0 = a0 + 1, c0 = a0 + UInt32(N + 1), d0 = c0 + 1
+                if face == 0 { idx += [a0, b0, c0, b0, d0, c0] } else { idx += [a0, c0, b0, b0, c0, d0] }
+            } }
+            let fn = AQGeometry.normals(fpos, idx)
+            pos += fpos; nrm += fn
+            elements.append(idx.map { $0 + base })
+        }
+        // rim: outline of the rounded square at inset a, counter-clockwise seen from the front
+        var outline: [(SIMD2<Float>, SIMD2<Float>)] = []   // point, outward normal
+        let M = 44, K = 7
+        let corners: [(SIMD2<Float>, Float)] = [(SIMD2(1, -1), -Float.pi / 2), (SIMD2(1, 1), 0), (SIMD2(-1, 1), Float.pi / 2), (SIMD2(-1, -1), Float.pi)]
+        let cIdx = [1, 2, 3, 0]   // corner radius index for BR, TR, TL, BL
+        let edgeDirs: [SIMD2<Float>] = [SIMD2(1, 0), SIMD2(0, 1), SIMD2(-1, 0), SIMD2(0, -1)]
+        let edgeNormals: [SIMD2<Float>] = [SIMD2(0, -1), SIMD2(1, 0), SIMD2(0, 1), SIMD2(-1, 0)]
+        // start at the BL corner end of the bottom edge
+        for e in 0..<4 {
+            let prevCorner = (e + 3) % 4
+            let r0 = rc[cIdx[prevCorner]], r1 = rc[cIdx[e]]
+            let start = corners[prevCorner].0 * (a - r0) + edgeNormals[e] * r0
+            let end = corners[e].0 * (a - r1) + edgeNormals[e] * r1
+            for k in 0..<M {
+                let t = Float(k) / Float(M)
+                outline.append((start + (end - start) * t, edgeNormals[e]))
+            }
+            // corner arc
+            let cc = corners[e].0 * (a - r1)
+            let a0 = corners[e].1
+            for k in 0..<K {
+                let ang = a0 + Float.pi / 2 * Float(k) / Float(K)
+                let n = SIMD2<Float>(cos(ang), sin(ang))
+                outline.append((cc + n * r1, n))
+            }
+            _ = edgeDirs
+        }
+        var cum: [Float] = [0]
+        for i in 1...outline.count { cum.append(cum[i - 1] + simd_length(outline[i % outline.count].0 - outline[i - 1].0)) }
+        let total = cum.last!
+        let P = 8
+        let rimBase = UInt32(pos.count)
+        for i in 0...outline.count {
+            let (pt, o) = outline[i % outline.count]
+            let w = warp(pt.x, pt.y)
+            for k in 0...P {
+                let phi = Float.pi * Float(k) / Float(P)
+                let off = o * hh * sin(phi)
+                pos.append(SIMD3(pt.x + off.x, pt.y + off.y, w + hh * cos(phi)))
+                nrm.append(simd_normalize(SIMD3(o.x * sin(phi), o.y * sin(phi), cos(phi))))
+                uv.append(SIMD2(cum[i] / total, Float(k) / Float(P)))
+            }
+        }
+        var ridx = [UInt32]()
+        for i in 0..<outline.count { for k in 0..<P {
+            let a0 = rimBase + UInt32(i * (P + 1) + k), b0 = a0 + 1, c0 = a0 + UInt32(P + 1), d0 = c0 + 1
+            ridx += [a0, c0, b0, b0, c0, d0]
+        } }
+        elements.append(ridx)
+        let geo = SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(nrm, .normal), AQGeometry.source(uv)],
+                              elements: elements.map { AQGeometry.element($0) })
+        return geo
+    }
+}
+
+/// Procedural textures for the sleeve.
+enum AquariumSleeveArt {
+    static let size = 1024
+
+    static func black1x1() -> CGImage? { AQBitmap.image(width: 1, height: 1, rgba: [0, 0, 0, 255]) }
+
+    /// The cover as printed on board: the art, a faint paper tooth, and wear (whitened card where the
+    /// print has rubbed through along the edges and at the corners). No art (radio): a plain kraft sleeve.
+    static func front(cover: CGImage?, seed: UInt32) -> CGImage? {
+        let N = size
+        var px: [UInt8]
+        if cover != nil {
+            px = AQDraw.pixels(cover, N, N)
+        } else {
+            px = [UInt8](repeating: 255, count: N * N * 4)
+            for y in 0..<N { for x in 0..<N {
+                let f = AQNoise.fbm(Float(x) / 3, Float(y) / 40, octaves: 3, seed: seed &+ 3)
+                let k = 0.88 + (f - 0.5) * 0.25
+                let o = (y * N + x) * 4
+                px[o] = AQBitmap.byte(0.60 * k); px[o + 1] = AQBitmap.byte(0.46 * k); px[o + 2] = AQBitmap.byte(0.31 * k)
+            } }
+        }
+        let cm: Float = 31.4 / Float(N)   // cm per pixel
+        for y in 0..<N { for x in 0..<N {
+            let o = (y * N + x) * 4
+            let ex = min(Float(x), Float(N - 1 - x)) * cm, ey = min(Float(y), Float(N - 1 - y)) * cm
+            let e = min(ex, ey)
+            let corner = max(0, 1.2 - (ex + ey)) / 1.2
+            let n = AQNoise.fbm(Float(x) * 0.35, Float(y) * 0.35, octaves: 3, seed: seed &+ 11)
+            var wear = aqSmoothstep(0.12, 0.0, e) * aqSmoothstep(0.42, 0.75, n) + corner * aqSmoothstep(0.3, 0.6, n)
+            // a scuff or two
+            let s = AQNoise.fbm(Float(x) / 60 + 7, Float(y) / 60, octaves: 2, seed: seed &+ 13)
+            wear += aqSmoothstep(0.78, 0.86, s) * aqSmoothstep(0.55, 0.8, n) * 0.25
+            let tooth = 1 + (AQNoise.value(Float(x) * 0.9, Float(y) * 0.9, seed: seed &+ 17) - 0.5) * 0.035
+            wear = min(1, wear)
+            for c in 0..<3 {
+                let v = Float(px[o + c]) / 255 * tooth
+                px[o + c] = AQBitmap.byte(v + (0.90 - v) * wear)
+            }
+            px[o + 3] = 255
+        } }
+        return AQBitmap.image(width: N, height: N, rgba: px)
+    }
+
+    /// The back: off-white board printed in the cover's accent colour: the title, two columns of track
+    /// listing, credits, a label logo, a catalogue number and a barcode.
+    static func back(title: String, artist: String, accent a: SIMD3<Float>, seed: UInt32) -> CGImage? {
+        let N = size
+        guard let ctx = AQDraw.context(N, N) else { return nil }
+        var r = AquariumRandom(seed: UInt64(seed) &+ 5)
+        let paper = AQDraw.color(0.88, 0.86, 0.80)
+        ctx.setFillColor(paper)
+        ctx.fill(CGRect(x: 0, y: 0, width: N, height: N))
+        // ink: the accent, darkened enough to print legibly
+        let lum = 0.3 * a.x + 0.59 * a.y + 0.11 * a.z
+        let k = lum > 0.35 ? 0.35 / max(0.05, lum) : 1
+        let ink = AQDraw.color(CGFloat(a.x * k), CGFloat(a.y * k), CGFloat(a.z * k))
+        let dark = AQDraw.color(0.12, 0.11, 0.10)
+        let s = CGFloat(N) / 31.4   // px per cm
+        let big = AQDraw.font(["Futura-CondensedExtraBold", "AvenirNextCondensed-Heavy", "HelveticaNeue-CondensedBlack"], 1.7 * s)
+        let med = AQDraw.font(["Futura-Medium", "AvenirNext-Medium", "HelveticaNeue-Medium"], 0.62 * s)
+        AQDraw.draw(AQDraw.line(artist.uppercased(), med, dark, kern: 3), in: ctx, centerX: CGFloat(N) / 2, baseline: CGFloat(N) - 2.6 * s)
+        var tl = AQDraw.line(title.uppercased(), big, ink)
+        if AQDraw.width(tl) > 26 * s {
+            let f2 = AQDraw.font(["Futura-CondensedExtraBold", "AvenirNextCondensed-Heavy", "HelveticaNeue-CondensedBlack"], 1.7 * s * 26 * s / AQDraw.width(tl))
+            tl = AQDraw.line(title.uppercased(), f2, ink)
+        }
+        AQDraw.draw(tl, in: ctx, centerX: CGFloat(N) / 2, baseline: CGFloat(N) - 4.9 * s)
+        ctx.setFillColor(ink)
+        ctx.fill(CGRect(x: 2.5 * s, y: CGFloat(N) - 5.8 * s, width: 26.4 * s, height: 0.08 * s))
+        // greeked track listing: two columns of rows of words
+        func greek(x0: CGFloat, top: CGFloat, rows: Int, width w: CGFloat, height h: CGFloat, color: CGColor) {
+            ctx.setFillColor(color)
+            for row in 0..<rows {
+                var x = x0
+                let y = top - CGFloat(row) * h * 2.1
+                let len = w * CGFloat(r.range(0.45, 1.0))
+                while x < x0 + len {
+                    let word = CGFloat(r.range(0.6, 2.4)) * h * 2
+                    ctx.fill(CGRect(x: x, y: y, width: min(word, x0 + len - x), height: h))
+                    x += word + h * 0.9
+                }
+            }
+        }
+        let head = AQDraw.font(["Futura-Bold", "AvenirNext-Bold", "HelveticaNeue-Bold"], 0.55 * s)
+        AQDraw.draw(AQDraw.line("SIDE ONE", head, ink, kern: 2), in: ctx, centerX: 8.3 * s, baseline: CGFloat(N) - 8.0 * s)
+        AQDraw.draw(AQDraw.line("SIDE TWO", head, ink, kern: 2), in: ctx, centerX: 23.1 * s, baseline: CGFloat(N) - 8.0 * s)
+        greek(x0: 3.0 * s, top: CGFloat(N) - 9.4 * s, rows: 6, width: 10.5 * s, height: 0.24 * s, color: dark)
+        greek(x0: 17.8 * s, top: CGFloat(N) - 9.4 * s, rows: 6, width: 10.5 * s, height: 0.24 * s, color: dark)
+        greek(x0: 3.0 * s, top: 11.8 * s, rows: 9, width: 25 * s, height: 0.14 * s, color: AQDraw.color(0.3, 0.29, 0.27))
+        // label logo, catalogue number, barcode
+        ctx.setStrokeColor(ink); ctx.setLineWidth(0.12 * s)
+        ctx.strokeEllipse(in: CGRect(x: 2.6 * s, y: 1.6 * s, width: 2.2 * s, height: 2.2 * s))
+        ctx.setFillColor(ink)
+        ctx.fillEllipse(in: CGRect(x: 3.35 * s, y: 2.35 * s, width: 0.7 * s, height: 0.7 * s))
+        let small = AQDraw.font(["Futura-Medium", "AvenirNext-Medium", "HelveticaNeue-Medium"], 0.42 * s)
+        let cat = String(format: "SDX-%04d", Int(seed % 9000) + 1000)
+        AQDraw.draw(AQDraw.line(cat, small, dark, kern: 1), in: ctx, centerX: 7.6 * s, baseline: 2.3 * s)
+        ctx.setFillColor(AQDraw.color(1, 1, 1))
+        ctx.fill(CGRect(x: 23.0 * s, y: 1.4 * s, width: 5.6 * s, height: 3.0 * s))
+        ctx.setFillColor(dark)
+        var x = 23.4 * s
+        while x < 28.2 * s {
+            let w = CGFloat([1, 1, 2, 3].randomElement(using: &r)!) * 0.045 * s
+            ctx.fill(CGRect(x: x, y: 2.0 * s, width: w, height: 2.1 * s))
+            x += w + CGFloat([1, 2, 3].randomElement(using: &r)!) * 0.045 * s
+        }
+        guard let img = ctx.makeImage() else { return nil }
+        // the same rub-through wear as the front
+        var px = AQDraw.pixels(img, N, N)
+        let cm: Float = 31.4 / Float(N)
+        for y in 0..<N { for xx in 0..<N {
+            let o = (y * N + xx) * 4
+            let e = min(min(Float(xx), Float(N - 1 - xx)), min(Float(y), Float(N - 1 - y))) * cm
+            let n = AQNoise.fbm(Float(xx) * 0.35, Float(y) * 0.35, octaves: 3, seed: seed &+ 21)
+            let wear = aqSmoothstep(0.12, 0.0, e) * aqSmoothstep(0.42, 0.75, n)
+            let stain = AQNoise.fbm(Float(xx) / 90, Float(y) / 90, octaves: 3, seed: seed &+ 23)
+            let yel = 1 - 0.06 * aqSmoothstep(0.5, 0.8, stain)
+            for c in 0..<3 {
+                let v = Float(px[o + c]) / 255 * (c == 2 ? yel * yel : yel)
+                px[o + c] = AQBitmap.byte(v + (0.93 - v) * wear)
+            }
+        } }
+        return AQBitmap.image(width: N, height: N, rgba: px)
+    }
+
+    /// The rim, unrolled: u runs around the outline (bottom edge, right, top, left), v from the front face
+    /// over the rounded edge to the back. The left edge is the spine (printed, folded); the right edge is the
+    /// opening (two cut sheets with a dark gap between); the top and bottom are folded flaps, the cover's
+    /// colour rubbed through to raw board along the fold.
+    static func rim(cover: CGImage?, accent: SIMD3<Float>, seed: UInt32) -> CGImage? {
+        let W = 2048, H = 32
+        let edge = AQDraw.pixels(cover, 256, 256)
+        func coverAt(_ x: Int, _ y: Int) -> SIMD3<Float> {
+            let o = (min(255, max(0, y)) * 256 + min(255, max(0, x))) * 4
+            return SIMD3(Float(edge[o]), Float(edge[o + 1]), Float(edge[o + 2])) / 255
+        }
+        var px = [UInt8](repeating: 255, count: W * H * 4)
+        let paper = SIMD3<Float>(0.86, 0.84, 0.78)
+        let board = SIMD3<Float>(0.80, 0.77, 0.70)
+        for x in 0..<W {
+            let u = Float(x) / Float(W)
+            let seg = min(3, Int(u * 4))   // 0 bottom, 1 right, 2 top, 3 left (approximately)
+            let t = u * 4 - Float(seg)
+            for y in 0..<H {
+                let v = Float(y) / Float(H - 1)
+                let n = AQNoise.fbm(Float(x) * 0.6, Float(y) * 0.6, octaves: 2, seed: seed &+ 31)
+                var c: SIMD3<Float>
+                switch seg {
+                case 1:   // the opening: front sheet, a dark gap, back sheet; raw board on the cut
+                    if abs(v - 0.5) < 0.09 { c = SIMD3(0.05, 0.05, 0.05) }
+                    else { c = board * (0.9 + 0.2 * n) }
+                case 3:   // the spine: printed band in the accent with tiny type marks
+                    c = accent * 0.8
+                    if abs(v - 0.5) < 0.18 && sin(t * 900) > 0.6 && t > 0.2 && t < 0.75 { c = SIMD3(0.92, 0.9, 0.85) }
+                    c = simd_mix(c, board, SIMD3(repeating: aqSmoothstep(0.62, 0.8, n) * 0.6))
+                default:  // folded flaps: the cover's edge colour, rubbed through along the fold
+                    let px0 = Int(t * 255)
+                    let cc = seg == 0 ? coverAt(seg == 0 ? px0 : 255 - px0, 254) : coverAt(255 - px0, 1)
+                    c = v < 0.5 ? cc : paper
+                    let fold = exp(-pow((v - 0.5) / 0.22, 2))
+                    c = simd_mix(c, board, SIMD3(repeating: min(1, fold * aqSmoothstep(0.35, 0.7, n) * 1.2)))
+                }
+                let o = (y * W + x) * 4
+                px[o] = AQBitmap.byte(c.x); px[o + 1] = AQBitmap.byte(c.y); px[o + 2] = AQBitmap.byte(c.z)
+            }
+        }
+        return AQBitmap.image(width: W, height: H, rgba: px)
+    }
+
+    /// Shrink-wrap maps: r = clear-coat amount, g = clear-coat roughness (crinkled film is rougher),
+    /// b = trapped-air pockets (silvery under water). v = 0 is the top of the cover.
+    static func coat(seed: UInt32, front: Bool) -> CGImage? {
+        let N = 512
+        var px = [UInt8](repeating: 255, count: N * N * 4)
+        let wr = wrinkleField(seed: seed, N: N)
+        var r = AquariumRandom(seed: UInt64(seed) &+ 41)
+        var pockets: [(SIMD2<Float>, SIMD2<Float>, Float)] = []
+        for _ in 0..<(front ? 5 : 3) {
+            // near the edges and corners, where the film is loose
+            var c = SIMD2<Float>(r.range(0.05, 0.95), r.range(0.05, 0.95))
+            if r.unit() < 0.7 { if r.unit() < 0.5 { c.x = c.x < 0.5 ? r.range(0.02, 0.12) : r.range(0.88, 0.98) } else { c.y = c.y < 0.5 ? r.range(0.02, 0.12) : r.range(0.88, 0.98) } }
+            pockets.append((c, SIMD2(r.range(0.015, 0.05), r.range(0.01, 0.03)), r.range(0, 3.14)))
+        }
+        for y in 0..<N { for x in 0..<N {
+            let u = Float(x) / Float(N), v = Float(y) / Float(N)
+            let w = wr[y * N + x]
+            let scuff = AQNoise.fbm(u * 9 + 3, v * 9, octaves: 3, seed: seed &+ 43)
+            let rough = 0.05 + 0.20 * min(1, abs(w) * 1.6) + 0.18 * aqSmoothstep(0.7, 0.85, scuff)
+            var pocket: Float = 0
+            for (c, s, ang) in pockets {
+                let d = SIMD2<Float>(u, v) - c
+                let rd = SIMD2<Float>(d.x * cos(ang) + d.y * sin(ang), -d.x * sin(ang) + d.y * cos(ang)) / s
+                let e = AQNoise.fbm(u * 40, v * 40, octaves: 2, seed: seed &+ 47) * 0.6
+                pocket = max(pocket, aqSmoothstep(1.0 + e, 0.6 + e, simd_length(rd)))
+            }
+            // tiny pockets caught along the wrinkle crests
+            pocket = max(pocket, aqSmoothstep(0.55, 0.85, w) * aqSmoothstep(0.6, 0.8, AQNoise.fbm(u * 30, v * 30, octaves: 2, seed: seed &+ 49)) * 0.8)
+            let o = (y * N + x) * 4
+            px[o] = AQBitmap.byte(0.9); px[o + 1] = AQBitmap.byte(rough); px[o + 2] = AQBitmap.byte(pocket)
+        } }
+        return AQBitmap.dataImage(width: N, height: N, rgba: px)
+    }
+
+    /// Height of the wrap's crinkles (signed, about -1 ... 1) on an N x N grid over the face.
+    static func wrinkleField(seed: UInt32, N: Int) -> [Float] {
+        var r = AquariumRandom(seed: UInt64(seed) &+ 51)
+        var creases: [(SIMD2<Float>, SIMD2<Float>, Float, Float, Float)] = []   // origin, dir, length, width, height
+        let corners: [SIMD2<Float>] = [SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 1)]
+        for c in corners {
+            let inward = simd_normalize(SIMD2<Float>(0.5, 0.5) - c)
+            for _ in 0..<Int(r.range(3, 7)) {
+                let ang = r.range(-0.7, 0.7)
+                let d = SIMD2<Float>(inward.x * cos(ang) - inward.y * sin(ang), inward.x * sin(ang) + inward.y * cos(ang))
+                let o = c + SIMD2(r.range(-0.08, 0.08), r.range(-0.08, 0.08)) * SIMD2(c.x < 0.5 ? -1 : 1, c.y < 0.5 ? -1 : 1) * -1
+                creases.append((o, d, r.range(0.06, 0.22), r.range(0.003, 0.009), r.range(0.4, 1.0) * (r.unit() < 0.5 ? 1 : -1)))
+            }
+        }
+        // a few long soft folds along the edges
+        for _ in 0..<6 {
+            let side = Int(r.unit() * 4) % 4
+            let t = r.range(0.1, 0.9)
+            let o: SIMD2<Float> = side == 0 ? SIMD2(t, 0.02) : side == 1 ? SIMD2(0.98, t) : side == 2 ? SIMD2(t, 0.98) : SIMD2(0.02, t)
+            let inward: SIMD2<Float> = side == 0 ? SIMD2(0, 1) : side == 1 ? SIMD2(-1, 0) : side == 2 ? SIMD2(0, -1) : SIMD2(1, 0)
+            let ang = r.range(-0.5, 0.5)
+            let d = SIMD2<Float>(inward.x * cos(ang) - inward.y * sin(ang), inward.x * sin(ang) + inward.y * cos(ang))
+            creases.append((o, d, r.range(0.03, 0.08), r.range(0.004, 0.01), r.range(0.3, 0.7)))
+        }
+        var f = [Float](repeating: 0, count: N * N)
+        for y in 0..<N { for x in 0..<N {
+            let p = SIMD2<Float>(Float(x) / Float(N), Float(y) / Float(N))
+            var h: Float = 0
+            for (o, d, len, w, amp) in creases {
+                let q = p - o
+                let along = simd_dot(q, d)
+                if along < -0.01 || along > len + 0.02 { continue }
+                let across = q.x * d.y - q.y * d.x
+                let taper = aqSmoothstep(len + 0.02, len * 0.3, along) * aqSmoothstep(-0.01, 0.01, along)
+                h += amp * exp(-across * across / (w * w)) * taper
+            }
+            // broad waviness of the film
+            h += (AQNoise.fbm(p.x * 6, p.y * 6, octaves: 3, seed: seed &+ 53) - 0.5) * 0.35
+            f[y * N + x] = h
+        } }
+        return f
+    }
+
+    /// Normal map of the shrink wrap: crinkles, waviness, and the ridge where the record's edge presses
+    /// the board (30 cm disc in a 31.4 cm jacket).
+    static func wrapNormal(seed: UInt32, record: Bool) -> CGImage? {
+        let N = 512
+        var h = wrinkleField(seed: seed, N: N)
+        if record {
+            for y in 0..<N { for x in 0..<N {
+                let p = SIMD2<Float>(Float(x) / Float(N) - 0.5, Float(y) / Float(N) - 0.5) * 31.4
+                let rr = simd_length(p)
+                h[y * N + x] += 0.5 * exp(-pow((rr - 15.0) / 0.35, 2))
+            } }
+        }
+        return normalMap(h, N: N, strength: 3.0)
+    }
+
+    /// The board's own surface: a fine paper tooth and the record's ridge. Tiles.
+    static func cardNormal(seed: UInt32) -> CGImage? {
+        let N = 512
+        var h = [Float](repeating: 0, count: N * N)
+        for y in 0..<N { for x in 0..<N {
+            h[y * N + x] = AQNoise.fbm(Float(x) / 4, Float(y) / 4, octaves: 3, seed: seed &+ 61, period: Int32(N / 4)) * 0.4
+            let p = SIMD2<Float>(Float(x) / Float(N) - 0.5, Float(y) / Float(N) - 0.5) * 31.4
+            h[y * N + x] += 0.8 * exp(-pow((simd_length(p) - 15.0) / 0.4, 2))
+        } }
+        return normalMap(h, N: N, strength: 2.0)
+    }
+
+    static func normalMap(_ h: [Float], N: Int, strength s: Float) -> CGImage? {
+        var px = [UInt8](repeating: 255, count: N * N * 4)
+        for y in 0..<N { for x in 0..<N {
+            let l = h[y * N + max(0, x - 1)], r = h[y * N + min(N - 1, x + 1)]
+            let d = h[max(0, y - 1) * N + x], u = h[min(N - 1, y + 1) * N + x]
+            // texture v runs down the image; the tangent frame's y runs up the face
+            let n = simd_normalize(SIMD3<Float>((l - r) * s, (u - d) * s, 1))
+            let o = (y * N + x) * 4
+            px[o] = AQBitmap.byte(n.x * 0.5 + 0.5); px[o + 1] = AQBitmap.byte(n.y * 0.5 + 0.5); px[o + 2] = AQBitmap.byte(n.z * 0.5 + 0.5)
+        } }
+        return AQBitmap.dataImage(width: N, height: N, rgba: px)
+    }
+}
