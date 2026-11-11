@@ -2,7 +2,7 @@
 title: Aquarium fish asset scripts
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.0
+version: 1.1
 author: Claude (for Justin Nikolaus)
 tags: [aquarium, tvos, scenekit, assets, openai-images, meshy, blender]
 ---
@@ -69,3 +69,21 @@ Writes `fish.usdz`, `obj/fish.obj` with `fish.mtl` and PNG textures,
 `convert_report.json`. Convention: nose +X, up +Y, bounding box centred, full
 length (snout to caudal tip) = 1 unit. The nose end is found automatically (the
 thicker end is the head); override with `--nose -x` and so on.
+
+## pack_fish_assets.py
+
+Packs `art-src/aquarium/fish/<species>/` into the shipped
+`tvos/Resources/Aquarium/fish/<species>/` (fish.json outline and plate mappings, the
+cropped plates, `mesh.bin` split into triangle groups, mesh textures at 2048 at most):
+
+```sh
+python3 scripts/aquarium/pack_fish_assets.py angelfish
+```
+
+Per-species fixes live at the top of the script. The angelfish (2026-11-11): its body
+outline is hand-read from the side plate (`OUTLINE_OVERRIDE`, where the scales end and the
+fin rays begin), because the cut-out keeps the fin bases; the top plate's half widths are
+rescaled to the side view's body length and the top plate is registered so its tail base
+lands at the side plate's body fraction (`TOP_HALF_TO_SIDE`, the generated top view is too
+long and thin); the mesh split uses a tall-disc pectoral test, keeps the head ridge out of
+the median fins, and writes a fourth group, the ventral filaments.
