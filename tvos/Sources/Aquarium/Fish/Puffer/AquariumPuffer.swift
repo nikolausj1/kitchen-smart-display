@@ -96,7 +96,7 @@ public final class AquariumPuffer: AquariumAnimals {
     private var sandHeight: ((Float, Float) -> Float)?
     public static let step: Double = 1.0 / 120.0
 
-    public init?(scene: AquariumScene, methods: [FishMethod], count: Int = 1, spec: PufferSpec = PufferSpec(),
+    public init?(scene: AquariumScene, methods: [PufferBuild], count: Int = 1, spec: PufferSpec = PufferSpec(),
                  start: SIMD3<Float> = SIMD3(-20, 34, -9), label: String = "fish.puffer") {
         self.spec = spec
         self.tank = scene.tank

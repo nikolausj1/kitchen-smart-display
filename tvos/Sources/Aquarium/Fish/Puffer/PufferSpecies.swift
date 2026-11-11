@@ -88,7 +88,7 @@ public struct PufferSpec {
 
     // Hover locomotion (true cm, s; BL = body lengths).
     /// Fin-driven acceleration available forward, backward, sideways, vertically (BL / s^2).
-    public var accelForward: Float = 0.9
+    public var accelForward: Float = 1.1
     public var accelBack: Float = 0.45
     public var accelSide: Float = 0.25
     public var accelVertical: Float = 0.45

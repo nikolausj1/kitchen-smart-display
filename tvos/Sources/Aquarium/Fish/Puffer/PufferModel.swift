@@ -12,15 +12,21 @@ import simd
 // from the side, top and front plates, the photo's own dorsal / anal / caudal fins. C: the Meshy mesh
 // and its PBR maps, its own median fins; the built eyes sit over its painted ones.
 
+/// How a puffer is built: the three bake-off methods (as the tetra's FishMethod) plus D, the Meshy
+/// mesh carrying the photo skin re-projected onto its own UVs (the hybrid).
+public enum PufferBuild: String, CaseIterable {
+    case procedural = "A", photo = "B", mesh = "C", meshPhoto = "D"
+}
+
 public final class PufferTemplate {
-    public let method: FishMethod
+    public let method: PufferBuild
     let geometry: SCNGeometry
     let constants: PufferShaderConstants
     /// Eye centre (s, h) and |z| in model units, for aiming the eyes.
     let eyeSH: SIMD2<Float>
     let eyeZ: Float
 
-    init(method: FishMethod, geometry: SCNGeometry, constants: PufferShaderConstants, eyeSH: SIMD2<Float>, eyeZ: Float) {
+    init(method: PufferBuild, geometry: SCNGeometry, constants: PufferShaderConstants, eyeSH: SIMD2<Float>, eyeZ: Float) {
         self.method = method; self.geometry = geometry; self.constants = constants; self.eyeSH = eyeSH; self.eyeZ = eyeZ
     }
 
@@ -35,7 +41,7 @@ public final class PufferTemplate {
 
     private static var cache: [String: PufferTemplate] = [:]
 
-    public static func make(_ ps: PufferSpec, method: FishMethod, scene: AquariumScene) -> PufferTemplate? {
+    public static func make(_ ps: PufferSpec, method: PufferBuild, scene: AquariumScene) -> PufferTemplate? {
         let key = "puffer.\(method.rawValue).\(ObjectIdentifier(scene).hashValue)"
         if let t = cache[key] { return t }
         let sp = FishSpecies.puffer
@@ -82,7 +88,7 @@ public final class PufferTemplate {
                 for f in [ps.dorsal, ps.anal, ps.caudal] { paddle(f, o, uvPlate: info.side, grow: 1.22, into: &b) }
                 mats["fins"] = finMaterial(FishPhotoSkin.finPlate(side, alphaGain: 0.85), c, part: .fins, medium: medium, clampUV: true)
             }
-        case .mesh:
+        case .mesh, .meshPhoto:
             guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id) else { return nil }
             c.tailFlatten = 0.4
             if let me = ex?.meshEyeValue {
@@ -94,11 +100,46 @@ public final class PufferTemplate {
                 c.eye = SIMD4(ec.x, ec.y, ec.z, r)
             }
             b.pos = md.positions; b.nrm = md.normals; b.uv = md.uvs
-            if md.groups.count > 0 { b.parts.append((.body, "body", md.groups[0])) }
+            // the mesh's own pectorals are rigid slabs: the procedural fans replace them, and a patch of
+            // photo skin on the ring body's flank covers the opening they leave at the fin root
+            if var bodyIdx = md.groups.first {
+                // drop the torn stub of the fin root that stands proud of the flank (the patch covers it)
+                var keep = [UInt32](); keep.reserveCapacity(bodyIdx.count)
+                var k = 0
+                while k + 2 < bodyIdx.count {
+                    let t3 = [bodyIdx[k], bodyIdx[k + 1], bodyIdx[k + 2]]
+                    let cen = (b.pos[Int(t3[0])] + b.pos[Int(t3[1])] + b.pos[Int(t3[2])]) / 3
+                    let s = 0.5 - cen.x
+                    var drop = false
+                    if s > ps.pecHinge.x - 0.07 && s < ps.pecHinge.x + 0.055 && abs(cen.y - ps.pecHinge.y) < 0.06 {
+                        let zs = surfaceZ(o, pw, s: s, h: max(-o.bottom(s), min(o.top(s), cen.y)))
+                        drop = abs(cen.z) > zs + 0.004
+                    }
+                    if !drop { keep += t3 }
+                    k += 3
+                }
+                bodyIdx = keep
+                b.parts.append((.body, "body", bodyIdx))
+            }
+            if let ex = ex, let patch = PufferSkin.flankPatch(info, ex, o, sp: sp, hinge: ps.pecHinge) {
+                for side: Float in [1, -1] {
+                    let pp = patch.positions.map { SIMD3($0.x, $0.y, $0.z * side) }
+                    let nn = patch.normals.map { SIMD3($0.x, $0.y, $0.z * side) }
+                    let idx = side < 0 ? patch.indices : stride(from: 0, to: patch.indices.count, by: 3).flatMap { [patch.indices[$0], patch.indices[$0 + 2], patch.indices[$0 + 1]] }
+                    b.add(.body, "patch", positions: pp, normals: nn, uvs: patch.uvs, indices: idx)
+                }
+                let pm = skinMaterial(patch.texture, nil, c, medium: medium, normalIntensity: 0)
+                pm.name = "patch"
+                mats["patch"] = pm
+            }
             if md.groups.count > 1 { b.parts.append((.medianFin, "fins", md.groups[1])) }
             let alb = AquariumFishAssets.image(sp.id, mi.albedo), nrm = AquariumFishAssets.image(sp.id, mi.normal)
             let orm = AquariumFishAssets.image(sp.id, mi.orm)
-            let body = skinMaterial(alb, nrm, c, medium: medium, normalIntensity: 0.7)
+            var bodyAlb: CGImage? = alb
+            if method == .meshPhoto, let ex = ex, let a = alb {
+                bodyAlb = PufferSkin.photoOnMesh(info, ex, md, meshAlbedo: a, eye: c.eye) ?? alb
+            }
+            let body = skinMaterial(bodyAlb, nrm, c, medium: medium, normalIntensity: 0.7)
             body.roughness.contents = orm; body.roughness.textureComponents = .green
             mats["body"] = body
             let fm = finMaterial(alb, c, part: .fins, medium: medium)
@@ -338,7 +379,7 @@ struct PufferUniforms {
             let n = m.name ?? ""
             m.setValue(n.hasSuffix("R") && (n.hasPrefix("eye") || n.hasPrefix("cornea")) ? lifeR
                        : (n.hasSuffix("L") && (n.hasPrefix("eye") || n.hasPrefix("cornea")) ? lifeL : life0), forKey: "fs_life")
-            if n == "body" {
+            if n == "body" || n == "patch" {
                 m.setValue(NSNumber(value: inflate), forKey: "pf_inflate")
                 m.setValue(NSNumber(value: spines), forKey: "pf_spines")
             }

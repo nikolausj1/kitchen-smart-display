@@ -259,11 +259,11 @@ struct PufferMotor {
         var medA = 0.12 + 0.42 * min(1, fD) + 0.14 * min(1, bD) + 0.1 * min(1, abs(yD)) + 0.05 * sD
         var medF = ps.medianHz.lowerBound + (ps.medianHz.upperBound - ps.medianHz.lowerBound) * min(1, 0.85 * fD + 0.25 * vD + 0.3 * abs(yD))
         let pd = 0.22 + 0.5 * min(1, bD) + 0.35 * min(1, vD) + 0.22 * min(1, fD) + 0.25 * sD
-        var pR = 0.16 + 0.32 * pd + 0.3 * max(0, yD) + 0.15 * max(0, -az / (ps.accelSide * L))
-        var pL = 0.16 + 0.32 * pd + 0.3 * max(0, -yD) + 0.15 * max(0, az / (ps.accelSide * L))
+        var pR = 0.3 + 0.4 * pd + 0.3 * max(0, yD) + 0.15 * max(0, -az / (ps.accelSide * L))
+        var pL = 0.3 + 0.4 * pd + 0.3 * max(0, -yD) + 0.15 * max(0, az / (ps.accelSide * L))
         var pF = ps.pecHz.lowerBound + (ps.pecHz.upperBound - ps.pecHz.lowerBound) * min(1, pd)
-        var baseR = 1.1 + 0.32 * min(1, bD + vD * 0.5) - 0.25 * min(1, fD) + 0.12 * max(0, yD)
-        var baseL = 1.1 + 0.32 * min(1, bD + vD * 0.5) - 0.25 * min(1, fD) + 0.12 * max(0, -yD)
+        var baseR = 0.95 + 0.35 * min(1, bD + vD * 0.5) - 0.3 * min(1, fD) + 0.12 * max(0, yD)
+        var baseL = 0.95 + 0.35 * min(1, bD + vD * 0.5) - 0.3 * min(1, fD) + 0.12 * max(0, -yD)
         if bursting { medA = 0.12; pR = 0.05; pL = 0.05; baseR = 0.35; baseL = 0.35 }
         if infl > 0.05 {
             // fins stick out and paddle hard, to little effect

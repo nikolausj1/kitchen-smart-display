@@ -10,7 +10,7 @@
 //     --zoom follow,scale  the crop follows the school (the product camera never moves: this is a crop)
 //     --zoom fishN,scale   the crop follows fish N
 //     --disturb t,x,y,z,strength   raise a startle at time t (true cm), repeatable
-//   puffer (Sources/Aquarium/Fish/Puffer): --fish puffer:A|B|C|ABC (repeat --fish for a mixed tank,
+//   puffer (Sources/Aquarium/Fish/Puffer): --fish puffer:A|B|C|D|ABCD (D: the mesh with the photo skin; repeat --fish for a mixed tank,
 //     e.g. --fish puffer:B --fish tetra:B), [--puff t] (force a puff at t, repeatable),
 //     [--puff-interval a,b] (unprompted puff spacing, s), [--puffer-start x,y,z], [--puffer-approach x,y,z]
 //     (start by swimming slowly to that point and face the glass); --zoom puffer,scale follows it
@@ -215,10 +215,11 @@ for spec in opt.fish {
     let methods = (parts.count > 1 ? parts[1] : "A").compactMap { FishMethod(rawValue: String($0)) }
     let tf = Date()
     if parts[0] == "puffer" {
+        let builds = (parts.count > 1 ? parts[1] : "D").compactMap { PufferBuild(rawValue: String($0)) }
         var ps = PufferSpec()
         if let iv = opt.puffInterval { ps.puffInterval = iv }
-        let n = opt.lineup ? max(1, methods.count) : 1
-        guard let p = AquariumPuffer(scene: aq, methods: methods.isEmpty ? [.photo] : methods, count: n, spec: ps,
+        let n = opt.lineup ? max(1, builds.count) : 1
+        guard let p = AquariumPuffer(scene: aq, methods: builds.isEmpty ? [.meshPhoto] : builds, count: n, spec: ps,
                                      start: opt.pufferStart ?? SIMD3(-20, 34, -9)) else {
             print("fish: could not build \(spec) from \(fishAssetsPath)"); exit(1)
         }
@@ -231,7 +232,7 @@ for spec in opt.fish {
         p.forcedPuffs = opt.puffs
         aq.addAnimals(p)
         puffer = p
-        print(String(format: "fish: puffer x%d (%@) built in %.2f s", n, methods.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
+        print(String(format: "fish: puffer x%d (%@) built in %.2f s", n, builds.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
         continue
     }
     let sp: FishSpecies = .cardinalTetra
