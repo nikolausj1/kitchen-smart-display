@@ -190,7 +190,9 @@ enum AQSleeveShaders {
         float3 toCam = normalize(-cv.xyz);
         float3 c = cv.xyz + toCam * R * 0.85;
         float2 k = in.uv0 * 2.0 - 1.0;
-        float3 vp = c + float3(k * R * 1.18, 0.0);
+        // young puffs are flat (a front hugging the bed): a lower quad, less fill
+        float flatV = mix(0.45, 1.0, smoothstep(0.0, 1.8, in.uv1.y));
+        float3 vp = c + float3(k.x * R * 1.18, k.y * R * 1.18 * mix(flatV, 1.0, 0.25), 0.0);
         o.pos = scn_frame.projectionTransform * float4(vp, 1.0);
         o.viewPos = vp;
         o.center = in.position;
@@ -216,12 +218,19 @@ enum AQSleeveShaders {
         float3 rd = normalize(pq - cam);
         float3 c = in.center;
         float R = in.prm.x;
-        float3 oc = cam - c;
-        float b = dot(oc, rd);
-        float disc = b * b - (dot(oc, oc) - R * R);
+        float age = in.sand.y;
+        // a young puff is an ellipsoid flattened against the bed (the rolling front), rounding out into a
+        // billow over the first two seconds: intersect the ray in the squashed space (t is unchanged)
+        float flat = mix(0.42, 1.0, smoothstep(0.0, 1.8, age));
+        float3 sv = float3(1.0, 1.0 / flat, 1.0);
+        float3 oc = (cam - c) * sv;
+        float3 rs = rd * sv;
+        float qa = dot(rs, rs);
+        float b = dot(oc, rs);
+        float disc = b * b - qa * (dot(oc, oc) - R * R);
         if (disc <= 0.0) discard_fragment();
         float sq = sqrt(disc);
-        float t0 = -b - sq, t1 = -b + sq;
+        float t0 = (-b - sq) / qa, t1 = (-b + sq) / qa;
         if (rd.z < 0.0) { t0 = max(t0, -cam.z / rd.z); t1 = min(t1, (-55.0 - cam.z) / rd.z); }
         float sandY = in.sand.x;
         if (rd.y < 0.0) t1 = min(t1, (sandY - cam.y) / rd.y);
@@ -234,7 +243,9 @@ enum AQSleeveShaders {
         float3 axis = normalize(float3(in.roll.x, 0.0, in.roll.y) + float3(1e-4, 0.0, 0.0));
         float ang = in.roll.z;
         float3 seed = float3(in.prm.w * 7.13, in.prm.w * 3.71, in.prm.w * 5.37);
-        float age = in.sand.y;
+        // no cauliflower lobes at first: smooth, streaky noise in the front, billows as it slows
+        float lobes = smoothstep(0.4, 2.5, age);
+        dens *= mix(0.6, 1.0, smoothstep(0.0, 1.2, age));
         float sc = sl_u.misc.w;
         float T = 1.0;
         float3 col = float3(0.0);
@@ -244,7 +255,7 @@ enum AQSleeveShaders {
         for (int i = 0; i < N; i++) {
             float t = t0 + (float(i) + jit) * dt;
             float3 p = cam + rd * t;
-            float3 q = (p - c) / R;
+            float3 q = (p - c) / R * sv;
             float r2 = dot(q, q);
             float env = saturate(1.0 - r2);
             env = env * env * (3.0 - 2.0 * env);
@@ -254,9 +265,15 @@ enum AQSleeveShaders {
             float3 qr = sl_rotate(q, axis, ang);
             float3 np = (qr * R * sc + seed) * 0.11 + float3(0.0, -age * 0.004, 0.0);
             float4 n1 = sl_noise.sample(ns, np);
-            float4 n2 = sl_noise.sample(ns, np * 2.7 + float3(0.31, 0.17, 0.53) + float3(age * 0.006, 0.0, 0.0));
-            float billow = n1.r * 0.62 + n2.g * 0.38;
-            float d = saturate((billow - (1.0 - env) * 1.05 - 0.10) * 1.7) * sqrt(env);
+            float billow;
+            if (env > 0.85 && lobes > 0.5) {
+                billow = n1.r;                                  // deep inside: one fetch is enough
+            } else {
+                float4 n2 = sl_noise.sample(ns, np * 2.7 + float3(0.31, 0.17, 0.53) + float3(age * 0.006, 0.0, 0.0));
+                billow = mix(n1.g * 0.7 + n2.g * 0.3, n1.r * 0.62 + n2.g * 0.38, lobes);
+            }
+            // soft edges: silt is a haze with lumps in it, not cotton wool
+            float d = saturate((billow - (1.0 - env) * mix(0.75, 0.9, lobes) - 0.06) * mix(1.0, 1.25, lobes)) * sqrt(env);
             float sigma = d * dens;
             if (sigma < 1e-4) continue;
             if (!hit) { firstHit = p; hit = true; }

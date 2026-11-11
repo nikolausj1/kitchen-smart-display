@@ -14,7 +14,7 @@ final class AquariumSleeveFX {
         var ambLow = SIMD4<Float>(0.36, 0.32, 0.25, 2.2)
         var causticRect = SIMD4<Float>(-85, -105, 170, 170)
         var silt = SIMD4<Float>(0.58, 0.53, 0.43, 1)
-        var misc = SIMD4<Float>(1, 1, 10, 1)
+        var misc = SIMD4<Float>(1, 1, 7, 1)
     }
     var uniforms = Uniforms()
     let library: MTLLibrary?
@@ -159,7 +159,7 @@ final class AquariumSleeveParticles {
     private let material: SCNMaterial
     private var rng: AquariumRandom
     private let tank: AquariumTankSpec
-    let maxBubbles = 2600
+    let maxBubbles = 3600
 
     init(fx: AquariumSleeveFX, tank: AquariumTankSpec, random: AquariumRandom) {
         self.tank = tank
@@ -195,7 +195,7 @@ final class AquariumSleeveParticles {
             let s = rng.range(-0.5, 0.5) * length
             let jitter = SIMD3<Float>(rng.gauss(), rng.gauss() * 0.6, rng.gauss()) * 0.9
             let u = rng.unit()
-            let r: Float = u < 0.62 ? rng.range(0.012, 0.05) : (u < 0.92 ? rng.range(0.05, 0.16) : rng.range(0.16, 0.5))
+            let r: Float = u < 0.55 ? rng.range(0.012, 0.05) : (u < 0.88 ? rng.range(0.05, 0.16) : (u < 0.985 ? rng.range(0.16, 0.45) : rng.range(0.45, 0.8)))
             let carry = v * rng.range(0.25, 0.75) + SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * 6
             addBubble(p: p + e * s + jitter, v: carry, r: r)
         }
@@ -346,7 +346,8 @@ final class AquariumSilt {
     let node = SCNNode()
     private let material: SCNMaterial
     private var rng: AquariumRandom
-    let maxPuffs = 90
+    /// Fewer, larger puffs than at first (cost: each is a raymarched quad); merging keeps the mass.
+    let maxPuffs = 56
     var enabled = true
     /// Peak count seen, for the cost report.
     private(set) var peak = 0
@@ -359,9 +360,13 @@ final class AquariumSilt {
         node.castsShadow = false
     }
 
-    /// One puff of fine sediment thrown up at `p` with velocity `v`.
-    func emit(at p: SIMD3<Float>, velocity v: SIMD3<Float>, radius: Float, mass: Float) {
+    private var delayed: [(t: Float, p: SIMD3<Float>, v: SIMD3<Float>, r: Float, m: Float)] = []
+    private var clock: Float = 0
+
+    /// One puff of fine sediment thrown up at `p` with velocity `v`, now or `delay` seconds later.
+    func emit(at p: SIMD3<Float>, velocity v: SIMD3<Float>, radius: Float, mass: Float, delay: Float = 0) {
         guard enabled else { return }
+        if delay > 0 { delayed.append((clock + delay, p, v, radius, mass)); return }
         if puffs.count >= maxPuffs {
             // merge into the nearest puff instead of dropping the mass
             if let j = puffs.indices.min(by: { simd_length(puffs[$0].p - p) < simd_length(puffs[$1].p - p) }) {
@@ -378,6 +383,12 @@ final class AquariumSilt {
     /// Advance by `dt`. Settling puffs deposit on the bed through `deposit(x, z, amount, radius)`.
     func step(dt: Float, time: Float, flow: (SIMD3<Float>) -> SIMD3<Float>, sand: (Float, Float) -> Float,
               deposit: (Float, Float, Float, Float) -> Void) {
+        clock += dt
+        if !delayed.isEmpty {
+            let due = delayed.filter { $0.t <= clock }
+            delayed.removeAll { $0.t <= clock }
+            for d in due { emit(at: d.p, velocity: d.v, radius: d.r, mass: d.m) }
+        }
         var out: [Puff] = []
         out.reserveCapacity(puffs.count)
         for var q in puffs {
@@ -396,6 +407,8 @@ final class AquariumSilt {
             // laden water is a little denser: it sinks back and hugs the bed; it also settles out
             q.v.y -= (0.9 * exp(-q.age / 6) + 0.12) * dt
             q.p += q.v * dt
+            // the glass: a puff spreads along it instead of being cut flat by it
+            if q.p.z > -q.R * 0.75 { q.p.z = -q.R * 0.75; if q.v.z > 0 { q.v.z *= -0.2 } }
             let floor = sand(q.p.x, q.p.z) + q.R * 0.25
             if q.p.y < floor { q.p.y = floor; if q.v.y < 0 { q.v.y *= -0.2 } }
             // entrainment and turbulent diffusion: R grows with the shear, then slowly

@@ -645,19 +645,28 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             raise(.entry, at: SIMD3(hit.p.x, wl, hit.p.z), strength: 1.0)
             if let c = scene?.caustics {
                 let speed = simd_length(b.v)
+                // a clear break: three rings along the edge that hit, then the slap of the plate going under
+                // and the collapse of its cavity send out two slower, longer rings (seen in the surface
+                // mirror from below and in the caustics on everything)
+                let a0 = 0.032 * min(1.6, max(0.6, speed / 70))
                 for k in -1...1 {
                     let cpt = hit.p + hit.e * Float(k) * physics.half * 0.6
                     c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(cpt.x, cpt.z), t0: simTime + Float(abs(k)) * 0.05,
-                                                             amp: 0.010 * min(1.5, speed / 100), k: 2.4, speed: 22, decay: 1.4, width: 1.8))
+                                                             amp: a0, k: 2.2, speed: 22, decay: 2.0, width: 2.0))
                 }
-                c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(hit.p.x, hit.p.z), t0: simTime + 0.25, amp: 0.006, k: 1.6, speed: 26, decay: 2.0, width: 3.0))
+                c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(hit.p.x, hit.p.z), t0: simTime + 0.30, amp: a0 * 0.6, k: 1.5, speed: 26, decay: 2.8, width: 3.2))
+                c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(hit.p.x, hit.p.z), t0: simTime + 0.75, amp: a0 * 0.4, k: 1.1, speed: 30, decay: 3.4, width: 4.0))
             }
-            particles.emitSheet(host: sleeves.firstIndex { $0 === s } ?? 0, half: physics.half, halfThick: physics.thickness / 2, count: 700)
+            particles.emitSheet(host: sleeves.firstIndex { $0 === s } ?? 0, half: physics.half, halfThick: physics.thickness / 2, count: 900)
+            // the burst of entrained air at the break: a broad spread of sizes, driven down a little way
+            // with the plate, then rising; the fine ones linger for many seconds
+            particles.emitPlume(at: SIMD3(hit.p.x, wl - 1.2, hit.p.z), along: hit.e, length: physics.side * 1.1,
+                                velocity: SIMD3(b.v.x * 0.5, min(-20, b.v.y * 0.7), b.v.z * 0.5), count: 650)
         }
         if s.entered && !s.fullyIn {
             let hit = crossing(b, waterline: wl)
             let speed = simd_length(b.v)
-            let n = Int(Float(rngCount(speed * dt * 9)))
+            let n = Int(Float(rngCount(speed * dt * 26)))
             particles.emitPlume(at: SIMD3(hit.p.x, wl - 0.6, hit.p.z), along: hit.e, length: physics.side * 0.9, velocity: b.v, count: n)
             if b.immersion > 0.995 { s.fullyIn = true }
         }
@@ -665,7 +674,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // the air cavity behind the trailing edge pinches off into a string of bubbles
             let trail = trailingEdge(b)
             let age = simTime - s.entryTime
-            let n = rngCount(dt * 520 * exp(-age / 0.25))
+            let n = rngCount(dt * 1300 * exp(-age / 0.35))
             particles.emitPlume(at: trail.p, along: trail.e, length: physics.side * 0.7, velocity: b.v * 0.6, count: n)
         }
         // contacts: the first touch of anything ends the free fall
@@ -766,7 +775,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var out = SIMD3<Float>(b.normal.x, 0, b.normal.z)
         out = simd_length(out) > 0.1 ? simd_normalize(out) : SIMD3(0, 0, 1)
         let k = min(1.6, max(0.5, speed / 18))
-        let n = Int(32 * k)
+        // a fast, low front of fine sediment rolling out along the bed on both sides of the edge (a small
+        // turbidity current), fewer, flatter puffs than a cloud; the taller billow comes up behind it a
+        // moment later, as the front slows and turns over
+        let n = Int(26 * k)
         for i in 0..<n {
             let t = (Float(i) + rng.unit()) / Float(n)
             var p = p0 + (p1 - p0) * t
@@ -776,15 +788,18 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let along = simd_normalize(p1 - p0)
             dir += along * rng.gauss() * 0.3
             dir.y = 0; dir = simd_normalize(dir)
-            let v = dir * rng.range(12, 30) * k + SIMD3(0, rng.range(1.5, 5) * k, 0)
-            silt.emit(at: p + dir * 1.2, velocity: v, radius: rng.range(2.6, 4.2), mass: rng.range(0.9, 1.6) * k)
+            let v = dir * rng.range(22, 42) * k + SIMD3(0, rng.range(0.2, 1.2) * k, 0)
+            silt.emit(at: p + dir * 1.0 - SIMD3(0, 0.3, 0), velocity: v, radius: rng.range(3.2, 4.4), mass: rng.range(0.8, 1.3) * k)
         }
         // the slower, taller puff that rises off the impact line and hangs
-        for _ in 0..<Int(9 * k) {
+        for _ in 0..<Int(8 * k) {
             let t = rng.unit()
             var p = p0 + (p1 - p0) * t
-            p.y = world.sand(p.x, p.z) + 1.5
-            silt.emit(at: p, velocity: SIMD3(rng.gauss() * 3, rng.range(4, 8) * k, rng.gauss() * 3), radius: rng.range(3.5, 5), mass: rng.range(1.2, 2.0) * k)
+            let side: Float = rng.unit() < 0.5 ? 1 : -1
+            p += out * side * rng.range(4, 10)
+            p.y = world.sand(p.x, p.z) + 1.2
+            silt.emit(at: p, velocity: SIMD3(rng.gauss() * 2, rng.range(3, 6) * k, rng.gauss() * 2) + out * side * 4,
+                      radius: rng.range(3.5, 5), mass: rng.range(1.0, 1.7) * k, delay: rng.range(0.3, 0.8))
         }
         for _ in 0..<6 {
             let t = rng.unit()
