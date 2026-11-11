@@ -36,6 +36,7 @@ public final class AquariumCaustics {
         var sharp: Float
         var blur: Float = 0
         var pad: Float = 0
+        var agit = SIMD4<Float>(0, 0, 1, 0)
     }
 
     public let device: MTLDevice
@@ -61,6 +62,9 @@ public final class AquariumCaustics {
     public var drift = SIMD2<Float>(1.2, 0.3)
     /// Smear of the caustics along the bar (cm): the light bar is a long source, not a point.
     public var sourceBlur: Float = 0.6
+    /// The filter outflow churning the surface: (x, z) true cm, radius cm, strength (0 = calm). Short,
+    /// fast ripples there, in the caustics, the shafts and the surface mirror alike.
+    public var agitation = SIMD4<Float>(0, 0, 1, 0)
     private let tank: AquariumTankSpec
 
     /// Speed of the waves relative to the physical dispersion relation.
@@ -150,14 +154,14 @@ public final class AquariumCaustics {
         let t = Float(time.truncatingRemainder(dividingBy: 100_000))
         guard let cb = queue.makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder() else { return }
         var p = Params(origin: causticOrigin, size: causticExtent, time: t, focus: focus, zScale: zScale, gain: gain,
-                       drift: drift, waveCount: UInt32(waves.count), sharp: 0.06, blur: sourceBlur)
+                       drift: drift, waveCount: UInt32(waves.count), sharp: 0.06, blur: sourceBlur, agit: agitation)
         enc.setComputePipelineState(causticPipeline)
         enc.setTexture(causticTexture, index: 0)
         enc.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
         enc.setBuffer(waveBuffer, offset: 0, index: 1)
         dispatch(enc, causticPipeline, causticTexture)
         var ps = Params(origin: SIMD2(-tank.width / 2, -tank.depth), size: SIMD2(tank.width, tank.depth), time: t,
-                        focus: focus, zScale: 1, gain: 1, drift: drift, waveCount: UInt32(waves.count), sharp: 0)
+                        focus: focus, zScale: 1, gain: 1, drift: drift, waveCount: UInt32(waves.count), sharp: 0, agit: agitation)
         enc.setComputePipelineState(surfacePipeline)
         enc.setTexture(surfaceTexture, index: 0)
         enc.setBytes(&ps, length: MemoryLayout<Params>.stride, index: 0)

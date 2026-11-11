@@ -21,7 +21,7 @@ public final class AquariumMedium {
     /// of the backlit frosted film than in front of a black one.
     func configure(for background: AquariumBackground) {
         sigma = SIMD3<Float>(0.0042, 0.0019, 0.0022)
-        haze = background == .frosted ? SIMD3<Float>(0.20, 0.30, 0.33) : SIMD3<Float>(0.07, 0.12, 0.14)
+        haze = background == .frosted ? SIMD3<Float>(0.13, 0.21, 0.24) : SIMD3<Float>(0.06, 0.10, 0.12)
     }
 
     init(tank: AquariumTankSpec) {

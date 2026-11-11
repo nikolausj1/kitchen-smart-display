@@ -53,6 +53,9 @@ public final class AquariumScene {
     public let options: AquariumOptions
     /// The default aquascape's pieces (nil when `options.scape` is off or replaced through the slots).
     public private(set) var scape: AquariumScape?
+    public private(set) var plantBed: AquariumPlantBed?
+    /// Filter pipes, heater, airstone and bubbles, thermometer. `equipment?.airPumpOn` is the play state.
+    public private(set) var equipment: AquariumEquipment?
     public let caustics: AquariumCaustics?
     let surfaceMirror: AquariumSurfaceMirror?
     let sideMirrors: [AquariumSurfaceMirror]
@@ -123,7 +126,6 @@ public final class AquariumScene {
         sand.build()
         for m in sand.node.childNodes.compactMap({ $0.geometry?.firstMaterial }) { medium.apply(to: m) }
         waterRoot.addChildNode(sand.node)
-        _ = comp
 
         var sides = [AquariumSurfaceMirror]()
         if let d = device, quality.mirrors {
@@ -166,7 +168,25 @@ public final class AquariumScene {
 
         // Opaque things in the water are what the mirrors show.
         sand.node.enumerateHierarchy { c, _ in c.categoryBitMask = 1 | AquariumScene.reflectedCategory }
-        if let hs = scape { hardscape = hs; attach(hs, replacing: nil) }
+        if let hs = scape, let c = comp {
+            hardscape = hs; attach(hs, replacing: nil)
+            let f = AquariumFilterFlow(tank: tank, outflow: c.outflow, direction: c.outflowDir, intake: c.intake)
+            flowField = f
+            let pb = AquariumPlantBed(composition: c, tank: tank, flow: f, scape: hs, random: random,
+                                      sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
+            pb.build(medium: medium)
+            plantBed = pb
+            plants = pb; attach(pb, replacing: nil)
+            let eq = AquariumEquipment(composition: c, tank: tank, flow: f, random: random,
+                                       sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
+            let thermo = eq.build(medium: medium)
+            airRoot.addChildNode(thermo)
+            waterRoot.addChildNode(eq.node)
+            eq.node.enumerateHierarchy { n, _ in n.categoryBitMask |= 1 | AquariumScene.reflectedCategory }
+            equipment = eq
+            caustics?.agitation = SIMD4(c.outflow.x, c.outflow.z, 11, 0.7)
+            water.flow = f
+        }
         tankGlass.waterNode.childNodes.filter { $0.name == "tank.backFilm" || $0.name == "tank.seam" }
             .forEach { $0.categoryBitMask = 1 | AquariumScene.reflectedCategory }
         // the motes and the shafts show in the mirrors too; the surface underside shows in the side panes
@@ -256,6 +276,7 @@ public final class AquariumScene {
         plants?.update(context: ctx)
         for a in animals { a.update(context: ctx) }
         sleeve?.update(context: ctx)
+        equipment?.update(context: ctx)
         SCNTransaction.commit()
         if let m = surfaceMirror {
             m.update(time: time, main: cameraNode)

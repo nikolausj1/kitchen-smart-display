@@ -112,7 +112,7 @@ public final class AquariumScape: AquariumHardscape {
                 let fr = AQCurve.frames(c)[i]
                 let ang = r.range(0, 2 * Float.pi)
                 var dir = simd_normalize(fr.t * 0.6 + (fr.n * cos(ang) + fr.b * sin(ang)) * 0.8 + SIMD3(0, 0.35, 0))
-                let len = r.range(6, 15)
+                let len = r.range(8, 20)
                 var pts = [c[i]]
                 var p = c[i]
                 for _ in 0..<4 {
@@ -124,7 +124,7 @@ public final class AquariumScape: AquariumHardscape {
                     pts.append(p)
                 }
                 let rad = AquariumScape.radiusAt(b, Float(i) / Float(c.count - 1))
-                branches.append(AQBranchSpec(points: pts, r0: min(0.95, rad * 0.55), r1: 0.22, seed: UInt32(truncatingIfNeeded: r.next())))
+                branches.append(AQBranchSpec(points: pts, r0: min(0.6, rad * 0.4), r1: 0.15, seed: UInt32(truncatingIfNeeded: r.next())))
             }
         }
         for (bi, b) in branches.enumerated() {
@@ -136,6 +136,7 @@ public final class AquariumScape: AquariumHardscape {
     static func radiusAt(_ b: AQBranchSpec, _ t: Float) -> Float { b.r0 + (b.r1 - b.r0) * pow(t, 0.8) }
 
     private func tube(_ b: AQBranchSpec, index bi: Int, primary: Bool) -> AQMesh {
+        let primary = primary
         var m = AQMesh()
         let c = AQCurve.sample(b.points, step: 0.45)
         let fr = AQCurve.frames(c)
@@ -159,7 +160,7 @@ public final class AquariumScape: AquariumHardscape {
         for i in 0..<N {
             let t = arc[i] / max(len, 1e-3)
             var rad = AquariumScape.radiusAt(b, t) * (1 + 0.2 * (AQNoise.fbm(t * len * 0.22 + s, s, octaves: 3, seed: b.seed) - 0.45))
-            rad *= 1 - 0.82 * aqSmoothstep(0.86, 1.0, t)
+            rad *= 1 - (primary ? 0.45 : 0.7) * aqSmoothstep(0.8, 1.0, t)
             if b.flare { rad *= 1 + 0.75 * (1 - aqSmoothstep(0, 0.14, t)) }
             rad = max(rad, 0.08)
             let fa = t * len * 0.05 + s
@@ -210,7 +211,7 @@ public final class AquariumScape: AquariumHardscape {
             }
         }
         // cap the tip with a point; the start is buried in the sand or in the parent
-        let tip = m.add(c[N - 1] + fr[N - 1].t * 0.15, fr[N - 1].t, SIMD2(0, len / 13), SIMD4(0.8, 0.78, 0.74, 1))
+        let tip = m.add(c[N - 1] + fr[N - 1].t * (primary ? 0.05 : 0.12), fr[N - 1].t, SIMD2(0, len / 13), SIMD4(0.8, 0.78, 0.74, 1))
         for j in 0..<M { m.tri(ringStart[N - 1] + UInt32(j), ringStart[N - 1] + UInt32(j + 1), tip) }
         if !b.flare {
             let st = m.add(c[0] - fr[0].t * 0.1, -fr[0].t, SIMD2(0, 0), SIMD4(0.5, 0.48, 0.45, 1))
@@ -242,16 +243,16 @@ public final class AquariumScape: AquariumHardscape {
         // q0 is a unit direction; returns the displaced point in unit local space and a cavity measure
         let s = spec.seed
         let so = SIMD3<Float>(Float(s % 101), Float(s % 37), Float(s % 53))
-        let low = 1 + 0.5 * (AQNoise3.fbm(q0 * 1.1 + so, octaves: 4, seed: s) - 0.5)
+        let low = 1 + (comp.stone == .seiryu ? 0.38 : 0.5) * (AQNoise3.fbm(q0 * 1.1 + so, octaves: 4, seed: s) - 0.5)
         let rid = 1 - abs(AQNoise3.fbm(q0 * 3.6 + so, octaves: 3, seed: s &+ 1) * 2 - 1)
         var rr = low + 0.075 * (rid - 0.6) + 0.035 * (AQNoise3.fbm(q0 * 11, octaves: 3, seed: s &+ 2) - 0.5) + 0.012 * (AQNoise3.fbm(q0 * 34, octaves: 2, seed: s &+ 3) - 0.5)
         var cav: Float = 0
         switch comp.stone {
         case .dragon:
             // sponge-like pits and holes
-            let h1 = AQNoise3.fbm(q0 * 6.5 + so, octaves: 2, seed: s &+ 4)
+            let h1 = AQNoise3.fbm(q0 * 4.0 + so, octaves: 3, seed: s &+ 4)
             let pit = aqSmoothstep(0.58, 0.74, h1)
-            rr -= 0.075 * pit
+            rr -= 0.05 * pit
             let h2 = AQNoise3.value(q0 * 15 + so, seed: s &+ 6)
             rr -= 0.025 * aqSmoothstep(0.62, 0.8, h2)
             cav = pit + 0.4 * aqSmoothstep(0.62, 0.8, h2)
@@ -278,10 +279,11 @@ public final class AquariumScape: AquariumHardscape {
             let ico = AquariumScape.icosphere(spec.detail)
             var r = AquariumRandom(seed: UInt64(spec.seed))
             var planes = [(SIMD3<Float>, Float)]()
-            for _ in 0..<5 {
+            let np = comp.stone == .seiryu ? 8 : 5
+            for _ in 0..<np {
                 var n = simd_normalize(SIMD3(r.gauss(), r.gauss() * 0.7 + 0.25, r.gauss()))
                 if n.y < -0.3 { n.y = -n.y }
-                planes.append((n, r.range(0.70, 0.95)))
+                planes.append((n, comp.stone == .seiryu ? r.range(0.58, 0.85) : r.range(0.70, 0.95)))
             }
             var loc = [SIMD3<Float>](), cav = [Float]()
             for v in ico.v { let (q, c) = rockShape(v, spec: spec, planes: planes); loc.append(q); cav.append(c) }
@@ -360,6 +362,9 @@ public final class AquariumScape: AquariumHardscape {
             let gapW = (rr.x - comp.rocks[capIdx - 1].radii.x * 0.9) - (l.x + comp.rocks[capIdx - 2].radii.x * 0.9)
             let height = (cap.y - comp.rocks[capIdx].radii.y * 0.7) - sy
             cave = (SIMD3(mx, sy, mz), SIMD3(mx, sy + 3, (l.z + rr.z) / 2 - 3), gapW, height)
+            // the cave floor is in deep shade
+            contacts.append((mx, (l.z + rr.z) / 2 - 2, gapW * 0.55))
+            contacts.append((mx, (l.z + rr.z) / 2 - 7, gapW * 0.5))
             anubiasSpots.append((SIMD3(cap.x - comp.rocks[capIdx].radii.x * 0.45, tops[capIdx] - 0.8, cap.z - 2), SIMD3(0, 1, 0)))
         }
         return mesh
@@ -585,7 +590,7 @@ public final class AquariumScape: AquariumHardscape {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = AQColor.white
-        m.roughness.contents = NSNumber(value: stone == .dragon ? 0.9 : 0.78)
+        m.roughness.contents = NSNumber(value: stone == .dragon ? 0.92 : 0.9)
         m.metalness.contents = NSNumber(value: 0)
         let albedo = AquariumAssets.image("textures/\(stone.rawValue)_albedo.jpg")
         let normal = AquariumAssets.image("textures/\(stone.rawValue)_normal.png")
@@ -595,9 +600,9 @@ public final class AquariumScape: AquariumHardscape {
             let pn = SCNMaterialProperty(contents: n); pn.wrapS = .repeat; pn.wrapT = .repeat; pn.mipFilter = .linear
             m.setValue(pa, forKey: "aq_triAlbedo")
             m.setValue(pn, forKey: "aq_triNormal")
-            m.setValue(NSNumber(value: stone == .dragon ? 1.0 / 16.0 : 1.0 / 20.0), forKey: "aq_triScale")
+            m.setValue(NSNumber(value: stone == .dragon ? 1.0 / 30.0 : 1.0 / 26.0), forKey: "aq_triScale")
             m.setValue(NSNumber(value: medium.zScale), forKey: "aq_triZ")
-            m.setValue(NSNumber(value: stone == .dragon ? 1.2 : 1.0), forKey: "aq_triBump")
+            m.setValue(NSNumber(value: stone == .dragon ? 1.2 : 0.8), forKey: "aq_triBump")
         } else {
             m.diffuse.contents = stone == .dragon ? AQColor.aq(0.55, 0.45, 0.30) : AQColor.aq(0.40, 0.42, 0.44)
             medium.apply(to: m)

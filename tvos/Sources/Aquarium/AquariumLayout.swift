@@ -159,13 +159,13 @@ struct AquariumComposition {
             AQLandingRequest(name: "open sand", kind: .openSand, x: -1, z: -9, yaw: 0)
         ]
         plants = [
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(20, 71, -54.5, -46), count: 30, scale: 0.9...1.25),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(30, 71, -54.5, -47), count: 18, scale: 0.85...1.2),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -54, -54.5, -44), count: 14, scale: 0.95...1.25),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(66, 71.5, -42, -24), count: 5, scale: 0.8...1.1),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -67, -40, -26), count: 4, scale: 0.8...1.1),
-            AQPlantZone(kind: .rotala, rect: SIMD4(2, 24, -54, -45), count: 46, scale: 0.85...1.15),
-            AQPlantZone(kind: .ludwigia, rect: SIMD4(-49, -24, -54, -46), count: 28, scale: 0.85...1.15),
-            AQPlantZone(kind: .rotala, rect: SIMD4(-22, -12, -54, -48), count: 12, scale: 0.6...0.8),
+            AQPlantZone(kind: .rotala, rect: SIMD4(0, 30, -54, -44), count: 50, scale: 0.8...1.1),
+            AQPlantZone(kind: .ludwigia, rect: SIMD4(-50, -22, -54, -45), count: 26, scale: 0.85...1.1),
+            AQPlantZone(kind: .rotala, rect: SIMD4(-22, -12, -54, -48), count: 6, scale: 0.6...0.8),
             AQPlantZone(kind: .sword, rect: SIMD4(-58, -54, -27, -23), count: 1, scale: 1.25...1.3),
             AQPlantZone(kind: .sword, rect: SIMD4(56, 60, -44, -42), count: 1, scale: 1.0...1.05),
             AQPlantZone(kind: .crypt, rect: SIMD4(-32, -24, -17, -11), count: 3, scale: 0.85...1.1),
@@ -174,8 +174,8 @@ struct AquariumComposition {
             AQPlantZone(kind: .crypt, rect: SIMD4(14, 22, -36, -30), count: 2, scale: 0.9...1.1),
             AQPlantZone(kind: .crypt, rect: SIMD4(64, 70, -24, -16), count: 2, scale: 0.9...1.1),
             AQPlantZone(kind: .crypt, rect: SIMD4(-16, -8, -44, -38), count: 2, scale: 1.0...1.2),
-            AQPlantZone(kind: .hairgrass, rect: SIMD4(-68, -22, -21, -1.5), count: 900),
-            AQPlantZone(kind: .hairgrass, rect: SIMD4(40, 70, -10, -1.5), count: 380)
+            AQPlantZone(kind: .hairgrass, rect: SIMD4(-70, -20, -24, -1.5), count: 1500),
+            AQPlantZone(kind: .hairgrass, rect: SIMD4(38, 71, -12, -1.5), count: 600)
         ]
         outflow = P(60, 70.5, -46); outflowDir = P(-1, 0, 0.22); intake = P(66, 22, -51.5)
         heater = P(-66.5, 50, -51); airstone = SIMD2(-5, -45); thermometer = SIMD2(61, 62)
@@ -219,12 +219,12 @@ struct AquariumComposition {
             AQLandingRequest(name: "open sand right", kind: .openSand, x: 52, z: -26, yaw: -0.1)
         ]
         plants = [
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -42, -54.5, -46), count: 24, scale: 0.9...1.25),
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(44, 71.5, -54.5, -47), count: 22, scale: 0.9...1.25),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -42, -54.5, -46), count: 18, scale: 0.85...1.2),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(46, 71.5, -54.5, -47), count: 16, scale: 0.85...1.2),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -67, -42, -22), count: 6, scale: 0.8...1.1),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(67, 71.5, -42, -24), count: 5, scale: 0.8...1.1),
-            AQPlantZone(kind: .rotala, rect: SIMD4(-40, -18, -54, -46), count: 40, scale: 0.85...1.15),
-            AQPlantZone(kind: .ludwigia, rect: SIMD4(18, 40, -54, -48), count: 30, scale: 0.85...1.15),
+            AQPlantZone(kind: .rotala, rect: SIMD4(-42, -16, -54, -45), count: 46, scale: 0.8...1.1),
+            AQPlantZone(kind: .ludwigia, rect: SIMD4(16, 42, -54, -46), count: 26, scale: 0.85...1.1),
             AQPlantZone(kind: .sword, rect: SIMD4(-63, -59, -31, -27), count: 1, scale: 1.2...1.25),
             AQPlantZone(kind: .sword, rect: SIMD4(58, 62, -34, -30), count: 1, scale: 1.1...1.15),
             AQPlantZone(kind: .crypt, rect: SIMD4(-24, -18, -18, -13), count: 2, scale: 0.85...1.0),
@@ -232,7 +232,7 @@ struct AquariumComposition {
             AQPlantZone(kind: .crypt, rect: SIMD4(-38, -32, -40, -34), count: 2, scale: 1.0...1.15),
             AQPlantZone(kind: .crypt, rect: SIMD4(32, 38, -40, -34), count: 3, scale: 1.0...1.15),
             AQPlantZone(kind: .crypt, rect: SIMD4(-70, -64, -16, -10), count: 2, scale: 0.8...1.0),
-            AQPlantZone(kind: .hairgrass, rect: SIMD4(-24, 26, -15, -1.5), count: 560),
+            AQPlantZone(kind: .hairgrass, rect: SIMD4(-26, 28, -16, -1.5), count: 900),
             AQPlantZone(kind: .hairgrass, rect: SIMD4(-70, -56, -24, -2), count: 180),
             AQPlantZone(kind: .hairgrass, rect: SIMD4(60, 70.5, -20, -2), count: 140)
         ]

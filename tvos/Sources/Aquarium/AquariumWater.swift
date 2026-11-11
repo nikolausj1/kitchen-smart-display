@@ -25,6 +25,13 @@ final class AquariumWater {
     private var surfaceMaterial: SCNMaterial?
     private var timedMaterials: [SCNMaterial] = []
     private var seed: UInt32
+    /// The flow field the suspended particles drift on (set once the scape has one).
+    var flow: AquariumFlowField?
+    private var particleNode: SCNNode?
+    private var particleMaterial: SCNMaterial?
+    private var motes: [(p: SIMD3<Float>, seed: Float)] = []
+    private var moteStart: [(p: SIMD3<Float>, seed: Float)] = []
+    private var moteTime: Double = -1
 
     init(tank: AquariumTankSpec, random: AquariumRandom) {
         self.tank = tank
@@ -42,6 +49,45 @@ final class AquariumWater {
     func update(time: TimeInterval) {
         let t = NSNumber(value: Float(time))
         for m in timedMaterials { m.setValue(t, forKey: "aq_time") }
+        updateMotes(time: time)
+    }
+
+    /// Motes drift on the flow field (fixed steps from t = 0, deterministic), with a slow individual
+    /// wander and settling; they wrap through the water volume.
+    private func updateMotes(time: TimeInterval) {
+        guard let node = particleNode, !moteStart.isEmpty else { return }
+        if time < moteTime || moteTime < 0 { motes = moteStart; moteTime = 0 }
+        let dt = 1.0 / 15
+        let lo = SIMD3<Float>(-tank.width / 2, 0.5, -tank.depth), ext = SIMD3<Float>(tank.width, tank.waterline - 1, tank.depth)
+        while moteTime + dt <= time + 1e-9 {
+            moteTime += dt
+            let tt = Float(moteTime)
+            for i in motes.indices {
+                var p = motes[i].p
+                let h = motes[i].seed
+                var v = flow?.flow(at: p, time: moteTime) ?? SIMD3(0.3, 0, 0.1)
+                v *= 0.8
+                v += SIMD3(sin(tt * (0.11 + 0.1 * h) + h * 40), sin(tt * (0.09 + 0.07 * h) + h * 23) - 0.15 * h, sin(tt * (0.07 + 0.1 * h) + h * 31)) * 0.25
+                p += v * Float(dt)
+                p = lo + (p - lo) - ext * floor((p - lo) / ext)
+                motes[i].p = p
+            }
+        }
+        var pos = [SIMD3<Float>](), uv = [SIMD2<Float>](), idx = [UInt32]()
+        pos.reserveCapacity(motes.count * 4)
+        for (i, m) in motes.enumerated() {
+            for (cx, cy) in [(Float(0), Float(0)), (1, 0), (0, 1), (1, 1)] {
+                pos.append(m.p)
+                uv.append(SIMD2(Float(i) * 4 + cx * 0.999, cy))
+            }
+            let b = UInt32(i * 4)
+            idx += [b, b + 1, b + 2, b + 1, b + 3, b + 2]
+        }
+        let nrm = [SIMD3<Float>](repeating: SIMD3(0, 0, 1), count: pos.count)
+        let geo = SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(nrm, .normal), AQGeometry.source(uv)],
+                              elements: [AQGeometry.element(idx)])
+        geo.materials = particleMaterial.map { [$0] } ?? []
+        node.geometry = geo
     }
 
     private func buildSurface(medium: AquariumMedium, caustics: AquariumCaustics?, mirror: AquariumSurfaceMirror?) {
@@ -133,7 +179,10 @@ final class AquariumWater {
         m.setValue(NSNumber(value: 0), forKey: "aq_time")
         geo.materials = [m]
         timedMaterials.append(m)
+        particleMaterial = m
+        moteStart = (0..<particleCount).map { i in (pos[i * 4], AQNoise.hash(Int32(i), 1, seed)) }
         let n = SCNNode(geometry: geo)
+        particleNode = n
         n.name = "water.particles"
         n.renderingOrder = 11
         n.castsShadow = false

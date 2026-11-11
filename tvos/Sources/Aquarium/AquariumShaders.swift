@@ -167,12 +167,7 @@ enum AQShaders {
     float h3 = fract(sin(id * 39.425 + 3.1) * 11345.123);
     float3 lo = float3(-72.0, 0.5, -55.0);
     float3 ext = float3(144.0, aq_waterY - 1.0, 55.0);
-    float t = aq_time;
-    float3 p = _geometry.position.xyz + aq_flow * t * (0.5 + h1);
-    p += float3(sin(t * (0.07 + 0.06 * h2) + h3 * 40.0) * 0.9,
-                sin(t * (0.09 + 0.08 * h1) + h2 * 40.0) * 0.5 - t * 0.012 * h3,
-                sin(t * (0.07 + 0.1 * h3) + h1 * 40.0) * 0.7);
-    p = lo + (p - lo) - ext * floor((p - lo) / ext);
+    float3 p = _geometry.position.xyz;
     float r = 0.018 + pow(h2, 6.0) * 0.06;
     float nearBlur = 1.0 - smoothstep(0.0, 6.0, -p.z);
     r *= 1.0 + nearBlur * 4.0;
@@ -225,7 +220,25 @@ enum AQShaders {
         float time; float focus; float zScale; float gain;
         float2 drift; uint waveCount; float sharp;
         float blur; float pad;
+        float4 agit;
     };
+
+    // Outflow churn: a few short, fast waves under a gaussian mask (mask derivatives ignored).
+    static void aq_agit(float2 p, float t, float4 A, thread float& h, thread float2& g, thread float3& H) {
+        if (A.w <= 0.0) return;
+        float2 dq = p - A.xy;
+        float m = exp(-dot(dq, dq) / (A.z * A.z)) * A.w;
+        if (m < 1e-3) return;
+        const float2 K[4] = { float2(2.1, 0.6), float2(-0.9, 2.4), float2(3.3, -1.7), float2(-2.6, -2.9) };
+        const float W[4] = { 9.0, 10.5, 13.0, 15.5 };
+        for (int i = 0; i < 4; i++) {
+            float th = dot(K[i], dq) - W[i] * t + float(i) * 1.7 + 0.8 * sin(t * 1.3 + float(i));
+            float a = 0.018 / (1.0 + float(i));
+            h += m * a * sin(th);
+            g += m * a * cos(th) * K[i];
+            H += -m * a * sin(th) * float3(K[i].x * K[i].x, K[i].x * K[i].y, K[i].y * K[i].y);
+        }
+    }
 
     static void aq_waves(float2 p, float t, constant AQWave* W, uint n, float2 drift,
                          thread float& h, thread float2& g, thread float3& H) {
@@ -259,6 +272,7 @@ enum AQShaders {
             p.x += (float(sx) / float(NX - 1) - 0.5) * P.blur;
             float h; float2 g; float3 H;
             aq_waves(p, P.time, W, P.waveCount, P.drift, h, g, H);
+            aq_agit(p, P.time, P.agit, h, g, H);
             float D = P.focus;
             float det = (1.0 + D * H.x) * (1.0 + D * H.z) - D * D * H.y * H.y;
             acc += 1.0 / max(abs(det), P.sharp);
@@ -278,6 +292,7 @@ enum AQShaders {
         float2 p = float2(P.origin.x + uv.x * P.size.x, -uv.y * P.size.y);
         float h; float2 g; float3 H;
         aq_waves(p, P.time, W, P.waveCount, P.drift, h, g, H);
+        aq_agit(p, P.time, P.agit, h, g, H);
         outT.write(float4(g.x, g.y, h, 1.0), gid);
     }
     """
@@ -312,6 +327,88 @@ extension AQShaders {
     float3 bz = float3(nz.xy + tn.xy, tn.z);
     float3 wn = normalize(bx.zyx * tw.x + by.xzy * tw.y + bz.xyz * tw.z);
     _surface.normal = normalize((scn_frame.viewTransform * float4(wn, 0.0)).xyz);
-    _surface.diffuse.rgb *= alb * 1.15;
+    alb = mix(float3(dot(alb, float3(0.3333))), alb, 0.8);
+    _surface.diffuse.rgb *= mix(float3(0.5), alb, 0.8) * 1.05;
+    """
+}
+
+// MARK: - Plants
+
+extension AQShaders {
+    /// Plant sway, the key plant technique (after KSK's sway shader, adapted with permission): every vertex
+    /// carries its height along the plant (0 root .. 1 tip), a phase, its root and an amplitude. The bend is
+    /// the shared flow field sampled at the vertex (`aq_flow`, the same maths as AquariumFilterFlow on the
+    /// CPU): a lean along the current, growing with the square of the height (a cantilever), plus a
+    /// flutter that runs up the blade, scaled by the local speed, and per-plant stiffness. The vertex drops
+    /// as it swings so blades bend instead of stretching; nothing leaves the water or the glass.
+    static func plantGeometry(tank: AquariumTankSpec) -> String {
+        AquariumFilterFlow.metalSource(tank: tank) + "\n" + """
+
+        #pragma arguments
+        """ + "\n" + AquariumFilterFlow.metalArguments + "\n" + """
+        float aq_swayGain;
+        float3 aq_offset;
+
+        #pragma body
+        float2 sw = _geometry.texcoords[1];
+        float2 rt = _geometry.texcoords[2];
+        float2 am = _geometry.texcoords[3];
+        float h = sw.x;
+        float amp = am.x;
+        if (amp > 0.0) {
+            float3 P = _geometry.position.xyz;
+            float3 root = float3(rt.x, am.y, rt.y);
+            float3 Pw = P + aq_offset;
+            float3 F = aq_flow(mix(root + aq_offset, Pw, 0.75), aq_flowA, aq_flowB, aq_flowC, aq_flowD);
+            float t = aq_flowD.w;
+            float fb = fract(sin(sw.y * 12.9898 + rt.x * 78.233) * 43758.5453);
+            float stiff = 0.75 + 0.5 * fb;
+            float sp = length(F);
+            float L = max(length(P - root), 0.5);
+            float fl = 0.32 * sin(t * (1.1 + 0.7 * fb) + sw.y * 6.2832 - h * 3.2 - rt.x * 0.15)
+                     + 0.14 * sin(t * (2.6 + 1.1 * fb) + sw.y * 3.1 - h * 6.0);
+            float fz = 0.24 * sin(t * (0.83 + 0.5 * fb) + sw.y * 4.7 - h * 2.4 + rt.y * 0.2);
+            float3 off = (F * 0.85 * stiff + float3(fl, 0.0, fz) * (0.35 + 0.45 * sp)) * amp * h * h * aq_swayGain;
+            off.y *= 0.35;
+            P += off;
+            P.y -= dot(off.xz, off.xz) / (2.0 * L) * h;
+            float3 lim = P + aq_offset;
+            lim.y = min(lim.y, \(String(format: "%.3f", tank.waterline - 0.4)));
+            lim.x = clamp(lim.x, -71.6, 71.6);
+            lim.z = clamp(lim.z, -54.6, -0.4);
+            _geometry.position.xyz = lim - aq_offset;
+        }
+        """
+    }
+
+    /// Cut-out leaves (texture alpha) are discarded below the cut.
+    static let plantSurface = """
+    #pragma arguments
+    float aq_alphaCut;
+
+    #pragma body
+    if (_surface.diffuse.a < aq_alphaCut) { discard_fragment(); }
+    """
+
+    /// Lit plant fragment: thin leaves glow when lit from behind (the bar from above through a downward
+    /// facing leaf, the frosted film behind through a leaf facing the viewer), transmitted light more
+    /// saturated than reflected; then the water medium.
+    static let plantFragment = mediumFunctions + "\n" + """
+
+    #pragma arguments
+    """ + "\n" + mediumArguments + "\n" + """
+    float3 aq_trans;
+
+    #pragma body
+    """ + "\n" + worldPos + "\n" + """
+    float3 vn = _surface.normal;
+    float3 vv = normalize(-_surface.position);
+    if (dot(vn, vv) < 0.0) { vn = -vn; }
+    float3 wn = normalize((scn_frame.inverseViewTransform * float4(vn, 0.0)).xyz);
+    float3 alb = _surface.diffuse.rgb;
+    float tr = aq_trans.x * max(0.0, -wn.y) + aq_trans.y * max(0.0, wn.z) + aq_trans.z;
+    float depthK = 0.55 + 0.45 * smoothstep(5.0, aq_waterY, aq_wp.y);
+    _output.color.rgb += alb * normalize(alb + 0.001) * 1.6 * tr * depthK;
+    _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
     """
 }
