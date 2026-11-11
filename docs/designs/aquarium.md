@@ -2,7 +2,7 @@
 title: "Aquarium - A Living Tank Now Playing"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.0
+version: 1.1
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
 ---
@@ -96,7 +96,7 @@ Fun over biotope accuracy. Sizes are life-size on the 65 inch glass.
 
 | Animal | Size | Role and behaviour |
 |--------|------|--------------------|
-| Puffer (a Mbu-style freshwater puffer) | 20 cm | The personality. Hovers on its fins, eyes that track, cruises the front glass, investigates everything, is the first to inspect a new sleeve. Rarely, a startle puff. |
+| Puffer (a Mbu-style freshwater puffer) | 20 cm | The personality. Hovers on its fins, eyes that track, cruises the front glass, investigates everything, is the first to inspect a new sleeve. **Puffs up every now and then** (Justin, 2026-11-11): inflates to a near sphere over about a second, spines of skin texture stretching and the pattern spreading, fins paddling hard, bobs and drifts for several seconds, then deflates slowly. Sometimes as a startle at a sleeve landing close by, sometimes unprompted every several minutes, never on a fixed timer. |
 | Electric blue crayfish ("blue lobster") | 12 cm | Walks the bottom, lives in the rock cave, raises its claws at a sleeve that lands near it, tail-flips backward to escape, climbs onto fallen sleeves. |
 | Angelfish, pair | 15 cm tall | Slow, upright, sculling hovers among the stems; hide in the tall plants when startled. |
 | Discus, two or three | 15 cm | Showpiece colour mid-water; shy, slow to return. |
