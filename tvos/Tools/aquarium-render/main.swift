@@ -6,6 +6,7 @@
 //   options: --waterline <cm>  --quality mac|tv  --aa 1|4  --keep-frames <dir>
 //   fish (look development, see Sources/Aquarium/Fish/README.md):
 //     --fish tetra:A|B|C|ABC [--fish-count 25] [--fish-assets dir] [--lineup]
+//     --fish angelfish:A|B|C|ABC   the angelfish pair (AquariumAngelfishPair; --fish-count defaults to 2)
 //     --zoom cx,cy,scale   crop the 4K frame around (cx, cy) (frame fractions, y down) and enlarge it;
 //     --zoom follow,scale  the crop follows the school (the product camera never moves: this is a crop)
 //     --zoom fishN,scale   the crop follows fish N
@@ -34,7 +35,7 @@ struct Options {
     var keepFrames: String?
     var options = AquariumOptions()
     var fish: String?
-    var fishCount = 25
+    var fishCount: Int?
     var fishAssets: String?
     var lineup = false
     var zoom: (cx: Double, cy: Double, scale: Double, follow: Bool)?
@@ -77,7 +78,7 @@ func parse() -> Options {
         case "--stone": guard let s = AquariumStone(rawValue: next().lowercased()) else { usage() }; o.options.stone = s
         case "--bare": o.options.scape = false
         case "--fish": o.fish = next()
-        case "--fish-count": o.fishCount = Int(next()) ?? 25
+        case "--fish-count": o.fishCount = Int(next())
         case "--fish-assets": o.fishAssets = next()
         case "--lineup": o.lineup = true
         case "--zoom":
@@ -186,7 +187,35 @@ if ProcessInfo.processInfo.environment["AQ_STATS"] != nil {
 if let t = Double(ProcessInfo.processInfo.environment["AQ_PUMP_OFF"] ?? "") { aq.equipment?.airPumpSchedule = [(t, false)] }
 // Fish (look development): --fish species:methods
 var school: AquariumFishSchool?
-if let spec = opt.fish {
+var angels: AquariumAngelfishPair?
+/// What the zoom follows and the log reads, whichever fish component is in the tank.
+var fishCentroid: (() -> SIMD3<Float>)?
+var fishPositions: (() -> [SIMD3<Float>])?
+var fishDebug: ((Int) -> [Float])?
+if let spec = opt.fish, let sp = FishSpecies.named(String(spec.split(separator: ":").first ?? "tetra")), sp.gait == .scull {
+    let parts = spec.split(separator: ":").map(String.init)
+    let methods = (parts.count > 1 ? parts[1] : "B").compactMap { FishMethod(rawValue: String($0)) }
+    let assets = opt.fishAssets ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Resources/Aquarium/fish").path
+    AquariumFishAssets.baseURL = URL(fileURLWithPath: assets)
+    let tf = Date()
+    let n = opt.lineup ? max(1, methods.count) : (opt.fishCount ?? 2)
+    if let a = AquariumAngelfishPair(scene: aq, species: sp, methods: methods.isEmpty ? [.photo] : methods, count: n) {
+        if opt.lineup {
+            let k = Float(n)
+            if let y = ProcessInfo.processInfo.environment["AQ_LINEUP_YAW"], let v = Float(y) { a.lineupYaw = v }
+            let gap = sp.lengthCM * 1.45
+            a.lineup = (0..<n).map { i in SIMD3<Float>((Float(i) - (k - 1) / 2) * gap, 58, -14) }
+        }
+        aq.addAnimals(a)
+        angels = a
+        fishCentroid = { a.centroid }; fishPositions = { a.positions }; fishDebug = { a.debugState($0) }
+        print(String(format: "fish: %@ x%d (%@) built in %.2f s", sp.id, n, methods.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
+    } else {
+        print("fish: could not build \(spec) from \(assets)")
+        exit(1)
+    }
+} else if let spec = opt.fish {
     let parts = spec.split(separator: ":").map(String.init)
     let methods = (parts.count > 1 ? parts[1] : "A").compactMap { FishMethod(rawValue: String($0)) }
     let assets = opt.fishAssets ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -195,7 +224,7 @@ if let spec = opt.fish {
     let tf = Date()
     let sp: FishSpecies = .cardinalTetra
     if let s = AquariumFishSchool(scene: aq, species: sp, methods: methods.isEmpty ? [.procedural] : methods,
-                                  count: opt.lineup ? max(1, methods.count) : opt.fishCount) {
+                                  count: opt.lineup ? max(1, methods.count) : (opt.fishCount ?? 25)) {
         if opt.lineup {
             let n = Float(max(1, methods.count))
             if let y = ProcessInfo.processInfo.environment["AQ_LINEUP_YAW"], let v = Float(y) { s.lineupYaw = v }
@@ -203,7 +232,8 @@ if let spec = opt.fish {
         }
         aq.addAnimals(s)
         school = s
-        print(String(format: "fish: %@ x%d (%@) built in %.2f s", sp.id, opt.lineup ? methods.count : opt.fishCount,
+        fishCentroid = { s.centroid }; fishPositions = { s.positions }; fishDebug = { s.debugState($0) }
+        print(String(format: "fish: %@ x%d (%@) built in %.2f s", sp.id, opt.lineup ? methods.count : (opt.fishCount ?? 25),
                      methods.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
     } else {
         print("fish: could not build \(spec) from \(assets)")
@@ -249,9 +279,9 @@ func applyZoom() {
     let f = 1 / tan(fov / 2)
     let n = Double(baseCam.zNear), fa = Double(baseCam.zFar)
     var target = SIMD2(z.cx, z.cy)
-    if z.follow, let s = school {
-        var c = s.centroid
-        if let fi = opt.followFish, s.positions.indices.contains(fi) { c = s.positions[fi] }
+    if z.follow, let cen = fishCentroid, let pos = fishPositions {
+        var c = cen()
+        if let fi = opt.followFish, pos().indices.contains(fi) { c = pos()[fi] }
         let cam = aq.cameraNode.simdWorldPosition
         let zw = Double(c.z) * Double(aq.tank.apparentDepthScale)
         let dz = Double(cam.z) - zw
@@ -279,10 +309,10 @@ func render(at t: Double) -> NSImage {
     }
     let s0 = Date()
     aq.update(time: t)
-    if school != nil { fishUpdateTime += Date().timeIntervalSince(s0); fishUpdates += 1 }
-    if debugTop, let s = school { let c = s.centroid; debugCam.simdPosition = SIMD3(c.x, 76, c.z * aq.tank.apparentDepthScale) }
+    if fishCentroid != nil { fishUpdateTime += Date().timeIntervalSince(s0); fishUpdates += 1 }
+    if debugTop, let cen = fishCentroid { let c = cen(); debugCam.simdPosition = SIMD3(c.x, 76, c.z * aq.tank.apparentDepthScale) }
     else { applyZoom() }
-    if let lg = fishLog, let s = school { lg.write((String(format: "%.3f,", t) + s.debugState(0).map { String(format: "%.3f", $0) }.joined(separator: ",") + "\n").data(using: .utf8)!) }
+    if let lg = fishLog, let dbg = fishDebug { lg.write((String(format: "%.3f,", t) + dbg(0).map { String(format: "%.3f", $0) }.joined(separator: ",") + "\n").data(using: .utf8)!) }
     return renderer.snapshot(atTime: t, with: size, antialiasingMode: aaMode)
 }
 
@@ -304,7 +334,7 @@ if let t = opt.still {
     let dt = Date().timeIntervalSince(s) / Double(max(1, bench))
     guard writePNG(img, to: opt.out) else { print("failed to write \(opt.out)"); exit(1) }
     print(String(format: "still t=%.2f -> %@ (%dx%d) in %.4f s", t, opt.out, opt.width, opt.height, dt))
-    if school != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
+    if fishCentroid != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
 }
 
 if let (start, dur) = opt.clip {
@@ -324,7 +354,7 @@ if let (start, dur) = opt.clip {
     }
     let per = Date().timeIntervalSince(s) / Double(max(1, n))
     print(String(format: "rendered %d frames, %.2f s/frame", n, per))
-    if school != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
+    if fishCentroid != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
     let ff = Process()
     ff.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
     ff.arguments = ["-y", "-loglevel", "error", "-framerate", String(opt.fps), "-i", (dir as NSString).appendingPathComponent("f%05d.jpg"),

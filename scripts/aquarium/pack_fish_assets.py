@@ -10,12 +10,13 @@ What it writes per species:
   side.png       the side cut-out, cropped to the fish and scaled (longest side <= max px)
   top.png        the top cut-out, likewise
   mesh.bin       the Meshy mesh, normalised (nose +X, length 1, x in [-0.5, 0.5], body
-                 axis on y = 0), split into three triangle groups: body, median fins
-                 (translucent), pectoral fins (foldable). Binary layout below.
+                 axis on y = 0), split into triangle groups: body, median fins
+                 (translucent), pectoral fins (foldable), and for the angelfish a fourth,
+                 the ventral filaments. Binary layout below.
   mesh_albedo.png, mesh_normal.png, mesh_orm.png   mesh textures (<= 2048)
 
 mesh.bin layout (little endian):
-  char[4] "AQFM", uint32 version (1), uint32 vertexCount, uint32 groupCount (3),
+  char[4] "AQFM", uint32 version (1), uint32 vertexCount, uint32 groupCount (3, or 4),
   uint32 indexCount[groupCount], then vertexCount * 8 float32 (px py pz nx ny nz u v),
   then the uint32 indices of each group in order.
 
@@ -42,6 +43,22 @@ DST = ROOT / "tvos" / "Resources" / "Aquarium" / "fish"
 PLATE_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048}
 MESH_TEX_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048}
 STATIONS_OUT = 48
+
+# Per-species fixes to the measured outline (body-length units, t = 0 nose ... 1 tail base).
+# The angelfish side cut-out keeps the bases of its tall dorsal and anal fins, so the measured
+# outline is far too tall behind the head; its body disc is hand-read from the side plate (where
+# the scales end and the fin rays begin).
+OUTLINE_OVERRIDE = {
+    "angelfish": {
+        "t":     [0.0,   0.1,  0.2,  0.3,   0.4,  0.5,   0.6,   0.7,   0.8,   0.9,   1.0],
+        "upper": [0.003, 0.09, 0.17, 0.235, 0.28, 0.305, 0.285, 0.22,  0.135, 0.072, 0.062],
+        "lower": [0.003, 0.11, 0.20, 0.275, 0.33, 0.352, 0.315, 0.235, 0.148, 0.088, 0.072],
+    },
+}
+# The top plate's half widths are divided by the top view's own body length. Where the top view
+# was generated too long and thin (angelfish), rescale them to the side view's body length
+# (both plates were generated at the same pixel scale).
+TOP_HALF_TO_SIDE = {"angelfish": True}
 
 
 # ----------------------------------------------------------------------------
@@ -164,7 +181,7 @@ def read_obj(path):
     return np.array(V), np.array(VT), np.array(VN), F
 
 
-def build_mesh(obj_path, outline, body_frac):
+def build_mesh(obj_path, outline, body_frac, species=""):
     V, VT, VN, F = read_obj(obj_path)
     remap, pos, nrm, uv, tris = {}, [], [], [], []
     for f in F:
@@ -206,9 +223,21 @@ def build_mesh(obj_path, outline, body_frac):
     y = pos[:, 1]
     pec_v = (s > 0.14) & (s < 0.42) & (az > hw * 1.18 + 0.004) & (y < up * 0.4)
     fin_v = (y > up + 0.012) | (y < -lw - 0.012) | (s > body_frac + 0.012)
+    vent_v = np.zeros_like(fin_v)
+    if species == "angelfish":
+        # tall thin disc: the pectoral is a small fan low behind the gill cover; the ventral fins
+        # are two long filaments from the pelvic base, splayed outward (a fourth group, so they can
+        # sway on their own and be pulled in toward the midline)
+        pec_v = (s > 0.18) & (s < 0.37) & (y > -0.095) & (y < 0.085) & (az > np.maximum(0.05, hw * 1.12 + 0.004))
+        vent_v = (s > 0.15) & (s < 0.70) & (y < -0.06) & (az > 0.011) & ~pec_v & (y < -lw * 0.92)
+        # no median fin ahead of the dorsal and anal origins (the head ridge stays opaque)
+        fin_v = fin_v & ~vent_v & (s > 0.27)
     tri_pec = pec_v[tris].sum(1) >= 2
-    tri_fin = (fin_v[tris].sum(1) >= 2) & ~tri_pec
-    groups = [tris[~tri_pec & ~tri_fin], tris[tri_fin], tris[tri_pec]]
+    tri_vent = (vent_v[tris].sum(1) >= 2) & ~tri_pec
+    tri_fin = (fin_v[tris].sum(1) >= 2) & ~tri_pec & ~tri_vent
+    groups = [tris[~tri_pec & ~tri_fin & ~tri_vent], tris[tri_fin], tris[tri_pec]]
+    if species == "angelfish":
+        groups.append(tris[tri_vent])
     hinge = None
     if tri_pec.any():
         pv = np.unique(tris[tri_pec])
@@ -286,12 +315,21 @@ def pack(species):
     body_px = side_m["tailBaseX"] - side_m["noseX"]
     total_px = side_m["tipX"] - side_m["noseX"]
     body_frac = body_px / total_px
+    if TOP_HALF_TO_SIDE.get(species):
+        # register the too-long top plate to the side plate's body: its tail base lands at bodyFrac
+        top_m["tipX"] = top_m["noseX"] + (top_m["tailBaseX"] - top_m["noseX"]) / body_frac
 
     sv, tv = ol["views"]["side"]["stations"], ol["views"]["top"]["stations"]
     t = np.array([q["t"] for q in sv])
     upper = smooth_outline(t, [q["upper"] for q in sv])
     lower = smooth_outline(t, [q["lower"] for q in sv])
     half = smooth_outline(t, [q["half_width"] for q in tv])
+    if species in OUTLINE_OVERRIDE:
+        ov = OUTLINE_OVERRIDE[species]
+        upper = np.interp(t, ov["t"], ov["upper"])
+        lower = np.interp(t, ov["t"], ov["lower"])
+    if TOP_HALF_TO_SIDE.get(species):
+        half = half * ol["views"]["top"]["body_length_px"] / ol["views"]["side"]["body_length_px"]
     ts = np.linspace(0, 1, STATIONS_OUT)
     outline = [{"s": round(float(x * body_frac), 5),
                 "upper": round(float(np.interp(x, t, upper) * body_frac), 5),
@@ -310,7 +348,7 @@ def pack(species):
 
     obj = src / "mesh" / "obj" / "fish.obj"
     if obj.exists():
-        pos, nrm, uv, groups, minfo = build_mesh(obj, outline, body_frac)
+        pos, nrm, uv, groups, minfo = build_mesh(obj, outline, body_frac, species)
         write_mesh(dst / "mesh.bin", pos, nrm, uv, groups)
         tsz = MESH_TEX_MAX.get(species, 2048)
         alb = np.asarray(Image.open(src / "mesh" / "obj" / "Image_0.png").convert("RGB"))

@@ -2,7 +2,7 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.0
+version: 1.1
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -28,6 +28,10 @@ KSK BAITS Bass Aquarium by kskbaits (`docs/designs/aquarium-ksk-notes.md` sectio
 | `FishModel.swift` | `FishTemplate`: geometry and materials per species and method; per-fish instances |
 | `FishLocomotion.swift` | `FishMotor`: thrust, drag, turning, gaits, the C-start, pectorals, fins, breathing, eyes; `FishIntent` |
 | `FishSchool.swift` | `AquariumFishSchool` (an `AquariumAnimals` component): the brain, disturbances, `react(to:)` |
+| `FishScull.swift` | The `.scull` gait (`FishMotor.stepScull`), `FishScullSpec`, `FishScullState`, `FishSpecies.angelfish`, `FishSpecies.named` |
+| `FishScullShader.swift` | Angelfish shader pieces: tall soft median fins, ventral filament pendulum, the membrane fin surface, the silver sheen skin surface |
+| `AngelfishModel.swift` | `FishTemplate.makeScull`: the angelfish three ways; `AngelfishPainter` (method A skin, fin atlas, eye; method B photo fin alpha), ventral ribbons |
+| `AngelfishPair.swift` | `AquariumAngelfishPair` (an `AquariumAnimals` component): the pair's brain, startle to cover and the cautious return |
 
 Assets: `tvos/Resources/Aquarium/fish/<species>/`, made by
 `python3 scripts/aquarium/pack_fish_assets.py [species]` from `art-src/aquarium/fish/<species>/`.
@@ -201,3 +205,87 @@ is a small part of the per-frame update.
 - `--zoom` crops are look development only: depth of field must be off (`AQ_OFF=dof`) and the
   mirrors are sampled at their full-frame resolution.
 - The brain is the minimal Phase 0 one (see above).
+
+## The angelfish (branch `aq/angel`)
+
+A pair of freshwater angelfish (Pterophyllum scalare), 13 cm long and about 15 cm tall with the
+fins, built three ways like the tetra:
+
+```sh
+swift build -c release --package-path tvos --scratch-path /tmp/smartdisplay-aq-angel-spm
+R=/tmp/smartdisplay-aq-angel-spm/release/aquarium-render
+$R --clip 8 20 --size 1920x1080 --layout A --background black --fish angelfish:C --out pair.mp4
+AQ_OFF=dof $R --clip 8 20 --size 1920x1080 --layout A --background black --fish angelfish:B --zoom follow,3 --out close.mp4
+AQ_OFF=dof $R --still 3.2 --size 1920x1080 --fish angelfish:ABC --lineup --zoom fish1,6.5 --out lineup.png
+$R --clip 0 30 --size 1920x1080 --fish angelfish:C --disturb 6,-12,74,-20,1 --out startle.mp4
+```
+
+`--fish angelfish:A|B|C|ABC` builds `AquariumAngelfishPair` (two fish; `--fish-count N` for more,
+methods cycled). `AQ_LINEUP_TURN=1` makes the line-up turn to and fro (body bend, fins trailing);
+`AQ_ANGEL_MESH_EYES=painted` drops method C's built eyes; `AQ_ANGEL_DEBUG=1` prints the tall-plant
+cover points. `AQ_FISH_LOG` rows carry, after the usual nine columns: fin flex, sweep, ripple
+amplitude, pitch lag, the four filament angles, both pectoral angles, pitch, and the brain's act.
+
+- **Methods.** A: the ring body from a hand-read disc outline, skin painted in code (silver, fine
+  scales, the eye bar, mid-body bar, rear bar, a faint fourth bar and the tail-base bar, the golden
+  brow), rayed fins in one atlas (one draw call) with opaque scaled fin bases. B: the ring body
+  with the photo plates baked on; dorsal, anal and caudal cut from the side photo (the cut-out is
+  opaque, so translucency is derived from it: pale membrane lets light through, dark streaks are
+  dense). C: the Meshy mesh in four groups (body, median fins, pectorals, ventral filaments),
+  translucent flexible fins, the splayed filaments pulled in toward the midline, built eyes laid
+  over the painted ones (the bake's eyes read dead). A and B get procedural ventral filaments.
+- **The scull gait** (`FishScull.swift`): thrust from the pectorals and median fins, a limited push
+  toward the wanted velocity that pulses with the alternating pectoral strokes; the body stays
+  still (the tail wave is a passive flutter plus steering flicks); the drag of a tall disc
+  (broadside motion dies in 0.2 s, a glide lasts seconds, it brakes gently so glides run out);
+  turning on the spot at an acceleration-limited yaw rate with the tail bent as a rudder; slow
+  pitch toward the wanted climb plus the brain's tilt; `scull.dartRequest` gives a few real tail
+  beats with the fins folded, then a long glide.
+- **Soft parts** as damped springs driven by the body's own accelerations: the tall fins' sideways
+  flex in turns (tips trail), their sweep back with speed and acceleration (forward when braking),
+  the dorsal and anal tips lagging opposite ways in a pitch, the fold in a dart; a ripple travels
+  along the dorsal and anal fins from front to trailing edge (phase in `fs_life.w`), strongest on
+  the trailing half, with the membrane normal tilted so the light runs along it; the ventral
+  filaments as a two-link pendulum in two planes (the tip lags the root).
+- **Shader slots**: `fs_life.w` is the median-fin ripple phase (`fs_life.z` is left to the puffer);
+  two more float4 arguments, `fs_scull` (fin flex, sweep, ripple amplitude, pitch lag) and
+  `fs_vent` (filament angles), exist only in sculling species' programs and are set by
+  `AquariumAngelfishPair` on the fish's material copies. A new part code `ventral = 5`.
+- **Surfaces**: `silverSurface` (guanine sheen: the flank brightens where its reflection points up
+  at the bright water, so the highlight slides over the body as the fish turns; a faint thin-film
+  tint at grazing angles; the black bars stay matte) and `membraneSurface` (tall membranes lit from
+  above glow softly, pale rays more than dark pigment).
+- **Brain** (`AngelfishPair.swift`): the leader hovers with a slow tilt and a wandering heading,
+  glides to a spot in front of the central stem groups or in open mid-water, faces its partner,
+  pecks at a leaf on the front of a clump (a nudge in and back, mouth open); the partner keeps
+  beside and a little behind, faces the leader, pecks on its own clock; now and then one darts.
+  A disturbance in reach: each darts (after 80 to 200 ms plus distance) to the tall-plant cover
+  point that is far from the danger and not past it, hides facing out, then peeks, creeps back in
+  short slow legs, sometimes retreats into the plants again, and resumes normal life near home.
+
+Costs (M1 Pro, 4K, 4x MSAA, layout A, best of three runs of 60 frames, `AQ_BENCH=60`): no fish
+65.3 ms, the pair A 67.1, B 66.7, C 67.6 ms with all effects (about +1.5 to +2.5 ms); lean
+(`AQ_OFF=mirrors,surface,shafts,ao,dof`) 43.7 against 45.3, 49.1 and 47.9 ms. The pair is in the
+noise of the plant-heavy frame: five elements per fish (A: body, eyes, fin atlas, pectorals,
+ventrals; B the same with the photo fin plate; C: body, fins, pectorals, ventrals, built eyes), and
+C is about 30 k triangles per fish. Build: 0.3 to 0.8 s (A paints a 1024 x 1024 skin on the CPU).
+
+Ranking after look development (`_review/aquarium/phase0/angelfish/`): **C** first (the Meshy mesh
+has the right thin disc, real rays and streaks in the tall fins, and with built eyes and the
+filaments pulled in it reads as a real angelfish up close), **B** second (the photo body is
+convincing; the fins cut from the photo are softer and greyer than C's and the ring body's tail
+end shows a smeared stub up close), **A** last (clean but toy-like: the painted silver reads as
+porcelain and the bars are too regular). No hybrid was clearly better.
+
+Known limits (angelfish):
+
+- Method B bakes the photo's pectoral fin onto the flank (a brownish smudge behind the gill), and
+  the ring body's collapsed tail end smears the last texture column.
+- Method C keeps Meshy's spiky pectoral rays and a few bristle-like spikes along the fin bases; the
+  pectorals are drawn at 10 % opacity to hide them.
+- Against the black film and dark water the black parts of the tall fins nearly vanish (as in a
+  real tank); the fins read mostly by their pale rays.
+- Fin flex and ripple are model-space displacements on a sheet: no self-collision, and in a very
+  hard turn the dorsal tip can pass through the caudal plane.
+- Hardscape avoidance is look-ahead only; the pair can brush the driftwood. Hiding points are the
+  plant bed's cover points, mostly at the back and the sides, so a hidden fish is truly hidden.
