@@ -15,6 +15,10 @@
 //   sleeve:  --drop cover.png@2.0 (repeat)  --title "Golden Hour" --artist "Wandering Lights" (repeat, in order)
 //            --arrival lean|stack|knock (repeat, in order)  --resting cover.png (already in the tank, repeat)
 //            --sleeve-seed N  --sleeve-log  --sleeve-check <seconds> (physics only, prints the outcome)
+//   puffer (Sources/Aquarium/Fish/Puffer): --fish puffer:A|B|C|D|ABCD (D: the mesh with the photo skin; repeat --fish for a mixed tank,
+//     e.g. --fish puffer:B --fish tetra:B), [--puff t] (force a puff at t, repeatable),
+//     [--puff-interval a,b] (unprompted puff spacing, s), [--puffer-start x,y,z], [--puffer-approach x,y,z]
+//     (start by swimming slowly to that point and face the glass); --zoom puffer,scale follows it
 //
 // Deterministic: the same seed and time give the same image.
 import Foundation
@@ -41,6 +45,11 @@ struct Options {
     var fish: [String] = []
     var castScale: Float = 1
     var fishCount: Int?
+    var puffs: [Double] = []
+    var puffInterval: ClosedRange<Float>?
+    var pufferStart: SIMD3<Float>?
+    var pufferApproach: SIMD3<Float>?
+    var followPuffer = false
     var fishAssets: String?
     var lineup = false
     var zoom: (cx: Double, cy: Double, scale: Double, follow: Bool)?
@@ -97,12 +106,23 @@ func parse() -> Options {
         case "--fish": o.fish.append(next())
         case "--cast-scale": o.castScale = Float(next()) ?? 1
         case "--fish-count": o.fishCount = Int(next())
+        case "--puff": o.puffs.append(Double(next()) ?? 0)
+        case "--puff-interval":
+            let p = next().split(separator: ",").compactMap { Float($0) }
+            if p.count == 2 { o.puffInterval = p[0]...p[1] }
+        case "--puffer-start":
+            let p = next().split(separator: ",").compactMap { Float($0) }
+            if p.count == 3 { o.pufferStart = SIMD3(p[0], p[1], p[2]) }
+        case "--puffer-approach":
+            let p = next().split(separator: ",").compactMap { Float($0) }
+            if p.count == 3 { o.pufferApproach = SIMD3(p[0], p[1], p[2]) }
         case "--fish-assets": o.fishAssets = next()
         case "--lineup": o.lineup = true
         case "--zoom":
             let p = next().split(separator: ",").map(String.init)
             guard p.count == 3 || p.count == 2 else { usage() }
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
+            else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
             else { o.zoom = (Double(p[0]) ?? 0.5, Double(p[1]) ?? 0.5, Double(p[2]) ?? 4, false) }
         case "--disturb":
@@ -218,9 +238,10 @@ if ProcessInfo.processInfo.environment["AQ_STATS"] != nil {
 }
 // AQ_PUMP_OFF=t: switch the air pump off at scene time t (the bubble column dies away)
 if let t = Double(ProcessInfo.processInfo.environment["AQ_PUMP_OFF"] ?? "") { aq.equipment?.airPumpSchedule = [(t, false)] }
-// Fish (look development): --fish species:methods
+// Fish (look development): --fish species:methods (repeatable)
 var school: AquariumFishSchool?
 var angels: AquariumAngelfishPair?
+var puffer: AquariumPuffer?
 /// What the zoom follows and the log reads, whichever fish component is in the tank.
 var fishCentroid: (() -> SIMD3<Float>)?
 var fishPositions: (() -> [SIMD3<Float>])?
@@ -231,8 +252,32 @@ AquariumFishAssets.baseURL = URL(fileURLWithPath: fishAssetsPath)
 // --fish may repeat (tetra:B --fish angelfish:C); the zoom and the log follow the first one given.
 for spec in opt.fish {
     let parts = spec.split(separator: ":").map(String.init)
-    let sp = FishSpecies.named(parts.first ?? "tetra") ?? .cardinalTetra
     let tf = Date()
+    if parts[0] == "puffer" {
+        let builds = (parts.count > 1 ? parts[1] : "D").compactMap { PufferBuild(rawValue: String($0)) }
+        var ps = PufferSpec()
+        if let iv = opt.puffInterval { ps.puffInterval = iv }
+        ps.lengthCM *= opt.castScale   // --cast-scale: the larger animals at 1.5x for look development
+        let n = opt.lineup ? max(1, builds.count) : 1
+        guard let p = AquariumPuffer(scene: aq, methods: builds.isEmpty ? [.meshPhoto] : builds, count: n, spec: ps,
+                                     start: opt.pufferStart ?? SIMD3(-20, 34, -9)) else {
+            print("fish: could not build \(spec) from \(fishAssetsPath)"); exit(1)
+        }
+        p.approach = opt.pufferApproach
+        if let y = ProcessInfo.processInfo.environment["AQ_PUFFER_APPROACH_YAW"], let v = Float(y) { p.approachYaw = v }
+        if opt.lineup {
+            if let y = ProcessInfo.processInfo.environment["AQ_LINEUP_YAW"], let v = Float(y) { p.lineupYaw = v }
+            let nn = Float(n)
+            p.lineup = (0..<n).map { i in SIMD3<Float>((Float(i) - (nn - 1) / 2) * 30, 38, -12) }
+        }
+        p.forcedPuffs = opt.puffs
+        aq.addAnimals(p)
+        puffer = p
+        if fishCentroid == nil { fishCentroid = { p.centroid }; fishPositions = { p.positions }; fishDebug = { p.debugState($0) } }
+        print(String(format: "fish: puffer x%d (%@) built in %.2f s", n, builds.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
+        continue
+    }
+    let sp = FishSpecies.named(parts.first ?? "tetra") ?? .cardinalTetra
     if sp.gait == .scull {
         let methods = (parts.count > 1 ? parts[1] : "B").compactMap { FishMethod(rawValue: String($0)) }
         let n = opt.lineup ? max(1, methods.count) : (opt.fishCount ?? 2)
@@ -264,6 +309,13 @@ for spec in opt.fish {
         school = s
         if fishCentroid == nil { fishCentroid = { s.centroid }; fishPositions = { s.positions }; fishDebug = { s.debugState($0) } }
         print(String(format: "fish: %@ x%d (%@) built in %.2f s", FishSpecies.cardinalTetra.id, n, methods.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
+    }
+}
+// the puffer watches passing tetras
+if let p = puffer, let s = school {
+    p.interestSources.append { [weak s] in
+        guard let s = s else { return [] }
+        return s.positions.enumerated().compactMap { i, q in i % 5 == 0 ? (q, 0.3) : nil }
     }
 }
 // AQ_FISH_LOG=file.csv: fish 0's motion per rendered frame (t, speed, drive, amp, Hz, yawRate, bend, x, y, z)
@@ -373,9 +425,13 @@ func applyZoom() {
     let f = 1 / tan(fov / 2)
     let n = Double(baseCam.zNear), fa = Double(baseCam.zFar)
     var target = SIMD2(z.cx, z.cy)
-    if z.follow, let cen = fishCentroid, let pos = fishPositions {
-        var c = cen()
-        if let fi = opt.followFish, pos().indices.contains(fi) { c = pos()[fi] }
+    var followC: SIMD3<Float>?
+    if z.follow, opt.followPuffer, let p = puffer { followC = p.centroid }
+    else if z.follow, let cen = fishCentroid, let pos = fishPositions {
+        followC = cen()
+        if let fi = opt.followFish, pos().indices.contains(fi) { followC = pos()[fi] }
+    }
+    if let c = followC {
         let cam = aq.cameraNode.simdWorldPosition
         let zw = Double(c.z) * Double(aq.tank.apparentDepthScale)
         let dz = Double(cam.z) - zw
@@ -383,7 +439,7 @@ func applyZoom() {
         target = SIMD2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
     }
     var cz = zoomCenter ?? target
-    cz += (target - cz) * (opt.followFish != nil ? 0.25 : 0.08)
+    cz += (target - cz) * (opt.followFish != nil ? 0.25 : (opt.followPuffer ? 0.12 : 0.08))
     let half = 0.5 / z.scale
     cz.x = min(1 - half, max(half, cz.x)); cz.y = min(1 - half, max(half, cz.y))
     zoomCenter = cz

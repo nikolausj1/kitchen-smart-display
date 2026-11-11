@@ -1,0 +1,586 @@
+import Foundation
+import SceneKit
+import simd
+
+// The puffer as an AquariumAnimals component, with its brain (Phase 0: small but curious).
+//
+// Acts, chosen one after another from the seeded generator, each a few seconds:
+// - cruise: slowly along the front glass at mid height, now and then stopping to look;
+// - look: hold station (tiny corrections against the drift), the eyes roaming independently;
+// - face the glass: turn on the spot to look out through the front glass (at the room);
+// - inspect: go to a point of interest (the sand, the rock cave, the wood, the rocks, the bubble
+//   column), stop a body length off, face it, tilt nose down if it is low, study it (both eyes on it),
+//   sometimes a peck, then back off;
+// - explore: a slow trip into the middle of the tank;
+// - follow: track an interest target (anything an interest source offers: passing tetras now; the
+//   sleeve and the snail later), keeping its distance, eyes locked on;
+// - between acts it often turns on the spot or backs up a little, which is very puffer.
+// Disturbances: a close one makes it back off (or burst away) and watch, and sometimes puff. It also
+// puffs unprompted every several minutes, never on a fixed timer.
+//
+// Interest API (for the sleeve, the snail, other animals): `addInterest(_:salience:duration:)` for a
+// point that matters for a while, `interestSources` for moving things polled each think.
+// Deterministic: fixed 1/120 s steps from t = 0 (a backwards seek re-simulates).
+
+public final class AquariumPuffer: AquariumAnimals {
+    public let node = SCNNode()
+    public let spec: PufferSpec
+    /// Moving things worth looking at: each returns (position true cm, salience 0...1).
+    public var interestSources: [() -> [(SIMD3<Float>, Float)]] = []
+    /// Look development: puff at these scene times (s).
+    public var forcedPuffs: [Double] = [] { didSet { reset() } }
+    /// Look development: pin puffer i at lineup[i], facing `lineupYaw`, hovering in place.
+    public var lineup: [SIMD3<Float>]? { didSet { reset() } }
+    public var lineupYaw: Float = 0 { didSet { reset() } }
+    /// Look development: force the act sequence to start with a slow approach to this point, ending
+    /// facing `approachYaw` (default: straight out through the glass).
+    public var approach: SIMD3<Float>? { didSet { reset() } }
+    public var approachYaw: Float = -Float.pi / 2 { didSet { reset() } }
+
+    public private(set) var centroid = SIMD3<Float>(0, 35, -10)
+    public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
+    public var inflation: [Float] { fish.map { $0.motor.inflate } }
+
+    enum Act {
+        case cruise(goal: SIMD3<Float>)
+        case look(station: SIMD3<Float>, yaw: Float)
+        case pivot(station: SIMD3<Float>, yaw: Float)
+        case back(goal: SIMD3<Float>, yaw: Float)
+        case faceGlass(station: SIMD3<Float>)
+        case inspect(poi: Int, stage: Int)
+        case follow(source: Int, index: Int)
+        case startled(from: SIMD3<Float>, puffAfter: Bool)
+        case puffing
+        case approach(goal: SIMD3<Float>)
+    }
+
+    struct POI {
+        var point: SIMD3<Float>       // what it looks at
+        var stand: SIMD3<Float>       // where it stops
+        var low: Bool
+        var weight: Float
+        var name: String
+    }
+
+    private struct Puffer {
+        var motor: PufferMotor
+        let node: SCNNode
+        let geometry: SCNGeometry
+        let template: PufferTemplate
+        var act: Act = .look(station: .zero, yaw: 0)
+        var actLeft: Float = 3
+        var actTime: Float = 0
+        var cmd = PufferCommand()
+        var station = SIMD3<Float>.zero
+        var nudgeWait: Float = 1
+        var focus: SIMD3<Float>?
+        var nextPuff: Double = 300
+        var pendingStartle: (time: Double, from: SIMD3<Float>, strength: Float)?
+        var cruiseDir: Float = 1
+        var peckLeft: Float = 0
+        var lastPOI = -1
+        var glassYaw: Float = -Float.pi / 2
+    }
+
+    private let templates: [PufferTemplate]
+    private let tank: AquariumTankSpec
+    private weak var scene: AquariumScene?
+    private let baseRandom: AquariumRandom
+    private var rng: AquariumRandom
+    private let count: Int
+    private let start: SIMD3<Float>
+    private var fish: [Puffer] = []
+    private var simTime: Double = 0
+    private var stepIndex = 0
+    private var pois: [POI] = []
+    private var timedInterests: [(p: SIMD3<Float>, salience: Float, until: Double)] = []
+    private var seenDisturbances: Set<String> = []
+    private var external: [AquariumDisturbance] = []
+    private var sandHeight: ((Float, Float) -> Float)?
+    public static let step: Double = 1.0 / 120.0
+
+    public init?(scene: AquariumScene, methods: [PufferBuild], count: Int = 1, spec: PufferSpec = PufferSpec(),
+                 start: SIMD3<Float> = SIMD3(-20, 34, -9), label: String = "fish.puffer") {
+        self.spec = spec
+        self.tank = scene.tank
+        self.scene = scene
+        self.count = count
+        self.start = start
+        baseRandom = scene.random.fork(label)
+        rng = baseRandom
+        var t = [PufferTemplate]()
+        for m in methods { guard let tp = PufferTemplate.make(spec, method: m, scene: scene) else { return nil }; t.append(tp) }
+        templates = t
+        node.name = label
+        buildPOIs(scene)
+        reset()
+    }
+
+    /// A point worth a look for a while (the sleeve landing, food, ...).
+    public func addInterest(_ p: SIMD3<Float>, salience: Float, duration: Double) {
+        timedInterests.append((p, salience, simTime + duration))
+    }
+
+    private func reset() {
+        for f in fish { f.node.removeFromParentNode() }
+        fish.removeAll()
+        rng = baseRandom
+        simTime = 0; stepIndex = 0
+        seenDisturbances.removeAll(); external.removeAll()
+        for i in 0..<count {
+            let tp = templates[i % templates.count]
+            let L = spec.lengthCM * max(0.9, 1 + 0.03 * rng.gauss())
+            var p = start + SIMD3(Float(i) * 25, 0, 0)
+            var yaw0: Float = rng.unit() < 0.5 ? 0.15 : .pi - 0.15
+            if let lu = lineup, i < lu.count { p = lu[i]; yaw0 = lineupYaw }
+            let (n, g) = tp.instance(lengthCM: L)
+            node.addChildNode(n)
+            let m = PufferMotor(spec: spec, length: L, position: p, yaw: yaw0, rng: rng.fork("puffer\(i)"))
+            var f = Puffer(motor: m, node: n, geometry: g, template: tp)
+            f.station = p
+            f.act = .look(station: p, yaw: yaw0)
+            f.actLeft = rng.range(1.5, 3)
+            f.nextPuff = Double(rng.range(spec.puffInterval.lowerBound, spec.puffInterval.upperBound))
+            f.cruiseDir = yaw0 < 1 ? 1 : -1
+            if let a = approach, lineup == nil { f.act = .approach(goal: a); f.actLeft = 30 }
+            fish.append(f)
+        }
+        let mask = node.categoryBitMask
+        for f in fish { f.node.categoryBitMask = mask }
+    }
+
+    // MARK: points of interest
+
+    private func buildPOIs(_ scene: AquariumScene) {
+        pois.removeAll()
+        let sh: (Float, Float) -> Float = { x, z in scene.sandHeight(x: x, z: z) }
+        func stand(_ p: SIMD3<Float>, from dir: SIMD3<Float>, dist: Float) -> SIMD3<Float> {
+            var s = p + simd_normalize(dir) * dist
+            s.z = min(-6, max(-tank.depth + 9, s.z))
+            s.y = max(sh(s.x, s.z) + 7, s.y)
+            return s
+        }
+        if let sc = scene.scape {
+            let cv = sc.cave
+            if cv.width > 0 {
+                let p = cv.mouth + SIMD3(0, cv.height * 0.4, 0)
+                pois.append(POI(point: p, stand: stand(p, from: SIMD3(0, 0.35, 1), dist: 17), low: true, weight: 1.4, name: "cave"))
+            }
+            for l in sc.landingSpots {
+                guard l.kind.leans else { continue }   // (the sleeve's spot type: support is not optional)
+                let s = l.support
+                let n = l.supportNormal
+                var dir = n; dir.z = max(dir.z, 0.5); dir.y = max(dir.y, 0.1)
+                pois.append(POI(point: s, stand: stand(s, from: dir, dist: 18), low: s.y < 22, weight: 0.8,
+                                name: l.surface))
+            }
+            for b in sc.comp.wood.prefix(4) {
+                guard b.points.count > 2 else { continue }
+                let p = b.points[b.points.count / 2]
+                if p.y < 8 || p.y > 60 { continue }
+                pois.append(POI(point: p, stand: stand(p, from: SIMD3(0.2, 0.15, 1), dist: 18), low: p.y < 22, weight: 0.7, name: "wood"))
+            }
+            let os = sc.comp.openSand
+            if os.y > os.x {
+                for k in 0..<3 {
+                    let x = os.x + (os.y - os.x) * (0.2 + 0.3 * Float(k)), z = (os.z + os.w) / 2 + 3
+                    let p = SIMD3<Float>(x, sh(x, z), z)
+                    pois.append(POI(point: p, stand: p + SIMD3(0, 9, 4), low: true, weight: 1.0, name: "sand"))
+                }
+            }
+            let a = sc.comp.airstone
+            let col = SIMD3<Float>(a.x, 28, a.y)
+            pois.append(POI(point: col, stand: stand(col, from: SIMD3(0, 0, 1), dist: 22), low: false, weight: 0.8, name: "bubbles"))
+        }
+        // the front glass itself (it noses the glass, watching the room)
+        for x: Float in [-40, 0, 40] {
+            let p = SIMD3<Float>(x, 36, -0.3)
+            pois.append(POI(point: p, stand: SIMD3(x, 36, -7.5), low: false, weight: 0.6, name: "glass"))
+        }
+        // keep stands out of the hardscape
+        if let hs = scene.hardscape {
+            for i in pois.indices {
+                var s = pois[i].stand
+                for _ in 0..<12 where hs.distance(to: s) < 9 { s += SIMD3(0, 1.2, 1.5) }
+                s.z = min(-6, s.z)
+                pois[i].stand = s
+            }
+        }
+    }
+
+    // MARK: disturbances
+
+    public func react(to d: AquariumDisturbance) {
+        for i in fish.indices {
+            let m = fish[i].motor
+            let r = simd_length(m.pos - d.position)
+            let reach = 22 + 45 * d.strength
+            if r > reach { continue }
+            let k = 1 - r / reach
+            let lat = Double(0.06 + 0.12 * rng.unit() + r / 300)
+            fish[i].pendingStartle = (d.time + lat, d.position, d.strength * (0.5 + 0.5 * k))
+        }
+    }
+
+    // MARK: update
+
+    public func update(context: AquariumContext) {
+        sandHeight = context.sandHeight
+        if context.time + 1e-6 < simTime { reset() }
+        for d in context.disturbances {
+            let key = String(format: "%.4f:%.2f:%.2f:%.2f", d.time, d.position.x, d.position.y, d.position.z)
+            if !seenDisturbances.contains(key) { seenDisturbances.insert(key); external.append(d) }
+        }
+        let h = Float(Self.step)
+        while simTime + Self.step <= context.time + 1e-7 {
+            if !external.isEmpty {
+                external.sort { $0.time < $1.time }
+                while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
+            }
+            if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
+            for i in fish.indices {
+                let flow = context.flow.flow(at: fish[i].motor.pos, time: simTime)
+                fish[i].motor.step(h, cmd: fish[i].cmd, flow: lineup == nil ? flow : .zero,
+                                   eyeSH: fish[i].template.eyeSH, eyeZ: fish[i].template.eyeZ)
+                if let lu = lineup, i < lu.count { fish[i].motor.pos = lu[i]; fish[i].motor.vel = .zero }
+                constrain(&fish[i].motor)
+            }
+            simTime += Self.step
+            stepIndex += 1
+        }
+        var c = SIMD3<Float>.zero
+        for f in fish {
+            let m = f.motor
+            c += m.pos
+            f.node.simdPosition = m.pos
+            f.node.simdOrientation = m.orientation
+            let u = m.uniforms()
+            var pu = PufferUniforms()
+            pu.wave = u.wave; pu.bend = u.bend; pu.fins = u.fins; pu.fin = u.fin; pu.pec = u.pec
+            pu.eyeR = SIMD2(m.eyeR.yaw, m.eyeR.pitch); pu.eyeL = SIMD2(m.eyeL.yaw, m.eyeL.pitch)
+            pu.inflate = m.inflate; pu.spines = m.spines
+            pu.apply(to: f.geometry)
+        }
+        centroid = c / Float(max(1, fish.count))
+    }
+
+    /// Look development: puffer i's state (speed cm/s, yaw rate, inflate, x, y, z, pec amp R, median amp).
+    public func debugState(_ i: Int) -> [Float] {
+        guard fish.indices.contains(i) else { return [] }
+        let m = fish[i].motor
+        return [simd_length(m.vel), m.yawRate, m.inflate, m.pos.x, m.pos.y, m.pos.z, m.pecAmpR, m.medAmp]
+    }
+
+    public func debugAct(_ i: Int) -> String {
+        guard fish.indices.contains(i) else { return "" }
+        return String(describing: fish[i].act).components(separatedBy: "(").first ?? ""
+    }
+
+    private func constrain(_ m: inout PufferMotor) {
+        let rB = m.L * (0.2 + 0.2 * m.inflate)
+        let half = m.L * 0.5
+        let xMax = tank.width / 2 - half
+        let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L * 0.16 + rB
+        let top = tank.waterline - m.L * 0.15 - rB
+        func clampAxis(_ v: inout Float, _ lo: Float, _ hi: Float, _ vel: inout Float) {
+            if v < lo { v = lo; if vel < 0 { vel = 0 } }
+            if v > hi { v = hi; if vel > 0 { vel = 0 } }
+        }
+        clampAxis(&m.pos.x, -xMax, xMax, &m.vel.x)
+        clampAxis(&m.pos.z, -tank.depth + half, -max(m.L * 0.28, rB + 1), &m.vel.z)
+        clampAxis(&m.pos.y, floor, top, &m.vel.y)
+        // never inside the hardscape: slide out along the gradient
+        if let hs = scene?.hardscape {
+            let d = hs.distance(to: m.pos)
+            let need = m.L * 0.22 + rB * 0.5
+            if d < need {
+                let e: Float = 0.6
+                let g = SIMD3(hs.distance(to: m.pos + SIMD3(e, 0, 0)) - d, hs.distance(to: m.pos + SIMD3(0, e, 0)) - d,
+                              hs.distance(to: m.pos + SIMD3(0, 0, e)) - d)
+                if simd_length(g) > 1e-5 {
+                    let n = simd_normalize(g)
+                    m.pos += n * (need - d)
+                    let vn = simd_dot(m.vel, n)
+                    if vn < 0 { m.vel -= n * vn }
+                }
+            }
+        }
+    }
+
+    // MARK: brain
+
+    private func think(_ dt: Float) {
+        let now = simTime
+        timedInterests.removeAll { $0.until < now }
+        for i in fish.indices { thinkOne(i, dt, now) }
+    }
+
+    private func dynamicInterests() -> [(SIMD3<Float>, Float, Int, Int)] {
+        var out: [(SIMD3<Float>, Float, Int, Int)] = []
+        for (si, src) in interestSources.enumerated() {
+            for (k, it) in src().enumerated() { out.append((it.0, it.1, si, k)) }
+        }
+        for (k, it) in timedInterests.enumerated() { out.append((it.p, it.salience, -1, k)) }
+        return out
+    }
+
+    private func thinkOne(_ i: Int, _ dt: Float, _ now: Double) {
+        var f = fish[i]
+        let m = f.motor
+        let L = m.L
+        f.actLeft -= dt
+        f.actTime += dt
+        var cmd = PufferCommand()
+        cmd.speed = spec.cruiseBL * L
+
+        // look development line-up: hover in place, facing the given way, eyes roaming
+        if let lu = lineup, i < lu.count {
+            cmd.target = lu[i]; cmd.faceYaw = lineupYaw; cmd.speed = 0.2 * L
+            if let t = forcedPuffs.first(where: { $0 <= now && $0 > now - Double(dt) * 1.01 }), t >= 0 { f.motor.startPuff() }
+            let ahead = m.pos + SIMD3(0, 0, 60)
+            cmd.lookRight = ahead + SIMD3(8 * sin(Float(now) * 0.3), 0, 0)
+            cmd.lookLeft = ahead - SIMD3(8 * sin(Float(now) * 0.23), 0, 0)
+            f.cmd = cmd
+            fish[i] = f
+            return
+        }
+
+        // puffs: forced (look development), unprompted (random spacing), or after a startle
+        let forced = forcedPuffs.contains { $0 <= now && $0 > now - Double(dt) * 1.01 }
+        if forced || (now >= f.nextPuff && !m.puffing) {
+            if !m.puffing { f.motor.startPuff(); f.act = .puffing; f.actLeft = 60 }
+            f.nextPuff = now + Double(rng.range(spec.puffInterval.lowerBound, spec.puffInterval.upperBound))
+        }
+        // a pending startle
+        if let ps = f.pendingStartle, ps.time <= now {
+            f.pendingStartle = nil
+            if !m.puffing {
+                let near = simd_length(ps.from - m.pos) < 30
+                let chance = spec.puffOnStartle * min(1, ps.strength) * (near ? 1 : 0.4)
+                f.act = .startled(from: ps.from, puffAfter: rng.unit() < chance)
+                f.actLeft = rng.range(2.5, 4)
+                f.actTime = 0
+                f.motor.alert = 1
+                f.focus = ps.from
+            }
+        }
+
+        switch f.act {
+        case .puffing:
+            // the motor runs the puff; the brain watches the world and waits
+            cmd.target = nil
+            if !f.motor.puffing { nextAct(&f, after: .puffing) }
+            cmd.lookRight = f.focus; cmd.lookLeft = f.focus
+        case .startled(let from, let puffAfter):
+            // back off from it (or turn and burst away if it is behind), then hold and watch it
+            let away = m.pos - from
+            let dirAway = simd_length(away) > 1e-3 ? simd_normalize(SIMD3(away.x, away.y * 0.3, away.z)) : -m.forward
+            let inFront = simd_dot(from - m.pos, m.forward) > 0
+            if f.actTime < 0.05 {
+                f.station = m.pos + dirAway * (inFront ? 9 : 18)
+                f.station = clampStation(f.station, L)
+            }
+            cmd.target = f.station
+            cmd.speed = (inFront ? 0.9 : 1.6) * L
+            cmd.faceYaw = inFront ? m.yaw : nil
+            cmd.allowBack = true
+            if !inFront && f.actTime < 0.1 { cmd.burst = true }
+            cmd.lookRight = from; cmd.lookLeft = from
+            if puffAfter && f.actTime > 0.45 && !m.puffing { f.motor.startPuff(); f.act = .puffing; f.actLeft = 60 }
+            if f.actLeft <= 0 { nextAct(&f, after: f.act) }
+        case .approach(let goal):
+            cmd.target = goal
+            cmd.speed = spec.cruiseBL * L * 0.9
+            let d = simd_length(goal - m.pos)
+            if d < 9 { cmd.faceYaw = approachYaw }
+            cmd.lookRight = goal + SIMD3(0, 0, 40); cmd.lookLeft = cmd.lookRight
+            if d < 1.5 || f.actLeft <= 0 { f.act = .faceGlass(station: goal); f.actLeft = 6; f.actTime = 0; f.glassYaw = approachYaw }
+        case .cruise(let goal):
+            cmd.target = goal
+            cmd.speed = spec.cruiseBL * L * (0.85 + 0.3 * AQNoise.fbm(Float(now) * 0.2, 3, octaves: 2, seed: 41))
+            lookAbout(&f, &cmd, now)
+            if simd_length(goal - m.pos) < 3 || f.actLeft <= 0 { nextAct(&f, after: f.act) }
+            else if f.actTime > 2.5 && rng.unit() < dt * 0.06 {
+                // stop to look at something on the way
+                f.act = .look(station: m.pos, yaw: m.yaw); f.actLeft = rng.range(1.5, 4); f.actTime = 0
+            }
+        case .look(let station, let yaw):
+            cmd.target = nudged(&f, station, dt)
+            cmd.faceYaw = yaw
+            cmd.speed = 0.25 * L
+            lookAbout(&f, &cmd, now)
+            if f.actLeft <= 0 { nextAct(&f, after: f.act) }
+        case .pivot(let station, let yaw):
+            cmd.target = station
+            cmd.faceYaw = yaw
+            cmd.speed = 0.2 * L
+            lookAbout(&f, &cmd, now)
+            if abs(aqWrap(yaw - m.yaw)) < 0.08 || f.actLeft <= 0 {
+                f.act = .look(station: m.pos, yaw: yaw); f.actLeft = rng.range(0.8, 2.5); f.actTime = 0
+            }
+        case .back(let goal, let yaw):
+            cmd.target = goal
+            cmd.faceYaw = yaw
+            cmd.speed = 0.22 * L
+            cmd.lookRight = f.focus; cmd.lookLeft = f.focus
+            if simd_length(goal - m.pos) < 1.2 || f.actLeft <= 0 { nextAct(&f, after: f.act) }
+        case .faceGlass(let station):
+            cmd.target = nudged(&f, station, dt)
+            cmd.faceYaw = f.glassYaw + 0.25 * sin(Float(now) * 0.21 + Float(i))
+            cmd.speed = 0.25 * L
+            // it looks out through the glass, now and then into the room, sometimes one eye elsewhere
+            let out = SIMD3<Float>(m.pos.x + 30 * sin(Float(now) * 0.13), m.pos.y + 6, 80)
+            let glass = SIMD3<Float>(m.pos.x + 4 * sin(Float(now) * 0.7), m.pos.y - 2, -0.2)
+            let phase = AQNoise.value(Float(now) * 0.35, 2.2, seed: 51)
+            cmd.lookRight = phase > 0.5 ? out : glass
+            cmd.lookLeft = phase > 0.62 ? nil : (phase > 0.3 ? out : glass)
+            if f.actLeft <= 0 { nextAct(&f, after: f.act) }
+        case .inspect(let pi, let stage):
+            let poi = pois[pi]
+            let toP = poi.point - m.pos
+            let yawTo = atan2(-toP.z, toP.x)
+            let horiz = max(1e-3, simd_length(SIMD2(toP.x, toP.z)))
+            let pitchTo = max(-spec.pitchDown, min(spec.pitchUp, atan2(toP.y, horiz)))
+            cmd.lookRight = poi.point; cmd.lookLeft = poi.point
+            switch stage {
+            case 0:   // go to the stand
+                cmd.target = poi.stand
+                cmd.speed = spec.cruiseBL * L
+                let d = simd_length(poi.stand - m.pos)
+                if d < 6 { cmd.faceYaw = yawTo }
+                if d < 1.6 || f.actLeft <= 0 { f.act = .inspect(poi: pi, stage: 1); f.actLeft = rng.range(3.5, 7.5); f.actTime = 0; f.station = m.pos }
+            default:  // study it: face it, nose toward it, tiny repositioning, maybe a peck
+                cmd.faceYaw = yawTo
+                cmd.facePitch = poi.low ? pitchTo * 0.85 : pitchTo * 0.4
+                var st = nudged(&f, f.station, dt)
+                if f.peckLeft > 0 {
+                    f.peckLeft -= dt
+                    st += simd_normalize(toP) * 1.8
+                    cmd.gape = f.peckLeft > 0.12 ? 1 : 0
+                } else if f.actTime > 1.5 && rng.unit() < dt * 0.18 && simd_length(toP) < 22 {
+                    f.peckLeft = 0.35
+                }
+                cmd.target = st
+                cmd.speed = 0.5 * L
+                if f.actLeft <= 0 {
+                    f.focus = poi.point
+                    f.act = .back(goal: clampStation(m.pos - m.forward * rng.range(3, 6) + SIMD3(0, 1.5, 0), L), yaw: m.yaw)
+                    f.actLeft = 4; f.actTime = 0
+                }
+            }
+        case .follow(let si, let k):
+            let its = dynamicInterests().filter { $0.2 == si && $0.3 == k }
+            guard let it = its.first else { nextAct(&f, after: f.act); break }
+            let p = it.0
+            var off = m.pos - p
+            off.y *= 0.3
+            let dist = simd_length(off)
+            let keep = 1.4 * L
+            let goal = clampStation(p + (dist > 1e-3 ? off / dist : SIMD3(0, 0, 1)) * keep, L)
+            cmd.target = goal
+            cmd.speed = 0.65 * L
+            let toP = p - m.pos
+            cmd.faceYaw = atan2(-toP.z, toP.x)
+            cmd.lookRight = p; cmd.lookLeft = p
+            if f.actLeft <= 0 || simd_length(toP) > 50 { nextAct(&f, after: f.act) }
+        }
+        f.cmd = cmd
+        fish[i] = f
+    }
+
+    /// The station with small corrections every second or two (the slow, precise station keeping).
+    private func nudged(_ f: inout Puffer, _ st: SIMD3<Float>, _ dt: Float) -> SIMD3<Float> {
+        f.nudgeWait -= dt
+        if f.nudgeWait <= 0 {
+            f.nudgeWait = rng.range(1.0, 2.8)
+            f.station = st + SIMD3(rng.range(-0.7, 0.7), rng.range(-0.5, 0.5), rng.range(-0.5, 0.5))
+        }
+        return simd_length(f.station - st) < 1.5 ? f.station : st
+    }
+
+    /// Eyes when not on a task: one may fixate the nearest interesting thing, the other roams.
+    private func lookAbout(_ f: inout Puffer, _ cmd: inout PufferCommand, _ now: Double) {
+        let m = f.motor
+        var best: (SIMD3<Float>, Float)?
+        for it in dynamicInterests() {
+            let d = simd_length(it.0 - m.pos)
+            let score = it.1 / (1 + d / 25)
+            if score > (best?.1 ?? 0.05) { best = (it.0, score) }
+        }
+        for p in pois where p.name == "bubbles" {
+            let d = simd_length(p.point - m.pos)
+            if d < 60 { let s = 0.25 / (1 + d / 25); if s > (best?.1 ?? 0.05) { best = (p.point + SIMD3(0, 8 * sin(Float(now)), 0), s) } }
+        }
+        guard let b = best else { return }
+        let toB = b.0 - m.pos
+        let onRight = simd_dot(toB, m.right) > 0
+        if onRight { cmd.lookRight = b.0 } else { cmd.lookLeft = b.0 }
+    }
+
+    private func clampStation(_ p: SIMD3<Float>, _ L: Float) -> SIMD3<Float> {
+        var s = p
+        s.x = min(tank.width / 2 - 0.6 * L, max(-tank.width / 2 + 0.6 * L, s.x))
+        s.z = min(-0.32 * L, max(-tank.depth + 0.6 * L, s.z))
+        let floor = (sandHeight?(s.x, s.z) ?? 3) + 0.35 * L
+        s.y = min(tank.waterline - 0.4 * L, max(floor, s.y))
+        if let hs = scene?.hardscape { for _ in 0..<10 where hs.distance(to: s) < 0.45 * L { s += SIMD3(0, 1.5, 1.5) } }
+        s.z = min(-0.32 * L, s.z)
+        return s
+    }
+
+    private func nextAct(_ f: inout Puffer, after prev: Act) {
+        let m = f.motor
+        let L = m.L
+        f.actTime = 0
+        f.peckLeft = 0
+        f.glassYaw = -Float.pi / 2
+        // between acts a puffer often turns on the spot or backs up a touch
+        if case .pivot = prev {} else if case .back = prev {} else if rng.unit() < 0.35 {
+            if rng.unit() < 0.5 {
+                let yaw = aqWrap(m.yaw + (rng.unit() < 0.5 ? 1 : -1) * rng.range(0.6, 2.2))
+                f.act = .pivot(station: m.pos, yaw: yaw); f.actLeft = 4
+            } else {
+                f.act = .back(goal: clampStation(m.pos - m.forward * rng.range(2.5, 5), L), yaw: m.yaw); f.actLeft = 4
+            }
+            return
+        }
+        // a strong interest nearby: follow it
+        let ints = dynamicInterests()
+        if let it = ints.max(by: { $0.1 / (1 + simd_length($0.0 - m.pos) / 25) < $1.1 / (1 + simd_length($1.0 - m.pos) / 25) }),
+           it.1 / (1 + simd_length(it.0 - m.pos) / 25) > 0.25, rng.unit() < 0.5 {
+            f.act = .follow(source: it.2, index: it.3); f.actLeft = rng.range(4, 10)
+            return
+        }
+        let r = rng.unit()
+        if r < 0.34 {
+            // cruise along the front glass, turning back near the ends
+            let L2 = tank.width / 2 - 1.2 * L
+            if m.pos.x > L2 - 15 { f.cruiseDir = -1 } else if m.pos.x < -L2 + 15 { f.cruiseDir = 1 } else if rng.unit() < 0.25 { f.cruiseDir *= -1 }
+            let x = max(-L2, min(L2, m.pos.x + f.cruiseDir * rng.range(18, 55)))
+            let y = max(spec.heightBand.lowerBound, min(spec.heightBand.upperBound, m.pos.y + rng.range(-10, 10)))
+            let z = rng.range(spec.frontBand.lowerBound, spec.frontBand.upperBound)
+            f.act = .cruise(goal: clampStation(SIMD3(x, y, z), L)); f.actLeft = 20
+        } else if r < 0.5 {
+            f.act = .look(station: m.pos, yaw: m.yaw); f.actLeft = rng.range(2, 5.5)
+        } else if r < 0.62 {
+            f.act = .faceGlass(station: clampStation(SIMD3(m.pos.x, m.pos.y, min(m.pos.z, -7)), L)); f.actLeft = rng.range(3, 7)
+        } else if r < 0.92, !pois.isEmpty {
+            // inspect: nearer and heavier points more likely, not the same one twice running
+            var wsum: Float = 0
+            var ws = [Float]()
+            for (k, p) in pois.enumerated() {
+                let d = simd_length(p.stand - m.pos)
+                let w = k == f.lastPOI ? 0 : p.weight / (1 + d / 35)
+                ws.append(w); wsum += w
+            }
+            var pick = rng.unit() * wsum
+            var k = 0
+            for (j, w) in ws.enumerated() { if pick < w { k = j; break }; pick -= w; k = j }
+            f.lastPOI = k
+            f.act = .inspect(poi: k, stage: 0); f.actLeft = 22
+        } else {
+            let g = SIMD3<Float>(rng.range(-tank.width / 2 + 25, tank.width / 2 - 25), rng.range(22, 52), rng.range(-34, -18))
+            f.act = .cruise(goal: clampStation(g, L)); f.actLeft = 18
+        }
+    }
+}
