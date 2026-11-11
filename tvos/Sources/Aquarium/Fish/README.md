@@ -262,3 +262,30 @@ amplitude, pitch lag, the four filament angles, both pectoral angles, pitch, and
   A disturbance in reach: each darts (after 80 to 200 ms plus distance) to the tall-plant cover
   point that is far from the danger and not past it, hides facing out, then peeks, creeps back in
   short slow legs, sometimes retreats into the plants again, and resumes normal life near home.
+
+Costs (M1 Pro, 4K, 4x MSAA, layout A, best of three runs of 60 frames, `AQ_BENCH=60`): no fish
+65.3 ms, the pair A 67.1, B 66.7, C 67.6 ms with all effects (about +1.5 to +2.5 ms); lean
+(`AQ_OFF=mirrors,surface,shafts,ao,dof`) 43.7 against 45.3, 49.1 and 47.9 ms. The pair is in the
+noise of the plant-heavy frame: five elements per fish (A: body, eyes, fin atlas, pectorals,
+ventrals; B the same with the photo fin plate; C: body, fins, pectorals, ventrals, built eyes), and
+C is about 30 k triangles per fish. Build: 0.3 to 0.8 s (A paints a 1024 x 1024 skin on the CPU).
+
+Ranking after look development (`_review/aquarium/phase0/angelfish/`): **C** first (the Meshy mesh
+has the right thin disc, real rays and streaks in the tall fins, and with built eyes and the
+filaments pulled in it reads as a real angelfish up close), **B** second (the photo body is
+convincing; the fins cut from the photo are softer and greyer than C's and the ring body's tail
+end shows a smeared stub up close), **A** last (clean but toy-like: the painted silver reads as
+porcelain and the bars are too regular). No hybrid was clearly better.
+
+Known limits (angelfish):
+
+- Method B bakes the photo's pectoral fin onto the flank (a brownish smudge behind the gill), and
+  the ring body's collapsed tail end smears the last texture column.
+- Method C keeps Meshy's spiky pectoral rays and a few bristle-like spikes along the fin bases; the
+  pectorals are drawn at 10 % opacity to hide them.
+- Against the black film and dark water the black parts of the tall fins nearly vanish (as in a
+  real tank); the fins read mostly by their pale rays.
+- Fin flex and ripple are model-space displacements on a sheet: no self-collision, and in a very
+  hard turn the dorsal tip can pass through the caudal plane.
+- Hardscape avoidance is look-ahead only; the pair can brush the driftwood. Hiding points are the
+  plant bed's cover points, mostly at the back and the sides, so a hidden fish is truly hidden.
