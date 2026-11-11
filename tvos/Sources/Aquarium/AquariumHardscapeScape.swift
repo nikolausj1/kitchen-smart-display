@@ -89,6 +89,7 @@ public final class AquariumScape: AquariumHardscape {
         rn.name = "hardscape.rocks"
         node.addChildNode(rn)
 
+        if cave.width > 0 { node.addChildNode(caveShade()) }
         bakeGrid()
         resolveLandings()
         print(String(format: "Aquarium: hardscape %@ built in %.2f s (%d tris, %d wood segments, %d rocks)",
@@ -111,12 +112,12 @@ public final class AquariumScape: AquariumHardscape {
                 let i = Int(r.range(0.25, 0.85) * Float(c.count - 1))
                 let fr = AQCurve.frames(c)[i]
                 let ang = r.range(0, 2 * Float.pi)
-                var dir = simd_normalize(fr.t * 0.6 + (fr.n * cos(ang) + fr.b * sin(ang)) * 0.8 + SIMD3(0, 0.35, 0))
+                var dir = simd_normalize(fr.t * 0.6 + (fr.n * cos(ang) + fr.b * sin(ang)) * 0.8 + SIMD3(0, 0.12, 0))
                 let len = r.range(8, 20)
                 var pts = [c[i]]
                 var p = c[i]
                 for _ in 0..<4 {
-                    dir = simd_normalize(dir + SIMD3(r.gauss() * 0.3, r.gauss() * 0.2 + 0.08, r.gauss() * 0.3))
+                    dir = simd_normalize(dir + SIMD3(r.gauss() * 0.35, r.gauss() * 0.2 + 0.02, r.gauss() * 0.35))
                     p += dir * len / 4
                     p.y = min(p.y, tank.waterline - 1.5)
                     p.x = max(-tank.width / 2 + 2, min(tank.width / 2 - 2, p.x))
@@ -370,6 +371,34 @@ public final class AquariumScape: AquariumHardscape {
         return mesh
     }
 
+    /// The den's darkness: light barely reaches inside, but the image-based fill would light it evenly. A soft
+    /// multiply-blended card just inside the mouth darkens whatever is behind it (the cave floor, the back
+    /// stone, an animal inside); the supports and the capstone in front clip it to the opening.
+    private func caveShade() -> SCNNode {
+        let N = 128
+        var px = [UInt8](repeating: 255, count: N * N * 4)
+        for y in 0..<N { for x in 0..<N {
+            let u = Float(x) / Float(N - 1) * 2 - 1, v = Float(y) / Float(N - 1) * 2 - 1   // v: -1 top
+            let d = sqrt(u * u * 0.9 + pow(max(0, v + 0.1), 2) * 0.6 + pow(min(0, v + 0.1), 2) * 1.6)
+            let k = 0.22 + 0.78 * aqSmoothstep(0.45, 1.0, d)
+            let o = (y * N + x) * 4
+            px[o] = AQBitmap.byte(k * 0.96); px[o + 1] = AQBitmap.byte(k); px[o + 2] = AQBitmap.byte(k)
+        } }
+        let plane = SCNPlane(width: CGFloat(cave.width + 8), height: CGFloat(cave.height + 6))
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = AQBitmap.image(width: N, height: N, rgba: px)
+        m.blendMode = .multiply
+        m.writesToDepthBuffer = false
+        plane.materials = [m]
+        let n = SCNNode(geometry: plane)
+        n.name = "hardscape.caveShade"
+        n.simdPosition = SIMD3(cave.mouth.x, cave.mouth.y + cave.height * 0.5 - 0.5, cave.mouth.z - 5)
+        n.castsShadow = false
+        n.renderingOrder = 3
+        return n
+    }
+
     private func tableIndex(_ d: SIMD3<Float>) -> Int {
         let u = (atan2(d.z, d.x) / (2 * Float.pi) + 0.5) * Float(tw)
         let v = acos(max(-1, min(1, d.y))) / Float.pi * Float(th)
@@ -603,6 +632,7 @@ public final class AquariumScape: AquariumHardscape {
             m.setValue(NSNumber(value: stone == .dragon ? 1.0 / 30.0 : 1.0 / 26.0), forKey: "aq_triScale")
             m.setValue(NSNumber(value: medium.zScale), forKey: "aq_triZ")
             m.setValue(NSNumber(value: stone == .dragon ? 1.2 : 0.8), forKey: "aq_triBump")
+            if stone == .seiryu { m.multiply.contents = AQColor.aq(0.78, 0.79, 0.80) }
         } else {
             m.diffuse.contents = stone == .dragon ? AQColor.aq(0.55, 0.45, 0.30) : AQColor.aq(0.40, 0.42, 0.44)
             medium.apply(to: m)

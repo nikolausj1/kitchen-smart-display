@@ -127,7 +127,7 @@ struct AquariumComposition {
             AQBranchSpec(points: Self.arm([P(-64, 6, -46), P(-54, 8.5, -39), P(-44, 12, -31), P(-36, 16, -26)], wander: 1.2, &r), r0: 5.2, r1: 3.4, flare: true),
             AQBranchSpec(points: Self.arm([P(-39, 14, -28), P(-31, 29, -31), P(-22, 46, -34), P(-12, 61, -36), P(-3, 73, -38)], wander: 2.2, &r), r0: 2.9, r1: 0.7),
             AQBranchSpec(points: Self.arm([P(-45, 12, -32), P(-50, 29, -36), P(-55, 47, -39), P(-61, 63, -41), P(-64, 72, -42)], wander: 2.0, &r), r0: 2.6, r1: 0.6),
-            AQBranchSpec(points: Self.arm([P(-37, 15, -26), P(-29, 19, -20), P(-20, 22, -16), P(-11, 24, -14.5), P(-3, 27, -15)], wander: 1.4, &r), r0: 2.4, r1: 0.6),
+            AQBranchSpec(points: Self.arm([P(-37, 15, -26), P(-29, 19, -20), P(-20, 22, -16), P(-12, 24.5, -14.5), P(-7, 27, -15.5)], wander: 1.4, &r), r0: 2.4, r1: 0.6),
             AQBranchSpec(points: Self.arm([P(-37, 16, -27), P(-39, 32, -22), P(-36, 48, -19), P(-30, 61, -18)], wander: 2.0, &r), r0: 2.1, r1: 0.5),
             AQBranchSpec(points: Self.arm([P(-41, 15, -30), P(-35, 28, -40), P(-27, 41, -46), P(-21, 56, -48)], wander: 1.8, &r), r0: 1.9, r1: 0.5),
             AQBranchSpec(points: Self.arm([P(-52, 9, -37), P(-60, 12, -28), P(-66, 13, -20)], wander: 1.0, &r), r0: 2.0, r1: 0.7)
@@ -138,11 +138,12 @@ struct AquariumComposition {
         rocks = [
             AQRockSpec(x: 42, z: -37, radii: P(12.5, 21, 10), yaw: 0.35, tiltX: -0.05, tiltZ: 0.14, sink: 0.22, detail: 6),
             AQRockSpec(x: 57.5, z: -27, radii: P(9, 13, 8), yaw: -0.6, tiltZ: -0.16, detail: 5),
-            AQRockSpec(x: 20.5, z: -21, radii: P(6.8, 8.6, 8), yaw: 0.2, tiltZ: 0.06, sink: 0.2),
-            AQRockSpec(x: 47.5, z: -18, radii: P(6.6, 9.4, 8.4), yaw: -0.3, tiltZ: -0.05, sink: 0.2),
+            AQRockSpec(x: 21, z: -21, radii: P(6.8, 7.2, 8), yaw: 0.2, tiltZ: 0.06, sink: 0.2),
+            AQRockSpec(x: 47, z: -18, radii: P(6.6, 7.8, 8.4), yaw: -0.3, tiltZ: -0.05, sink: 0.2),
             AQRockSpec(x: 34, z: -21, radii: P(17.5, 4.3, 11.5), yaw: 0.06, tiltX: 0.03, tiltZ: -0.04, y: 0, detail: 6),
-            AQRockSpec(x: 9, z: -29, radii: P(7.5, 12, 7), yaw: 0.9, tiltZ: 0.1, sink: 0.25),
+            AQRockSpec(x: 13, z: -25, radii: P(8, 13, 7), yaw: 0.9, tiltZ: 0.1, sink: 0.25),
             AQRockSpec(x: 64, z: -45, radii: P(6.5, 9, 6), yaw: 1.4, tiltZ: -0.1),
+            AQRockSpec(x: 34, z: -31, radii: P(9, 8, 5.5), yaw: 0.1, sink: 0.25),
             AQRockSpec(x: 63, z: -12, radii: P(4.6, 3.6, 4.2), yaw: 2.1, sink: 0.3),
             AQRockSpec(x: 30, z: -8.5, radii: P(2.6, 1.9, 2.3), yaw: 0.5, sink: 0.3),
             AQRockSpec(x: 15, z: -40, radii: P(4.8, 6.5, 4.5), yaw: 2.6, tiltZ: 0.12),
@@ -153,7 +154,7 @@ struct AquariumComposition {
         mounds = [SIMD4(45, -36, 22, 3.0), SIMD4(-50, -40, 16, 1.6), SIMD4(-60, -10, 14, 0.8), SIMD4(60, -10, 12, 0.6)]
         openSand = SIMD4(-16, 30, -22, 0)
         landings = [
-            AQLandingRequest(name: "lean on rock", kind: .leanOnRock, x: 10, z: -10, yaw: -0.12),
+            AQLandingRequest(name: "lean on rock", kind: .leanOnRock, x: 11, z: -9, yaw: -0.2),
             AQLandingRequest(name: "lean on wood", kind: .leanOnWood, x: -16, z: -8, yaw: 0.10),
             AQLandingRequest(name: "wedge in the wood fork", kind: .woodFork, x: -36.5, z: -21.5, y: 20, yaw: 0.25),
             AQLandingRequest(name: "open sand", kind: .openSand, x: -1, z: -9, yaw: 0)
@@ -198,12 +199,13 @@ struct AquariumComposition {
         rocks = [
             AQRockSpec(x: -10, z: -35, radii: P(12, 18.5, 9.5), yaw: -0.3, tiltZ: -0.1, sink: 0.22, detail: 6),
             AQRockSpec(x: 13, z: -36, radii: P(9, 14, 8), yaw: 0.5, tiltZ: 0.15, detail: 5),
-            AQRockSpec(x: -13.5, z: -21, radii: P(6.6, 8.5, 7.5), yaw: 0.25, sink: 0.2),
-            AQRockSpec(x: 12.5, z: -20, radii: P(6.6, 9.0, 8), yaw: -0.4, sink: 0.2),
+            AQRockSpec(x: -13, z: -21, radii: P(6.6, 7.0, 7.5), yaw: 0.25, sink: 0.2),
+            AQRockSpec(x: 12, z: -20, radii: P(6.6, 7.4, 8), yaw: -0.4, sink: 0.2),
             AQRockSpec(x: -0.5, z: -22, radii: P(17, 4.2, 10.5), yaw: -0.05, tiltZ: 0.03, y: 0, detail: 6),
             AQRockSpec(x: -27, z: -29, radii: P(6.5, 10.5, 6), yaw: 1.1, tiltZ: -0.12),
             AQRockSpec(x: 27, z: -31, radii: P(5.5, 7, 5), yaw: 2.2, tiltZ: 0.14),
             AQRockSpec(x: -24, z: -44, radii: P(6, 9, 5.5), yaw: 0.6),
+            AQRockSpec(x: -0.5, z: -31, radii: P(9, 8, 5.5), yaw: -0.1, sink: 0.25),
             AQRockSpec(x: 24, z: -46, radii: P(5, 7, 4.5), yaw: 2.9),
             AQRockSpec(x: -33, z: -18, radii: P(2.8, 2.2, 2.5), yaw: 0.4, sink: 0.3),
             AQRockSpec(x: 31, z: -15, radii: P(2.2, 1.6, 2), yaw: 1.4, sink: 0.3),

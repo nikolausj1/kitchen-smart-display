@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.0
+version: 1.1
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -56,7 +56,13 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumWater.swift` | The surface seen from below, light shafts, suspended particles |
 | `AquariumTank.swift` | Side panes, back film, silicone seams, meniscus, mineral line, room wall, light bar |
 | `AquariumSand.swift` | Height-field bed, procedural tileable grain (albedo + normal), detritus, contact darkening, the cross-section at the front glass |
-| `AquariumPlaceholders.swift` | PLACEHOLDER stones and an 18% grey test sphere (lighting references only) |
+| `AquariumLayout.swift` | `AquariumOptions` (layout A / B, background black / frosted, stone), the authored, seeded compositions |
+| `AquariumAssets.swift` | Loads shipped textures from `Resources/Aquarium` (procedural fallbacks if missing) |
+| `AquariumGeometryKit.swift` | 3D value noise, Catmull-Rom curves and frames, `AQMesh` (merged mesh with sway attributes) |
+| `AquariumHardscapeScape.swift` | `AquariumScape`: spiderwood, rock group and cave, SDF, landing spots, moss and anubias spots |
+| `AquariumPlantBed.swift` | `AquariumPlantBed`: every species as one merged mesh, cover points, drifting floaters |
+| `AquariumFlow.swift` | `AquariumFilterFlow`: outflow jet, circulation cell, intake, gusts, turbulence (Swift and Metal) |
+| `AquariumEquipment.swift` | Lily pipe, intake, heater, airstone and bubble column (`airPumpOn`), thermometer |
 | `AquariumShaders.swift` | All shader modifiers and the compute kernel source (compiled at runtime) |
 
 ## Extension points
@@ -65,12 +71,38 @@ Set these on `AquariumScene` before the first update; each lives in its own file
 
 | Slot | Protocol | Notes |
 |------|----------|-------|
-| `hardscape` | `AquariumHardscape` | Driftwood, rock group, cave; `distance(to:)` for avoidance and landing. Replaces the placeholders |
+| `hardscape` | `AquariumHardscape` | Driftwood, rock group, cave; `distance(to:)` for avoidance and landing. Default: `AquariumScape` |
 | `plants` | `AquariumPlants` | Stems, swords, carpet, moss, floaters; `coverPoints` for hiding |
 | `flowField` | `AquariumFlowField` | `flow(at:time:)` in cm/s; must be cheap. Default `AquariumConstantFlow` |
 | `addAnimals(_:)` | `AquariumAnimals` | One component per species or group |
 | `sleeve` | `AquariumSleeve` | Raises startles with `disturb(_:)` |
 | `disturbances` | `AquariumDisturbance` | Position, strength, time; kept 90 s |
+
+With `options.scape` on (the default) the scene installs the aquascape itself: `scene.scape`
+(`AquariumScape`, also `hardscape`), `scene.plantBed` (also `plants`), `scene.flowField`
+(`AquariumFilterFlow`) and `scene.equipment` (`airPumpOn`, the play state). Layout and backdrop are
+build options: `AquariumScene(device:..., options: AquariumOptions())` with `.layout = .a | .b`,
+`.background = .black | .frosted`, `.stone = .dragon | .seiryu` (default dragon for A, seiryu for B).
+
+### Hardscape API (for sleeves and fish)
+
+- `distance(to:)`: signed distance in cm, positive outside, trilinear from a 1.5 cm grid baked at build
+  (cheap, every fish every frame). `exactDistance(to:)` evaluates the live capsules and rock radial
+  tables (contact tests). `normal(at:)`: SDF gradient.
+- `landingSpots: [AquariumLandingSpot]`, resolved at build against the real geometry by tipping a 31.4 cm
+  sleeve back from upright until it touches: `name`, `kind` (`.leanOnRock`, `.leanOnWood`, `.woodFork`,
+  `.openSand`), `base` (middle of the bottom edge), `yaw` (face normal about +y, 0 = front glass),
+  `faceNormal`, `leanAngle` (degrees from horizontal, 0 = flat), `support` and `supportNormal` (the
+  touching point), `surface` ("rock 4", "wood 3", "sand"). Layout A: "lean on rock", "lean on wood",
+  "wedge in the wood fork", "open sand"; layout B adds "open sand right".
+- `cave`: mouth (on the sand), inside point, width and height (about 13 x 10 cm, the crayfish den).
+
+### Flow field API
+
+`AquariumFilterFlow.flow(at:time:)` in cm/s (true cm). Tunables: `outflow`, `outflowDirection`,
+`outflowSpeed` (16), `jetWidth`, `intake`, `intakeStrength`, `circulation` (2.6), `turbulence` (0.9),
+`strength` (0 stops the filter; volume could drive it). The GPU copy (`metalSource(tank:)`, uniforms
+`aq_flowA...D` from `setUniforms(on:time:)`) is the same maths; plants sample it per vertex.
 
 Every component gets an `AquariumContext` (time, dt, tank, flow, disturbances, sand height).
 Updates must be deterministic: functions of (seed, time), or state integrated with fixed
@@ -97,7 +129,9 @@ $R --still 20 --out tank.png --size 1920x1080 --seed 7
 $R --clip 0 12 --fps 30 --size 1920x1080 --out clip.mp4     # frames + ffmpeg (libx264, crf 20)
 ```
 
-Options: `--waterline <cm>`, `--quality mac|tv`, `--aa 1|4`, `--crf N`, `--keep-frames <dir>`.
+Options: `--waterline <cm>`, `--quality mac|tv`, `--aa 1|4`, `--crf N`, `--keep-frames <dir>`,
+`--layout A|B`, `--background black|frosted`, `--stone dragon|seiryu`, `--bare` (no aquascape).
+`AQ_STATS=1` prints triangles and draw calls; `AQ_PUMP_OFF=t` switches the air pump off at scene time t.
 Debug environment: `AQ_OFF=shafts,particles,mirrors,surface,gobo,ao,dof` switches effects off,
 `AQ_BENCH=N` averages N frames for timing, `AQ_DUMP_CAUSTIC=file.png` writes the caustic
 texture, `AQ_EXP=...` holds ad hoc experiments (see `main.swift`).
@@ -123,11 +157,26 @@ about 3 ms, the surface mirror about 2 ms, caustic compute plus gobo about 1 ms,
 DOF off, mirrors refreshed every other frame at half width, 512 caustic texture, and probably
 a render scale below native 4K. Measure on the device early in Phase 1.
 
+## Aquascape cost (M1 Pro, 4K, 4x MSAA, everything on, layout A)
+
+| | |
+|---|---|
+| triangles | 1.63 M (plants 1.14 M, hardscape 0.41 M, equipment 4 k); `--quality tv` (plant density 0.5): 1.14 M |
+| draw calls | 53 main pass, +21 shadow, +42 per mirror pass (3 mirrors) |
+| frame | about 65 ms per 4K snapshot incl. readback and the CPU bubble and mote sims, vs about 48 ms for the bare tank; 36 ms at 1080p |
+| build | hardscape 0.3 s (incl. SDF bake), plants 0.25 to 0.45 s |
+
+Plants sway in the vertex shader; each species is one merged mesh (one draw call). For the A15 the
+first levers are rock detail (level 6 icospheres are 82 k triangles each), plant density, and leaving
+plants out of the mirror passes.
+
 ## Known limits
 
 - The sand grain texture is generated on the CPU at scene build (1024 x 1024 Voronoi): fast in
   release, slow in a debug build. Bake it to `tvos/Resources/Aquarium/` if startup matters.
-- Particles drift analytically in the shader (placeholder flow); they should follow the flow
-  field once it exists.
+- Motes, bubbles and floaters are simulated on the CPU in fixed steps from t = 0; a still at a late time
+  re-simulates from the start (cheap), a backwards seek resets.
+- Bubble, mote and floater geometry is rebuilt per frame (small); move to MTLBuffer-backed sources if it
+  shows up on the device.
 - The mirror passes render inside `update(time:)`; in the app call it from the SCNView
   delegate's update callback on the render thread.

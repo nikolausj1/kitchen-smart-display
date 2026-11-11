@@ -101,7 +101,7 @@ final class AquariumTank {
         waterNode.addChildNode(mn)
 
         // Mineral line: a faint, uneven whitish deposit just above the waterline on the front glass.
-        let min = SCNPlane(width: CGFloat(W), height: 0.45)
+        let min = SCNPlane(width: CGFloat(W), height: 0.9)
         let mi = SCNMaterial()
         mi.lightingModel = .constant
         mi.diffuse.contents = AquariumTank.mineralImage(random: random)
@@ -110,9 +110,27 @@ final class AquariumTank {
         min.materials = [mi]
         let mineral = SCNNode(geometry: min)
         mineral.name = "tank.mineralLine"
-        mineral.simdPosition = SIMD3(0, Hw + 0.32, -0.04)
+        mineral.simdPosition = SIMD3(0, Hw + 0.42, -0.04)
         mineral.renderingOrder = 21
         airNode.addChildNode(mineral)
+
+        // Algae film: a soft green-brown diatom haze and spot algae in the lower corners of the front
+        // glass (inside), where the cleaning magnet misses.
+        for sgn in [Float(-1), 1] {
+            let aw: Float = 30, ah: Float = 26
+            let ap = SCNPlane(width: CGFloat(aw), height: CGFloat(ah))
+            let am = SCNMaterial()
+            am.lightingModel = .constant
+            am.diffuse.contents = AquariumTank.algaeImage(random: random.fork(sgn < 0 ? "algae.l" : "algae.r"), flip: sgn > 0)
+            am.blendMode = .alpha
+            am.writesToDepthBuffer = false
+            ap.materials = [am]
+            let an = SCNNode(geometry: ap)
+            an.name = "tank.algae"
+            an.simdPosition = SIMD3(sgn * (W / 2 - aw / 2), ah / 2 + 0.5, -0.03)
+            an.renderingOrder = 22
+            waterNode.addChildNode(an)
+        }
 
         // The room wall behind the tank (only seen in the strip above the water) and the light bar.
         let wall = SCNPlane(width: 900, height: 400)
@@ -213,6 +231,38 @@ final class AquariumTank {
         return AQBitmap.image(width: Wd, height: H, rgba: px)
     }
 
+    /// Corner algae: densest in the corner, fading inward, made of a faint film and scattered dots.
+    static func algaeImage(random: AquariumRandom, flip: Bool) -> CGImage? {
+        var r = random
+        let seed = UInt32(truncatingIfNeeded: r.next())
+        let N = 256
+        var px = [UInt8](repeating: 0, count: N * N * 4)
+        var dots = [(Float, Float, Float)]()
+        for _ in 0..<160 {
+            let u = pow(r.unit(), 1.6), v = pow(r.unit(), 1.4)
+            dots.append((u, v, r.range(0.004, 0.012)))
+        }
+        for y in 0..<N {
+            for x in 0..<N {
+                var u = Float(x) / Float(N - 1), v = 1 - Float(y) / Float(N - 1)   // v: 0 bottom
+                if flip { u = 1 - u }
+                let corner = exp(-(u * u) / 0.10 - (v * v) / 0.16)
+                let film = corner * (0.35 + 0.65 * AQNoise.fbm(u * 9, v * 9, octaves: 4, seed: seed))
+                var spot: Float = 0
+                for d in dots where abs(d.0 - u) < 0.02 && abs(d.1 - v) < 0.02 {
+                    let dd = hypot(d.0 - u, d.1 - v)
+                    spot = max(spot, 1 - aqSmoothstep(d.2 * 0.6, d.2, dd))
+                }
+                spot *= exp(-(u * u) / 0.25 - (v * v) / 0.35)
+                let a = min(0.7, film * 0.5 + spot * 0.7)
+                let c = simd_mix(SIMD3<Float>(0.36, 0.40, 0.20), SIMD3<Float>(0.22, 0.36, 0.14), SIMD3(repeating: spot))
+                let o = (y * N + x) * 4
+                px[o] = AQBitmap.byte(c.x * a); px[o + 1] = AQBitmap.byte(c.y * a); px[o + 2] = AQBitmap.byte(c.z * a); px[o + 3] = AQBitmap.byte(a)
+            }
+        }
+        return AQBitmap.image(width: N, height: N, rgba: px)
+    }
+
     static func meniscusImage() -> CGImage? {
         let H = 64, Wd = 4
         var px = [UInt8](repeating: 0, count: Wd * H * 4)
@@ -240,10 +290,11 @@ final class AquariumTank {
         for y in 0..<H {
             for x in 0..<Wd {
                 let u = Float(x) / Float(Wd) * 144, v = Float(y) / Float(H - 1)
-                let edge = 0.25 + 0.5 * AQNoise.fbm(u / 3, 0.5, octaves: 3, seed: seed)
+                let edge = 0.15 + 0.6 * AQNoise.fbm(u / 2.5, 0.5, octaves: 4, seed: seed)
                 let band = aqSmoothstep(0.0, 0.15, v) * (1 - aqSmoothstep(edge, edge + 0.2, 1 - v))
                 let speck = AQNoise.fbm(u * 1.7, v * 3, octaves: 3, seed: seed &+ 1)
-                let a = band * (0.04 + 0.12 * speck)
+                let crust = aqSmoothstep(0.55, 0.8, AQNoise.fbm(u * 4, v * 6, octaves: 2, seed: seed &+ 3))
+                let a = band * (0.10 + 0.30 * speck + 0.25 * crust)
                 let o = (y * Wd + x) * 4
                 let c: Float = 0.85
                 px[o] = AQBitmap.byte(c * a); px[o + 1] = AQBitmap.byte(c * a); px[o + 2] = AQBitmap.byte(c * 0.96 * a); px[o + 3] = AQBitmap.byte(a)

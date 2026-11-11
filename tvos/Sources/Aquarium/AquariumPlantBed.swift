@@ -16,6 +16,8 @@ public final class AquariumPlantBed: AquariumPlants {
     public private(set) var coverPoints: [(position: SIMD3<Float>, radius: Float)] = []
     public private(set) var triangleCount = 0
     public private(set) var drawCalls = 0
+    /// Fraction of the dense instances (stems, carpet, ribbons) to build; set before `build`.
+    public var density: Float = 1
 
     let comp: AquariumComposition
     let tank: AquariumTankSpec
@@ -86,7 +88,7 @@ public final class AquariumPlantBed: AquariumPlants {
             ("stems", nil, 0.7, SIMD3(0.22, 0.08, 0.015), 0),
             ("sword", "textures/sword_rgba.png", 0.48, SIMD3(0.32, 0.2, 0.02), 0.4),
             ("crypt", "textures/crypt_rgba.png", 0.55, SIMD3(0.30, 0.20, 0.03), 0.4),
-            ("anubias", "textures/anubias_rgba.png", 0.32, SIMD3(0.12, 0.08, 0.0), 0.4),
+            ("anubias", "textures/anubias_rgba.png", 0.5, SIMD3(0.10, 0.05, 0.0), 0.4),
             ("grass", nil, 0.6, SIMD3(0.22, 0.12, 0.02), 0),
             ("moss", "textures/moss_rgba.png", 0.75, SIMD3(0.25, 0.20, 0.06), 0.45)
         ]
@@ -141,6 +143,8 @@ public final class AquariumPlantBed: AquariumPlants {
     // MARK: - Placement
 
     private func scatter(_ z: AQPlantZone, clear: [SIMD4<Float>]) -> [SIMD2<Float>] {
+        var z = z
+        if z.count > 3 { z.count = max(1, Int((Float(z.count) * density).rounded())) }
         let area = (z.rect.y - z.rect.x) * (z.rect.w - z.rect.z)
         let minD = z.count > 1 ? sqrt(area / Float(z.count)) * (z.kind == .hairgrass ? 0.55 : 0.6) : 0
         var pts = [SIMD2<Float>]()
@@ -161,7 +165,11 @@ public final class AquariumPlantBed: AquariumPlants {
 
     private func vallisClump(_ m: inout AQMesh, at p: SIMD2<Float>, scale: Float) {
         let n = Int(r.range(6, 12.99))
-        let surfaceDir = SIMD2<Float>(-flow.side, r.gauss() * 0.25)
+        // at the surface the ribbons trail with the current, but turn along the glass near an end wall
+        let room = flow.side > 0 ? p.x + tank.width / 2 : tank.width / 2 - p.x
+        let along = max(-0.2, min(1, (room - 8) / 30))
+        let zs: Float = p.y < -tank.depth / 2 ? 1 : -1
+        let surfaceDir = simd_normalize(SIMD2<Float>(-flow.side * along, zs * (1 - along) * 0.9 + r.gauss() * 0.25))
         for _ in 0..<n {
             let root = SIMD3<Float>(p.x + r.gauss() * 0.9, sandHeight(p.x, p.y) - 0.3, p.y + r.gauss() * 0.9)
             let L = r.range(30, 95) * scale

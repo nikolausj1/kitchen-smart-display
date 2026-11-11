@@ -77,9 +77,11 @@ public final class AquariumScene {
         public var surfaceMirror = true
         public var mirrorWidth = 3840
         public var mirrorRefreshInterval = 1
+        /// Fraction of the plant instances to build (stems, carpet tufts): the A15 gets fewer.
+        public var plantDensity: Float = 1
         public init() {}
         public static let mac = Quality()
-        public static var appleTV: Quality { var q = Quality(); q.mirrorWidth = 1920; q.mirrorRefreshInterval = 2; q.causticSize = 512; q.depthOfField = false; return q }
+        public static var appleTV: Quality { var q = Quality(); q.mirrorWidth = 1920; q.mirrorRefreshInterval = 2; q.causticSize = 512; q.depthOfField = false; q.plantDensity = 0.5; return q }
     }
 
     public init(device: MTLDevice?, seed: UInt64 = 1, tank: AquariumTankSpec = AquariumTankSpec(), quality: Quality = .mac,
@@ -148,6 +150,7 @@ public final class AquariumScene {
 
         water.particleCount = quality.particles
         water.shaftSheets = quality.shafts ? 14 : 0
+        water.shaftGain = options.background == .black ? 0.0055 : 0.010
         if let d = device, quality.surfaceMirror {
             let D = viewDistance, zs = tank.apparentDepthScale
             let half = tank.height / 2
@@ -174,6 +177,7 @@ public final class AquariumScene {
             flowField = f
             let pb = AquariumPlantBed(composition: c, tank: tank, flow: f, scape: hs, random: random,
                                       sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
+            pb.density = quality.plantDensity
             pb.build(medium: medium)
             plantBed = pb
             plants = pb; attach(pb, replacing: nil)

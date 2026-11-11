@@ -22,6 +22,7 @@ final class AquariumWater {
     let tank: AquariumTankSpec
     var particleCount = 1000
     var shaftSheets = 10
+    var shaftGain: Float = 0.010
     private var surfaceMaterial: SCNMaterial?
     private var timedMaterials: [SCNMaterial] = []
     private var seed: UInt32
@@ -136,7 +137,7 @@ final class AquariumWater {
             medium.apply(to: m, fragment: AQShaders.shaftFragment)
             m.setValue(prop, forKey: "aq_caustic")
             m.setValue(NSValue(scnVector4: rect), forKey: "aq_causticRect")
-            m.setValue(NSNumber(value: 0.010), forKey: "aq_shaftGain")
+            m.setValue(NSNumber(value: shaftGain), forKey: "aq_shaftGain")
             plane.materials = [m]
             let n = SCNNode(geometry: plane)
             n.name = "water.shaft\(i)"

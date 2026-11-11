@@ -55,8 +55,8 @@ public protocol AquariumComponent: AnyObject {
     func update(context: AquariumContext)
 }
 
-/// Driftwood, the rock group, the cave. Static in the main; may sway moss. Placeholder stones live in
-/// AquariumPlaceholders until this is filled in.
+/// Driftwood, the rock group, the cave. Static in the main. The default is `AquariumScape`
+/// (AquariumHardscapeScape.swift), which also exposes landing spots and the cave.
 public protocol AquariumHardscape: AquariumComponent {
     /// Signed distance (cm) from a point to the nearest hardscape surface, for animals to avoid and
     /// for sleeves to land on. Positive outside.
@@ -91,7 +91,7 @@ public struct AquariumDisturbance {
     }
 }
 
-/// Placeholder flow: a slow lengthwise drift near the top from the outflow at the left end, a slower
+/// Fallback flow (bare tank, `options.scape` off): a slow lengthwise drift near the top from the outflow at the left end, a slower
 /// return lower down. Replace with the real field (`AquariumScene.flowField = ...`).
 public final class AquariumConstantFlow: AquariumFlowField {
     public var waterline: Float

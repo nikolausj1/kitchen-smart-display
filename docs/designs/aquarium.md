@@ -2,7 +2,7 @@
 title: "Aquarium - A Living Tank Now Playing"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.1
+version: 1.2
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
 ---
@@ -73,6 +73,26 @@ Apple TV only for now. Branch `feature/aquarium` (worktree
   stick-on thermometer.
 - **Imperfection**: a mineral line at the waterline, a little algae film in the
   corners, detritus on the sand. A perfectly clean tank reads as CG.
+
+### Aquascape as built (Phase 0, branch `aq/scape`)
+
+- Two seeded compositions from the same generators, a build option (`AquariumOptions.layout`):
+  **A** spiderwood left, dragon-stone group with the cave right, 45 cm of open sand centre-front;
+  **B** a central seiryu island with the wood rising out of it like a tree, open sand both sides.
+- Two backdrops (`AquariumOptions.background`): **black** film and **frosted** light blue lit from behind.
+- Hardscape: swept, fluted, knotted spiderwood tubes with a generated wood-grain texture; displaced
+  icosphere stones (broken faces, pits or strata), triplanar stone textures; a real den under a
+  capstone (about 13 x 10 cm mouth). A baked signed distance field (`distance(to:)`) and named
+  landing spots resolved against the geometry for the sleeve worker.
+- Plants: vallisneria, rotala, ludwigia, Amazon sword, cryptocoryne, anubias on the wood, hairgrass,
+  moss, floating frogbit; each species one merged mesh; all sway in the vertex shader from the one
+  flow field (`AquariumFilterFlow`: lily-pipe jet, circulation, intake, gusts, turbulence).
+- Equipment: glass lily pipe and intake, heater, airstone and bubble column (`airPumpOn`, dies away
+  naturally), stick-on thermometer; mineral line and algae film.
+- Generated surface textures (OpenAI Images, surface only): wood, dragon stone, seiryu, moss, sword,
+  anubias and crypt leaf scans. Sources in `art-src/aquarium/textures/`, shipped in
+  `tvos/Resources/Aquarium/textures/`, script `scripts/aquarium/gen_textures.py`.
+- Review renders: `_review/aquarium/phase0/scape/`. Details in `tvos/Sources/Aquarium/README.md`.
 
 ## What sells the glass
 

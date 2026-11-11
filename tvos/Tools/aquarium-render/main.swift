@@ -131,6 +131,24 @@ for k in (ProcessInfo.processInfo.environment["AQ_EXP"] ?? "").split(separator: 
     default: print("AQ_EXP: unknown \(k)")
     }
 }
+// AQ_STATS=1: triangles and draw calls in the main pass (each geometry element is one draw call; shadow
+// casters draw again in the shadow pass, reflected nodes again in each mirror pass)
+if ProcessInfo.processInfo.environment["AQ_STATS"] != nil {
+    var tris = 0, calls = 0, shadowCalls = 0, mirrorCalls = 0
+    aq.scene.rootNode.enumerateHierarchy { n, _ in
+        guard let g = n.geometry, !n.isHidden else { return }
+        for e in g.elements { tris += e.primitiveType == .triangles ? e.primitiveCount : 0 }
+        calls += g.elements.count
+        if n.castsShadow { shadowCalls += g.elements.count }
+        if n.categoryBitMask & AquariumScene.reflectedCategory != 0 { mirrorCalls += g.elements.count }
+    }
+    print("stats: \(tris) triangles, \(calls) draw calls in the main pass (+\(shadowCalls) shadow, +\(mirrorCalls) per mirror pass x 3 mirrors)")
+    if let e = aq.equipment { print("stats: equipment \(e.triangleCount) tris") }
+    if let p = aq.plantBed { print("stats: plants \(p.triangleCount) tris, \(p.drawCalls) draw calls") }
+    if let h = aq.scape { print("stats: hardscape \(h.triangleCount) tris") }
+}
+// AQ_PUMP_OFF=t: switch the air pump off at scene time t (the bubble column dies away)
+if let t = Double(ProcessInfo.processInfo.environment["AQ_PUMP_OFF"] ?? "") { aq.equipment?.airPumpSchedule = [(t, false)] }
 let renderer = SCNRenderer(device: device, options: nil)
 renderer.scene = aq.scene
 renderer.pointOfView = aq.cameraNode
