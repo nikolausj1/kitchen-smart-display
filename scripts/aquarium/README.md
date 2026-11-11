@@ -1,0 +1,71 @@
+---
+title: Aquarium fish asset scripts
+created: 2026-11-11
+modified: 2026-11-11
+version: 1.0
+author: Claude (for Justin Nikolaus)
+tags: [aquarium, tvos, scenekit, assets, openai-images, meshy, blender]
+---
+
+# Aquarium fish asset scripts
+
+Inputs for the Phase 0 fish bake-off in `docs/designs/aquarium.md` ("Fish: how they
+are made"): route B (procedural body, generated photoreal skin) and route C
+(generated mesh, baked texture). Route A needs no generated assets.
+
+Outputs land in `art-src/aquarium/fish/<species>/` at the repository root, which is
+gitignored. Species ids: `puffer`, `tetra`, `angelfish`.
+
+## Keys
+
+Both scripts that call APIs read keys from the environment only:
+
+```sh
+set -a; source ~/.secrets/api-keys.env; set +a   # OPENAI_API_KEY, MESHY_API_KEY
+```
+
+## gen_fish_assets.py
+
+| Command | What it does |
+|---------|--------------|
+| `gen <species> <view> [--n 2] [--quality high] [--tag a]` | OpenAI Images (`gpt-image-2`), orthographic `side`, `top` or `front` plate on flat mid-grey; raw files to `raw/`, prompt and token usage appended to `prompts.json` |
+| `keep <species> <view> <raw-file>` | Marks a raw candidate as the keeper (`<view>_src.png`) |
+| `cut <species>` | Cut-out to RGBA (`side.png`, `top.png`, `front.png`), body-only cut-out (`side_body.png`, `top_body.png`) and `outline.json` |
+| `mesh <species> [--views side,top,front]` | Meshy image-to-3D (one view) or multi-image-to-3D (2 to 4 views), PBR, remeshed to about 30k triangles; downloads GLB, OBJ, FBX, USDZ, textures and thumbnails to `mesh/meshy/` |
+| `fetch <species>` | Re-polls and downloads the last Meshy task |
+| `balance` | Meshy credit balance |
+| `sheet` | `fish/contact-sheet.png` with every keeper |
+
+Cut-out method: Lab colour distance to the (very flat) generated background gives a
+soft alpha; the largest connected silhouette is kept and hole-filled; background
+spill is removed from semi-transparent edge and fin pixels.
+
+Body segmentation (approximate): fins are translucent, so a locally averaged alpha
+below about 0.95 marks fin; an opening at a fifth of body depth removes remaining fin
+lobes and severs the peduncle; the snout and peduncle are then restored column by
+column, and behind the trunk the outline may only narrow. Top views also get a
+running median on each edge to drop the sideways pectoral fins. Silver subjects on
+grey (the angelfish) fall back to the silhouette, so their body outline includes
+some fin base.
+
+`outline.json`: 32 stations from nose (t = 0) to tail base (t = 1). Side view:
+`upper` and `lower` edge heights from the nose to tail-base axis; top view:
+`half_width` (and `center_offset`). All values are divided by body length (nose to
+tail base, caudal fin excluded). Pixel references (`nose_x_px`, `tail_base_x_px`)
+match the uncropped cut-out PNGs.
+
+## convert_fish_mesh.py
+
+Headless Blender 5.2: GLB in, SceneKit-ready files out.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
+  --python scripts/aquarium/convert_fish_mesh.py -- \
+  art-src/aquarium/fish/puffer/mesh/meshy/model.glb art-src/aquarium/fish/puffer/mesh
+```
+
+Writes `fish.usdz`, `obj/fish.obj` with `fish.mtl` and PNG textures,
+`turnaround.png` (left, top, front, three-quarter, Eevee, 1024 px tiles) and
+`convert_report.json`. Convention: nose +X, up +Y, bounding box centred, full
+length (snout to caudal tip) = 1 unit. The nose end is found automatically (the
+thicker end is the head); override with `--nose -x` and so on.
