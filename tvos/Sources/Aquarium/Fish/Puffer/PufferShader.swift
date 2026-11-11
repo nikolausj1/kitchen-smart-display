@@ -86,8 +86,8 @@ enum PufferShader {
                 float amp = side > 0.0 ? pf_pec.z : pf_pec.w;
                 // a ripple runs down the fan from the upper rays to the lower, and the membrane lags the
                 // stroke toward its edge (the fin cups)
-                float wv = ph - (1.0 - tr.x) * 2.4;
-                float ang = base + amp * sin(wv) * (0.45 + 0.55 * tr.y) + amp * 0.5 * cos(wv) * tr.y * tr.y;
+                float wv = ph - (1.0 - tr.x) * 1.8;
+                float ang = base + amp * sin(wv) * (0.45 + 0.55 * tr.y) + amp * 0.3 * cos(wv) * tr.y * tr.y;
                 float3 q = p - H;
                 float a = side * ang;
                 float ca = cos(a), sa = sin(a);

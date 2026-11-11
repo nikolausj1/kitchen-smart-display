@@ -32,8 +32,10 @@ public final class AquariumPuffer: AquariumAnimals {
     /// Look development: pin puffer i at lineup[i], facing `lineupYaw`, hovering in place.
     public var lineup: [SIMD3<Float>]? { didSet { reset() } }
     public var lineupYaw: Float = 0 { didSet { reset() } }
-    /// Look development: force the act sequence to start with a slow approach to this point.
+    /// Look development: force the act sequence to start with a slow approach to this point, ending
+    /// facing `approachYaw` (default: straight out through the glass).
     public var approach: SIMD3<Float>?
+    public var approachYaw: Float = -Float.pi / 2
 
     public private(set) var centroid = SIMD3<Float>(0, 35, -10)
     public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
@@ -77,6 +79,7 @@ public final class AquariumPuffer: AquariumAnimals {
         var cruiseDir: Float = 1
         var peckLeft: Float = 0
         var lastPOI = -1
+        var glassYaw: Float = -Float.pi / 2
     }
 
     private let templates: [PufferTemplate]
@@ -365,7 +368,7 @@ public final class AquariumPuffer: AquariumAnimals {
         case .puffing:
             // the motor runs the puff; the brain watches the world and waits
             cmd.target = nil
-            if !m.puffing { nextAct(&f, after: .puffing) }
+            if !f.motor.puffing { nextAct(&f, after: .puffing) }
             cmd.lookRight = f.focus; cmd.lookLeft = f.focus
         case .startled(let from, let puffAfter):
             // back off from it (or turn and burst away if it is behind), then hold and watch it
@@ -388,9 +391,9 @@ public final class AquariumPuffer: AquariumAnimals {
             cmd.target = goal
             cmd.speed = spec.cruiseBL * L * 0.9
             let d = simd_length(goal - m.pos)
-            if d < 9 { cmd.faceYaw = -Float.pi / 2 }
+            if d < 9 { cmd.faceYaw = approachYaw }
             cmd.lookRight = goal + SIMD3(0, 0, 40); cmd.lookLeft = cmd.lookRight
-            if d < 1.5 || f.actLeft <= 0 { f.act = .faceGlass(station: goal); f.actLeft = 6; f.actTime = 0 }
+            if d < 1.5 || f.actLeft <= 0 { f.act = .faceGlass(station: goal); f.actLeft = 6; f.actTime = 0; f.glassYaw = approachYaw }
         case .cruise(let goal):
             cmd.target = goal
             cmd.speed = spec.cruiseBL * L * (0.85 + 0.3 * AQNoise.fbm(Float(now) * 0.2, 3, octaves: 2, seed: 41))
@@ -422,7 +425,7 @@ public final class AquariumPuffer: AquariumAnimals {
             if simd_length(goal - m.pos) < 1.2 || f.actLeft <= 0 { nextAct(&f, after: f.act) }
         case .faceGlass(let station):
             cmd.target = nudged(&f, station, dt)
-            cmd.faceYaw = -Float.pi / 2 + 0.25 * sin(Float(now) * 0.21 + Float(i))
+            cmd.faceYaw = f.glassYaw + 0.25 * sin(Float(now) * 0.21 + Float(i))
             cmd.speed = 0.25 * L
             // it looks out through the glass, now and then into the room, sometimes one eye elsewhere
             let out = SIMD3<Float>(m.pos.x + 30 * sin(Float(now) * 0.13), m.pos.y + 6, 80)
@@ -529,6 +532,7 @@ public final class AquariumPuffer: AquariumAnimals {
         let L = m.L
         f.actTime = 0
         f.peckLeft = 0
+        f.glassYaw = -Float.pi / 2
         // between acts a puffer often turns on the spot or backs up a touch
         if case .pivot = prev {} else if case .back = prev {} else if rng.unit() < 0.35 {
             if rng.unit() < 0.5 {

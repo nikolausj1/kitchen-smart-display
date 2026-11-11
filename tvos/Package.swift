@@ -17,7 +17,7 @@ let package = Package(
         .executable(name: "aquarium-render", targets: ["aquarium-render"])
     ],
     targets: [
-        .target(name: "Aquarium", path: "Sources/Aquarium", exclude: ["README.md", "Fish/README.md"]),
+        .target(name: "Aquarium", path: "Sources/Aquarium", exclude: ["README.md", "Fish/README.md", "Fish/Puffer/README.md"]),
         .executableTarget(name: "aquarium-render", dependencies: ["Aquarium"], path: "Tools/aquarium-render")
     ]
 )

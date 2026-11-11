@@ -224,6 +224,7 @@ for spec in opt.fish {
             print("fish: could not build \(spec) from \(fishAssetsPath)"); exit(1)
         }
         p.approach = opt.pufferApproach
+        if let y = ProcessInfo.processInfo.environment["AQ_PUFFER_APPROACH_YAW"], let v = Float(y) { p.approachYaw = v }
         if opt.lineup {
             if let y = ProcessInfo.processInfo.environment["AQ_LINEUP_YAW"], let v = Float(y) { p.lineupYaw = v }
             let nn = Float(n)
