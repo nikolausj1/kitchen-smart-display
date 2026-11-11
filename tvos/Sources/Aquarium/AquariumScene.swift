@@ -94,9 +94,36 @@ public final class AquariumScene {
         public var mirrorRefreshInterval = 1
         /// Fraction of the plant instances to build (stems, carpet tufts): the A15 gets fewer.
         public var plantDensity: Float = 1
+        /// Light-shaft sheets when `shafts` is on (fill rate: each is a full-height additive sheet).
+        public var shaftSheets = 14
+        /// Key light shadow map (square) and its PCF taps; the sleeves' gobo-free key gets half of each.
+        public var shadowMapSize = 4096
+        public var shadowSamples = 24
+        public var bloom = true
+        // Hints for the host view (the scene itself does not read these): MSAA samples (1, 2, 4), the drawable
+        // as a fraction of the panel's native 3840 x 2160, and the frame-rate cap.
+        public var antialiasing = 4
+        public var renderScale: Float = 1
+        public var framesPerSecond = 60
         public init() {}
         public static let mac = Quality()
-        public static var appleTV: Quality { var q = Quality(); q.mirrorWidth = 1920; q.mirrorRefreshInterval = 2; q.causticSize = 512; q.depthOfField = false; q.plantDensity = 0.5; return q }
+        /// Apple TV 4K (A15), round 2 frame budget (tvos/Sources/Aquarium/README.md, "In the app"): 30 fps at 1440p
+        /// (the TV upscales), no MSAA, no SSAO or depth of field, 8 shaft sheets, half-size mirrors refreshed every
+        /// other frame, half the plants, a 2048 shadow map with 8 taps.
+        public static var appleTV: Quality {
+            var q = Quality()
+            q.mirrorWidth = 1280; q.mirrorRefreshInterval = 2
+            q.causticSize = 512
+            q.ambientOcclusion = false; q.depthOfField = false
+            q.plantDensity = 0.5
+            q.shaftSheets = 8
+            q.particles = 240
+            q.shadowMapSize = 2048; q.shadowSamples = 8
+            q.antialiasing = 1; q.renderScale = 2.0 / 3.0; q.framesPerSecond = 30
+            return q
+        }
+        /// The preset before the round 2 budget (render tool `--quality tv` history).
+        public static var appleTVRound1: Quality { var q = Quality(); q.mirrorWidth = 1920; q.mirrorRefreshInterval = 2; q.causticSize = 512; q.depthOfField = false; q.plantDensity = 0.5; return q }
     }
 
     public init(device: MTLDevice?, seed: UInt64 = 1, tank: AquariumTankSpec = AquariumTankSpec(), quality: Quality = .mac,
@@ -164,7 +191,7 @@ public final class AquariumScene {
         airRoot.addChildNode(tankGlass.airNode)
 
         water.particleCount = quality.particles
-        water.shaftSheets = quality.shafts ? 14 : 0
+        water.shaftSheets = quality.shafts ? quality.shaftSheets : 0
         water.shaftGain = options.background == .black ? 0.0055 : 0.010
         if let d = device, quality.surfaceMirror {
             let D = viewDistance, zs = tank.apparentDepthScale
@@ -182,6 +209,14 @@ public final class AquariumScene {
         waterRoot.addChildNode(water.node)
 
         lighting.build(scene: scene, caustics: quality.causticGobo ? caustics : nil, background: options.background)
+        // quality: shadow maps and taps (the defaults are what AquariumLighting builds: 4096 / 24, 2048 / 16)
+        if quality.shadowMapSize != 4096 || quality.shadowSamples != 24 {
+            let s = CGFloat(quality.shadowMapSize)
+            lighting.key.shadowMapSize = CGSize(width: s, height: s)
+            lighting.key.shadowSampleCount = quality.shadowSamples
+            lighting.keyClean.shadowMapSize = CGSize(width: s / 2, height: s / 2)
+            lighting.keyClean.shadowSampleCount = max(1, quality.shadowSamples * 2 / 3)
+        }
         scene.rootNode.addChildNode(lighting.node)
 
         // Opaque things in the water are what the mirrors show.
@@ -236,7 +271,7 @@ public final class AquariumScene {
         cam.whitePoint = 2.4
         cam.minimumExposure = -10
         cam.maximumExposure = 10
-        cam.bloomIntensity = 0.18
+        cam.bloomIntensity = quality.bloom ? 0.18 : 0
         cam.bloomThreshold = 0.95
         cam.bloomBlurRadius = 10
         cam.vignettingPower = 0.25

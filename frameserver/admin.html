@@ -771,7 +771,8 @@ function renderDevice(dev) {
         (v) => patchDevice(dev.id, { tv: { artDisplay: Number(v) } })))
     row(b, 'Music backdrop', 'Framed Now Playing background',
       select([[0, 'Still'], [1, 'Drift'], [2, 'Lava'], [3, 'Smoke'], [4, 'Caustics'],
-        [5, 'Ripple'], [6, 'Bars'], [7, 'Marble'], [8, 'Mixtape']],
+        [5, 'Ripple'], [6, 'Bars'], [7, 'Marble'], [8, 'Mixtape'], [10, 'Aquarium']],
+        // 9 is reserved for Music Videos (another branch).
         // Nothing stored means the TV is on its own default, Lava (TVSettings.swift).
         tv.framedBackdrop ?? 2,
         (v) => patchDevice(dev.id, { tv: { framedBackdrop: Number(v) } })))

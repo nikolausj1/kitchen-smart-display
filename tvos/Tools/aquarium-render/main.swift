@@ -167,6 +167,8 @@ func writePNG(_ image: NSImage, to path: String) -> Bool {
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)
+// --app-bench: the scene as the Apple TV app builds it, timed (AppBench.swift)
+if CommandLine.arguments.contains("--app-bench") { runAppBench(); exit(0) }
 let opt = parse()
 guard let device = MTLCreateSystemDefaultDevice() else { print("no Metal device"); exit(1) }
 var tank = AquariumTankSpec()
