@@ -68,6 +68,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     private var leaves: [SIMD3<Float>] = []
 
     public static let step: Double = 1.0 / 120.0
+    private let lineupTurn = ProcessInfo.processInfo.environment["AQ_LINEUP_TURN"] == "1"
 
     public init?(scene: AquariumScene, species: FishSpecies = .angelfish, methods: [FishMethod], count: Int = 2,
                  center: SIMD3<Float> = SIMD3(-8, 42, -26), label: String = "fish.angelfish") {
@@ -190,7 +191,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     it.direction = SIMD3(cos(lineupYaw), 0, -sin(lineupYaw))
                     it.speed = 0
                     it.gait = .scull
-                    fish[i].motor.scull.faceYaw = lineupYaw
+                    // AQ_LINEUP_TURN=1: the line-up turns to and fro (to judge the body bend and the fins trailing)
+                    fish[i].motor.scull.faceYaw = lineupTurn ? lineupYaw + 1.1 * sin(Float(simTime) * 0.9) : lineupYaw
                     fish[i].motor.scull.pitchBias = 0.06 * sin(Float(simTime) * 0.4 + Float(i))
                     fish[i].motor.step(h, intent: it, flow: .zero)
                     fish[i].motor.pos = lu[i]
@@ -247,11 +249,14 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         let band = species.depthBand
         for attempt in 0..<30 {
             var g: SIMD3<Float>
-            if !tallCover.isEmpty && rng.unit() < 0.4 {
+            if !tallCover.isEmpty && rng.unit() < 0.3 {
                 // in front of / among the tall stems, a little out from them
-                let c = tallCover[Int(rng.unit() * Float(tallCover.count)) % tallCover.count]
+                // the central stem groups (the side thickets are for hiding)
+                let central = tallCover.filter { abs($0.position.x) < 45 }
+                let pool = central.isEmpty ? tallCover : central
+                let c = pool[Int(rng.unit() * Float(pool.count)) % pool.count]
                 g = SIMD3(c.position.x + rng.range(-6, 6), rng.range(max(band.lowerBound + 4, c.position.y + 8), min(band.upperBound - 4, c.position.y + 30)),
-                          c.position.z + rng.range(6, 14))
+                          c.position.z + rng.range(14, 22))
             } else {
                 // open mid-water, mostly the middle of the tank and the front half
                 g = SIMD3(rng.range(-tank.width / 2 + 24, tank.width / 2 - 24) * 0.8, rng.range(band.lowerBound + 8, band.upperBound - 6),
@@ -338,17 +343,17 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     let r = rng.unit()
                     if leader {
                         if f.act == .glide || f.act == .peck {
-                            f.act = r < 0.35 && partner != nil ? .face : .hover
+                            f.act = r < 0.45 && partner != nil ? .face : .hover
                             f.actLeft = rng.range(4, 9)
                             f.target = me.pos
-                        } else if r < 0.28, let leaf = nearestLeaf(me.pos, maxDist: 40) {
+                        } else if r < 0.4, let leaf = nearestLeaf(me.pos, maxDist: 70) {
                             f.act = .peck; f.leaf = leaf; f.pecks = 1 + Int(rng.unit() * 3); f.peckClock = 0; f.actLeft = 12
                         } else {
                             f.act = .glide; f.actLeft = rng.range(7, 13)
                             f.target = pickSpot(near: me.pos, avoid: nil)
                         }
                     } else {
-                        if r < 0.22, let leaf = nearestLeaf(me.pos, maxDist: 25) {
+                        if r < 0.25, let leaf = nearestLeaf(me.pos, maxDist: 45) {
                             f.act = .peck; f.leaf = leaf; f.pecks = 1 + Int(rng.unit() * 2); f.peckClock = 0; f.actLeft = 10
                         } else {
                             f.act = r < 0.55 ? .face : .hover
@@ -436,9 +441,10 @@ public final class AquariumAngelfishPair: AquariumAnimals {
 
     private func nearestLeaf(_ p: SIMD3<Float>, maxDist: Float) -> SIMD3<Float>? {
         var best: SIMD3<Float>?, bd = maxDist
-        for (k, l) in leaves.enumerated() {
+        for (k, l) in leaves.enumerated() where abs(l.x) < 50 {
             // a leaf a little above the cover point's base, offset by its index so the pair do not share one
-            let q = l + SIMD3(Float(k % 3) - 1, 4 + Float(k % 5), 2)
+            // a leaf on the front of the clump, in its upper half
+            let q = l + SIMD3(Float(k % 3) - 1, 10 + Float((k * 7) % 17), 11)
             let d = simd_length(q - p)
             if d < bd { bd = d; best = q }
         }
