@@ -341,20 +341,6 @@ enum AQSleeveShaders {
     _surface.clearCoat *= 1.0 - sl_cov;
     """
 
-    /// The sleeve's fragment: the water medium, after softening the caustic light on its faces. The key
-    /// light's caustic gobo does not change with depth, so on a steep face it lays down perfectly straight,
-    /// even streaks (a real caustic refocuses with depth and breaks up down a vertical face), which read as
-    /// brushed metal. Compress the peaks of the direct light so the pattern stays but the stripes go.
-    static let sleeveFragment = AQShaders.mediumFunctions + "\n" + """
-
-    #pragma arguments
-    """ + "\n" + AQShaders.mediumArguments + "\n" + """
-
-    #pragma body
-    """ + "\n" + AQShaders.worldPos + "\n" + """
-    _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
-    """
-
     /// The sand bed follows the dent map: height in r (cm), fresh silt deposit in g.
     static let sandGeometry = """
     #pragma arguments
