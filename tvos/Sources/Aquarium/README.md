@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.1
+version: 1.2
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -186,12 +186,14 @@ plants out of the mirror passes.
 
 `AquariumSleeveDrop` (an `AquariumSleeve`) drops the song's 12 inch sleeve into the tank: `drop(track, at:, arrival:)`
 schedules one (art prepared at once), `place(track)` puts one at rest with no drop (first appearance). Arrivals
-`lean`, `stack` (up to three, like a crate) and `knock` (the old sleeve slides off sideways and lies flat, is
-buried by silt and removed), chosen by the track hash when not forced.
+`lean`, `stack` (up to three, like a crate) and `knock` (the old sleeve pivots over its lower corner and falls flat
+to the side, is buried by silt and removed), chosen by the track hash when not forced. Since the integration
+(branch `aq/integrate`) it lands on the real hardscape: `AquariumScape` adopts `AquariumSleeveLandingSpots` and
+hands over its resolved spots; a bare tank (`--bare`) gets `AquariumOpenSandGround` (sand only).
 
 | File | What it does |
 |------|--------------|
-| `AquariumSleeveLanding.swift` | `AquariumLandingSpot` (same fields as the real hardscape's spots), `AquariumSleeveLandingSpots`, the placeholder stones as a hardscape with a distance field |
+| `AquariumSleeveLanding.swift` | `AquariumLandingSpot` (the one spot type: radians, `AquariumLandingKind`), `AquariumSleeveLandingSpots`, `AquariumSleeveGround`, `AquariumOpenSandGround` for a bare tank |
 | `AquariumSleevePhysics.swift` | Falling-plate dynamics (Kirchhoff added mass, anisotropic drag, lift, rotational lift, centre of pressure), contacts, sleep, resting-pose solver |
 | `AquariumSleeveDrop.swift` | The component: release planning by exact prediction, glide steering, entry, landing, knock, burial, events, sand dents |
 | `AquariumSleeveModel.swift` | Mesh (rounded worn edges, warp), cover / back / rim / shrink-wrap textures, materials |
@@ -200,14 +202,48 @@ buried by silt and removed), chosen by the track hash when not forced.
 | `AquariumSleeveShaders.swift` | Metal library for the particle programs; modifiers for the sleeve and the dented sand |
 
 Foundation hooks it uses: `AquariumCaustics.ripples` (rings in the caustics and surface normals),
-`AquariumSand.heightOffset` (dents), the placeholder stones' data.
+`AquariumSand.heightOffset` (dents), `AquariumScene.movingObstacles` (it publishes every sleeve in the water as
+a box each update, before the animals move: the fish avoid them and the puffer inspects new ones),
+`AquariumScene.sleeveCategory` and `AquariumLighting.keyClean`.
+
+How it looks and behaves since the integration:
+
+- **Lit by a gobo-free key.** A directional gobo is constant down a steep face, so on a near-vertical card it
+  laid straight streaks into the specular that no surface modifier can remove. The sleeves (category
+  `AquariumScene.sleeveCategory`, set by `markSleeve`) are lit by `keyClean` (same light, no gobo, its own 2048
+  shadow map); the surface modifier adds a soft caustic dapple, decorrelated with height (`sl_causMode` 3).
+- **Printed card behind film.** The board is fully rough (a glossier base laid a grey sheen over dark covers);
+  the albedo gets a soft shoulder (`x / (1 + 0.62 x)`, a touch more saturation) so a pale cover keeps its art;
+  the shrink wrap is a low even clear coat with a few broad, soft wrinkles; the glinting air chips are gone (one
+  or two loose pockets at the edges remain, faint).
+- **Readable at rest.** `planLean` refuses poses where wood, a twig (exact field) or an anubias sits in front of
+  the cover or pokes through it (`coverHidden`), and only falls back to such a pose when no spot has a clean one.
+  Plants are not collided: the scape keeps them clear of the landing footprints, and a sword or crypt leaf in
+  front may overlap a cover softly.
+- **Entry.** Three rings along the edge that hit plus two slower rings (surface mirror and caustics), a burst of
+  650 bubbles with a broad spread of sizes (fine ones linger), the trailing cavity's string. The part of the
+  sleeve still above the water is a second copy in `airRoot` (true depth, no haze), the water copy clipped at the
+  waterline (`sl_clip`).
+- **Silt.** The impact sends a low, fast front of flattened puffs rolling along the bed (ellipsoids that round out
+  over two seconds, smooth noise first, lobes later); the taller billow is emitted 0.3 to 0.8 s later as the front
+  slows. Puffs never cross the glass.
+- **Knock.** Free contact simulation could not make the old sleeve fall reliably (bed and support friction held it
+  up on some seeds), so its fall is choreographed: an accelerating pivot over its lower corner onto open sand to
+  the side, a small bounce, a landing puff; it collides as a static body meanwhile.
 
 Render tool flags: `--drop cover.png@t` (repeat), `--title`, `--artist`, `--arrival lean|stack|knock` (repeat, in order),
 `--resting cover.png`, `--sleeve-seed N`, `--sleeve-log`, `--sleeve-check <s>` (physics only, prints outcomes).
 Clips now pipe raw frames to ffmpeg (no frame files); stills ending in `.jpg` are JPEG quality 0.92.
 Debug environment: `AQ_OFF=silt`, `AQ_SLEEVE_TRACE=1`, `AQ_SLEEVE_PHYS=name=value,...` (tunables),
-`AQ_SLEEVE_EXP=nocoat,nopocket,rough1,divideonly,hardcaustic`, `AQ_PLACE_AWAKE=1`.
+`AQ_SLEEVE_EXP=nocoat,nopocket,rough1,divideonly,hardcaustic,blinn,lambert`, `AQ_PLACE_AWAKE=1`.
 
-Cost (M1 Pro, 4K, 4x MSAA): the silt at its peak (66 puffs, 10 march steps) adds about 25 ms; the drop physics is a
-fixed 600 Hz step, about 0.3 ms per sub-step while in contact; the release planner runs about 0.5 to 1 s of prediction
-at the moment of the drop (do it when the next track is known, before it starts).
+Integration flags: `--fish` repeats for all three species (`--fish tetra:B --fish angelfish:C --fish puffer:D`),
+`--cast-scale 1.5` scales the angelfish and the puffer (not the tetras), `--react-check <s>` steps the scene without
+rendering and prints once a second how far each species is from the sleeve, and the closest any fish got to wood,
+rock or a sleeve. Stills with a drop step the scene at 15 Hz up to the still's time (fish and sleeve interact frame
+by frame).
+
+Cost (M1 Pro, 4K, 4x MSAA, real tank layout A): the silt at its peak now adds about 6 to 9 ms (at most 56 puffs, 7
+march steps, one noise fetch deep inside; the sleeve branch measured about 25 ms with 66 puffs and 10 steps); the
+drop physics is a fixed 600 Hz step, about 0.3 ms per sub-step while in contact; the release planner runs about 0.5
+to 1 s of prediction at the moment of the drop (do it when the next track is known, before it starts).

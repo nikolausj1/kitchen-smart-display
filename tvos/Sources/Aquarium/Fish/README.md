@@ -2,7 +2,7 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.1
+version: 1.2
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -135,6 +135,16 @@ with a 9 s time constant so the school regroups and calms. The full state machin
 rest, hide, peek, emerge, recovery order across species) is the next phase; it should replace
 `think(_:)` and keep `react(to:)`.
 
+## Reaction to the sleeve (integration)
+
+The tetras: each fish keeps a personal fear that fades with its own time constant (4.5 to 13 s), so bold fish rejoin
+first and the school comes back strung out; while frightened they hold toward a refuge on the far side of the tank,
+low and back; once the school's alarm is down they drift over to look at what fell in. In the real tank they keep
+away for 12 to 25 s and are back around the sleeve 20 to 35 s after the drop. The angelfish hide 12 to 20 s (scaled
+by fear) before peeking and creeping back, so they return after the tetras. The puffer watches a falling sleeve, goes
+to inspect a new one 2.5 to 4.5 s after it comes to rest (first, before the others), and a close landing sometimes
+makes it puff (`puffOnStartle`).
+
 ## Notes for the puffer and the angelfish
 
 Reuse as is: `FishMotor` (thrust, drag, turning, C-start), the swim shader, `FishTemplate`
@@ -199,7 +209,11 @@ is a small part of the per-frame update.
   and both flanks are the same photo, mirrored.
 - Method C fins are closed slabs drawn translucent, so the anal and pelvic fins can look
   doubled up close; its eyes cannot track.
-- Hardscape avoidance waits for `obstacle`; the placeholder stones are not avoided.
+- Avoidance (since the integration) is `FishObstacleField` (`FishAvoidance.swift`), shared by all three brains:
+  probes along the wanted way slide a fish along wood, rock and sleeves (the scape's baked SDF and gradient; the
+  sleeves as boxes from `AquariumScene.movingObstacles`), a falling sleeve is probed ahead of time and the water
+  column under it kept clear, and a hard limit puts a fish that still got inside its body radius back out. Plant
+  stems are not obstacles (fish pass through them, as the builders left it).
 - Method A's pectoral fans still show a faint pale arc on the lower flank when seen near edge on
   (overlapping translucent layers); B and C fade theirs.
 - `--zoom` crops are look development only: depth of field must be off (`AQ_OFF=dof`) and the
