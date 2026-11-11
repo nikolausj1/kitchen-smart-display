@@ -98,6 +98,12 @@ public final class AquariumPuffer: AquariumAnimals {
     private var external: [AquariumDisturbance] = []
     private var sandHeight: ((Float, Float) -> Float)?
     public static let step: Double = 1.0 / 120.0
+    /// Wood, rock and the sleeves (resting or falling): steering and the hard limit (Fish/FishAvoidance.swift).
+    private var field: FishObstacleField?
+    /// Sleeves it has already gone to look at (resting centres), and the inspection it has queued.
+    private var inspectedSleeves: [SIMD3<Float>] = []
+    private var pendingSleeveInspect: (time: Double, poi: Int)?
+    private var basePOICount = 0
 
     public init?(scene: AquariumScene, methods: [PufferBuild], count: Int = 1, spec: PufferSpec = PufferSpec(),
                  start: SIMD3<Float> = SIMD3(-20, 34, -9), label: String = "fish.puffer") {
@@ -113,6 +119,8 @@ public final class AquariumPuffer: AquariumAnimals {
         templates = t
         node.name = label
         buildPOIs(scene)
+        basePOICount = pois.count
+        field = FishObstacleField(scene: scene)
         reset()
     }
 
@@ -127,6 +135,8 @@ public final class AquariumPuffer: AquariumAnimals {
         rng = baseRandom
         simTime = 0; stepIndex = 0
         seenDisturbances.removeAll(); external.removeAll()
+        inspectedSleeves.removeAll(); pendingSleeveInspect = nil
+        if pois.count > basePOICount { pois.removeLast(pois.count - basePOICount) }
         for i in 0..<count {
             let tp = templates[i % templates.count]
             let L = spec.lengthCM * max(0.9, 1 + 0.03 * rng.gauss())
@@ -289,6 +299,12 @@ public final class AquariumPuffer: AquariumAnimals {
         clampAxis(&m.pos.x, -xMax, xMax, &m.vel.x)
         clampAxis(&m.pos.z, -tank.depth + half, -max(m.L * 0.28, rB + 1), &m.vel.z)
         clampAxis(&m.pos.y, floor, top, &m.vel.y)
+        // never inside a sleeve (resting or falling) either
+        if let fl = field {
+            var p = m.pos, v = m.vel
+            fl.resolve(position: &p, velocity: &v, radius: m.L * 0.22 + rB * 0.5)
+            m.pos = p; m.vel = v
+        }
         // never inside the hardscape: slide out along the gradient
         if let hs = scene?.hardscape {
             let d = hs.distance(to: m.pos)
@@ -312,11 +328,36 @@ public final class AquariumPuffer: AquariumAnimals {
     private func think(_ dt: Float) {
         let now = simTime
         timedInterests.removeAll { $0.until < now }
+        watchSleeves(now)
         for i in fish.indices { thinkOne(i, dt, now) }
+    }
+
+    /// The sleeves: a falling one holds its eyes (it watches it come down); a new one at rest is the first
+    /// thing it goes to inspect, a few seconds after it lands, before the other fish have dared come back.
+    private func watchSleeves(_ now: Double) {
+        guard let obs = scene?.movingObstacles else { return }
+        for o in obs where !o.falling && o.velocity == .zero {
+            if inspectedSleeves.contains(where: { simd_length($0 - o.center) < 6 }) { continue }
+            inspectedSleeves.append(o.center)
+            let face = o.orientation.act(SIMD3(0, 0, 1)), up = o.orientation.act(SIMD3(0, 1, 0))
+            // the art and the sticker: look at the upper half of the cover, from in front and a little above
+            let point = o.center + up * (o.half.y * 0.35) + face * o.half.z
+            var dir = face; dir.y = max(dir.y, 0.15)
+            var stand = point + simd_normalize(dir) * (0.9 * spec.lengthCM + 6)
+            stand.z = min(-6, max(-tank.depth + 9, stand.z))
+            pois.append(POI(point: point, stand: stand, low: point.y < 22, weight: 0, name: "sleeve"))
+            pendingSleeveInspect = (now + Double(rng.range(2.5, 4.5)), pois.count - 1)
+            if ProcessInfo.processInfo.environment["AQ_PUFFER_DEBUG"] != nil {
+                print(String(format: "puffer: new sleeve at rest t=%.2f centre (%.1f %.1f %.1f) stand (%.1f %.1f %.1f)", now, o.center.x, o.center.y, o.center.z, stand.x, stand.y, stand.z))
+            }
+        }
     }
 
     private func dynamicInterests() -> [(SIMD3<Float>, Float, Int, Int)] {
         var out: [(SIMD3<Float>, Float, Int, Int)] = []
+        if let obs = scene?.movingObstacles {
+            for (k, o) in obs.enumerated() where o.falling { out.append((o.center, 1.5, -2, k)) }
+        }
         for (si, src) in interestSources.enumerated() {
             for (k, it) in src().enumerated() { out.append((it.0, it.1, si, k)) }
         }
@@ -362,6 +403,16 @@ public final class AquariumPuffer: AquariumAnimals {
                 f.actTime = 0
                 f.motor.alert = 1
                 f.focus = ps.from
+            }
+        }
+
+        // a new sleeve has come to rest: go and inspect it (unless puffed up or still startled)
+        if let pi = pendingSleeveInspect, pi.time <= now, !m.puffing {
+            var busy = false
+            if case .startled = f.act { busy = true }
+            if !busy {
+                pendingSleeveInspect = nil
+                f.act = .inspect(poi: pi.poi, stage: 0); f.actLeft = 26; f.actTime = 0; f.lastPOI = pi.poi
             }
         }
 
@@ -483,6 +534,18 @@ public final class AquariumPuffer: AquariumAnimals {
             cmd.faceYaw = atan2(-toP.z, toP.x)
             cmd.lookRight = p; cmd.lookLeft = p
             if f.actLeft <= 0 || simd_length(toP) > 50 { nextAct(&f, after: f.act) }
+        }
+        // route the goal around wood, rock and sleeves (and out of a falling sleeve's way)
+        if let fl = field, let tgt = cmd.target {
+            let to = tgt - m.pos
+            let d = simd_length(to)
+            if d > 2 {
+                let want = fl.steer(position: m.pos, velocity: m.vel, forward: m.forward, desire: to / d, length: L,
+                                    radius: L * 0.3, range: 0.5 * L, side: i % 2 == 0 ? 1 : -1, fallingRange: 28)
+                if simd_length(want - to / d) > 0.05 {
+                    cmd.target = m.pos + simd_normalize(want + SIMD3(0, 1e-5, 0)) * min(d, 1.2 * L)
+                }
+            }
         }
         f.cmd = cmd
         fish[i] = f

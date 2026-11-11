@@ -374,7 +374,7 @@ if let secs = opt.reactCheck {
     }
     while t <= secs {
         aq.update(time: t)
-        let all = (school?.positions ?? []) + (angels?.positions ?? [])
+        let all = (school?.positions ?? []) + (angels?.positions ?? []) + (puffer?.positions ?? [])
         for p in all {
             if let h = aq.scape { worstHS = min(worstHS, h.distance(to: p)) }
             for o in aq.movingObstacles { worstSleeve = min(worstSleeve, o.distance(to: p)) }
@@ -382,8 +382,9 @@ if let secs = opt.reactCheck {
         if t >= next - 1e-6 {
             let c = aq.movingObstacles.last.map { $0.center }
             let falling = aq.movingObstacles.last?.falling ?? false
-            print(String(format: "t=%5.1f sleeve %@ | tetras %@ | angels %@", t, c == nil ? "none   " : (falling ? "falling" : "rest   "),
-                         stats(school?.positions ?? [], c), stats(angels?.positions ?? [], c)))
+            let pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
+            print(String(format: "t=%5.1f sleeve %@ | tetras %@ | angels %@%@", t, c == nil ? "none   " : (falling ? "falling" : "rest   "),
+                         stats(school?.positions ?? [], c), stats(angels?.positions ?? [], c), pf))
             next += 1
         }
         t += 1.0 / 30
