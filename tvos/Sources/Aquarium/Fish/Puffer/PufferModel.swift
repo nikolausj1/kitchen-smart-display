@@ -85,8 +85,14 @@ public final class PufferTemplate {
                 guard let ex = ex, let alb = PufferSkin.photoBody(info, ex, o, sp: sp),
                       let side = AquariumFishAssets.image(sp.id, info.side.image) else { return nil }
                 mats["body"] = skinMaterial(alb, PufferSkin.reliefNormal(o, sp: sp), c, medium: medium, normalIntensity: 0.45)
-                for f in [ps.dorsal, ps.anal, ps.caudal] { paddle(f, o, uvPlate: info.side, grow: 1.22, into: &b) }
-                mats["fins"] = finMaterial(FishPhotoSkin.finPlate(side, alphaGain: 0.85), c, part: .fins, medium: medium, clampUV: true)
+                // D: the photo's caudal (as B); painted dorsal and anal, whose roots sink into the mesh (the
+                // photo's would bring a strip of its belly and back where the mesh sits inside the outline)
+                var dd = ps.dorsal, aa = ps.anal
+                dd.base0.y -= 0.01; dd.base1.y -= 0.01; aa.base0.y += 0.012; aa.base1.y += 0.012
+                for f in [dd, aa] { paddle(f, o, uvPlate: nil, grow: 1, into: &b) }
+                mats["fins"] = finMaterial(finTex, c, part: .fins, medium: medium)
+                paddle(ps.caudal, o, uvPlate: info.side, grow: 1.22, into: &b, name: "caudal")
+                mats["caudal"] = finMaterial(FishPhotoSkin.finPlate(side, alphaGain: 0.85), c, part: .fins, medium: medium, clampUV: true)
             }
         case .mesh, .meshPhoto:
             guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id) else { return nil }
@@ -105,6 +111,7 @@ public final class PufferTemplate {
             if var bodyIdx = md.groups.first {
                 // drop the torn stub of the fin root that stands proud of the flank (the patch covers it)
                 var keep = [UInt32](); keep.reserveCapacity(bodyIdx.count)
+                let zCut = Float(ProcessInfo.processInfo.environment["AQ_PUFFER_ZCUT"] ?? "0.05") ?? 0.05
                 var k = 0
                 while k + 2 < bodyIdx.count {
                     let t3 = [bodyIdx[k], bodyIdx[k + 1], bodyIdx[k + 2]]
@@ -115,6 +122,8 @@ public final class PufferTemplate {
                         let zs = surfaceZ(o, pw, s: s, h: max(-o.bottom(s), min(o.top(s), cen.y)))
                         drop = abs(cen.z) > zs + 0.004
                     }
+                    // D draws the photo's fins: drop the mesh's fin roots standing above the back or below the belly
+                    if method == .meshPhoto && s > 0.58 && s < bf - 0.01 && abs(cen.z) < zCut && (cen.y > o.top(s) - 0.012 || cen.y < -o.bottom(s) + 0.004) { drop = true }
                     if !drop { keep += t3 }
                     k += 3
                 }
@@ -132,7 +141,7 @@ public final class PufferTemplate {
                 pm.name = "patch"
                 mats["patch"] = pm
             }
-            if md.groups.count > 1 { b.parts.append((.medianFin, "fins", md.groups[1])) }
+            if md.groups.count > 1 && method == .mesh { b.parts.append((.medianFin, "fins", md.groups[1])) }
             let alb = AquariumFishAssets.image(sp.id, mi.albedo), nrm = AquariumFishAssets.image(sp.id, mi.normal)
             let orm = AquariumFishAssets.image(sp.id, mi.orm)
             var bodyAlb: CGImage? = alb
@@ -142,11 +151,17 @@ public final class PufferTemplate {
             let body = skinMaterial(bodyAlb, nrm, c, medium: medium, normalIntensity: 0.7)
             body.roughness.contents = orm; body.roughness.textureComponents = .green
             mats["body"] = body
-            let fm = finMaterial(alb, c, part: .fins, medium: medium)
-            fm.transparency = 0.5
-            fm.multiply.contents = AQColor.aq(0.85, 0.85, 0.82)
-            fm.isDoubleSided = true
-            mats["fins"] = fm
+            if method == .mesh {
+                let fm = finMaterial(alb, c, part: .fins, medium: medium)
+                fm.transparency = 0.5
+                fm.multiply.contents = AQColor.aq(0.85, 0.85, 0.82)
+                fm.isDoubleSided = true
+                mats["fins"] = fm
+            } else if let side = AquariumFishAssets.image(sp.id, info.side.image) {
+                // D: the photo's own dorsal, anal and caudal fins (as B) on the mesh body
+                for f in [ps.dorsal, ps.anal, ps.caudal] { paddle(f, o, uvPlate: info.side, grow: 1.22, into: &b) }
+                mats["fins"] = finMaterial(FishPhotoSkin.finPlate(side, alphaGain: 0.85), c, part: .fins, medium: medium, clampUV: true)
+            }
         }
         pectorals(ps, hingeZ: hingeZ, into: &b)
         mats["pecs"] = finMaterial(PufferSkin.fin(rays: 11, baseAlpha: 0.4, tipAlpha: 0.17, membrane: SIMD3(0.6, 0.6, 0.5)), c, part: .pectoral, medium: medium)
@@ -180,7 +195,7 @@ public final class PufferTemplate {
     /// painted fin, or the side plate for the photo's own fin (its matte gives the shape; `grow` makes
     /// the sheet a little larger than the fin so the matte, not the grid, is the edge).
     static func paddle(_ f: PufferFinSpec, _ o: FishOutline, uvPlate: FishPlate?, grow: Float, nt: Int = 16, nr: Int = 9,
-                       into b: inout FishMeshBuilder) {
+                       into b: inout FishMeshBuilder, name: String = "fins") {
         func base(_ t: Float) -> SIMD2<Float> {
             var p = simd_mix(f.base0, f.base1, SIMD2(repeating: t))
             if f.followBody { p.y = f.kind == .dorsal ? o.top(p.x) + p.y : -o.bottom(p.x) + p.y }
@@ -211,8 +226,8 @@ public final class PufferTemplate {
             }
         }
         let nf = AQGeometry.normals(p, front)
-        b.add(.medianFin, "fins", positions: p, normals: nf, uvs: uv, indices: front)
-        b.add(.medianFin, "fins", positions: p, normals: nf.map { -$0 }, uvs: uv, indices: back)
+        b.add(.medianFin, name, positions: p, normals: nf, uvs: uv, indices: front)
+        b.add(.medianFin, name, positions: p, normals: nf.map { -$0 }, uvs: uv, indices: back)
     }
 
     /// The pectoral fans, built folded back along the flank in a vertical plane: a short vertical base
@@ -309,7 +324,7 @@ public final class PufferTemplate {
 
     static func finMaterial(_ tex: Any?, _ c: PufferShaderConstants, part: PufferPart, medium: AquariumMedium, clampUV: Bool = false) -> SCNMaterial {
         let m = SCNMaterial()
-        m.name = part == .pectoral ? "pecs" : "fins"
+        m.name = part == .pectoral ? "pecs" : "fins"   // (the uniforms do not depend on it)
         m.lightingModel = .physicallyBased
         m.diffuse.contents = tex
         m.diffuse.mipFilter = .linear
