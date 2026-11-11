@@ -35,9 +35,31 @@ public final class AquariumCaustics {
         var waveCount: UInt32
         var sharp: Float
         var blur: Float = 0
-        var pad: Float = 0
+        var rippleCount: UInt32 = 0
         var agit = SIMD4<Float>(0, 0, 1, 0)
     }
+
+    /// A ring of ripples on the surface (something broke it): centre (true x, z cm), start time (s),
+    /// amplitude (cm), wavenumber (rad/cm), group speed (cm/s), decay (s) and packet width (cm). Drives
+    /// the caustics and the surface normals together, like the wave set.
+    public struct Ripple {
+        public var center: SIMD2<Float>
+        public var t0: Float
+        public var amp: Float
+        public var k: Float
+        public var speed: Float
+        public var decay: Float
+        public var width: Float
+        public init(center: SIMD2<Float>, t0: Float, amp: Float, k: Float = 2.6, speed: Float = 24, decay: Float = 1.3, width: Float = 1.6) {
+            self.center = center; self.t0 = t0; self.amp = amp; self.k = k; self.speed = speed; self.decay = decay; self.width = width
+        }
+    }
+
+    /// Active ripple rings (at most `maxRipples`; the sleeve's entry splash adds them). Old ones may stay;
+    /// the kernel skips rings that have died away.
+    public var ripples: [Ripple] = []
+    public static let maxRipples = 8
+    private var rippleBuffer: MTLBuffer?
 
     public let device: MTLDevice
     private let queue: MTLCommandQueue
@@ -153,15 +175,20 @@ public final class AquariumCaustics {
     public func update(time: TimeInterval) {
         let t = Float(time.truncatingRemainder(dividingBy: 100_000))
         guard let cb = queue.makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder() else { return }
+        if rippleBuffer == nil { rippleBuffer = device.makeBuffer(length: MemoryLayout<Ripple>.stride * AquariumCaustics.maxRipples, options: .storageModeShared) }
+        let live = Array(ripples.suffix(AquariumCaustics.maxRipples))
+        if let rb = rippleBuffer, !live.isEmpty { _ = live.withUnsafeBytes { memcpy(rb.contents(), $0.baseAddress!, $0.count) } }
+        let nr = UInt32(live.count)
         var p = Params(origin: causticOrigin, size: causticExtent, time: t, focus: focus, zScale: zScale, gain: gain,
-                       drift: drift, waveCount: UInt32(waves.count), sharp: 0.06, blur: sourceBlur, agit: agitation)
+                       drift: drift, waveCount: UInt32(waves.count), sharp: 0.06, blur: sourceBlur, rippleCount: nr, agit: agitation)
         enc.setComputePipelineState(causticPipeline)
         enc.setTexture(causticTexture, index: 0)
         enc.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
         enc.setBuffer(waveBuffer, offset: 0, index: 1)
+        enc.setBuffer(rippleBuffer, offset: 0, index: 2)
         dispatch(enc, causticPipeline, causticTexture)
         var ps = Params(origin: SIMD2(-tank.width / 2, -tank.depth), size: SIMD2(tank.width, tank.depth), time: t,
-                        focus: focus, zScale: 1, gain: 1, drift: drift, waveCount: UInt32(waves.count), sharp: 0, agit: agitation)
+                        focus: focus, zScale: 1, gain: 1, drift: drift, waveCount: UInt32(waves.count), sharp: 0, rippleCount: nr, agit: agitation)
         enc.setComputePipelineState(surfacePipeline)
         enc.setTexture(surfaceTexture, index: 0)
         enc.setBytes(&ps, length: MemoryLayout<Params>.stride, index: 0)

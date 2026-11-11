@@ -17,6 +17,9 @@ public final class AquariumSand {
     var mounds: [SIMD4<Float>] = []
     /// Where the sleeves land: the shallow scoop is centred here (x, z, half width, half depth).
     var scoop = SIMD4<Float>(6, -14, 34, 11)
+    /// Extra height (cm) added to the bed at (x, z): dents and rims pressed in by things that land (the
+    /// sleeve installs it). The rendered bed follows through a geometry modifier the same owner adds.
+    public var heightOffset: ((Float, Float) -> Float)?
     private let step: Float = 0.5
     private let tileCm: Float = 8
 
@@ -28,6 +31,11 @@ public final class AquariumSand {
 
     /// Height of the sand surface (true cm) at (x, z).
     public func height(x: Float, z: Float) -> Float {
+        baseHeight(x: x, z: z) + (heightOffset?(x, z) ?? 0)
+    }
+
+    /// The bed as built, without dents.
+    public func baseHeight(x: Float, z: Float) -> Float {
         let t = max(0, min(1, -z / tank.depth))
         var h: Float = 4.6 + 8.0 * pow(t, 1.35)
         // broad drifts
@@ -58,7 +66,7 @@ public final class AquariumSand {
             for i in 0..<nx {
                 let x = -tank.width / 2 + Float(i) * step
                 let z = -Float(j) * step
-                let y = height(x: x, z: z)
+                let y = baseHeight(x: x, z: z)
                 hgt.append(y)
                 pos.append(SIMD3(x, y, z))
                 uv.append(SIMD2(x / tileCm, z / tileCm))
@@ -124,7 +132,7 @@ public final class AquariumSand {
         let rows = 8
         for i in 0..<n {
             let x = -tank.width / 2 + Float(i) * step
-            let top = height(x: x, z: 0)
+            let top = baseHeight(x: x, z: 0)
             for r in 0...rows {
                 let f = Float(r) / Float(rows)
                 let y = top * f

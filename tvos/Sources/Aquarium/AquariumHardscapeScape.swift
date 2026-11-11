@@ -2,27 +2,6 @@ import Foundation
 import SceneKit
 import simd
 
-/// A place the sleeve worker can land a 31.4 cm album sleeve, resolved against the real geometry at build.
-public struct AquariumLandingSpot {
-    public enum Kind: String { case leanOnRock, leanOnWood, woodFork, openSand }
-    public var name: String
-    public var kind: Kind
-    /// Where the middle of the sleeve's bottom edge rests (true cm): on the sand, or in the fork.
-    public var base: SIMD3<Float>
-    /// Yaw of the cover's face normal about +y (radians, 0 = facing the front glass, +z).
-    public var yaw: Float
-    /// Unit normal of the cover face when resting (points out of the cover, toward the viewer side).
-    public var faceNormal: SIMD3<Float>
-    /// Lean from horizontal in degrees: 90 upright, 0 lying flat (open sand).
-    public var leanAngle: Float
-    /// The first point of the hardscape the sleeve's back touches when leaning (nil on open sand).
-    public var support: SIMD3<Float>?
-    /// Outward surface normal of the hardscape at `support` (SDF gradient).
-    public var supportNormal: SIMD3<Float>?
-    /// What it leans on: "rock 5", "wood 3", "sand".
-    public var surface: String
-}
-
 /// The aquascape's hardscape: a branching spiderwood piece, a stacked rock group with a crayfish cave,
 /// moss and anubias spots for the plants, a signed distance field for fish avoidance and sleeve
 /// collision, and the named landing spots for sleeves.
@@ -32,7 +11,7 @@ public struct AquariumLandingSpot {
 /// with a generated wood-grain texture and normal map; rocks are displaced icospheres (low broad shape,
 /// ridged seams, broken flat faces, dragon-stone pits or seiryu strata), triplanar-textured with the
 /// generated stone texture. One draw call for all wood, one for all rock.
-public final class AquariumScape: AquariumHardscape {
+public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots {
     public let node = SCNNode()
     public private(set) var landingSpots: [AquariumLandingSpot] = []
     /// Centre of the cave mouth (true cm, at the opening on the sand), its width and height.
@@ -553,8 +532,10 @@ public final class AquariumScape: AquariumHardscape {
             let n = SIMD3<Float>(sin(req.yaw), 0, cos(req.yaw))
             var base = SIMD3<Float>(req.x, req.y ?? sandHeight(req.x, req.z), req.z)
             if req.kind == .openSand {
-                landingSpots.append(AquariumLandingSpot(name: req.name, kind: req.kind, base: base, yaw: req.yaw,
-                                                        faceNormal: SIMD3(0, 1, 0), leanAngle: 0, support: nil, supportNormal: nil, surface: "sand"))
+                var spot = AquariumLandingSpot(name: req.name, kind: req.kind, base: base, yaw: req.yaw, leanAngle: 0,
+                                               faceNormal: SIMD3(0, 1, 0), support: base, supportNormal: SIMD3(0, 1, 0), surface: "sand")
+                spot.reach = 6
+                landingSpots.append(spot)
                 continue
             }
             let skip: Float = req.kind == .woodFork ? 2.5 : 0.8
@@ -573,11 +554,12 @@ public final class AquariumScape: AquariumHardscape {
             }
             let a = ang * Float.pi / 180
             let face = simd_normalize(n * sin(a) + SIMD3(0, 1, 0) * cos(a))
-            landingSpots.append(AquariumLandingSpot(name: req.name, kind: req.kind, base: base, yaw: req.yaw, faceNormal: face,
-                                                    leanAngle: ang, support: sp, supportNormal: normal(at: sp), surface: nearestPiece(sp)))
+            // the sleeve's spot type works in radians (the search above runs in degrees)
+            landingSpots.append(AquariumLandingSpot(name: req.name, kind: req.kind, base: base, yaw: req.yaw, leanAngle: a,
+                                                    faceNormal: face, support: sp, supportNormal: normal(at: sp), surface: nearestPiece(sp)))
         }
         for s in landingSpots {
-            print(String(format: "Aquarium: landing \"%@\" base (%.1f, %.1f, %.1f) lean %.1f deg on %@", s.name, s.base.x, s.base.y, s.base.z, s.leanAngle, s.surface))
+            print(String(format: "Aquarium: landing \"%@\" base (%.1f, %.1f, %.1f) lean %.1f deg on %@", s.name, s.base.x, s.base.y, s.base.z, s.leanAngle * 180 / .pi, s.surface))
         }
     }
 

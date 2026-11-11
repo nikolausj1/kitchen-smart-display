@@ -219,7 +219,7 @@ enum AQShaders {
         float2 origin; float2 size;
         float time; float focus; float zScale; float gain;
         float2 drift; uint waveCount; float sharp;
-        float blur; float pad;
+        float blur; uint rippleCount;
         float4 agit;
     };
 
@@ -240,8 +240,23 @@ enum AQShaders {
         }
     }
 
+    // A ring of ripples from something breaking the surface (AquariumCaustics.Ripple).
+    struct AQRipple { float2 center; float t0; float amp; float k; float speed; float decay; float width; };
+
+    // Radial profile of a ripple ring at radius r, age a: a wave packet expanding at the group speed,
+    // the crests running through it faster (capillary-gravity dispersion), spreading as 1/sqrt(r).
+    static float aq_ringProfile(float r, float a, AQRipple R) {
+        float front = R.speed * a;
+        float w = R.width + 0.35 * front;
+        float x = r - front;
+        float env = x > 0.0 ? exp(-x * x / (w * w)) : exp(-x * x / (6.0 * w * w));
+        float amp = R.amp * exp(-a / R.decay) / sqrt(1.0 + r / 2.0) * smoothstep(0.0, 0.08, a);
+        return amp * env * cos(R.k * (r - 1.7 * front));
+    }
+
     static void aq_waves(float2 p, float t, constant AQWave* W, uint n, float2 drift,
-                         thread float& h, thread float2& g, thread float3& H) {
+                         thread float& h, thread float2& g, thread float3& H,
+                         constant AQRipple* RP, uint nr) {
         h = 0.0; g = float2(0.0); H = float3(0.0);
         float2 q = p - drift * t;
         for (uint i = 0; i < n; i++) {
@@ -253,11 +268,31 @@ enum AQShaders {
             float a2 = -w.amp * w.k * w.k * s;
             H += a2 * float3(w.dir.x * w.dir.x, w.dir.x * w.dir.y, w.dir.y * w.dir.y);
         }
+        for (uint i = 0; i < nr; i++) {
+            AQRipple R = RP[i];
+            float a = t - R.t0;
+            if (a <= 0.0 || a > 6.0 * R.decay) continue;
+            float2 d = p - (R.center + drift * a);
+            float r = length(d);
+            if (r > R.speed * a + 6.0 * (R.width + 0.35 * R.speed * a)) continue;
+            const float e = 0.06;
+            float f0 = aq_ringProfile(r, a, R);
+            float fp = aq_ringProfile(r + e, a, R), fm = aq_ringProfile(max(r - e, 0.0), a, R);
+            float d1 = (fp - fm) / (r + e - max(r - e, 0.0));
+            float d2 = (fp - 2.0 * f0 + fm) / (e * e);
+            float2 u = r > 1e-4 ? d / r : float2(1.0, 0.0);
+            float ir = 1.0 / max(r, 0.4);
+            h += f0;
+            g += d1 * u;
+            // Hessian of a radial function: f'' along r, f'/r across
+            H += d2 * float3(u.x * u.x, u.x * u.y, u.y * u.y) + d1 * ir * float3(1.0 - u.x * u.x, -u.x * u.y, 1.0 - u.y * u.y);
+        }
     }
 
     kernel void aq_caustics(texture2d<float, access::write> outT [[texture(0)]],
                             constant AQParams& P [[buffer(0)]],
                             constant AQWave* W [[buffer(1)]],
+                            constant AQRipple* RP [[buffer(2)]],
                             uint2 gid [[thread_position_in_grid]]) {
         uint w = outT.get_width(), hh = outT.get_height();
         if (gid.x >= w || gid.y >= hh) return;
@@ -271,7 +306,7 @@ enum AQShaders {
             p.y /= P.zScale;
             p.x += (float(sx) / float(NX - 1) - 0.5) * P.blur;
             float h; float2 g; float3 H;
-            aq_waves(p, P.time, W, P.waveCount, P.drift, h, g, H);
+            aq_waves(p, P.time, W, P.waveCount, P.drift, h, g, H, RP, P.rippleCount);
             aq_agit(p, P.time, P.agit, h, g, H);
             float D = P.focus;
             float det = (1.0 + D * H.x) * (1.0 + D * H.z) - D * D * H.y * H.y;
@@ -284,6 +319,7 @@ enum AQShaders {
     kernel void aq_surface(texture2d<float, access::write> outT [[texture(0)]],
                            constant AQParams& P [[buffer(0)]],
                            constant AQWave* W [[buffer(1)]],
+                           constant AQRipple* RP [[buffer(2)]],
                            uint2 gid [[thread_position_in_grid]]) {
         uint w = outT.get_width(), hh = outT.get_height();
         if (gid.x >= w || gid.y >= hh) return;
@@ -291,7 +327,7 @@ enum AQShaders {
         // u runs along x, v runs from the front glass (z = 0) to the back (z = -depth)
         float2 p = float2(P.origin.x + uv.x * P.size.x, -uv.y * P.size.y);
         float h; float2 g; float3 H;
-        aq_waves(p, P.time, W, P.waveCount, P.drift, h, g, H);
+        aq_waves(p, P.time, W, P.waveCount, P.drift, h, g, H, RP, P.rippleCount);
         aq_agit(p, P.time, P.agit, h, g, H);
         outT.write(float4(g.x, g.y, h, 1.0), gid);
     }
