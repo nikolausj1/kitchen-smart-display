@@ -1,0 +1,264 @@
+---
+title: "Aquarium - A Living Tank Now Playing"
+created: 2026-11-11
+modified: 2026-11-11
+version: 1.0
+author: Claude Fable 5.2 (claude-fable-5-2)
+tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
+---
+
+# Aquarium - A Living Tank Now Playing
+
+## Purpose
+
+A Now Playing style that turns the living room TV into an aquarium. The front glass
+of the TV is the front glass of the tank; depth, light and motion make the fish look
+like they are in the TV. When a new song starts, the album's 12 inch sleeve drops into
+the water, flutters down, hits the bottom and kicks up silt. The fish notice, scatter
+and hide, then regain their confidence and come back out. The sleeve is the cover of
+the song that is playing.
+
+The bar Justin set (2026-11-11): people should be impressed that it looks and behaves
+like real fish and real water. Visuals, motion, lighting, physics, everything.
+
+Status: **DESIGN, decided 2026-11-11. Look development starting. Nothing built.**
+Apple TV only for now. Branch `feature/aquarium` (worktree
+`.claude/worktrees/aquarium`).
+
+## References and permission
+
+- **KSK BAITS Bass Aquarium** (https://ksk-baits-bass-aquarium.pages.dev/), a single
+  HTML file on Three.js r160: procedural fish (rings swept along a spine, widths from
+  side and top outlines of the real species, a travelling wave for the swim, skins
+  painted on a canvas, translucent rayed fins, a hinged jaw), behaviours rather than
+  animations, live day / night and weather. **This is the fidelity target.** The author
+  gave permission to adapt it: "Yes you can have permission... have fun" (relayed by
+  Justin, 2026-11-11). Credit him in the source and in this doc. A reference copy of
+  the page is kept gitignored at `art-src/aquarium/reference/ksk-bass-aquarium.html`.
+- **Reef Tank for Roku** (https://github.com/paulrobello/roku-fishtank, MIT): 2D
+  rigged sprites, so no art or code transfers, but the design does: a behaviour state
+  machine per species (cruise, dart, graze, hide, school, weave behind rockwork), a
+  boids school, seeded randomness, everything tunable from config, day / night from
+  real solar times.
+- The camera does not pan. Fixed view, straight through the glass.
+
+## Decisions (2026-11-11)
+
+| # | Decision |
+|---|----------|
+| 1 | **Apple TV only**, native. tvOS has no web view, so the Three.js reference cannot run there; it is rebuilt in **SceneKit** (works on the app's tvOS 17 target; procedural geometry, shader modifiers, particles, physics). |
+| 2 | **Planted tropical tank to start**, and not a fish store: fun things people like to see. Other tanks (reef, bass) may follow as variants. |
+| 3 | **Life-size.** The TV is a 65 inch Samsung Frame: 143.9 x 80.9 cm of glass. The tank is 144 wide, 81 tall, about 55 deep (about 640 litres). One scene unit is one centimetre. A 12 inch sleeve is 31.4 cm, 22% of the screen width. |
+| 4 | **The sleeve is the song's cover**, dropped in at song start. Sleeves leave by physical means only, never a fade. Variety in how they land and how old ones go (see "The sleeve"). |
+| 5 | **Song title and artist: a hype sticker on the sleeve** (the record-store sticker on the shrink wrap). |
+| 6 | **Progress: a snail** crossing the front glass over the length of the song. |
+| 7 | **Play state: the air pump.** Bubbles run while playing and stop on pause. |
+| 8 | **No sound** (audio is on Sonos). |
+| 9 | **Repo stays public.** |
+| 10 | Reached from the Framed backdrop cycle like Mixtape: `FramedBackdrop.aquarium = 10` (9 is taken by Music Videos on `feature/music-videos`). |
+
+## The tank
+
+- Glass box 144 x 81 x 55 cm, rimless, 12 mm glass. Camera on the centre line, far
+  enough back (long lens) that perspective is gentle; the front glass fills the frame
+  exactly. Nothing moves the camera.
+- **Hardscape**: a large branching driftwood piece off centre, a rock group on the
+  other side with a cave (the crayfish's den), a clear sand foreground where sleeves
+  land. Fine sand with slopes, a little detritus.
+- **Plants**: tall stems at the back (vallisneria, rotala), swords and crypts mid
+  ground, a carpet patch, moss on the wood, a few floating plants casting moving
+  shade. All sway from one shared flow field.
+- **Equipment**, because real tanks have it: a heater, a filter intake and a lily-pipe
+  outflow rippling the surface at one end, an airstone with its bubble column, a
+  stick-on thermometer.
+- **Imperfection**: a mineral line at the waterline, a little algae film in the
+  corners, detritus on the sand. A perfectly clean tank reads as CG.
+
+## What sells the glass
+
+A flat screen cannot give head-tracked parallax, so the illusion rests on other cues:
+
+1. Life-size scale and a fixed, believable viewpoint.
+2. **Reflections in the side glass and the underside of the surface** (total internal
+   reflection): fish near a side wall have a mirror twin. The single strongest
+   "that is a real tank" cue.
+3. Caustics on the sand, the hardscape and the fish, moving with the surface.
+4. Light shafts from the surface, strongest near the outflow.
+5. Water tint and loss of contrast with distance; the back glass is soft.
+6. Suspended particles drifting on the flow; micro-bubbles near the outflow.
+7. Soft contact shadows under everything that sits on the sand.
+8. A waterline at the top with a meniscus against the glass.
+9. The snail's foot on the inside of the front glass.
+
+## The cast
+
+Fun over biotope accuracy. Sizes are life-size on the 65 inch glass.
+
+| Animal | Size | Role and behaviour |
+|--------|------|--------------------|
+| Puffer (a Mbu-style freshwater puffer) | 20 cm | The personality. Hovers on its fins, eyes that track, cruises the front glass, investigates everything, is the first to inspect a new sleeve. Rarely, a startle puff. |
+| Electric blue crayfish ("blue lobster") | 12 cm | Walks the bottom, lives in the rock cave, raises its claws at a sleeve that lands near it, tail-flips backward to escape, climbs onto fallen sleeves. |
+| Angelfish, pair | 15 cm tall | Slow, upright, sculling hovers among the stems; hide in the tall plants when startled. |
+| Discus, two or three | 15 cm | Showpiece colour mid-water; shy, slow to return. |
+| Cardinal tetra school, about 25 | 3 to 4 cm | Boids school; burst-and-coast; tightens and flashes away from a disturbance, the most visible reaction in the tank. |
+| Pearl gourami, two | 10 cm | Upper water, feelers forward, visits the surface. |
+| Corydoras, group of five | 5 cm | Work the sand in bursts, dash to the surface for air now and then. |
+| Bristlenose pleco | 10 cm | On the driftwood or the glass; barely moves; bolts under the wood when startled. |
+| Cherry shrimp, a handful | 2 cm | Tiny life on the moss and sand. |
+| Nerite snail | 2.5 cm | **The progress bar**: crosses the front glass over the song. |
+
+Later candidates: an axolotl, a kuhli loach pile, hatchetfish at the surface.
+
+## Fish: how they are made
+
+Phase 0 is a bake-off on one species, judged by eye against real footage:
+
+- **A. Procedural, as KSK does**: body rings along a spine from side and top outlines,
+  skin painted by code, translucent rayed fins.
+- **B. Procedural body with a generated photoreal skin** (image model side and top
+  views, projected), fins still procedural.
+- **C. Generated mesh** (Meshy) with a baked texture, swum by the same deformation.
+
+Whatever wins, the motion is ours and shared:
+
+- A travelling body wave in a vertex shader modifier, amplitude growing toward the
+  tail, **frequency and amplitude driven by speed and acceleration**, never a fixed
+  loop.
+- Turns bend the spine toward the turn; the body never rotates rigidly.
+- Per-family gaits: tetras burst-and-coast; angelfish, gourami and the puffer hover
+  on pectoral and dorsal sculling with a still body; corydoras hop; the pleco clings.
+- A fast-start escape (the C-start): a sharp bend, a burst, a glide.
+- Small life: gill and mouth breathing, eye saccades, fin flicks, pecking at plants
+  and sand, brief chases, a yawn, an occasional surface visit.
+
+## Behaviour
+
+One brain per animal, a state machine with species parameters in config, a seeded
+random source, and steering forces (seek, wander, avoid, separation, alignment,
+cohesion, cover-seeking, glass avoidance, depth preference).
+
+States: cruise, hover, graze or forage, school, rest, approach, inspect, startle, flee,
+hide, peek, emerge.
+
+**The disturbance signal.** The world carries a list of disturbances: position,
+strength, time. Each species has a sensitivity, a flee distance, a preferred cover and
+a **boldness** that sets how long it hides and how it returns:
+
+1. Entry splash: everything within reach startles (C-start), the school compresses and
+   turns as one, bottom fish dash for cover.
+2. While the sleeve falls: fish keep clear of its path; the puffer watches it.
+3. Landing: a second, smaller startle near the impact; the crayfish raises its claws
+   or tail-flips.
+4. Recovery, staggered over 10 to 60 seconds: the puffer comes first and inspects, the
+   tetras drift back, the angelfish and gouramis follow, the discus and the pleco last.
+   Peek, retreat, peek, emerge.
+
+Quiet stretches matter as much: with no disturbance the tank should be calm and
+individually busy, never a screensaver loop.
+
+## The sleeve
+
+- A 31.4 cm square LP sleeve, 3 mm thick, in shrink wrap (a soft specular layer), the
+  cover art on the front, a plain back with a spine. **Hype sticker** on the front:
+  song title large, artist under it, in the style of a record-store sticker (round or
+  rectangular, varied by hash).
+- **Entry**: breaks the surface near the top of frame with a splash seen from below,
+  a plume of entrained air bubbles, ripples in the caustics.
+- **Descent**: a flat plate in water flutters and glides side to side; modelled with
+  the plate's lift and drag (falling-plate dynamics), not a scripted path. About
+  3 to 5 seconds to the bottom.
+- **Landing**: displaces sand, raises a silt cloud that billows, drifts on the flow
+  and takes about 30 seconds to settle; plants bend with the pressure wave.
+- **It must end up readable**: the cover faces the glass, leaning against the wood, a
+  rock or an earlier sleeve at 60 to 80 degrees. Landing spots are authored; physics
+  does the last part so no two drops are the same.
+
+Variety, chosen per song (seeded by the tape-key style hash of the track):
+
+| Arrival | What happens to the earlier sleeve |
+|---------|-------------------------------------|
+| Lands in front, leaning on the previous one | A stack of up to three, like records in a crate |
+| Knocks the previous one flat | The flat sleeve settles into the sand and is covered |
+| Slides down the back of the wood and wedges in a fork | The earlier one stays where it was |
+| Catches in the tall plants and hangs, then slips down | Earlier one untouched |
+| Lands flat, then the outflow current tips it upright against a rock | Earlier one drifts behind the rockwork |
+
+Other exits for old sleeves, all physical: the crayfish drags one toward its cave; the
+puffer nudges one over; the current carries a flat one behind the hardscape. Never more
+than three visible. No fades.
+
+## Music integration
+
+| Signal | In the tank |
+|--------|-------------|
+| New song | Sleeve drop, disturbance, recovery |
+| Playing | Air pump on, tank lights at full |
+| Paused | Air pump stops (bubbles die away), fish slow a little; the snail stops |
+| Stopped | Lights fall to a dim blue moonlight; fish settle low; no sleeve drops |
+| Progress | The snail crosses the front glass, left to right, over the song |
+| Volume | Later: outflow strength and surface agitation |
+| Radio / no art | A plain kraft sleeve with the hype sticker carrying the station and title |
+| No track change for a long time | The tank just lives |
+
+Same track-change rules as Mixtape: first appearance has a sleeve already resting (no
+drop), rapid skips coalesce into one drop of the latest cover, art is prefetched before
+the sleeve enters.
+
+## Rendering plan
+
+- SceneKit, physically based materials, HDR camera with restrained bloom, a little
+  depth of field for the far back, 4K at 60 fps on the Apple TV 4K (A15).
+- Water volume: distance fog tinted green-blue plus a screen-space pass for light
+  shafts; caustics as an animated projected texture (light gobo) on everything.
+- Surface from below: an animated normal-mapped plane with Fresnel, mirror below the
+  critical angle, bright window above it.
+- Side and back glass: planar reflection (mirrored scene pass or reflection probe),
+  faint.
+- Particles for suspended matter, bubbles, silt; the silt cloud also needs a soft
+  volumetric look (layered sprites with depth fade).
+- Plants: instanced blades and leaves with a vertex sway from the shared flow field.
+- **Look development runs on the Mac**: the scene code is platform-neutral Swift, and a
+  small macOS command-line tool renders it offscreen with `SCNRenderer` to frames and
+  video. No simulator needed, parallel-safe, fast. The same sources compile into the
+  tvOS app. A device frame-rate check comes early in Phase 1, since the Mac is faster
+  than the TV.
+
+## Code shape
+
+- `tvos/Sources/Aquarium/`: `AquariumScene` (builds the tank, owns the update loop),
+  `Tank`, `Water`, `Hardscape`, `Plants`, `FlowField`, `Fish*` (geometry, skin, swim
+  deformation), `Brain` and species config, `Disturbance`, `Sleeve` (physics, sticker
+  renderer), `Snail`, `AirPump`, `AquariumView` (SwiftUI wrapper), `AquariumModel`
+  (Sonos state to scene events, like `MixtapeModel`).
+- `tvos/Package.swift` or equivalent: a macOS target `aquarium-render` over the same
+  sources, for look development and regression stills.
+- `scripts/aquarium/`: asset generation (skins, meshes, textures).
+- Assets: `tvos/Resources/Aquarium/` (shipped), sources in gitignored
+  `art-src/aquarium/`.
+
+## Phases
+
+| Phase | Output | Checkpoint |
+|-------|--------|------------|
+| 0. Look development | Mac render harness; the empty planted tank; one fish three ways, swimming; one sleeve drop with silt | **Justin judges** stills and clips: is this real enough, which fish method |
+| 1. The living tank | Full cast with gaits and brains, flow field, plants, equipment, reflections; runs on the TV | Device frame rate; **Justin reviews on the TV** |
+| 2. The drop | Sleeve physics and variety, disturbance and recovery, hype sticker | Review |
+| 3. Music | Sonos wiring, snail, air pump, pause and stop, backdrop cycle entry | Review on the TV with real music |
+| 4. Polish | Imperfection pass, night light, tuning against real footage | Merge |
+
+## Risks
+
+- **Fish are the hard part.** Motion is judged before looks; the bake-off exists to
+  find the best-looking body, but the time goes into gaits and behaviour.
+- **Honest ceiling**: a double take from the couch, not nose-to-glass. No parallax.
+- SceneKit is in maintenance; fine for this, and the scene code is isolated enough to
+  move to RealityKit later if needed.
+- Frame rate on the A15 with reflections, fog, particles and 40 animals; reflections
+  and shafts are the first things to scale back.
+- Frame TV matte panel and auto-dim change contrast; tune on the device, not the Mac.
+
+## Credits
+
+Fish construction and behaviour approach adapted, with permission, from the KSK BAITS
+Bass Aquarium by kskbaits. Behaviour-per-species design informed by Reef Tank for Roku
+by Paul Robello (MIT).

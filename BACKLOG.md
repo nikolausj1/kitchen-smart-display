@@ -1,9 +1,9 @@
 ---
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
-modified: 2026-10-16
-version: 8.9
-author: Claude Opus 5.5 (claude-opus-5-5)
+modified: 2026-11-11
+version: 8.10
+author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
 
@@ -86,6 +86,22 @@ refresh, resolve the flags. Full flow:
 ---
 
 ## Active design topics (in discussion)
+
+### Aquarium: a living tank Now Playing (DESIGN, decided 2026-11-11, look development)
+
+A new Apple TV music style: the 65 inch Frame becomes a life-size planted tropical
+tank (144 x 81 x 55 cm), fixed camera through the front glass, built natively in
+SceneKit. At each new song the album's 12 inch sleeve drops in, flutters down and
+kicks up silt; the fish scatter, hide and come back by boldness. A fun cast, not
+a fish store: a puffer, an electric blue crayfish, angelfish, discus, a cardinal
+tetra school, gouramis, corydoras, a pleco. Hype sticker on the sleeve for song
+and artist, a snail crossing the glass as the progress bar, the air pump as play
+state. Fidelity target and construction approach: the KSK BAITS Bass Aquarium,
+adapted with the author's permission. Design: `docs/designs/aquarium.md`. Branch
+`feature/aquarium` (worktree `.claude/worktrees/aquarium`).
+
+Next: **Phase 0 look development** on a Mac offscreen render harness: the empty
+tank, one fish made three ways, one sleeve drop. Justin judges before the build.
 
 ### Panels and controls (all five chunks BUILT 2026-09-26/27; the first real Home Assistant action waits on Justin)
 
@@ -830,6 +846,20 @@ Append-only, newest first. Locked product decisions also live in
 `PRD - Smart Displays.md` ("Decisions Made") and `docs/Apple-TV-Display-PRD.md`; this log
 captures decisions made during working sessions.
 
+- **2026-11-11 - Aquarium: a new Apple TV music style, native in SceneKit.**
+  Justin wants the TV to look exactly like an aquarium, with the album sleeve
+  dropping in at each song and the fish reacting. Decided: TV only; a planted
+  tropical tank with fun animals (puffer, blue crayfish) rather than a strict
+  biotope; life-size on the 65 inch Frame; sleeves arrive and leave physically
+  with variety (stack, knock flat, wedge, catch in plants), never a fade; hype
+  sticker for song and artist; a snail as the progress bar; the air pump as play
+  state. Native because tvOS has no web view, so the Three.js reference cannot
+  run there. KSK BAITS gave permission to adapt his bass aquarium ("Yes you can
+  have permission... have fun", relayed by Justin). The repo stays public.
+  Design: `docs/designs/aquarium.md`.
+- **2026-11-11 - `feature/mixtape-polish` merged to `main`** (fast-forward, 5
+  commits: the realism round and the counter moved under the right VU meter).
+  Local only until pushed.
 - **2026-10-10 - `feature/echo-hub` merged to `main`** (fast-forward, 128
   commits: the hub migration, Echo Show, layout editor, Entry board, Today
   layouts and Mixtape with label v2 and deck v2) after Justin checked the

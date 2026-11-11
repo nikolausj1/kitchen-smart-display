@@ -1,9 +1,9 @@
 ---
 title: "STATUS - Smart Display"
 created: 2026-07-24
-modified: 2026-10-16
-version: 5.16
-author: Claude Opus 5.5 (claude-opus-5-5)
+modified: 2026-11-11
+version: 5.17
+author: Claude Fable 5.2 (claude-fable-5-2)
 tags:
 ---
 
@@ -83,7 +83,7 @@ The other remaining risk is unchanged: the full-permission `immich-go-import` AP
 
 ## Next Up
 
-0. Review the Mixtape polish round on the TV (`feature/mixtape-polish`, installed 2026-10-16): reel spin-up, lamp in the window, VU bounce, hub rims, tape counter; then merge to `main`.
+0. Aquarium Phase 0 (look development) is running on `feature/aquarium`: a life-size planted tank for the Apple TV in SceneKit, with the album sleeve dropping in at each song. Justin judges the first stills and clips before the build. Design: `docs/designs/aquarium.md`. The Mixtape polish round merged to `main` 2026-11-11 (not pushed).
 
 1. Justin: the 27 W supply for the kitchen Pi (urgent: 312 dips this boot by 13:04 on 2026-09-27), one tap on each Echo after the 10:42 deploy, then Advertise as Player on the Apple TV (see Waiting on Me).
 2. With Justin: confirm the two seeded Home Assistant choices, then the first real action, then the dashboard PIN and the actions switch, which is what brings the Home Assistant buttons and picker built on 2026-09-27 to life (they draw disabled until then).
@@ -133,6 +133,8 @@ Wrong captions get long-press-flagged on the kitchen display and queue up on the
 ## Active design topics (in discussion)
 
 Topics we are actively talking through. Each gets its detail captured per-topic (inline here, or spun out to `docs/designs/<topic>.md` if it grows). Summary + decision live here once settled.
+
+**Aquarium: a living tank Now Playing** (opened and decided 2026-11-11; look development). The 65 inch Frame as a life-size planted tropical tank, native SceneKit, fixed camera through the front glass. Each new song drops the album sleeve into the water; fish scatter and return by boldness. Cast includes a puffer and an electric blue crayfish. Hype sticker for song and artist, a snail as the progress bar, the air pump as play state. Adapted with permission from the KSK BAITS Bass Aquarium. Design: `docs/designs/aquarium.md`.
 
 **Mixtape: cassette deck Now Playing** (opened, designed, built and installed on the TV between 2026-09-23 and 24; reviewed on the TV 2026-09-24 as "overall great"; a label-layout round is open). A photoreal cassette deck from Justin's ChatGPT reference, camera-projected onto 3D proxies so the photo's pixels move with the eject, door and keys; 14 generated tapes with per-tape measured geometry; live reels double as a progress bar; per-song eject and insert. On `feature/mixtape`, not merged. Design and build log: `docs/designs/mixtape.md`.
 
