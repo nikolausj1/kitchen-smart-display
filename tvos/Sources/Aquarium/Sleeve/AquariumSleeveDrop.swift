@@ -173,7 +173,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var world = AquariumSleeveWorld(
             tank: tank,
             sand: { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) },
-            hardscape: { [weak self] p in self?.ground?.distance(to: p) ?? 1e3 },
+            hardscape: { [weak self] p in self?.groundDistance(p) ?? 1e3 },
             flow: { [weak self] p in flowField.flow(at: p, time: TimeInterval(self?.simTime ?? 0)) },
             dig: { [dents] x, z, d in dents.dig(x: x, z: z, depth: d) })
         if ProcessInfo.processInfo.environment["AQ_NOWALLS"] != nil { world.walls = false }
@@ -249,6 +249,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         return bareGround
     }
 
+    /// Distance to the hardscape for contacts and the resting-pose solver (twigs included).
+    private func groundDistance(_ p: SIMD3<Float>) -> Float {
+        if let sc = ground as? AquariumScape { return sc.contactDistance(to: p) }
+        return ground?.distance(to: p) ?? 1e3
+    }
+
     /// Only used when the tank has no hardscape (`--bare`).
     private lazy var bareGround = AquariumOpenSandGround()
 
@@ -296,7 +302,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let base = sp.base + SIMD3(rng.range(-2.5, 2.5) * (attempt < 4 ? 1 : 0.3), 0, 0)
                 if let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: sp.reach, physics: physics,
                                                         sand: { [baseSand] x, z in baseSand.height(x, z) },
-                                                        support: { [weak self] p in self?.ground?.distance(to: p) ?? 1e3 }),
+                                                        support: { [weak self] p in self?.groundDistance(p) ?? 1e3 }),
                    !strict || !coverHidden(center: r.center, q: r.q) {
                     return (i, (r.center, r.q))
                 }
@@ -355,7 +361,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let base = SIMD3<Float>(frontBase.x + side, 0, frontBase.z + 4)
         let others = occupants(spot).map(\.body)
         let support: (SIMD3<Float>) -> Float = { [weak self] p in
-            var d = self?.ground?.distance(to: p) ?? 1e3
+            var d = self?.groundDistance(p) ?? 1e3
             for o in others { d = min(d, o.distance(to: p, half: self!.physics.half, halfThick: self!.physics.thickness / 2)) }
             return d
         }
@@ -543,7 +549,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if contactAge >= 0 {
             // after touchdown: hold until it is braced on the bed and the support, then let go over a
             // second and a half (contact friction and sleep take over); give up after six seconds
-            let k = max(0, 1 - max(0, contactAge - 6) / 1.5)
+            let k = max(0, 1 - max(0, contactAge - 9) / 3)   // hold longer, let go slowly (B's rock let leans slide out)
             posW = position ? 0.7 * k : 0
             attW = 1.0 * k
         }
@@ -923,7 +929,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             b.x = k.cf; b.q = k.qf
             raise(.landing, at: k.cf, strength: 0.3)
             landingBurst(s, speed: 22, world: AquariumSleeveWorld(tank: tank, sand: { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) },
-                                                                   hardscape: { [weak self] p in self?.ground?.distance(to: p) ?? 1e3 },
+                                                                   hardscape: { [weak self] p in self?.groundDistance(p) ?? 1e3 },
                                                                    flow: { _ in .zero }, dig: { [dents] x, z, d in dents.dig(x: x, z: z, depth: d) }))
         }
     }

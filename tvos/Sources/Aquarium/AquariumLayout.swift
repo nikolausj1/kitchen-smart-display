@@ -215,7 +215,8 @@ struct AquariumComposition {
         openSand = SIMD4(-64, 64, -16, 0)
         landings = [
             AQLandingRequest(name: "lean on rock", kind: .leanOnRock, x: -24, z: -12, yaw: -0.15),
-            AQLandingRequest(name: "lean on wood", kind: .leanOnWood, x: 24, z: -16, yaw: 0.1),
+            // (no "lean on wood" in B: every face of the low right branch carries an anubias or a twig that
+            // ends up across the cover; the rock takes the leans and later sleeves stack in front)
             AQLandingRequest(name: "wedge in the wood fork", kind: .woodFork, x: 0.5, z: -41, y: 34, yaw: 0),
             AQLandingRequest(name: "open sand", kind: .openSand, x: -50, z: -9, yaw: 0.05),
             AQLandingRequest(name: "open sand right", kind: .openSand, x: 52, z: -26, yaw: -0.1)

@@ -471,6 +471,23 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     }
 
     /// Outward normal of the hardscape near `p` (normalised SDF gradient).
+    /// The thin wood (twigs and branch tips under 1.2 cm radius) that the 1.5 cm grid smooths away.
+    private lazy var thinSegs: [Seg] = segs.filter { max($0.ra, $0.rb) < 1.2 }
+
+    /// For contacts (the sleeves): the baked grid, sharpened near the wood by the exact distance to the
+    /// thin segments, so a sleeve cannot settle through a twig.
+    public func contactDistance(to p: SIMD3<Float>) -> Float {
+        var d = distance(to: p)
+        if d > 2.5 { return d }
+        for s in thinSegs {
+            let pa = p - s.a, ba = s.b - s.a
+            let h = max(0, min(1, simd_dot(pa, ba) / max(simd_dot(ba, ba), 1e-6)))
+            let e = simd_length(pa - ba * h) - (s.ra + (s.rb - s.ra) * h)
+            if e < d { d = e }
+        }
+        return d
+    }
+
     public func normal(at p: SIMD3<Float>) -> SIMD3<Float> {
         let e: Float = 0.4
         let g = SIMD3<Float>(exactDistance(to: p + SIMD3(e, 0, 0)) - exactDistance(to: p - SIMD3(e, 0, 0)),
