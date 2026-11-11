@@ -4,6 +4,11 @@
 //   aquarium-render --still 5 --out tank.png [--size 3840x2160] [--seed 1]
 //   aquarium-render --clip 0 12 --fps 30 --out clip.mp4 [--size 1920x1080] [--crf 20]
 //   options: --waterline <cm>  --quality mac|tv  --aa 1|4  --keep-frames <dir>
+//   fish (look development, see Sources/Aquarium/Fish/README.md):
+//     --fish tetra:A|B|C|ABC [--fish-count 25] [--fish-assets dir] [--lineup]
+//     --zoom cx,cy,scale   crop the 4K frame around (cx, cy) (frame fractions, y down) and enlarge it;
+//     --zoom follow,scale  the crop follows the school (the product camera never moves: this is a crop)
+//     --disturb t,x,y,z,strength   raise a startle at time t (true cm), repeatable
 //
 // Deterministic: the same seed and time give the same image.
 import Foundation
@@ -26,6 +31,12 @@ struct Options {
     var aa = 4
     var crf = 20
     var keepFrames: String?
+    var fish: String?
+    var fishCount = 25
+    var fishAssets: String?
+    var lineup = false
+    var zoom: (cx: Double, cy: Double, scale: Double, follow: Bool)?
+    var disturb: [(Double, Float, Float, Float, Float)] = []
 }
 
 func usage() -> Never {
@@ -57,6 +68,19 @@ func parse() -> Options {
         case "--aa": o.aa = Int(next()) ?? 4
         case "--crf": o.crf = Int(next()) ?? 20
         case "--keep-frames": o.keepFrames = next()
+        case "--fish": o.fish = next()
+        case "--fish-count": o.fishCount = Int(next()) ?? 25
+        case "--fish-assets": o.fishAssets = next()
+        case "--lineup": o.lineup = true
+        case "--zoom":
+            let p = next().split(separator: ",").map(String.init)
+            guard p.count == 3 || p.count == 2 else { usage() }
+            if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
+            else { o.zoom = (Double(p[0]) ?? 0.5, Double(p[1]) ?? 0.5, Double(p[2]) ?? 4, false) }
+        case "--disturb":
+            let p = next().split(separator: ",").compactMap { Double($0) }
+            guard p.count == 5 else { usage() }
+            o.disturb.append((p[0], Float(p[1]), Float(p[2]), Float(p[3]), Float(p[4])))
         case "-h", "--help": usage()
         default: usage()
         }
@@ -122,16 +146,100 @@ for k in (ProcessInfo.processInfo.environment["AQ_EXP"] ?? "").split(separator: 
     default: print("AQ_EXP: unknown \(k)")
     }
 }
+// Fish (look development): --fish species:methods
+var school: AquariumFishSchool?
+if let spec = opt.fish {
+    let parts = spec.split(separator: ":").map(String.init)
+    let methods = (parts.count > 1 ? parts[1] : "A").compactMap { FishMethod(rawValue: String($0)) }
+    let assets = opt.fishAssets ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Resources/Aquarium/fish").path
+    AquariumFishAssets.baseURL = URL(fileURLWithPath: assets)
+    let tf = Date()
+    let sp: FishSpecies = .cardinalTetra
+    if let s = AquariumFishSchool(scene: aq, species: sp, methods: methods.isEmpty ? [.procedural] : methods,
+                                  count: opt.lineup ? max(1, methods.count) : opt.fishCount) {
+        if opt.lineup {
+            let n = Float(max(1, methods.count))
+            if let y = ProcessInfo.processInfo.environment["AQ_LINEUP_YAW"], let v = Float(y) { s.lineupYaw = v }
+            s.lineup = (0..<Int(n)).map { i in SIMD3<Float>((Float(i) - (n - 1) / 2) * 5.5, 38, -4) }
+        }
+        aq.addAnimals(s)
+        school = s
+        print(String(format: "fish: %@ x%d (%@) built in %.2f s", sp.id, opt.lineup ? methods.count : opt.fishCount,
+                     methods.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
+    } else {
+        print("fish: could not build \(spec) from \(assets)")
+        exit(1)
+    }
+}
+var pendingDisturb = opt.disturb.sorted { $0.0 < $1.0 }
+
 let renderer = SCNRenderer(device: device, options: nil)
 renderer.scene = aq.scene
 renderer.pointOfView = aq.cameraNode
+// AQ_DEBUGCAM=top: kinematics check only (never the product view): an orthographic camera looking
+// straight down on the fish, AQ_DEBUGCAM_SCALE cm half-height (default 12).
+let debugTop = ProcessInfo.processInfo.environment["AQ_DEBUGCAM"] == "top"
+let debugCam = SCNNode()
+if debugTop {
+    let c = SCNCamera()
+    c.usesOrthographicProjection = true
+    c.orthographicScale = Double(ProcessInfo.processInfo.environment["AQ_DEBUGCAM_SCALE"] ?? "12") ?? 12
+    c.zNear = 1; c.zFar = 200
+    c.wantsHDR = true
+    debugCam.camera = c
+    debugCam.simdEulerAngles = SIMD3(-Float.pi / 2, 0, 0)
+    aq.scene.rootNode.addChildNode(debugCam)
+    renderer.pointOfView = debugCam
+}
 renderer.isJitteringEnabled = false
 let size = CGSize(width: opt.width, height: opt.height)
 let aaMode: SCNAntialiasingMode = opt.aa >= 4 ? .multisampling4X : (opt.aa >= 2 ? .multisampling2X : .none)
 print(String(format: "scene built in %.2f s (%@)", Date().timeIntervalSince(t0), device.name))
 
+// Look-development crop: the same camera, its projection narrowed to a window of the 4K frame.
+let baseCam = aq.cameraNode.camera!
+var zoomCenter: SIMD2<Double>?
+var fishUpdateTime = 0.0, fishUpdates = 0
+func applyZoom() {
+    guard let z = opt.zoom else { return }
+    let aspect = 16.0 / 9.0
+    let fov = Double(baseCam.fieldOfView) * Double.pi / 180
+    let f = 1 / tan(fov / 2)
+    let n = Double(baseCam.zNear), fa = Double(baseCam.zFar)
+    var target = SIMD2(z.cx, z.cy)
+    if z.follow, let s = school {
+        let c = s.centroid
+        let cam = aq.cameraNode.simdWorldPosition
+        let zw = Double(c.z) * Double(aq.tank.apparentDepthScale)
+        let dz = Double(cam.z) - zw
+        let ndc = SIMD2(f / aspect * (Double(c.x) - Double(cam.x)) / dz, f * (Double(c.y) - Double(cam.y)) / dz)
+        target = SIMD2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
+    }
+    var cz = zoomCenter ?? target
+    cz += (target - cz) * 0.08
+    let half = 0.5 / z.scale
+    cz.x = min(1 - half, max(half, cz.x)); cz.y = min(1 - half, max(half, cz.y))
+    zoomCenter = cz
+    let ncx = cz.x * 2 - 1, ncy = 1 - cz.y * 2
+    let S = z.scale
+    // column-major: crop * perspective
+    func fl(_ v: Double) -> Float { Float(v) }
+    let p = simd_float4x4(columns: (SIMD4(fl(f / aspect * S), 0, 0, 0), SIMD4(0, fl(f * S), 0, 0),
+                                    SIMD4(fl(ncx * S), fl(ncy * S), fl((fa + n) / (n - fa)), -1), SIMD4(0, 0, fl(2 * fa * n / (n - fa)), 0)))
+    baseCam.projectionTransform = SCNMatrix4(p)
+}
+
 func render(at t: Double) -> NSImage {
+    while let d = pendingDisturb.first, d.0 <= t {
+        pendingDisturb.removeFirst()
+        aq.disturb(AquariumDisturbance(position: SIMD3(d.1, d.2, d.3), strength: d.4, time: d.0))
+    }
+    let s0 = Date()
     aq.update(time: t)
+    if school != nil { fishUpdateTime += Date().timeIntervalSince(s0); fishUpdates += 1 }
+    if debugTop, let s = school { let c = s.centroid; debugCam.simdPosition = SIMD3(c.x, 76, c.z * aq.tank.apparentDepthScale) }
+    else { applyZoom() }
     return renderer.snapshot(atTime: t, with: size, antialiasingMode: aaMode)
 }
 
@@ -153,6 +261,7 @@ if let t = opt.still {
     let dt = Date().timeIntervalSince(s) / Double(max(1, bench))
     guard writePNG(img, to: opt.out) else { print("failed to write \(opt.out)"); exit(1) }
     print(String(format: "still t=%.2f -> %@ (%dx%d) in %.4f s", t, opt.out, opt.width, opt.height, dt))
+    if school != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
 }
 
 if let (start, dur) = opt.clip {
@@ -172,6 +281,7 @@ if let (start, dur) = opt.clip {
     }
     let per = Date().timeIntervalSince(s) / Double(max(1, n))
     print(String(format: "rendered %d frames, %.2f s/frame", n, per))
+    if school != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
     let ff = Process()
     ff.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
     ff.arguments = ["-y", "-loglevel", "error", "-framerate", String(opt.fps), "-i", (dir as NSString).appendingPathComponent("f%05d.png"),
