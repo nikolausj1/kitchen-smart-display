@@ -214,7 +214,7 @@ struct AquariumComposition {
         mounds = [SIMD4(0, -38, 26, 3.4), SIMD4(-62, -44, 12, 1.0), SIMD4(62, -44, 12, 1.0)]
         openSand = SIMD4(-64, 64, -16, 0)
         landings = [
-            AQLandingRequest(name: "lean on rock", kind: .leanOnRock, x: -29, z: -13, yaw: 0.15),
+            AQLandingRequest(name: "lean on rock", kind: .leanOnRock, x: -24, z: -12, yaw: -0.15),
             AQLandingRequest(name: "lean on wood", kind: .leanOnWood, x: 24, z: -16, yaw: 0.1),
             AQLandingRequest(name: "wedge in the wood fork", kind: .woodFork, x: 0.5, z: -41, y: 34, yaw: 0),
             AQLandingRequest(name: "open sand", kind: .openSand, x: -50, z: -9, yaw: 0.05),

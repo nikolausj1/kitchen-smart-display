@@ -149,7 +149,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Place `track` already resting (first appearance: no drop).
     public func place(_ track: Track) {
         let s = makeSleeve(track)
-        guard let (spot, pose) = planLean(for: s, preferFree: true) else { return }
+        var plan = planLean(for: s, preferFree: true)
+        if plan == nil, let sp = visible.filter({ $0.state == .resting && $0.spot >= 0 }).map(\.spot).first,
+           let pose = planStack(for: s, spot: sp) { plan = (sp, pose) }
+        guard let (spot, pose) = plan else { return }
         s.spot = spot
         s.target = pose
         s.body.x = pose.center; s.body.q = pose.q
@@ -285,6 +288,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         for strict in [true, false] {
         for i in order {
             let sp = spots[i]
+            // a lean at a spot that already has a sleeve would go through it: that is a stack, not a lean
+            if preferFree && only == nil && !occupants(i).isEmpty { continue }
             for attempt in 0..<8 {
                 let lean = rng.range(sp.leanRange.lowerBound, sp.leanRange.upperBound)
                 let yaw = sp.yaw + rng.range(-0.08, 0.08) * (attempt < 4 ? 1 : 0.3)
@@ -312,7 +317,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let anubias = (g as? AquariumScape)?.anubiasSpots.map(\.p) ?? []
         let dist: (SIMD3<Float>) -> Float = (g as? AquariumScape).map { sc in { p in
             var d = sc.exactDistance(to: p)
-            for a in anubias { d = min(d, simd_length(p - a) - 5) }
+            for a in anubias { d = min(d, simd_length(p - a) - 4) }
             return d
         } } ?? { g.distance(to: $0) }
         let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
@@ -328,7 +333,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 p += d * max(0.2, min(e, 3))
             }
         } }
-        if hidden > 1 { return true }
+        if hidden > 3 { return true }   // a leaf tip over a corner is fine
         // a twig through the board (the contacts use the baked grid, which smooths the thin twigs away): it
         // would show on the front. Sampled just in front of the cover, where a sleeve leaning on its back
         // touches nothing; dense enough (1.1 cm) to catch a twig a few millimetres thick.
@@ -390,6 +395,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         switch arrival {
         case .lean:
             if let (i, pose) = planLean(for: s, preferFree: true) { s.spot = i; s.target = pose }
+            else if let sp = standing.map(\.spot).first(where: { $0 >= 0 }), occupants(sp).count < 3, let pose = planStack(for: s, spot: sp) {
+                s.spot = sp; s.target = pose; arrival = .stack     // every lean spot taken: it stacks
+            }
         case .stack:
             // the spot with the most sleeves that still has room
             let sp = standing.map(\.spot).filter { $0 >= 0 }.max { occupants($0).count < occupants($1).count }
@@ -924,24 +932,32 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// lower side edge (it cannot fall back through the support, and there is rarely a sleeve's length of
     /// sand between the support and the front glass) and lands on its back in the open sand beside.
     private func flatPose(for o: Sleeve, pushedBy s: Sleeve) -> (center: SIMD3<Float>, q: simd_quatf) {
-        let side: Float = o.body.x.x > 0 ? -1 : 1     // toward the middle of the tank, where the sand is open
-        var c = o.body.x + SIMD3(side * physics.side * 0.85, 0, -physics.half * 0.55)
-        c.x = max(-tank.width / 2 + physics.half + 1.5, min(tank.width / 2 - physics.half - 1.5, c.x))
-        c.z = max(-tank.depth + physics.half + 1.5, min(-physics.half - 1.5, c.z))
-        // keep clear of the hardscape: walk back until the flat plate does not touch it
-        for _ in 0..<12 {
-            var clear = true
-            for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1), (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let p = c + SIMD3(u * physics.half, 0, v * physics.half)
-                if (ground?.distance(to: SIMD3(p.x, baseSand.height(p.x, p.z) + 0.5, p.z)) ?? 10) < 1.0 { clear = false }
+        // try both sides; take the one that stays clear of the hardscape nearest the front (in view)
+        var best: (score: Float, c: SIMD3<Float>, side: Float)?
+        for side: Float in [o.body.x.x > 0 ? -1 : 1, o.body.x.x > 0 ? 1 : -1] {
+            var c = o.body.x + SIMD3(side * physics.side * 0.85, 0, -physics.half * 0.35)
+            c.x = max(-tank.width / 2 + physics.half + 1.5, min(tank.width / 2 - physics.half - 1.5, c.x))
+            c.z = max(-tank.depth + physics.half + 1.5, min(-physics.half - 1.5, c.z))
+            var clear = false
+            for _ in 0..<14 {
+                clear = true
+                for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1), (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let p = c + SIMD3(u * physics.half, 0, v * physics.half)
+                    if (ground?.distance(to: SIMD3(p.x, baseSand.height(p.x, p.z) + 0.5, p.z)) ?? 10) < 1.0 { clear = false }
+                }
+                if clear { break }
+                c.x += side * 2.0
+                c.x = max(-tank.width / 2 + physics.half + 1.5, min(tank.width / 2 - physics.half - 1.5, c.x))
+                c.z = max(-tank.depth + physics.half + 1.5, c.z - 1.2)
             }
-            if clear { break }
-            c.z = max(-tank.depth + physics.half + 1.5, c.z - 2)
-            c.x += side * 1.5
+            let score = (clear ? 0 : 100) - c.z + abs(c.x - o.body.x.x) * 0.1
+            if best == nil || score < best!.score { best = (score, c, side) }
         }
+        var c = best!.c
         c.y = baseSand.height(c.x, c.z) + physics.thickness / 2 + 0.15
-        return (c, AquariumSleevePose.flat(yaw: side * rng.range(0.15, 0.45)))
+        return (c, AquariumSleevePose.flat(yaw: best!.side * rng.range(0.15, 0.45)))
     }
+
 
     private func leanDegrees(_ b: AquariumSleeveBody) -> Float { asin(min(1, max(-1, b.up.y))) * 180 / Float.pi }
 
