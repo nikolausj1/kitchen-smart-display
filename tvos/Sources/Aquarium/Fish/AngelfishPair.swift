@@ -27,7 +27,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     public private(set) var centroid = SIMD3<Float>(0, 40, -25)
     public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
 
-    enum Act { case hover, glide, peck, face, flee, hide, peek, creep }
+    enum Act: Int { case hover, glide, peck, face, flee, hide, peek, creep }
 
     private struct Fish {
         var motor: FishMotor
@@ -85,6 +85,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         tallCover = cps.filter { $0.position.y >= 15 && $0.radius <= 9 }
         if tallCover.isEmpty { tallCover = cps.filter { $0.position.y >= 8 } }
         leaves = cps.filter { $0.position.y >= 8 }.map { $0.position }
+        if ProcessInfo.processInfo.environment["AQ_ANGEL_DEBUG"] != nil {
+            print("angelfish: \(tallCover.count) tall cover points:", tallCover.map { String(format: "(%.0f %.0f %.0f r%.0f)", $0.position.x, $0.position.y, $0.position.z, $0.radius) }.joined(separator: " "))
+        }
         node.name = label
         reset()
     }
@@ -219,7 +222,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     public func debugState(_ i: Int) -> [Float] {
         guard fish.indices.contains(i) else { return [] }
         let m = fish[i].motor
-        return [simd_dot(m.vel, m.forward), m.drive, m.amp, m.freq, m.yawRate, m.bend, m.pos.x, m.pos.y, m.pos.z]
+        let fu = m.scull.finUniform, vu = m.scull.ventUniform
+        return [simd_dot(m.vel, m.forward), m.drive, m.amp, m.freq, m.yawRate, m.bend, m.pos.x, m.pos.y, m.pos.z,
+                fu.x, fu.y, fu.z, fu.w, vu.x, vu.y, vu.z, vu.w, m.pecR, m.pecL, m.pitch, Float(fish[i].act.rawValue)]
     }
 
     private func constrain(_ m: inout FishMotor) {
@@ -242,14 +247,15 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         let band = species.depthBand
         for attempt in 0..<30 {
             var g: SIMD3<Float>
-            if !tallCover.isEmpty && rng.unit() < 0.6 {
+            if !tallCover.isEmpty && rng.unit() < 0.4 {
                 // in front of / among the tall stems, a little out from them
                 let c = tallCover[Int(rng.unit() * Float(tallCover.count)) % tallCover.count]
-                g = SIMD3(c.position.x + rng.range(-6, 6), rng.range(max(band.lowerBound, c.position.y + 4), min(band.upperBound - 4, c.position.y + 26)),
-                          c.position.z + rng.range(4, 12))
+                g = SIMD3(c.position.x + rng.range(-6, 6), rng.range(max(band.lowerBound + 4, c.position.y + 8), min(band.upperBound - 4, c.position.y + 30)),
+                          c.position.z + rng.range(6, 14))
             } else {
-                g = SIMD3(rng.range(-tank.width / 2 + 18, tank.width / 2 - 18), rng.range(band.lowerBound + 6, band.upperBound - 6),
-                          rng.range(-tank.depth + 14, -10))
+                // open mid-water, mostly the middle of the tank and the front half
+                g = SIMD3(rng.range(-tank.width / 2 + 24, tank.width / 2 - 24) * 0.8, rng.range(band.lowerBound + 8, band.upperBound - 6),
+                          rng.range(-34, -12))
             }
             g.z = min(-9, max(-tank.depth + 10, g.z))
             if let ob = obstacle, ob(g) < 9 { continue }
@@ -282,7 +288,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 it.urgency = 0.8
                 if simd_length(to) < 6 || f.actLeft <= 0 {
                     f.act = .hide
-                    f.actLeft = rng.range(9, 16) * (0.6 + 0.6 * f.fear)
+                    f.actLeft = rng.range(6, 10) * (0.6 + 0.5 * f.fear)
                 }
             case .hide:
                 // tucked into the stems, facing out (toward the front glass), barely moving
@@ -390,8 +396,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 default:   // hover: hold station, heading drifting slowly
                     it.speed = leader ? min(0.12 * L, dist * 0.2) : min(0.5 * L, dist * 0.22)
                     if dist < 1.5 * L {
-                        let drift = (AQNoise.fbm(t * 0.05, 1.7, octaves: 2, seed: f.tiltSeed &+ 3) - 0.5) * 2.4
-                        f.faceYaw = (f.faceYaw ?? me.yaw) + (aqWrap(me.yaw + drift * 0.02 - (f.faceYaw ?? me.yaw))) * 0.02
+                        // the heading wanders slowly while it holds station
+                        let drift = (AQNoise.fbm(t * 0.06, 1.7, octaves: 2, seed: f.tiltSeed &+ 3) - 0.5) * 2
+                        f.faceYaw = aqWrap((f.faceYaw ?? me.yaw) + drift * 0.3 * dt)
                     } else {
                         f.faceYaw = nil
                     }

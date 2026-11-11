@@ -43,7 +43,7 @@ extension FishTemplate {
             FishGeometry.eyes(sp.eye, into: &b, name: "eyes")
             if method == .procedural {
                 let skin = AngelfishPainter.body()
-                mats["body"] = silverSkin(skin.albedo, skin.normal, c, medium: medium, sheen: 0.55, mirror: 0.75)
+                mats["body"] = silverSkin(skin.albedo, skin.normal, c, medium: medium, sheen: 0.4, mirror: 0.55)
                 // dorsal, anal, caudal in one atlas (one draw call)
                 for (i, f) in sp.fins.enumerated() {
                     var tmp = FishMeshBuilder()
@@ -61,7 +61,7 @@ extension FishTemplate {
                 guard let side = AquariumFishAssets.image(sp.id, info.side.image), let top = AquariumFishAssets.image(sp.id, info.top.image) else { return nil }
                 let alb = FishPhotoSkin.bakeBody(info, o, sp: sp, side: side, top: top, width: 1024, height: 1024)
                 let bm = silverSkin(alb, FishSkinPainter.scaleNormal(width: 1024, height: 1024, nu: 64, nv: 90, headU: 0.3), c,
-                                    medium: medium, sheen: 0.5, mirror: 0.7)
+                                    medium: medium, sheen: 0.9, mirror: 0.8)
                 bm.normal.intensity = 0.25
                 mats["body"] = bm
                 for f in sp.fins {
@@ -88,18 +88,17 @@ extension FishTemplate {
             }
             let alb = AquariumFishAssets.image(sp.id, mi.albedo), nrm = AquariumFishAssets.image(sp.id, mi.normal)
             let orm = AquariumFishAssets.image(sp.id, mi.orm)
-            let body = silverSkin(alb, nrm, c, medium: medium, sheen: 0.5, mirror: 0.7)
+            let body = silverSkin(alb, nrm, c, medium: medium, sheen: 0.9, mirror: 0.8)
             body.roughness.contents = orm; body.roughness.textureComponents = .green
             body.normal.intensity = 0.7
             mats["body"] = body
             mats["fins"] = meshFin(alb, c, part: .medianFin, medium: medium, opacity: 0.55, backlit: 0.42)
-            mats["pecs"] = meshFin(alb, c, part: .pectoral, medium: medium, opacity: 0.22, backlit: 0.3)
+            mats["pecs"] = meshFin(alb, c, part: .pectoral, medium: medium, opacity: 0.1, backlit: 0.2)
             mats["vents"] = meshFin(alb, c, part: .ventral, medium: medium, opacity: 0.75, backlit: 0.35)
             if env["AQ_ANGEL_MESH_EYES"] != "painted" {
                 // built eyes over the painted ones: a wet, glinting eye that turns (the bake's eyes read dead)
-                var e = sp.eye
-                e.z += 0.006
-                e.w *= 1.02
+                var e = sc.meshEye
+                e.z += 0.004
                 FishGeometry.eyes(e, into: &b, name: "eyes")
                 var ce = c; ce.eye = e
                 mats["eyes"] = eyeMat(ce, medium: medium)
@@ -221,7 +220,7 @@ enum AngelfishPainter {
     static func body(width W: Int = 1024, height H: Int = 1024, seed: UInt32 = 21) -> FishSkinTextures {
         var col = [UInt8](repeating: 255, count: W * H * 4)
         var hgt = [Float](repeating: 0, count: W * H)
-        let silver = SIMD3<Float>(0.74, 0.74, 0.72), silverLo = SIMD3<Float>(0.80, 0.80, 0.79)
+        let silver = SIMD3<Float>(0.6, 0.6, 0.585), silverLo = SIMD3<Float>(0.68, 0.68, 0.67)
         let back = SIMD3<Float>(0.52, 0.50, 0.44), brow = SIMD3<Float>(0.62, 0.50, 0.30)
         let bar = SIMD3<Float>(0.035, 0.032, 0.03)
         let nu: Float = 96, nv: Float = 140
@@ -259,7 +258,7 @@ enum AngelfishPainter {
                 let jit = AQNoise.hash(s.id, 17, seed) - 0.5
                 let rimS = ss(0.7, 0.98, s.d)
                 let dome = 1 - s.d * s.d
-                let relief: Float = (dome - 0.6) * 0.08 - rimS * 0.12 + jit * 0.08
+                let relief: Float = (dome - 0.6) * 0.05 - rimS * 0.07 + jit * 0.1
                 let shade: Float = 1 + sk * (1 - k) * relief
                 rgb *= shade
                 let skinN: Float = (AQNoise.fbm(u * 140, v * 90, octaves: 2, seed: seed &+ 9) - 0.5) * 0.12
@@ -313,6 +312,12 @@ enum AngelfishPainter {
                     c = mix3(c, rayC, ray * 0.7)
                     a = a + (min(0.85, a + 0.3) - a) * ray
                     if ray > 0.3 && Int(r * 70) % 4 == 0 { c *= 0.9 }
+                    // the fin base is scaled body, not membrane: opaque silver that hides the body's taper
+                    let baseK = 1 - ss(0.04, 0.22, r)
+                    if f.kind != .caudal {
+                        c = mix3(c, SIMD3<Float>(0.6, 0.6, 0.585) * (1 - 0.85 * dark), baseK)
+                        a = a + (0.97 - a) * baseK
+                    }
                     a *= edge
                     let aa = max(0, min(1, a))
                     let o = (y * W + fi * S + x) * 4
@@ -401,7 +406,7 @@ enum AngelfishPainter {
             let r = Float(p.px[i]) / 255, g = Float(p.px[i + 1]) / 255, b = Float(p.px[i + 2]) / 255
             let lum = 0.3 * r + 0.59 * g + 0.11 * b
             let a0 = Float(p.px[i + 3]) / 255
-            let a = a0 * max(0.34, min(0.95, 0.38 + 0.85 * pow(max(0, 0.8 - lum), 1.1)))
+            let a = a0 * max(0.46, min(0.97, 0.5 + 0.9 * pow(max(0, 0.8 - lum), 1.0)))
             out[i] = AQBitmap.byte(r * a); out[i + 1] = AQBitmap.byte(g * a); out[i + 2] = AQBitmap.byte(b * a)
             out[i + 3] = AQBitmap.byte(a)
         }

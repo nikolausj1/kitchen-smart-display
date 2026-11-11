@@ -95,7 +95,13 @@ enum FishScullShader {
                 p.z += fs_scull.x * w * w;
                 float u = s0 + r * 0.85;
                 float trail = 0.45 + 0.55 * smoothstep(0.42, 0.72, s0 + r * 0.3);
-                p.z += rip * pow(w, 1.25) * trail * sin(\(f(k.rippleK)) * u - fs_life.w);
+                float ar = rip * pow(w, 1.25) * trail;
+                float ph = \(f(k.rippleK)) * u - fs_life.w;
+                p.z += ar * sin(ph);
+                // tilt the membrane's normal with the wave so the light runs along it
+                float zx = -ar * \(f(k.rippleK)) * cos(ph);
+                float zy = ar * \(f(k.rippleK)) * 0.85 * cos(ph) + fs_scull.x * 2.0 * w / \(f(k.finHeight));
+                n = normalize(n + float3(-zx, -zy, 0.0) * n.z);
             } else if (p.y < botY) {
                 // anal: the same, mirrored (the pitch lag sweeps it the other way)
                 float r = botY - p.y;
@@ -106,7 +112,12 @@ enum FishScullShader {
                 p.z += fs_scull.x * w * w * 1.1;
                 float u = s0 + r * 0.85;
                 float trail = 0.45 + 0.55 * smoothstep(0.42, 0.72, s0 + r * 0.3);
-                p.z += rip * pow(w, 1.25) * trail * sin(\(f(k.rippleK)) * u - fs_life.w + 0.9);
+                float ar = rip * pow(w, 1.25) * trail;
+                float ph = \(f(k.rippleK)) * u - fs_life.w + 0.9;
+                p.z += ar * sin(ph);
+                float zx = -ar * \(f(k.rippleK)) * cos(ph);
+                float zy = -ar * \(f(k.rippleK)) * 0.85 * cos(ph) - fs_scull.x * 2.2 * w / \(f(k.finHeight * 1.25));
+                n = normalize(n + float3(-zx, -zy, 0.0) * n.z);
             }
         }
         """
@@ -152,7 +163,7 @@ enum FishScullShader {
     float through = clamp(-nl * sign(nv), 0.0, 1.0) * smoothstep(0.05, 0.4, abs(nv)) * 0.8;
     float3 d = _surface.diffuse.rgb;
     float pale = smoothstep(0.08, 0.5, max(d.r, max(d.g, d.b)));
-    _surface.emission.rgb += d * float3(1.06, 1.04, 0.96) * (0.12 + 0.55 * pale + through) * fs_backlit;
+    _surface.emission.rgb += d * float3(1.06, 1.04, 0.96) * (0.14 + 0.8 * pale + through) * fs_backlit;
     _surface.roughness = mix(1.0, _surface.roughness, smoothstep(0.03, 0.35, abs(nv)));
     """
 

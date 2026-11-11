@@ -228,7 +228,7 @@ def build_mesh(obj_path, outline, body_frac, species=""):
         # tall thin disc: the pectoral is a small fan low behind the gill cover; the ventral fins
         # are two long filaments from the pelvic base, splayed outward (a fourth group, so they can
         # sway on their own and be pulled in toward the midline)
-        pec_v = (s > 0.18) & (s < 0.37) & (y > -0.095) & (y < 0.085) & (az > hw * 0.95 + 0.003)
+        pec_v = (s > 0.18) & (s < 0.37) & (y > -0.095) & (y < 0.085) & (az > np.maximum(0.05, hw * 1.12 + 0.004))
         vent_v = (s > 0.15) & (s < 0.70) & (y < -0.06) & (az > 0.011) & ~pec_v & (y < -lw * 0.92)
         # no median fin ahead of the dorsal and anal origins (the head ridge stays opaque)
         fin_v = fin_v & ~vent_v & (s > 0.27)

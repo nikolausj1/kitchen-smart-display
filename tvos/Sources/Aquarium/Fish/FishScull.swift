@@ -32,7 +32,7 @@ public struct FishScullSpec {
     public var caudalReach: Float = 0.27
     /// Median-fin ripple: wavelength along the fin (TL) and amplitude at the free edge (TL) per unit effort.
     public var rippleWavelength: Float = 0.34
-    public var rippleAmp: Float = 0.016
+    public var rippleAmp: Float = 0.03
     public var rippleHz: Float = 1.3
     /// Ventral filaments (procedural methods): root and tip (s, h), width at the root.
     public var ventralRoot = SIMD2<Float>(0.174, -0.205)
@@ -42,6 +42,8 @@ public struct FishScullSpec {
     public var meshVentralRoot = SIMD2<Float>(0.205, -0.15)
     public var meshVentralTip = SIMD2<Float>(0.61, -0.56)
     public var meshVentralSqueeze: Float = 0.22
+    /// The Meshy mesh's own eye (s, h, |z| of the centre, radius), for the built eyes laid over it.
+    public var meshEye = SIMD4<Float>(0.117, 0.039, 0.031, 0.027)
     // gait (cm, s; BL = body lengths, i.e. total lengths)
     public var pecAccelBL: Float = 0.42
     public var glideTau: Float = 2.4
@@ -126,7 +128,7 @@ extension FishSpecies {
         s.cruiseBL = 0.45
         s.escapeSpeedBL = 3
         s.sectionPow = SIMD3(0.7, 0.66, 0.8)
-        s.meshPecScale = 0.95
+        s.meshPecScale = 0.8
         s.meshTailFlatten = 1
         // tall fins, read off the plate: dorsal and anal from the body edge to the apex and back to the
         // rear corner by the peduncle; the caudal's two lobes
@@ -205,7 +207,8 @@ extension FishMotor {
         var aFin = (vDes - vel) / 1.3
         let along = simd_dot(aFin, fwd)
         // a disc rows forward well, backs up poorly, and can barely push itself sideways
-        let alongK: Float = along >= 0 ? 1 : 0.45
+        // ... and brakes gently: a glide is let run out
+        let alongK: Float = along >= 0 ? 1 : (simd_dot(vel, fwd) > 0.2 * L ? 0.22 + 0.6 * urgent : 0.45)
         aFin = fwd * along * alongK + (aFin - fwd * along) * 0.4
         let aMax = sc.pecAccelBL * L * (0.7 + 0.6 * urgent)
         let aLen = simd_length(aFin)
@@ -282,7 +285,7 @@ extension FishMotor {
             v += (w * w * (target - x) - 2 * zeta * w * v) * h
             x += v * h
         }
-        let latT = max(-0.12, min(0.12, -0.05 * yawRate - 0.014 * yawAccNow - 0.10 * aS))
+        let latT = max(-0.14, min(0.14, -0.075 * yawRate - 0.02 * yawAccNow - 0.14 * aS))
         spring(&scull.lat, &scull.latV, latT, hz: 1.5, zeta: 0.32)
         let sweepT = max(-0.25, min(0.75, 0.32 * min(1, max(0, vf) / (2.2 * L)) + 0.16 * aF + (1 - erect) * sc.dorsalFold))
         spring(&scull.sweep, &scull.sweepV, sweepT, hz: 1.1, zeta: 0.4)
