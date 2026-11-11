@@ -57,7 +57,7 @@ final class AquariumSleeveSticker {
         material.diffuse.contents = img
         material.diffuse.mipFilter = .linear
         material.diffuse.maxAnisotropy = 8
-        material.roughness.contents = NSNumber(value: 0.5)
+        material.roughness.contents = NSNumber(value: 0.9)
         material.metalness.contents = NSNumber(value: 0)
         material.clearCoat.contents = NSNumber(value: 0.12)
         material.clearCoatRoughness.contents = NSNumber(value: 0.2)

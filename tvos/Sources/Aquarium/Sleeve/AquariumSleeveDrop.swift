@@ -208,6 +208,17 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // (attaching the component to the scene marks it reflected, which also adds bit 0: undo that)
             if m.node.categoryBitMask != AquariumScene.sleeveCategory | AquariumScene.reflectedCategory { scene?.markSleeve(m.node) }
             m.setSilt(s.siltAmount, bottomWeighted: s.state == .resting)
+            // above the water: the air copy (true depth, no haze), the water copy clipped at the surface
+            let crossing = s.body.immersion < 0.999 && s.state == .falling && !s.fullyIn
+            if crossing, let sc = scene {
+                let air = m.makeAirCopy()
+                if air.parent == nil { sc.airRoot.addChildNode(air); sc.markSleeve(air); m.setWaterClip(true) }
+                air.simdPosition = s.body.x
+                air.simdOrientation = s.body.q
+            } else if let air = m.airCopy, air.parent != nil {
+                air.removeFromParentNode()
+                m.setWaterClip(false)
+            }
         }
         if buildVisuals {
             particles.updateGeometry()

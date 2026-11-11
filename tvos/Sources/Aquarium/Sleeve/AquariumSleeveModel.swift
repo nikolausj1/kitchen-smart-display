@@ -143,8 +143,11 @@ final class AquariumSleeveModel {
             m.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
             AquariumSleeveModel.setCaustic(on: m, scene: scene)
         }
-        setup(frontMaterial, diffuse: front, coat: coatF, wrinkles: wrinklesF, paperRoughness: 0.62)
-        setup(backMaterial, diffuse: back, coat: coatB, wrinkles: wrinklesB, paperRoughness: 0.78)
+        // The board is fully rough: with the key straight overhead and the face turned to the camera, a
+        // glossier base laid a broad grey sheen over the whole print (a dark cover read as grey). The
+        // film's gloss is the clear coat's job.
+        setup(frontMaterial, diffuse: front, coat: coatF, wrinkles: wrinklesF, paperRoughness: 1.0)
+        setup(backMaterial, diffuse: back, coat: coatB, wrinkles: wrinklesB, paperRoughness: 1.0)
         setup(rimMaterial, diffuse: rim, coat: nil, wrinkles: nil, paperRoughness: 0.7)
         rimMaterial.clearCoat.contents = NSNumber(value: 0.25)
         rimMaterial.clearCoatRoughness.contents = NSNumber(value: 0.25)
@@ -156,12 +159,50 @@ final class AquariumSleeveModel {
         if exp.contains("nopocket") { for m in [frontMaterial, backMaterial] { m.setValue(NSNumber(value: 0), forKey: "sl_pocketGain") } }
         if exp.contains("rough1") { for m in [frontMaterial, backMaterial, rimMaterial] { m.roughness.contents = NSNumber(value: 1.0) } }
         if exp.contains("noshadow") { node.castsShadow = false }
+        if exp.contains("blinn") { for m in [frontMaterial, backMaterial] { m.lightingModel = .blinn; m.specular.contents = AQColor.aq(0.03, 0.03, 0.03); m.shininess = 40 } }
+        if exp.contains("lambert") { for m in [frontMaterial, backMaterial] { m.lightingModel = .lambert } }
         let geo = buildMesh()
         geo.materials = [frontMaterial, backMaterial, rimMaterial]
         let body = SCNNode(geometry: geo)
         body.name = "sleeve.body"
         node.addChildNode(body)
         if let s = sticker { node.addChildNode(s.node) }
+    }
+
+    /// The part of the sleeve still above the water is seen through air: no depth squash, no haze, no
+    /// caustic. While it crosses the surface the sleeve is drawn twice: this node in `waterRoot` clipped
+    /// to below the waterline, and a copy in `airRoot` (true depth) clipped to above it.
+    private(set) var airCopy: SCNNode?
+
+    func makeAirCopy() -> SCNNode {
+        if let a = airCopy { return a }
+        let c = node.clone()
+        c.name = "sleeve.air"
+        c.enumerateHierarchy { n, _ in
+            guard let g = n.geometry?.copy() as? SCNGeometry else { return }
+            g.materials = g.materials.map { m0 in
+                let m = m0.copy() as! SCNMaterial
+                var mods = m.shaderModifiers ?? [:]
+                mods[.fragment] = nil          // no water medium
+                m.shaderModifiers = mods
+                if mods[.surface] != nil {
+                    m.setValue(NSNumber(value: -1), forKey: "sl_clip")
+                    m.setValue(NSNumber(value: 0), forKey: "sl_causMode")
+                }
+                return m
+            }
+            n.geometry = g
+        }
+        airCopy = c
+        return c
+    }
+
+    /// Clip the in-water node at the waterline (while it crosses) or not.
+    func setWaterClip(_ on: Bool) {
+        let v = NSNumber(value: on ? 1 : 0)
+        node.enumerateHierarchy { n, _ in
+            for m in n.geometry?.materials ?? [] where m.shaderModifiers?[.surface] != nil { m.setValue(v, forKey: "sl_clip") }
+        }
     }
 
     /// Hook the caustic refocusing in the sleeve surface modifier (see AQSleeveShaders.sleeveSurface).
