@@ -246,8 +246,9 @@ enum FishSwimShader {
     float3 Lup = normalize((scn_frame.viewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz);
     // light gets through to the viewer only when the light and the eye are on opposite sides of the sheet
     float nl = dot(N, Lup), nv = dot(N, V);
-    float through = clamp(-nl * sign(nv), 0.0, 1.0) * 0.8 + 0.12;
+    float through = clamp(-nl * sign(nv), 0.0, 1.0) * smoothstep(0.05, 0.4, abs(nv)) * 0.8 + 0.12;
     _surface.emission.rgb += _surface.diffuse.rgb * float3(1.12, 1.05, 0.85) * through * fs_backlit;
+    _surface.roughness = mix(1.0, _surface.roughness, smoothstep(0.03, 0.35, abs(nv)));
     """
 
     /// Fragment modifier for translucent parts: the water medium, applied so the haze is weighted
@@ -260,6 +261,9 @@ enum FishSwimShader {
     #pragma transparent
     #pragma body
     """ + "\n" + AQShaders.worldPos + "\n" + """
+    // a membrane seen edge on is nearly invisible: fade everything, the grazing specular included
+    float aq_edge = smoothstep(0.03, 0.35, abs(dot(normalize(_surface.normal), normalize(_surface.view))));
+    _output.color *= aq_edge;
     float3 hzs = aq_medium(float3(0.0), aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
     _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 1.0) + hzs * _output.color.a;
     """

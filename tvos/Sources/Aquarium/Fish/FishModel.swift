@@ -70,7 +70,7 @@ public final class FishTemplate {
                 }
                 var pf = FishFinSpec(kind: .pectoral, base0: .zero, base1: .zero, followBody: false, tip0: .zero, tipMid: .zero, tip1: .zero,
                                      rays: sp.pectoral.rays * 2)
-                pf.baseAlpha = 0.16; pf.tipAlpha = 0.05
+                pf.baseAlpha = 0.07; pf.tipAlpha = 0.02
                 FishGeometry.pectorals(sp.pectoral, uvMode: .grid, into: &b, name: "pecs")
                 mats["pecs"] = finMaterial(FishSkinPainter.fin(pf), c, part: .pectoral, medium: medium)
             } else {

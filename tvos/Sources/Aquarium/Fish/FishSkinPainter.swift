@@ -48,7 +48,7 @@ enum FishSkinPainter {
         var hgt = [Float](repeating: 0, count: W * H)
         let backTop = SIMD3<Float>(0.24, 0.21, 0.13), back = SIMD3<Float>(0.45, 0.40, 0.25)
         let stripe = SIMD3<Float>(0.14, 0.78, 0.88)
-        let red = SIMD3<Float>(0.82, 0.07, 0.08), redDeep = SIMD3<Float>(0.62, 0.035, 0.05)
+        let red = SIMD3<Float>(0.74, 0.05, 0.07), redDeep = SIMD3<Float>(0.50, 0.025, 0.045)
         let silver = SIMD3<Float>(0.74, 0.73, 0.70), head = SIMD3<Float>(0.46, 0.45, 0.40)
         let opercle = SIMD3<Float>(0.86, 0.48, 0.47)
         let nu: Float = 46, nv: Float = 34
@@ -79,7 +79,11 @@ enum FishSkinPainter {
                 let keel = sstep(-0.86, -0.97, d) * sstep(0.12, 0.2, u) * (1 - sstep(0.5, 0.62, u))
                 rgb = mix3(rgb, silver, keel * 0.75)
                 // the stripe over everything
-                rgb = mix3(rgb, stripe, inStripe)
+                // the stripe: greener toward the head, bluer toward the tail, each scale a separate mirror
+                let stripeHue = mix3(SIMD3<Float>(0.16, 0.86, 0.80), SIMD3<Float>(0.12, 0.66, 0.92), sstep(0.2, 0.9, u))
+                let sjit = AQNoise.hash(scale(u: u, v: v, nu: nu, nv: nv).id, 29, seed &+ 4)
+                rgb = mix3(rgb, stripeHue * (0.72 + 0.5 * sjit), inStripe)
+                _ = stripe
                 // dorsal mottling and the dark mid-dorsal line
                 let mot = sstep(0.55, 0.75, AQNoise.fbm(u * 30 + 11, v * 22, octaves: 3, seed: seed &+ 3)) * above * 0.18
                 rgb *= 1 - mot - 0.25 * sstep(0.965, 1.0, d)
@@ -89,7 +93,7 @@ enum FishSkinPainter {
                 let jit = AQNoise.hash(s.id, 17, seed) - 0.5
                 let rim = sstep(0.72, 0.98, s.d)
                 let dome = 1 - s.d * s.d
-                let k = 1 + sk * ((dome - 0.6) * 0.06 - rim * (0.07 + 0.10 * inStripe) + jit * 0.05 + inStripe * 0.12 * dome)
+                let k = 1 + sk * ((dome - 0.6) * 0.05 - rim * (0.05 + 0.14 * inStripe) + jit * 0.04 + inStripe * 0.12 * dome)
                 rgb *= k
                 hgt[py * W + px] = sk * (dome * 0.8 - rim * 0.5) + (1 - sk) * (AQNoise.fbm(u * 120, v * 80, octaves: 2, seed: seed &+ 9) - 0.5) * 0.15
                 let grain = 0.97 + AQNoise.hash(Int32(px), Int32(py), seed &+ 1) * 0.06
@@ -164,7 +168,8 @@ enum FishSkinPainter {
                     let dist = min(abs(ph - 0.5 + spread), abs(ph - 0.5 - spread))
                     let w = (0.12 - 0.05 * fork) * (1 - 0.4 * r)
                     let ray = (1 - sstep(w * 0.5, w, dist)) * edge
-                    a = a + (0.62 * (1 - 0.45 * r) - a) * ray
+                    let rayA: Float = f.kind == .pectoral ? 0.1 : 0.62
+                    a = a + (rayA * (1 - 0.45 * r) - a) * ray
                     c = c + (rayCol - c) * ray
                     // faint ray joints
                     if ray > 0.3 && Int(r * 40) % 3 == 0 { c *= 0.93 }

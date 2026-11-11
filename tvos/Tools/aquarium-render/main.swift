@@ -92,6 +92,14 @@ func parse() -> Options {
     return o
 }
 
+/// Clip frames are staged as JPEG (quality 0.95): a 1080p PNG sequence runs to gigabytes.
+func writeJPEG(_ image: NSImage, to path: String) -> Bool {
+    guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return false }
+    guard let dst = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+    CGImageDestinationAddImage(dst, cg, [kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary)
+    return CGImageDestinationFinalize(dst)
+}
+
 func writePNG(_ image: NSImage, to path: String) -> Bool {
     guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return false }
     let url = URL(fileURLWithPath: path)
@@ -283,8 +291,8 @@ if let (start, dur) = opt.clip {
     for i in 0..<n {
         let t = start + Double(i) / opt.fps
         let img = render(at: t)
-        let path = (dir as NSString).appendingPathComponent(String(format: "f%05d.png", i))
-        guard writePNG(img, to: path) else { print("failed frame \(i)"); exit(1) }
+        let path = (dir as NSString).appendingPathComponent(String(format: "f%05d.jpg", i))
+        guard writeJPEG(img, to: path) else { print("failed frame \(i)"); exit(1) }
         if i % 30 == 0 { print(String(format: "frame %d/%d t=%.2f (%.2f s/frame)", i, n, t, Date().timeIntervalSince(s) / Double(i + 1))) }
     }
     let per = Date().timeIntervalSince(s) / Double(max(1, n))
@@ -292,7 +300,7 @@ if let (start, dur) = opt.clip {
     if school != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
     let ff = Process()
     ff.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
-    ff.arguments = ["-y", "-loglevel", "error", "-framerate", String(opt.fps), "-i", (dir as NSString).appendingPathComponent("f%05d.png"),
+    ff.arguments = ["-y", "-loglevel", "error", "-framerate", String(opt.fps), "-i", (dir as NSString).appendingPathComponent("f%05d.jpg"),
                     "-c:v", "libx264", "-preset", "slow", "-crf", String(opt.crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", opt.out]
     try ff.run()
     ff.waitUntilExit()

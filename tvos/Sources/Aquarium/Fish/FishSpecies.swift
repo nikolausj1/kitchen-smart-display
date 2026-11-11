@@ -109,7 +109,7 @@ public struct FishSpecies {
     public var pecHz: Float = 6.5
     public var gillS: Float = 0.165
     public var mouthS: Float = 0.03
-    public var eye: SIMD4<Float> = SIMD4(0.065, 0.012, 0.03, 0.026)   // s, h, |z| of the centre, radius
+    public var eye: SIMD4<Float> = SIMD4(0.066, 0.012, 0.029, 0.029)   // s, h, |z| of the centre, radius
 
     // Behaviour (cm, cm/s are derived from body lengths).
     public var depthBand: ClosedRange<Float> = 14...48
