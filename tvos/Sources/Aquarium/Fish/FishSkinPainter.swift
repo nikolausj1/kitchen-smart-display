@@ -25,7 +25,7 @@ enum FishSkinPainter {
     /// Shingled: at any point the visible scale is the most anterior one that reaches it.
     static func scale(u: Float, v: Float, nu: Float, nv: Float) -> (d: Float, id: Int32, rowV: Float) {
         let U = u * nu, V = v * nv
-        let rx: Float = 1.05, ry: Float = 0.78
+        let rx: Float = 1.25, ry: Float = 0.72
         var i = Int32(floor(U - rx))
         while Float(i) <= U + 0.3 {
             let o: Float = (i & 1) == 0 ? 0 : 0.5
@@ -49,9 +49,9 @@ enum FishSkinPainter {
         let backTop = SIMD3<Float>(0.24, 0.21, 0.13), back = SIMD3<Float>(0.45, 0.40, 0.25)
         let stripe = SIMD3<Float>(0.14, 0.78, 0.88)
         let red = SIMD3<Float>(0.82, 0.07, 0.08), redDeep = SIMD3<Float>(0.62, 0.035, 0.05)
-        let silver = SIMD3<Float>(0.80, 0.79, 0.76), head = SIMD3<Float>(0.62, 0.62, 0.60)
+        let silver = SIMD3<Float>(0.74, 0.73, 0.70), head = SIMD3<Float>(0.46, 0.45, 0.40)
         let opercle = SIMD3<Float>(0.86, 0.48, 0.47)
-        let nu: Float = 38, nv: Float = 28
+        let nu: Float = 46, nv: Float = 34
         for py in 0..<H {
             let v = (Float(py) + 0.5) / Float(H)
             let c = cos(2 * Float.pi * v)
@@ -60,8 +60,8 @@ enum FishSkinPainter {
                 let n1 = AQNoise.fbm(u * 14, v * 9 + 3, octaves: 3, seed: seed, period: 0)
                 let d = c + (n1 - 0.5) * 0.06
                 // stripe band: centre and half width in c, tapering at both ends
-                let sc = 0.215 + 0.02 * sin(u * 5) + 0.03 * sstep(0.7, 1.0, u)
-                let hw = 0.165 * (0.55 + 0.45 * sstep(0.13, 0.3, u)) * (1 - 0.45 * sstep(0.75, 1.0, u))
+                let sc = 0.24 + 0.02 * sin(u * 5) + 0.03 * sstep(0.7, 1.0, u)
+                let hw = 0.2 * (0.6 + 0.4 * sstep(0.13, 0.3, u)) * (1 - 0.45 * sstep(0.78, 1.0, u))
                 let inStripe = (1 - sstep(hw * 0.75, hw, abs(d - sc))) * sstep(0.12, 0.17, u) * (1 - sstep(0.97, 1.02, u))
                 // zonal base: red below the stripe, olive above
                 let above = sstep(sc + hw * 0.6, sc + hw * 1.1, d)
@@ -89,7 +89,7 @@ enum FishSkinPainter {
                 let jit = AQNoise.hash(s.id, 17, seed) - 0.5
                 let rim = sstep(0.72, 0.98, s.d)
                 let dome = 1 - s.d * s.d
-                let k = 1 + sk * ((dome - 0.6) * 0.10 - rim * (0.16 + 0.10 * inStripe) + jit * 0.07 + inStripe * 0.12 * dome)
+                let k = 1 + sk * ((dome - 0.6) * 0.06 - rim * (0.07 + 0.10 * inStripe) + jit * 0.05 + inStripe * 0.12 * dome)
                 rgb *= k
                 hgt[py * W + px] = sk * (dome * 0.8 - rim * 0.5) + (1 - sk) * (AQNoise.fbm(u * 120, v * 80, octaves: 2, seed: seed &+ 9) - 0.5) * 0.15
                 let grain = 0.97 + AQNoise.hash(Int32(px), Int32(py), seed &+ 1) * 0.06
@@ -99,7 +99,7 @@ enum FishSkinPainter {
             }
         }
         return FishSkinTextures(albedo: AQBitmap.image(width: W, height: H, rgba: col),
-                                normal: normalMap(hgt, W, H, strength: 2.2, wrapV: true))
+                                normal: normalMap(hgt, W, H, strength: 1.4, wrapV: true))
     }
 
     /// Species-neutral scale relief (normal map only), for photo skins: rows of shingled scales,
@@ -201,12 +201,12 @@ enum FishSkinPainter {
                 let dx = (Float(x) + 0.5) / Float(S) * 2 - 1, dy = (Float(y) + 0.5) / Float(S) * 2 - 1
                 let r = sqrt(dx * dx + dy * dy), az = atan2(dy, dx)
                 var c: SIMD3<Float>
-                if r < 0.24 {
+                if r < 0.18 {
                     c = SIMD3(0.012, 0.012, 0.014)
                 } else if r < 0.5 {
-                    let t = (r - 0.24) / 0.26
+                    let t = (r - 0.18) / 0.32
                     let streak = pow(abs(sin(az * 9 + AQNoise.hash(Int32((az * 40).rounded()), 3, seed) * 2)), 10) * 0.35
-                    let gold = SIMD3<Float>(0.78, 0.72, 0.50), blue = SIMD3<Float>(0.25, 0.62, 0.78)
+                    let gold = SIMD3<Float>(0.92, 0.86, 0.62), blue = SIMD3<Float>(0.35, 0.78, 0.92)
                     let up = sstep(0.1, -0.7, dy)   // v down: negative dy is up
                     c = mix3(gold, blue, up * 0.8) * (0.85 + 0.25 * AQNoise.value(az * 6 + 10, t * 4, seed: seed)) * (1 - streak)
                     c *= 1 - (1 - sstep(0, 0.15, t)) * 0.45 - sstep(0.8, 1, t) * 0.5

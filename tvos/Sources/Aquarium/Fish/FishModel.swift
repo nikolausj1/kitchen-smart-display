@@ -70,20 +70,22 @@ public final class FishTemplate {
                 }
                 var pf = FishFinSpec(kind: .pectoral, base0: .zero, base1: .zero, followBody: false, tip0: .zero, tipMid: .zero, tip1: .zero,
                                      rays: sp.pectoral.rays * 2)
-                pf.baseAlpha = 0.34; pf.tipAlpha = 0.12
+                pf.baseAlpha = 0.16; pf.tipAlpha = 0.05
                 FishGeometry.pectorals(sp.pectoral, uvMode: .grid, into: &b, name: "pecs")
                 mats["pecs"] = finMaterial(FishSkinPainter.fin(pf), c, part: .pectoral, medium: medium)
             } else {
                 guard let side = AquariumFishAssets.image(sp.id, info.side.image), let top = AquariumFishAssets.image(sp.id, info.top.image) else { return nil }
                 let alb = FishPhotoSkin.bakeBody(info, o, sp: sp, side: side, top: top)
-                mats["body"] = skinMaterial(alb, FishSkinPainter.scaleNormal(), c, part: .body, medium: medium)
-                let sidePlate = FishPhotoSkin.finPlate(side)
+                let bm = skinMaterial(alb, FishSkinPainter.scaleNormal(nu: 46, nv: 34), c, part: .body, medium: medium)
+                bm.normal.intensity = 0.2
+                mats["body"] = bm
+                let sidePlate = FishPhotoSkin.finPlate(side, alphaGain: 0.75)
                 for f in sp.fins {
                     FishGeometry.fin(f, o, uvMode: .sidePlate(info.side, bf), grow: 1.18, into: &b, name: "fins")
                 }
                 mats["fins"] = finMaterial(sidePlate, c, part: .medianFin, medium: medium, clampUV: true)
                 FishGeometry.pectorals(sp.pectoral, uvMode: .topPlate(info.top, bf, 1.3), grow: 1.25, into: &b, name: "pecs")
-                mats["pecs"] = finMaterial(FishPhotoSkin.finPlate(top), c, part: .pectoral, medium: medium, clampUV: true)
+                mats["pecs"] = finMaterial(FishPhotoSkin.finPlate(top, alphaGain: 0.45), c, part: .pectoral, medium: medium, clampUV: true)
             }
             mats["eyes"] = eyeMaterial(c, medium: medium)
         case .mesh:
@@ -105,8 +107,12 @@ public final class FishTemplate {
             body.metalness.contents = NSNumber(value: 0.08)
             body.normal.intensity = 0.8
             mats["body"] = body
-            mats["fins"] = meshFinMaterial(alb, c, part: .medianFin, medium: medium, opacity: 0.5)
-            mats["pecs"] = meshFinMaterial(alb, c, part: .pectoral, medium: medium, opacity: 0.55)
+            mats["fins"] = meshFinMaterial(alb, c, part: .medianFin, medium: medium, opacity: 0.42)
+            mats["pecs"] = meshFinMaterial(alb, c, part: .pectoral, medium: medium, opacity: 0.2)
+        }
+        // look development: AQ_FISH_HIDE=pecs,fins,eyes,body hides parts (names are prefixes)
+        if let hide = ProcessInfo.processInfo.environment["AQ_FISH_HIDE"] {
+            for k in hide.split(separator: ",") { for (n, m) in mats where n.hasPrefix(String(k)) { m.transparency = 0; m.writesToDepthBuffer = false } }
         }
         let g = b.geometry(materials: mats)
         g.name = "fish.\(sp.id).\(method.rawValue)"
@@ -122,16 +128,16 @@ public final class FishTemplate {
         m.diffuse.mipFilter = .linear
         m.diffuse.wrapT = .repeat
         m.normal.contents = normal
-        m.normal.intensity = 0.7
+        m.normal.intensity = 0.45
         m.normal.wrapT = .repeat
         m.roughness.contents = NSNumber(value: 0.4)
         m.metalness.contents = NSNumber(value: 0.04)
-        m.clearCoat.contents = NSNumber(value: 0.4)
-        m.clearCoatRoughness.contents = NSNumber(value: 0.12)
+        m.clearCoat.contents = NSNumber(value: 0.25)
+        m.clearCoatRoughness.contents = NSNumber(value: 0.22)
         medium.apply(to: m, extra: [.geometry: FishSwimShader.geometry(c, part: part, tangent: normal != nil),
                                     .surface: FishSwimShader.skinSurface])
         m.setValue(NSNumber(value: 0.55), forKey: "fs_iridGlow")
-        m.setValue(NSNumber(value: 0.55), forKey: "fs_silver")
+        m.setValue(NSNumber(value: 0.35), forKey: "fs_silver")
         return m
     }
 
@@ -141,7 +147,7 @@ public final class FishTemplate {
         m.diffuse.contents = tex
         m.diffuse.mipFilter = .linear
         if clampUV { m.diffuse.wrapS = .clamp; m.diffuse.wrapT = .clamp }
-        m.roughness.contents = NSNumber(value: 0.45)
+        m.roughness.contents = NSNumber(value: part == .pectoral ? 0.75 : 0.5)
         m.metalness.contents = NSNumber(value: 0)
         m.blendMode = .alpha
         m.transparencyMode = .aOne
@@ -149,13 +155,14 @@ public final class FishTemplate {
         m.isDoubleSided = false
         medium.apply(to: m, fragment: FishSwimShader.translucentFragment,
                      extra: [.geometry: FishSwimShader.geometry(c, part: part, tangent: false), .surface: FishSwimShader.finSurface])
-        m.setValue(NSNumber(value: 0.45), forKey: "fs_backlit")
+        m.setValue(NSNumber(value: 0.25), forKey: "fs_backlit")
         return m
     }
 
     static func meshFinMaterial(_ tex: Any?, _ c: FishShaderConstants, part: FishShaderPart, medium: AquariumMedium, opacity: Float) -> SCNMaterial {
         let m = finMaterial(tex, c, part: part, medium: medium)
         m.transparency = CGFloat(opacity)
+        m.multiply.contents = AQColor.aq(0.8, 0.8, 0.8)
         m.isDoubleSided = true
         return m
     }

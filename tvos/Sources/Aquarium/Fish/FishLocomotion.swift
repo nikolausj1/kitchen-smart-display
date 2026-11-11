@@ -58,14 +58,14 @@ public struct FishMotor {
     public var yaw: Float
     public var pitch: Float = 0
     public var roll: Float = 0
-    var yawRate: Float = 0
+    public internal(set) var yawRate: Float = 0
     var pitchRate: Float = 0
     // tail
     public var drive: Float = 0
     var driveTarget: Float = 0
     public var phase: Float = 0
     public var amp: Float = 0
-    var freq: Float = 0
+    public internal(set) var freq: Float = 0
     public var bend: Float = 0
     var cstart: Float = 0
     var headLift: Float = 0
@@ -192,7 +192,8 @@ public struct FishMotor {
             if escape != nil { cap = sp.turnBeat * 1.5 }
             else if intent.gait == .hover { cap = sp.turnHover }
             else { cap = drive > 0.4 ? sp.turnBeat : sp.turnCoast + (sp.turnBeat - sp.turnCoast) * min(1, drive / 0.4) }
-            let want = max(-cap, min(cap, err * (drive > 0.4 ? 5 : 3)))
+            let gain: Float = intent.gait == .hover ? 1.2 : (drive > 0.4 ? 5 : 3)
+            let want = max(-cap, min(cap, err * gain))
             yawRate += (want - yawRate) * min(1, h * (drive > 0.4 ? 16 : 7))
         }
         yaw = aqWrap(yaw + yawRate * h)

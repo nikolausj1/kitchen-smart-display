@@ -223,7 +223,7 @@ enum FishSwimShader {
     float cy = clamp((min(c.g, c.b) - c.r) * 3.2 - 0.12, 0.0, 1.0);
     float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
     float sat = (mx - mn) / max(mx, 1e-3);
-    float silver = clamp((0.32 - sat) * 4.0, 0.0, 1.0) * smoothstep(0.08, 0.3, mx);
+    float silver = clamp((0.3 - sat) * 4.0, 0.0, 1.0) * smoothstep(0.28, 0.55, mx);
     float ndv = clamp(dot(normalize(_surface.normal), normalize(_surface.view)), 0.0, 1.0);
     float3 hueFace = float3(0.05, 0.62, 0.78);
     float3 hueGraze = float3(0.10, 0.12, 0.85);
@@ -234,8 +234,8 @@ enum FishSwimShader {
     _surface.roughness = mix(_surface.roughness, 0.22, cy * 0.7);
     """
 
-    /// Surface modifier for fins: a warm glow when lit from behind or above (KSK backlit), and a
-    /// soft rim. Translucency, not emission of its own.
+    /// Surface modifier for fins: a warm glow when the light comes through the membrane toward the
+    /// eye (KSK backlit). Translucency, not emission of its own.
     static let finSurface = """
     #pragma arguments
     float fs_backlit;
@@ -244,7 +244,9 @@ enum FishSwimShader {
     float3 N = normalize(_surface.normal);
     float3 V = normalize(_surface.view);
     float3 Lup = normalize((scn_frame.viewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz);
-    float through = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 1.5) * 0.5 + 0.5 * clamp(abs(dot(N, Lup)), 0.0, 1.0);
+    // light gets through to the viewer only when the light and the eye are on opposite sides of the sheet
+    float nl = dot(N, Lup), nv = dot(N, V);
+    float through = clamp(-nl * sign(nv), 0.0, 1.0) * 0.8 + 0.12;
     _surface.emission.rgb += _surface.diffuse.rgb * float3(1.12, 1.05, 0.85) * through * fs_backlit;
     """
 

@@ -8,6 +8,7 @@
 //     --fish tetra:A|B|C|ABC [--fish-count 25] [--fish-assets dir] [--lineup]
 //     --zoom cx,cy,scale   crop the 4K frame around (cx, cy) (frame fractions, y down) and enlarge it;
 //     --zoom follow,scale  the crop follows the school (the product camera never moves: this is a crop)
+//     --zoom fishN,scale   the crop follows fish N
 //     --disturb t,x,y,z,strength   raise a startle at time t (true cm), repeatable
 //
 // Deterministic: the same seed and time give the same image.
@@ -36,6 +37,7 @@ struct Options {
     var fishAssets: String?
     var lineup = false
     var zoom: (cx: Double, cy: Double, scale: Double, follow: Bool)?
+    var followFish: Int?
     var disturb: [(Double, Float, Float, Float, Float)] = []
 }
 
@@ -76,6 +78,7 @@ func parse() -> Options {
             let p = next().split(separator: ",").map(String.init)
             guard p.count == 3 || p.count == 2 else { usage() }
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
+            else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
             else { o.zoom = (Double(p[0]) ?? 0.5, Double(p[1]) ?? 0.5, Double(p[2]) ?? 4, false) }
         case "--disturb":
             let p = next().split(separator: ",").compactMap { Double($0) }
@@ -172,6 +175,9 @@ if let spec = opt.fish {
         exit(1)
     }
 }
+// AQ_FISH_LOG=file.csv: fish 0's motion per rendered frame (t, speed, drive, amp, Hz, yawRate, bend, x, y, z)
+let fishLog: FileHandle? = ProcessInfo.processInfo.environment["AQ_FISH_LOG"].flatMap { p in
+    FileManager.default.createFile(atPath: p, contents: nil); return FileHandle(forWritingAtPath: p) }
 var pendingDisturb = opt.disturb.sorted { $0.0 < $1.0 }
 
 let renderer = SCNRenderer(device: device, options: nil)
@@ -209,7 +215,8 @@ func applyZoom() {
     let n = Double(baseCam.zNear), fa = Double(baseCam.zFar)
     var target = SIMD2(z.cx, z.cy)
     if z.follow, let s = school {
-        let c = s.centroid
+        var c = s.centroid
+        if let fi = opt.followFish, s.positions.indices.contains(fi) { c = s.positions[fi] }
         let cam = aq.cameraNode.simdWorldPosition
         let zw = Double(c.z) * Double(aq.tank.apparentDepthScale)
         let dz = Double(cam.z) - zw
@@ -217,7 +224,7 @@ func applyZoom() {
         target = SIMD2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
     }
     var cz = zoomCenter ?? target
-    cz += (target - cz) * 0.08
+    cz += (target - cz) * (opt.followFish != nil ? 0.25 : 0.08)
     let half = 0.5 / z.scale
     cz.x = min(1 - half, max(half, cz.x)); cz.y = min(1 - half, max(half, cz.y))
     zoomCenter = cz
@@ -240,6 +247,7 @@ func render(at t: Double) -> NSImage {
     if school != nil { fishUpdateTime += Date().timeIntervalSince(s0); fishUpdates += 1 }
     if debugTop, let s = school { let c = s.centroid; debugCam.simdPosition = SIMD3(c.x, 76, c.z * aq.tank.apparentDepthScale) }
     else { applyZoom() }
+    if let lg = fishLog, let s = school { lg.write((String(format: "%.3f,", t) + s.debugState(0).map { String(format: "%.3f", $0) }.joined(separator: ",") + "\n").data(using: .utf8)!) }
     return renderer.snapshot(atTime: t, with: size, antialiasingMode: aaMode)
 }
 

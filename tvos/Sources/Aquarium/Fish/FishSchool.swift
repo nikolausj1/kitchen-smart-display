@@ -41,6 +41,10 @@ public final class AquariumFishSchool: AquariumAnimals {
         let personal: Float          // speed personality
         var pendingStartle: (time: Double, away: Float, strength: Float)?
         var intent = FishIntent()
+        /// An individual dart: a quick turn and burst to a new spot, then back to the school.
+        var dartLeft: Float = 0
+        var dartWait: Float = 4
+        var dartDir = SIMD3<Float>(1, 0, 0)
     }
 
     private let templates: [FishTemplate]
@@ -88,6 +92,13 @@ public final class AquariumFishSchool: AquariumAnimals {
         rng = baseRandom
         simTime = 0; stepIndex = 0
         mode = .mill; modeLeft = rng.range(6, 12)
+        // look development: AQ_FISH_MODE=travel|mill|pause holds the school in one mode
+        switch ProcessInfo.processInfo.environment["AQ_FISH_MODE"] {
+        case "travel": mode = .travel; modeLeft = 1e9
+        case "mill": mode = .mill; modeLeft = 1e9
+        case "pause": mode = .pause; modeLeft = 1e9
+        default: break
+        }
         goal = start; goalAge = 0; alarm = 0
         seenDisturbances.removeAll()
         let heading = rng.range(-Float.pi, Float.pi)
@@ -101,7 +112,9 @@ public final class AquariumFishSchool: AquariumAnimals {
             let (n, g) = tp.instance(lengthCM: L)
             node.addChildNode(n)
             let m = FishMotor(species: species, length: L, position: p, yaw: yaw0, rng: rng.fork("fish\(i)"))
-            fish.append(Fish(motor: m, node: n, geometry: g, id: i, personal: 0.85 + 0.3 * rng.unit()))
+            var f = Fish(motor: m, node: n, geometry: g, id: i, personal: 0.85 + 0.3 * rng.unit())
+            f.dartWait = rng.range(2, 14)
+            fish.append(f)
         }
         // categories: the parent was marked reflected when attached; keep new children in step
         let mask = node.categoryBitMask
@@ -190,6 +203,13 @@ public final class AquariumFishSchool: AquariumAnimals {
         centroid = c / Float(max(1, fish.count))
     }
 
+    /// Look development: one fish's motion state (speed cm/s, drive, tail amplitude, beat Hz, yaw rate, bend).
+    public func debugState(_ i: Int) -> [Float] {
+        guard fish.indices.contains(i) else { return [] }
+        let m = fish[i].motor
+        return [simd_dot(m.vel, m.forward), m.drive, m.amp, m.freq, m.yawRate, m.bend, m.pos.x, m.pos.y, m.pos.z]
+    }
+
     /// Positions of the fish (true cm), for look development framing.
     public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
 
@@ -230,7 +250,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         let modeSpeed: Float, alignK: Float, goalK: Float, wanderK: Float
         switch mode {
         case .travel: modeSpeed = sp.cruiseBL * 1.15; alignK = 1.25; goalK = 0.55; wanderK = 0.7
-        case .mill: modeSpeed = sp.cruiseBL * 0.62; alignK = 0.75; goalK = 0.18; wanderK = 1.2
+        case .mill: modeSpeed = sp.cruiseBL * 0.62; alignK = 0.5; goalK = 0.18; wanderK = 1.5
         case .pause: modeSpeed = sp.cruiseBL * 0.16; alignK = 0.35; goalK = 0.05; wanderK = 0.6
         }
         let t = Float(simTime)
@@ -297,7 +317,29 @@ public final class AquariumFishSchool: AquariumAnimals {
                 // most hover; a few stay restless and kick about
                 let restless = AQNoise.fbm(t * 0.15, 9.7, octaves: 1, seed: seed &+ 9) > 0.62
                 intent.gait = restless ? sp.gait : .hover
-                if !restless { intent.speed = 0.25 * L }
+                if !restless {
+                    intent.speed = 0.25 * L
+                    // a hovering fish keeps facing with its neighbours; it sculls sideways to make room
+                    // rather than turning to face where it drifts
+                    if simd_length(align) > 0.2 { intent.direction = simd_normalize(align * 2 + intent.direction * 0.4) }
+                }
+            }
+            // individual darts: now and then a fish flicks off sideways and rejoins (very tetra)
+            fish[i].dartWait -= dt
+            if fish[i].dartWait <= 0 && alarm < 0.3 {
+                fish[i].dartWait = rng.range(4, 16)
+                fish[i].dartLeft = rng.range(0.25, 0.5)
+                let turn = (rng.unit() < 0.5 ? 1 : -1) * rng.range(0.6, 1.6)
+                let f = me.forward
+                let c = cos(turn), sn = sin(turn)
+                fish[i].dartDir = simd_normalize(SIMD3(f.x * c + f.z * sn, rng.range(-0.25, 0.25), -f.x * sn + f.z * c) + avoid(me) * 0.5)
+            }
+            if fish[i].dartLeft > 0 {
+                fish[i].dartLeft -= dt
+                intent.direction = fish[i].dartDir
+                intent.speed = max(intent.speed, sp.cruiseBL * 2.4 * L)
+                intent.urgency = max(intent.urgency, 0.5)
+                intent.gait = sp.gait
             }
             fish[i].intent = intent
         }

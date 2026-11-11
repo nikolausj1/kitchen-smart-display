@@ -49,8 +49,8 @@ public struct FishFinSpec {
     public var nt: Int = 14
     public var nr: Int = 8
     /// Opacity at the base and at the free edge (painted fins).
-    public var baseAlpha: Float = 0.42
-    public var tipAlpha: Float = 0.16
+    public var baseAlpha: Float = 0.3
+    public var tipAlpha: Float = 0.09
 }
 
 /// Pectoral fin: a fan from a hinge on the flank. Pose angle 0 = folded back along the flank,
@@ -86,22 +86,22 @@ public struct FishSpecies {
 
     // Locomotion (true cm, seconds).
     /// Thrust acceleration per unit drive (body lengths / s^2).
-    public var thrustBL: Float = 7
+    public var thrustBL: Float = 9
     /// Forward glide time constant (s): how long a coast lasts.
-    public var glideTau: Float = 0.45
+    public var glideTau: Float = 0.32
     /// Sideways and vertical slip time constant (s).
     public var slipTau: Float = 0.07
     public var quadDrag: Float = 0.004
     /// Yaw rate caps (rad/s): beating, coasting, hovering, escaping.
     public var turnBeat: Float = 7
     public var turnCoast: Float = 1.6
-    public var turnHover: Float = 2.4
+    public var turnHover: Float = 0.9
     public var turnEscape: Float = 30
     public var pitchMax: Float = 0.55
     public var gait: FishGait = .burstCoast
     /// Burst and coast: speed band around the wanted speed (kick below lo, coast down from hi).
-    public var coastLow: ClosedRange<Float> = 0.45...0.75
-    public var coastHigh: ClosedRange<Float> = 1.3...1.8
+    public var coastLow: ClosedRange<Float> = 0.55...0.8
+    public var coastHigh: ClosedRange<Float> = 1.2...1.55
     public var maxDrive: Float = 6
 
     // Life.
@@ -156,7 +156,7 @@ public struct FishSpecies {
                         tip0: SIMD2(0.505, -0.158), tipMid: SIMD2(0.505, -0.13), tip1: SIMD2(0.49, -0.104), rays: 7, nt: 6, nr: 6),
             FishFinSpec(kind: .caudal, base0: SIMD2(0.758, -0.030), base1: SIMD2(0.758, 0.032), followBody: false,
                         tip0: SIMD2(0.985, -0.118), tipMid: SIMD2(0.872, -0.016), tip1: SIMD2(0.998, 0.086), rays: 19, nt: 22, nr: 10,
-                        baseAlpha: 0.55, tipAlpha: 0.2)
+                        baseAlpha: 0.42, tipAlpha: 0.12)
         ]
         return s
     }
