@@ -341,6 +341,8 @@ final class AquariumSilt {
         var settle: Float
         var turb: SIMD3<Float>
         var shadow: Float = 0
+        /// Settled mass not yet laid on the bed (deposited ten times a second: the grid write is the cost).
+        var owed: Float = 0
     }
     private(set) var puffs: [Puff] = []
     let node = SCNNode()
@@ -362,6 +364,7 @@ final class AquariumSilt {
 
     private var delayed: [(t: Float, p: SIMD3<Float>, v: SIMD3<Float>, r: Float, m: Float)] = []
     private var clock: Float = 0
+    private var steps = 0
 
     /// One puff of fine sediment thrown up at `p` with velocity `v`, now or `delay` seconds later.
     func emit(at p: SIMD3<Float>, velocity v: SIMD3<Float>, radius: Float, mass: Float, delay: Float = 0) {
@@ -384,6 +387,8 @@ final class AquariumSilt {
     func step(dt: Float, time: Float, flow: (SIMD3<Float>) -> SIMD3<Float>, sand: (Float, Float) -> Float,
               deposit: (Float, Float, Float, Float) -> Void) {
         clock += dt
+        steps += 1
+        let depositNow = steps % 12 == 0
         if !delayed.isEmpty {
             let due = delayed.filter { $0.t <= clock }
             delayed.removeAll { $0.t <= clock }
@@ -414,7 +419,7 @@ final class AquariumSilt {
             // entrainment and turbulent diffusion: R grows with the shear, then slowly
             let speed = simd_length(SIMD2(rel.x, rel.z))
             q.R += (0.12 * speed + 2.0 / q.R) * dt
-            q.R = min(q.R, 15)
+            q.R = min(q.R, 10)   // (15 made the late, faint cloud cover most of a 4K frame: 75 ms)
             // rolling: the head of a bottom current turns over like a wheel
             let vh = SIMD2<Float>(q.v.x - u.x, q.v.z - u.z)
             let lh = simd_length(vh)
@@ -424,8 +429,14 @@ final class AquariumSilt {
             }
             let dm = q.mass * dt / q.settle
             q.mass -= dm
-            deposit(q.p.x, q.p.z, dm, q.R * 0.8)
-            if q.mass < 0.03 || q.age > 60 { continue }
+            q.owed += dm
+            if depositNow { deposit(q.p.x, q.p.z, q.owed, q.R * 0.8); q.owed = 0 }
+            // gone when it can no longer be seen (optical depth across it about 0.05): a big faint puff
+            // costs as much to march as a dense one
+            if q.mass < 0.03 || q.mass < 0.0015 * q.R * q.R || q.age > 60 {
+                deposit(q.p.x, q.p.z, q.mass + q.owed, q.R * 0.8)
+                continue
+            }
             out.append(q)
         }
         // optical depth of the cloud above each puff (self-shadowing at the cloud scale)

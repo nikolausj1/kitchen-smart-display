@@ -365,14 +365,16 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             for o in others { d = min(d, o.distance(to: p, half: self!.physics.half, halfThick: self!.physics.thickness / 2)) }
             return d
         }
+        var fallback: (center: SIMD3<Float>, q: simd_quatf)?
         for _ in 0..<6 {
             let lean = rng.range(66, 78) * Float.pi / 180
             if let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: 12, physics: physics,
                                                     sand: { [baseSand] x, z in baseSand.height(x, z) }, support: support) {
+                if coverHidden(center: r.center, q: r.q) { fallback = fallback ?? (r.center, r.q); continue }
                 return (r.center, r.q)
             }
         }
-        return nil
+        return fallback
     }
 
     /// Pick the arrival for a new sleeve from the track hash and what is already in the tank.
@@ -1101,7 +1103,7 @@ final class AquariumSandDents {
 
     func upload() {
         uploads += 1
-        guard let t = texture, dirty || (depositDirty && uploads % 4 == 0) else { return }
+        guard let t = texture, dirty || (depositDirty && uploads % 15 == 0) else { return }   // the film builds slowly
         var px = [Float](repeating: 0, count: W * H * 2)
         for k in 0..<(W * H) { px[k * 2] = h[k]; px[k * 2 + 1] = dep[k] }
         px.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: W * 8) }
