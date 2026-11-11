@@ -283,13 +283,51 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let base = sp.base + SIMD3(rng.range(-2.5, 2.5) * (attempt < 4 ? 1 : 0.3), 0, 0)
                 if let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: sp.reach, physics: physics,
                                                         sand: { [baseSand] x, z in baseSand.height(x, z) },
-                                                        support: { [weak self] p in self?.ground?.distance(to: p) ?? 1e3 }) {
+                                                        support: { [weak self] p in self?.ground?.distance(to: p) ?? 1e3 }),
+                   !coverHidden(center: r.center, q: r.q) {
                     return (i, (r.center, r.q))
                 }
             }
             if log { print("  spot '\(sp.name)' has no resting pose within reach") }
         }
         return nil
+    }
+
+    /// True when wood or rock sits between the cover and the camera (a twig across the art): the cover must
+    /// end up readable, so such a pose is refused. Samples the face and walks each point toward
+    /// the viewer to the front glass (7 x 7 grid, sphere-traced on the exact field).
+    private func coverHidden(center: SIMD3<Float>, q: simd_quatf) -> Bool {
+        guard let g = ground else { return false }
+        // the exact field: the baked grid smooths the thin twigs away
+        // and the anubias on the wood counts too (its leaves are big and opaque)
+        let anubias = (g as? AquariumScape)?.anubiasSpots.map(\.p) ?? []
+        let dist: (SIMD3<Float>) -> Float = (g as? AquariumScape).map { sc in { p in
+            var d = sc.exactDistance(to: p)
+            for a in anubias { d = min(d, simd_length(p - a) - 5) }
+            return d
+        } } ?? { g.distance(to: $0) }
+        let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
+        var hidden = 0
+        for j in 0..<7 { for i in 0..<7 {
+            let l = SIMD3<Float>((Float(i) / 6 - 0.5) * physics.side * 0.9, (Float(j) / 6 - 0.5) * physics.side * 0.9, physics.thickness)
+            var p = center + q.act(l)
+            let d = simd_normalize(cam - p)
+            p += d * 0.3
+            while p.z < -0.5 {
+                let e = dist(p)
+                if e < 0.3 { hidden += 1; break }
+                p += d * max(0.2, min(e, 3))
+            }
+        } }
+        if hidden > 1 { return true }
+        // a twig through the board (the contacts use the baked grid, which smooths the thin twigs away): it
+        // would show on the front. Sampled just in front of the cover, where a sleeve leaning on its back
+        // touches nothing; dense enough (1.1 cm) to catch a twig a few millimetres thick.
+        for j in 0...28 { for i in 0...28 {
+            let l = SIMD3<Float>((Float(i) / 28 - 0.5) * physics.side * 0.96, (Float(j) / 28 - 0.5) * physics.side * 0.96, physics.thickness / 2 + 0.35)
+            if dist(center + q.act(l)) < 0.2 { return true }
+        } }
+        return false
     }
 
     /// The pose in front of the front-most sleeve at `spot`, leaning on it (records in a crate): shifted
