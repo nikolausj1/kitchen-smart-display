@@ -12,9 +12,16 @@ public final class FishTemplate {
     let geometry: SCNGeometry
     let constants: FishShaderConstants
 
+    /// Per material (same order as every instance's copies): the uniforms its shaders read.
+    let uniformMasks: [FishUniformMask]
+
     init(species: FishSpecies, method: FishMethod, geometry: SCNGeometry, constants: FishShaderConstants) {
         self.species = species; self.method = method; self.geometry = geometry; self.constants = constants
+        uniformMasks = FishUniformMask.masks(for: geometry)
     }
+
+    /// Triangles in one fish (all parts).
+    public var triangleCount: Int { geometry.elements.reduce(0) { $0 + ($1.primitiveType == .triangles ? $1.primitiveCount : 0) } }
 
     /// A new individual: a node (model space scaled to `lengthCM`) with its own geometry copy.
     func instance(lengthCM: Float) -> (SCNNode, SCNGeometry) {
@@ -89,7 +96,7 @@ public final class FishTemplate {
                 mats["pecs"] = finMaterial(FishPhotoSkin.finPlate(top, alphaGain: 0.45), c, part: .pectoral, medium: medium, clampUV: true)
             }
             mats["eyes"] = eyeMaterial(c, medium: medium)
-        case .mesh:
+        case .mesh, .meshPhoto:
             guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id) else { return nil }
             if let h = mi.hinge { c.pecHinge = SIMD3(0.5 - h[0], h[1], abs(h[2])) }
             c.pecRest = mi.pecRestAngle
@@ -101,15 +108,23 @@ public final class FishTemplate {
                 let part: FishShaderPart = gi == 0 ? .body : (gi == 1 ? .medianFin : .pectoral)
                 b.parts.append((part, names[gi], idx))
             }
-            let alb = AquariumFishAssets.image(sp.id, mi.albedo), nrm = AquariumFishAssets.image(sp.id, mi.normal)
+            var alb = AquariumFishAssets.image(sp.id, mi.albedo)
+            let nrm = AquariumFishAssets.image(sp.id, mi.normal)
             let orm = AquariumFishAssets.image(sp.id, mi.orm)
+            let finAlb = alb
+            if method == .meshPhoto, let a = alb, let side = AquariumFishAssets.image(sp.id, info.side.image),
+               let top = AquariumFishAssets.image(sp.id, info.top.image) {
+                // the photo re-projected onto the mesh, its own texture kept on the snout and round the eye
+                alb = FishPhotoSkin.photoOnMesh(info, md, meshAlbedo: a, side: side, top: top,
+                                                keepNose: 0.035, keepEye: sp.eye, seed: 7) ?? a
+            }
             let body = skinMaterial(alb, nrm, c, part: .body, medium: medium)
             body.roughness.contents = orm; body.roughness.textureComponents = .green
             body.metalness.contents = NSNumber(value: 0.08)
             body.normal.intensity = 0.8
             mats["body"] = body
-            mats["fins"] = meshFinMaterial(alb, c, part: .medianFin, medium: medium, opacity: 0.42)
-            mats["pecs"] = meshFinMaterial(alb, c, part: .pectoral, medium: medium, opacity: 0.2)
+            mats["fins"] = meshFinMaterial(finAlb, c, part: .medianFin, medium: medium, opacity: 0.42)
+            mats["pecs"] = meshFinMaterial(finAlb, c, part: .pectoral, medium: medium, opacity: 0.2)
         }
         // look development: AQ_FISH_HIDE=pecs,fins,eyes,body hides parts (names are prefixes)
         if let hide = ProcessInfo.processInfo.environment["AQ_FISH_HIDE"] {

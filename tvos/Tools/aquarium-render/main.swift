@@ -7,7 +7,10 @@
 //   fish (look development, see Sources/Aquarium/Fish/README.md):
 //     --fish tetra:A|B|C|ABC [--fish-count 25] [--fish-assets dir] [--lineup]
 //     --fish angelfish:A|B|C|ABC   the angelfish pair (AquariumAngelfishPair; --fish-count defaults to 2)
-//     --fish may repeat (--fish tetra:B --fish angelfish:C); --cast-scale 1.5 scales the larger animals (not tetras)
+//     --fish may repeat (--fish tetra:B --fish angelfish:C); --cast-scale k (default 1.5) scales every species
+//     --cast   the standard cast through AquariumCast.install (tetras, angelfish pair, puffer; default builds)
+//     --test-stems row|grove   synthetic firm plant stems (drawn as dark rods) for the stem-weaving test
+//     --zoom tetraN,s | angelN,s   the crop follows that tetra or angelfish
 //     --zoom cx,cy,scale   crop the 4K frame around (cx, cy) (frame fractions, y down) and enlarge it;
 //     --zoom follow,scale  the crop follows the school (the product camera never moves: this is a crop)
 //     --zoom fishN,scale   the crop follows fish N
@@ -43,7 +46,10 @@ struct Options {
     var keepFrames: String?
     var options = AquariumOptions()
     var fish: [String] = []
-    var castScale: Float = 1
+    var castScale: Float = AquariumCast.defaultScale
+    var cast = false
+    var testStems: String?
+    var followKind: String?
     var fishCount: Int?
     var puffs: [Double] = []
     var puffInterval: ClosedRange<Float>?
@@ -104,7 +110,9 @@ func parse() -> Options {
         case "--stone": guard let s = AquariumStone(rawValue: next().lowercased()) else { usage() }; o.options.stone = s
         case "--bare": o.options.scape = false
         case "--fish": o.fish.append(next())
-        case "--cast-scale": o.castScale = Float(next()) ?? 1
+        case "--cast-scale": o.castScale = Float(next()) ?? AquariumCast.defaultScale
+        case "--cast": o.cast = true
+        case "--test-stems": o.testStems = next()
         case "--fish-count": o.fishCount = Int(next())
         case "--puff": o.puffs.append(Double(next()) ?? 0)
         case "--puff-interval":
@@ -124,6 +132,11 @@ func parse() -> Options {
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
+            else if p[0].hasPrefix("tetra") || p[0].hasPrefix("angel") {
+                let kind = p[0].hasPrefix("tetra") ? "tetra" : "angel"
+                o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followKind = kind
+                o.followFish = Int(p[0].dropFirst(kind.count)) ?? 0
+            }
             else { o.zoom = (Double(p[0]) ?? 0.5, Double(p[1]) ?? 0.5, Double(p[2]) ?? 4, false) }
         case "--disturb":
             let p = next().split(separator: ",").compactMap { Double($0) }
@@ -146,6 +159,7 @@ func parse() -> Options {
         }
     }
     if o.still == nil && o.clip == nil && o.sleeveCheck == nil && o.reactCheck == nil { usage() }
+    if o.cast && o.fish.isEmpty { o.fish = ["cast"] }
     return o
 }
 
@@ -223,6 +237,7 @@ for k in (ProcessInfo.processInfo.environment["AQ_EXP"] ?? "").split(separator: 
 // AQ_STATS=1: triangles and draw calls in the main pass (each geometry element is one draw call; shadow
 // casters draw again in the shadow pass, reflected nodes again in each mirror pass)
 if ProcessInfo.processInfo.environment["AQ_STATS"] != nil {
+    FishProfiler.enabled = true
     var tris = 0, calls = 0, shadowCalls = 0, mirrorCalls = 0
     aq.scene.rootNode.enumerateHierarchy { n, _ in
         guard let g = n.geometry, !n.isHidden else { return }
@@ -249,15 +264,60 @@ var fishDebug: ((Int) -> [Float])?
 let fishAssetsPath = opt.fishAssets ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().appendingPathComponent("Resources/Aquarium/fish").path
 AquariumFishAssets.baseURL = URL(fileURLWithPath: fishAssetsPath)
-// --fish may repeat (tetra:B --fish angelfish:C); the zoom and the log follow the first one given.
+// --test-stems: synthetic firm stems the fish must weave round (the plant worker publishes the real ones
+// through AquariumScene.stemObstacles), drawn as dark rods so the test reads in a clip.
+if let ts = opt.testStems {
+    var stems: [AquariumStemObstacle] = []
+    func ground(_ x: Float, _ z: Float) -> Float { aq.sandHeight(x: x, z: z) }
+    if ts == "grove" {
+        var r = AquariumRandom(seed: 99)
+        for _ in 0..<26 {
+            let x = r.range(-40, 40), z = r.range(-36, -12)
+            stems.append(AquariumStemObstacle(base: SIMD3(x, ground(x, z), z), height: r.range(40, 62), radius: r.range(0.35, 0.8), softness: r.range(0, 0.35)))
+        }
+    } else {
+        for k in 0..<11 {
+            let x = Float(k - 5) * 8, z: Float = -22 + (k % 2 == 0 ? 0 : 5)
+            stems.append(AquariumStemObstacle(base: SIMD3(x, ground(x, z), z), height: 62, radius: 0.6, softness: 0.1))
+        }
+    }
+    FishStemIndex.testStems = stems
+    let mat = SCNMaterial()
+    mat.lightingModel = .physicallyBased
+    mat.diffuse.contents = NSColor(calibratedRed: 0.16, green: 0.22, blue: 0.1, alpha: 1)
+    mat.roughness.contents = NSNumber(value: 0.7)
+    for st in stems {
+        let c = SCNCylinder(radius: CGFloat(st.radius), height: CGFloat(st.height))
+        c.radialSegmentCount = 10
+        c.materials = [mat]
+        let n = SCNNode(geometry: c)
+        n.simdPosition = st.base + SIMD3(0, st.height / 2, 0)
+        aq.waterRoot.addChildNode(n)
+    }
+    print("test stems: \(stems.count) (\(ts))")
+}
+// --fish may repeat (tetra:B --fish angelfish:C); the zoom and the log follow the first one given. Every
+// species is built at --cast-scale (default 1.5) and they share one FishSociety (they see each other).
+let society = FishSociety()
 for spec in opt.fish {
     let parts = spec.split(separator: ":").map(String.init)
     let tf = Date()
+    if parts[0] == "cast" {
+        guard let cast = AquariumCast.install(in: aq, scale: opt.castScale) else { print("fish: could not build the cast from \(fishAssetsPath)"); exit(1) }
+        school = cast.tetras; angels = cast.angelfish; puffer = cast.puffer
+        if let p = cast.puffer { p.forcedPuffs = opt.puffs; if let iv = opt.puffInterval { _ = iv } }
+        fishCentroid = { let ps = cast.positions; return ps.reduce(SIMD3<Float>.zero, +) / Float(max(1, ps.count)) }
+        fishPositions = { cast.positions }
+        fishDebug = { cast.tetras?.debugState($0) ?? [] }
+        print(String(format: "fish: the cast at %.2fx built in %.2f s (tetra %@ %@ tris, angelfish %@, puffer %@)", opt.castScale, Date().timeIntervalSince(tf),
+                     AquariumCast.defaultMethods.tetra.rawValue, cast.tetras.map { "\($0.triangleCounts.first ?? 0)" } ?? "-",
+                     AquariumCast.defaultMethods.angelfish.rawValue, AquariumCast.defaultMethods.puffer.rawValue))
+        continue
+    }
     if parts[0] == "puffer" {
-        let builds = (parts.count > 1 ? parts[1] : "D").compactMap { PufferBuild(rawValue: String($0)) }
-        var ps = PufferSpec()
+        let builds = (parts.count > 1 ? parts[1] : AquariumCast.defaultMethods.puffer.rawValue).compactMap { PufferBuild(rawValue: String($0)) }
+        var ps = PufferSpec().scaled(by: opt.castScale)
         if let iv = opt.puffInterval { ps.puffInterval = iv }
-        ps.lengthCM *= opt.castScale   // --cast-scale: the larger animals at 1.5x for look development
         let n = opt.lineup ? max(1, builds.count) : 1
         guard let p = AquariumPuffer(scene: aq, methods: builds.isEmpty ? [.meshPhoto] : builds, count: n, spec: ps,
                                      start: opt.pufferStart ?? SIMD3(-20, 34, -9)) else {
@@ -268,56 +328,60 @@ for spec in opt.fish {
         if opt.lineup {
             if let y = ProcessInfo.processInfo.environment["AQ_LINEUP_YAW"], let v = Float(y) { p.lineupYaw = v }
             let nn = Float(n)
-            p.lineup = (0..<n).map { i in SIMD3<Float>((Float(i) - (nn - 1) / 2) * 30, 38, -12) }
+            p.lineup = (0..<n).map { i in SIMD3<Float>((Float(i) - (nn - 1) / 2) * 30 * opt.castScale, 38, -12) }
         }
         p.forcedPuffs = opt.puffs
+        p.society = society
         aq.addAnimals(p)
         puffer = p
         if fishCentroid == nil { fishCentroid = { p.centroid }; fishPositions = { p.positions }; fishDebug = { p.debugState($0) } }
         print(String(format: "fish: puffer x%d (%@) built in %.2f s", n, builds.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
         continue
     }
-    let sp = FishSpecies.named(parts.first ?? "tetra") ?? .cardinalTetra
+    let sp0 = FishSpecies.named(parts.first ?? "tetra") ?? .cardinalTetra
+    let sp = sp0.scaled(by: opt.castScale)
     if sp.gait == .scull {
-        let methods = (parts.count > 1 ? parts[1] : "B").compactMap { FishMethod(rawValue: String($0)) }
+        let methods = (parts.count > 1 ? parts[1] : AquariumCast.defaultMethods.angelfish.rawValue).compactMap { FishMethod(rawValue: String($0)) }
         let n = opt.lineup ? max(1, methods.count) : (opt.fishCount ?? 2)
-        guard let a = AquariumAngelfishPair(scene: aq, species: sp, methods: methods.isEmpty ? [.photo] : methods, count: n, scale: opt.castScale) else {
+        guard let a = AquariumAngelfishPair(scene: aq, species: sp, methods: methods.isEmpty ? [.mesh] : methods, count: n) else {
             print("fish: could not build \(spec) from \(fishAssetsPath)"); exit(1)
         }
         if opt.lineup {
             let k = Float(n)
             if let y = ProcessInfo.processInfo.environment["AQ_LINEUP_YAW"], let v = Float(y) { a.lineupYaw = v }
-            let gap = sp.lengthCM * 1.45 * opt.castScale
+            let gap = sp.lengthCM * 1.45
             a.lineup = (0..<n).map { i in SIMD3<Float>((Float(i) - (k - 1) / 2) * gap, 58, -14) }
         }
+        a.society = society
         aq.addAnimals(a)
         angels = a
         if fishCentroid == nil { fishCentroid = { a.centroid }; fishPositions = { a.positions }; fishDebug = { a.debugState($0) } }
         print(String(format: "fish: %@ x%d (%@) built in %.2f s", sp.id, n, methods.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
     } else {
-        let methods = (parts.count > 1 ? parts[1] : "A").compactMap { FishMethod(rawValue: String($0)) }
-        let n = opt.lineup ? max(1, methods.count) : (opt.fish.count > 1 ? 25 : (opt.fishCount ?? 25))
-        guard let s = AquariumFishSchool(scene: aq, species: .cardinalTetra, methods: methods.isEmpty ? [.procedural] : methods, count: n) else {
+        let methods = (parts.count > 1 ? parts[1] : AquariumCast.defaultMethods.tetra.rawValue).compactMap { FishMethod(rawValue: String($0)) }
+        let n = opt.lineup ? max(1, methods.count) : (opt.fishCount ?? 25)
+        guard let s = AquariumFishSchool(scene: aq, species: sp, methods: methods.isEmpty ? [.mesh] : methods, count: n) else {
             print("fish: could not build \(spec) from \(fishAssetsPath)"); exit(1)
         }
         if opt.lineup {
             let k = Float(n)
             if let y = ProcessInfo.processInfo.environment["AQ_LINEUP_YAW"], let v = Float(y) { s.lineupYaw = v }
-            s.lineup = (0..<n).map { i in SIMD3<Float>((Float(i) - (k - 1) / 2) * 5.5, 38, -4) }
+            s.lineup = (0..<n).map { i in SIMD3<Float>((Float(i) - (k - 1) / 2) * 5.5 * opt.castScale, 38, -4) }
         }
+        s.society = society
         aq.addAnimals(s)
         school = s
         if fishCentroid == nil { fishCentroid = { s.centroid }; fishPositions = { s.positions }; fishDebug = { s.debugState($0) } }
-        print(String(format: "fish: %@ x%d (%@) built in %.2f s", FishSpecies.cardinalTetra.id, n, methods.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
+        print(String(format: "fish: %@ x%d (%@, %@ tris each) built in %.2f s", sp.id, n, methods.map { $0.rawValue }.joined(),
+                     s.triangleCounts.map(String.init).joined(separator: "/"), Date().timeIntervalSince(tf)))
     }
 }
-// the puffer watches passing tetras
-if let p = puffer, let s = school {
-    p.interestSources.append { [weak s] in
-        guard let s = s else { return [] }
-        return s.positions.enumerated().compactMap { i, q in i % 5 == 0 ? (q, 0.3) : nil }
-    }
+// the zoom can follow one tetra or one angelfish (--zoom tetraN,s / angelN,s)
+if let kind = opt.followKind {
+    if kind == "tetra", let s = school { fishPositions = { s.positions } }
+    if kind == "angel", let a = angels { fishPositions = { a.positions } }
 }
+// (the puffer watches the tetras and the angelfish through the shared FishSociety)
 // AQ_FISH_LOG=file.csv: fish 0's motion per rendered frame (t, speed, drive, amp, Hz, yawRate, bend, x, y, z)
 let fishLog: FileHandle? = ProcessInfo.processInfo.environment["AQ_FISH_LOG"].flatMap { p in
     FileManager.default.createFile(atPath: p, contents: nil); return FileHandle(forWritingAtPath: p) }
@@ -365,6 +429,7 @@ if let secs = opt.sleeveCheck, let d = sleeveDrop {
 // --react-check s: no rendering; once a second print how the fish stand toward the sleeve (look development
 // of the reaction) and the deepest any fish got into wood, rock or a sleeve (should never be below zero).
 if let secs = opt.reactCheck {
+    FishProfiler.enabled = true
     var t = 0.0, next = 0.0
     var worstHS: Float = 1e3, worstSleeve: Float = 1e3
     func stats(_ ps: [SIMD3<Float>], _ c: SIMD3<Float>?) -> String {
@@ -374,6 +439,7 @@ if let secs = opt.reactCheck {
     }
     while t <= secs {
         aq.update(time: t)
+        FishProfiler.frame()
         let all = (school?.positions ?? []) + (angels?.positions ?? []) + (puffer?.positions ?? [])
         for p in all {
             if let h = aq.scape { worstHS = min(worstHS, h.distance(to: p)) }
@@ -389,6 +455,7 @@ if let secs = opt.reactCheck {
         }
         t += 1.0 / 30
     }
+    print(FishProfiler.report())
     print(String(format: "closest any fish got: hardscape %.2f cm, sleeve %.2f cm (centre of body)", worstHS, worstSleeve))
     exit(0)
 }
@@ -460,6 +527,7 @@ func render(at t: Double) -> NSImage {
     }
     let s0 = Date()
     aq.update(time: t)
+    FishProfiler.frame()
     if fishCentroid != nil { fishUpdateTime += Date().timeIntervalSince(s0); fishUpdates += 1 }
     if debugTop, let cen = fishCentroid { let c = cen(); debugCam.simdPosition = SIMD3(c.x, 76, c.z * aq.tank.apparentDepthScale) }
     else { applyZoom() }
@@ -529,6 +597,7 @@ if let (start, dur) = opt.clip {
     let per = Date().timeIntervalSince(s) / Double(max(1, n))
     print(String(format: "rendered %d frames, %.2f s/frame", n, per))
     if fishCentroid != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
+    if FishProfiler.enabled { print(FishProfiler.report()) }
     try pipe.fileHandleForWriting.close()
     ff.waitUntilExit()
     print(ff.terminationStatus == 0 ? "wrote \(opt.out)" : "ffmpeg failed (\(ff.terminationStatus))")

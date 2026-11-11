@@ -61,6 +61,16 @@ enum PufferShader {
             float rt = pf_smax(r, R, 0.035);
             return dir * mix(r, rt, infl);
         }
+        // the prickles of an inflated puffer: a jittered cell pattern over the swollen body in (s, angle round
+        // the axis * a fixed radius), so the geometry's bumps and the surface's prickle normals line up.
+        // Returns (distance from the cell's prickle in cells, the offset in cells (s, around)).
+        float3 pf_prickle(float s0, float th) {
+            float2 g = float2(s0 / 0.026, th * \(f(c.inflate.z)) / 0.026);
+            float2 ci = floor(g);
+            float2 jit = fract(sin(float2(dot(ci, float2(127.1, 311.7)), dot(ci, float2(269.5, 183.3)))) * 43758.5453) - 0.5;
+            float2 dd = fract(g) - 0.5 - jit * 0.4;
+            return float3(length(dd), dd);
+        }
         // displacement of the skin at a section point (y, z)
         float2 pf_inflateShift(float s0, float2 yz, float infl) {
             float2 d = float2(yz.x - \(f(c.inflate.w)), yz.y);
@@ -183,6 +193,17 @@ enum PufferShader {
                     float qs = s0 - \(f(c.inflate.x));
                     float3 ne = normalize(float3(-qs / \(f(c.inflate.y * c.inflate.y)), dn.x / \(f(c.inflate.z * c.inflate.z)), dn.y / \(f(c.inflate.z * c.inflate.z))));
                     n = normalize(mix(n, ne, clamp(grow / 0.025, 0.0, 1.0) * 0.85));
+                    // the stretched skin rises in little bumps, each carrying a prickle (more on the belly and
+                    // the lower flanks), so the outline of the ball goes faintly bristly
+                    float zq = (s0 - \(f(c.inflate.x))) / \(f(c.inflate.y));
+                    float zone = clamp(1.0 - zq * zq, 0.0, 1.0);
+                    float th = atan2(dn.y, dn.x);
+                    float3 pk = pf_prickle(s0, th);
+                    float bump = pow(clamp(1.0 - pk.x / 0.45, 0.0, 1.0), 2.0);
+                    float belly = smoothstep(0.4, -0.7, cos(th));
+                    float wB = smoothstep(0.4, 0.95, infl) * smoothstep(0.1, 0.6, zone) * (0.45 + 0.55 * belly);
+                    float2 rd = normalize(dn + float2(1e-5, 0.0));
+                    p.y += rd.x * bump * 0.0042 * wB; p.z += rd.y * bump * 0.0042 * wB;
                 }
             }
             """
@@ -241,6 +262,14 @@ enum PufferShader {
     /// belly. Works from the deformed model-space position, so it is the same for every method.
     static func skinSurface(_ c: PufferShaderConstants) -> String {
         """
+        float3 pf_prickleS(float s0, float th) {
+            float2 g = float2(s0 / 0.026, th * \(f(c.inflate.z)) / 0.026);
+            float2 ci = floor(g);
+            float2 jit = fract(sin(float2(dot(ci, float2(127.1, 311.7)), dot(ci, float2(269.5, 183.3)))) * 43758.5453) - 0.5;
+            float2 dd = fract(g) - 0.5 - jit * 0.4;
+            return float3(length(dd), dd);
+        }
+
         #pragma arguments
         float pf_inflate;
         float pf_spines;
@@ -260,6 +289,8 @@ enum PufferShader {
         float lum = dot(c, float3(0.3, 0.59, 0.11));
         float3 lifted = mix(c, pale * (0.55 + 0.6 * lum / 0.3), 0.45);
         c = mix(c, max(c, lifted), st * (0.55 + 0.45 * belly));
+        // the belly goes tight and white, the pattern thinning to a pale cream
+        c = mix(c, float3(0.86, 0.84, 0.74) * (0.75 + 0.25 * lum / 0.3), st * st * belly * 0.7);
         // velvet: a soft rise of the diffuse toward grazing angles (a fine nap, no scales)
         float3 N = normalize(_surface.normal);
         float3 V = normalize(_surface.view);
@@ -270,25 +301,24 @@ enum PufferShader {
         _surface.diffuse.rgb = c;
         _surface.roughness = mix(_surface.roughness, _surface.roughness * 0.55, st);
         if (pf_spines > 0.01) {
-            // tiny spines on the belly and lower flanks, standing up as the skin stretches
-            float rad = length(float2(yb, mp.z));
+            // the bumps (geometry) shaded through their slopes, and a sharp pale prickle at each one's top
             float th = atan2(mp.z, yb);
-            float2 g = float2(s0 / 0.0135, th * max(rad, 0.02) / 0.0135);
-            float2 ci = floor(g);
-            float2 jit = fract(sin(float2(dot(ci, float2(127.1, 311.7)), dot(ci, float2(269.5, 183.3)))) * 43758.5453) - 0.5;
-            float2 dd = fract(g) - 0.5 - jit * 0.45;
-            float dist = length(dd);
-            float cone = clamp(1.0 - dist / 0.26, 0.0, 1.0);
-            float w = pf_spines * smoothstep(0.15, 0.7, zone) * smoothstep(-0.02, 0.7, belly + 0.25 * (1.0 - abs(cos(th))));
+            float3 pk = pf_prickleS(s0, th);
+            float w = pf_spines * smoothstep(0.1, 0.6, zone) * (0.45 + 0.55 * smoothstep(0.4, -0.7, cos(th)));
+            float bumpR = clamp(1.0 - pk.x / 0.45, 0.0, 1.0);
+            float cone = clamp(1.0 - pk.x / 0.13, 0.0, 1.0);
             float3 es = float3(-1.0, 0.0, 0.0);
             float3 ea = float3(0.0, -sin(th), cos(th));
-            float3 tm = es * dd.x + ea * dd.y;
+            float2 dir = pk.x > 1e-4 ? pk.yz / pk.x : float2(0.0);
+            float3 tm = es * dir.x + ea * dir.y;
             float3 tv = (scn_node.modelViewTransform * float4(tm, 0.0)).xyz;
             float lt = length(tv);
-            if (lt > 1e-6 && cone > 0.0) {
-                _surface.normal = normalize(N + tv / lt * cone * w * 1.4);
-                _surface.diffuse.rgb = mix(_surface.diffuse.rgb, pale * 1.15, cone * cone * w * 0.55);
+            if (lt > 1e-6) {
+                float slope = bumpR * (1.0 - bumpR) * 2.2 + cone * 1.6;
+                _surface.normal = normalize(N + tv / lt * slope * w);
             }
+            _surface.diffuse.rgb = mix(_surface.diffuse.rgb, pale * 1.25, cone * cone * w * 0.7);
+            _surface.roughness = mix(_surface.roughness, 0.25, cone * w);
         }
         """
     }

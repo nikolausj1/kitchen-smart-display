@@ -31,7 +31,7 @@ extension FishTemplate {
         var c = FishShaderConstants(bodyFrac: bf, e0: sp.waveE0, pivot: sp.pivot, gillS: sp.gillS, mouthS: sp.mouthS, eye: sp.eye,
                                     pecHinge: sp.pectoral.hinge, pecRest: 0, pecScale: 1, tailFlatten: 1,
                                     dorsalBase: 1, analBase: -1)
-        c.scull = FishScullConstants(outline: o, spec: sc, mesh: method == .mesh)
+        c.scull = FishScullConstants(outline: o, spec: sc, mesh: method == .mesh || method == .meshPhoto)
         var b = FishMeshBuilder()
         var mats = [String: SCNMaterial]()
         let medium = scene.medium
@@ -74,7 +74,7 @@ extension FishTemplate {
             AngelfishGeometry.ventrals(sc, into: &b, name: "vents")
             mats["vents"] = finMat(AngelfishPainter.filament(), c, part: .ventral, medium: medium, backlit: 0.35)
             mats["eyes"] = eyeMat(c, medium: medium)
-        case .mesh:
+        case .mesh, .meshPhoto:
             guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id) else { return nil }
             if let h = mi.hinge { c.pecHinge = SIMD3(0.5 - h[0], h[1], abs(h[2])) }
             c.pecRest = mi.pecRestAngle

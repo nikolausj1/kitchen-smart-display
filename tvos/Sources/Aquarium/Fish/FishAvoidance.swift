@@ -36,40 +36,123 @@ public struct AquariumMovingObstacle {
     }
 }
 
+/// The plants' stems (`AquariumScene.stemObstacles`) in a coarse grid over the floor, for quick lookups.
+/// Rebuilt when the list changes (the plants are static, so in practice once).
+public final class FishStemIndex {
+    /// Look development: synthetic stems added to whatever the plants offer (`--test-stems`), so the
+    /// weaving can be tested on a branch whose plants do not publish stems yet.
+    public static var testStems: [AquariumStemObstacle] = []
+
+    private(set) var stems: [AquariumStemObstacle] = []
+    private var cells: [Int: [Int32]] = [:]
+    private let cell: Float = 10
+    private var signature: (Int, Float) = (-1, 0)
+
+    func update(_ list: [AquariumStemObstacle]) {
+        let all = list + FishStemIndex.testStems
+        let sig = (all.count, all.first.map { $0.base.x + $0.base.z * 7 + $0.radius * 13 } ?? 0)
+        if sig == signature { return }
+        signature = sig
+        // only stems a fish should weave round: very soft ones (leaves) just part (AquariumPlantPusher)
+        stems = all.filter { $0.softness < 0.85 && $0.height > 1 }
+        cells.removeAll(keepingCapacity: true)
+        for (i, st) in stems.enumerated() {
+            let r = st.radius + 0.5
+            let x0 = Int(floor((st.base.x - r) / cell)), x1 = Int(floor((st.base.x + r) / cell))
+            let z0 = Int(floor((st.base.z - r) / cell)), z1 = Int(floor((st.base.z + r) / cell))
+            for cx in x0...x1 { for cz in z0...z1 { cells[cx &* 4099 &+ cz, default: []].append(Int32(i)) } }
+        }
+    }
+
+    var isEmpty: Bool { stems.isEmpty }
+
+    /// The nearest stem surface within `reach` of p: distance (cm, from the stem's surface, made a little
+    /// longer for softer stems so fish brush them) and the outward normal. Firm stems only if `firmOnly`.
+    @inline(__always) func nearest(_ p: SIMD3<Float>, reach: Float, firmOnly: Bool = false) -> (d: Float, n: SIMD3<Float>)? {
+        guard !stems.isEmpty else { return nil }
+        let r = reach + 2
+        let x0 = Int(floor((p.x - r) / cell)), x1 = Int(floor((p.x + r) / cell))
+        let z0 = Int(floor((p.z - r) / cell)), z1 = Int(floor((p.z + r) / cell))
+        var best: Float = reach, bestN = SIMD3<Float>.zero, found = false
+        for cx in x0...x1 {
+            for cz in z0...z1 {
+                guard let list = cells[cx &* 4099 &+ cz] else { continue }
+                for k in list {
+                    let st = stems[Int(k)]
+                    if firmOnly && st.softness > 0.3 { continue }
+                    let top = st.base.y + st.height
+                    if p.y < st.base.y - 1 { continue }
+                    let dx = p.x - st.base.x, dz = p.z - st.base.z
+                    let hd = sqrt(dx * dx + dz * dz)
+                    var d: Float, n: SIMD3<Float>
+                    if p.y <= top {
+                        d = hd - st.radius
+                        n = hd > 1e-4 ? SIMD3(dx / hd, 0, dz / hd) : SIMD3(1, 0, 0)
+                    } else {
+                        // over the tip: a round cap
+                        let dy = p.y - top
+                        let l = sqrt(hd * hd + dy * dy)
+                        d = l - st.radius
+                        n = l > 1e-4 ? SIMD3(dx, dy, dz) / l : SIMD3(0, 1, 0)
+                    }
+                    d += st.softness * 1.5
+                    if d < best { best = d; bestN = n; found = true }
+                }
+            }
+        }
+        return found ? (best, bestN) : nil
+    }
+}
+
 struct FishObstacleField {
     let hardscape: ((SIMD3<Float>) -> Float)?
     let moving: () -> [AquariumMovingObstacle]
+    let stemList: () -> [AquariumStemObstacle]
+    let stems = FishStemIndex()
 
     init(scene: AquariumScene) {
         if let hs = scene.hardscape { hardscape = { hs.distance(to: $0) } } else { hardscape = nil }
         moving = { [weak scene] in scene?.movingObstacles ?? [] }
+        stemList = { [weak scene] in scene?.stemObstacles ?? [] }
+        stems.update(stemList())
     }
 
-    /// Distance to the nearest obstacle and its outward normal (central differences on the field).
-    func probe(_ p: SIMD3<Float>, obstacles: [AquariumMovingObstacle], ahead: Float = 0) -> (d: Float, n: SIMD3<Float>, falling: Bool) {
+    /// Pick up the plants' stems (cheap when unchanged). Call once per think.
+    func refreshStems() { stems.update(stemList()) }
+
+    /// Distance to the nearest obstacle and its outward normal. The normal (central differences on the
+    /// hardscape field, six more lookups) is only worked out when the distance is under `normalWithin`;
+    /// beyond it the caller does not use it.
+    func probe(_ p: SIMD3<Float>, obstacles: [AquariumMovingObstacle], ahead: Float = 0, normalWithin: Float = 30,
+               stemsToo: Bool = true, firmStemsOnly: Bool = false) -> (d: Float, n: SIMD3<Float>, falling: Bool) {
         var best: Float = 1e3, bestN = SIMD3<Float>(0, 1, 0), falling = false
         if let hs = hardscape {
             let d = hs(p)
-            if d < 30 {
+            if d < normalWithin {
                 let e: Float = 0.75
                 let g = SIMD3(hs(p + SIMD3(e, 0, 0)) - hs(p - SIMD3(e, 0, 0)),
                               hs(p + SIMD3(0, e, 0)) - hs(p - SIMD3(0, e, 0)),
                               hs(p + SIMD3(0, 0, e)) - hs(p - SIMD3(0, 0, e)))
-                best = d
                 bestN = simd_length(g) > 1e-5 ? simd_normalize(g) : SIMD3(0, 1, 0)
             }
+            best = d
         }
         for o in obstacles {
             let d = o.distance(to: p, ahead: o.falling ? ahead : 0)
             if d < best {
-                let e: Float = 0.5
-                let g = SIMD3(o.distance(to: p + SIMD3(e, 0, 0), ahead: ahead) - o.distance(to: p - SIMD3(e, 0, 0), ahead: ahead),
-                              o.distance(to: p + SIMD3(0, e, 0), ahead: ahead) - o.distance(to: p - SIMD3(0, e, 0), ahead: ahead),
-                              o.distance(to: p + SIMD3(0, 0, e), ahead: ahead) - o.distance(to: p - SIMD3(0, 0, e), ahead: ahead))
                 best = d
-                bestN = simd_length(g) > 1e-5 ? simd_normalize(g) : SIMD3(0, 1, 0)
                 falling = o.falling
+                if d < normalWithin {
+                    let e: Float = 0.5
+                    let g = SIMD3(o.distance(to: p + SIMD3(e, 0, 0), ahead: ahead) - o.distance(to: p - SIMD3(e, 0, 0), ahead: ahead),
+                                  o.distance(to: p + SIMD3(0, e, 0), ahead: ahead) - o.distance(to: p - SIMD3(0, e, 0), ahead: ahead),
+                                  o.distance(to: p + SIMD3(0, 0, e), ahead: ahead) - o.distance(to: p - SIMD3(0, 0, e), ahead: ahead))
+                    bestN = simd_length(g) > 1e-5 ? simd_normalize(g) : SIMD3(0, 1, 0)
+                }
             }
+        }
+        if stemsToo, let st = stems.nearest(p, reach: min(best, normalWithin), firmOnly: firmStemsOnly), st.d < best {
+            best = st.d; bestN = st.n; falling = false
         }
         return (best, bestN, falling)
     }
@@ -91,7 +174,7 @@ struct FishObstacleField {
         for k in 0..<4 {
             let f = Float(k) / 3
             let p = position + heading * (look * f)
-            let pr = probe(p, obstacles: obs, ahead: 0.25 + 0.5 * f)
+            let pr = probe(p, obstacles: obs, ahead: 0.25 + 0.5 * f, normalWithin: max(range, fallingRange) + radius)
             let r = pr.falling ? fallingRange : range
             let gap = pr.d - radius
             guard gap < r else { continue }
@@ -132,7 +215,8 @@ struct FishObstacleField {
     func resolve(position p: inout SIMD3<Float>, velocity v: inout SIMD3<Float>, radius: Float) {
         let obs = moving()
         for _ in 0..<2 {
-            let pr = probe(p, obstacles: obs)
+            // only firm stems are a hard limit; softer ones bend aside (the plants' pushers)
+            let pr = probe(p, obstacles: obs, normalWithin: radius, firmStemsOnly: true)
             guard pr.d < radius else { return }
             p += pr.n * (radius - pr.d)
             let vn = simd_dot(v, pr.n)

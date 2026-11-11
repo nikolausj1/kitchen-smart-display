@@ -120,6 +120,18 @@ struct PufferMotor {
     var inflate: Float = 0
     var spines: Float = 0
     var shake: Float = 0
+    /// The swell, gulp by gulp: how many gulps, and the mouth for each.
+    var gulps = 4
+    var gulpGape: Float = 0
+    /// The deflation in stages: levels to fall to, each release followed by a pause.
+    var stages: [(level: Float, release: Float, pause: Float)] = []
+    var stage = 0
+    var stageFrom: Float = 1
+    /// Water squirting out of the mouth at a release (0...1): mouth open, a little jolt backwards.
+    var squirt: Float = 0
+    /// Fins in a flurry while puffed (they jitter in rate and reach).
+    var flurry: Float = 0
+    var yawnT: Float = -1
     // life
     var breath: Float = 0
     var gape: Float = 0
@@ -145,7 +157,28 @@ struct PufferMotor {
         guard puff == .none else { return }
         puff = .inflating; puffT = 0
         puffHold = rng.range(4.5, 8.5)
-        puffDeflate = rng.range(4, 6.5)
+        gulps = rng.unit() < 0.5 ? 3 : 4
+        // the water goes out in three or four spurts, each a quick release and then a pause, the last the
+        // longest; the whole deflation takes four to seven seconds
+        let n = rng.unit() < 0.55 ? 3 : 4
+        var levels: [Float] = []
+        var l: Float = 1
+        for k in 0..<n {
+            let left = Float(n - k)
+            l -= l / left * rng.range(0.75, 1.2)
+            levels.append(k == n - 1 ? 0 : max(0.05, l))
+        }
+        stages = levels.enumerated().map { k, lv in (lv, rng.range(0.28, 0.5), k == n - 1 ? 0.3 : rng.range(0.7, 1.6)) }
+        stage = 0
+        puffDeflate = stages.reduce(0) { $0 + $1.release + $1.pause }
+    }
+
+    /// Start a yawn (the mouth wide, the fins spread), ignored while puffing.
+    mutating func yawn() { if yawnT < 0 && puff == .none { yawnT = 0 } }
+    var yawnOpen: Float {
+        guard yawnT >= 0 else { return 0 }
+        let x = yawnT / 1.3
+        return x < 0.4 ? aqSstep(0, 0.4, x) : (x < 0.72 ? 1 : 1 - aqSstep(0.72, 0.9, x))
     }
 
     /// Eye's world position (for aiming).
@@ -214,6 +247,8 @@ struct PufferMotor {
         var acc = fwd * ax * (ax > 0 ? pulse : 1) + rt * az + upv * ay
         // buoyant while inflated; a slight sink when the fins pause (it is close to neutral)
         acc.y += 2.4 * infl
+        // each gulp draws it forward a little, each spurt of water out of the mouth jolts it back
+        acc += fwd * (gulpGape * 0.5 - squirt * 2.2) * L
         // the water is never quite still: small smooth pushes the fins must correct
         let tn = t * 0.37
         acc += SIMD3(AQNoise.fbm(tn, 1.7, octaves: 2, seed: 301) - 0.5, AQNoise.fbm(tn, 5.3, octaves: 2, seed: 302) - 0.5,
@@ -232,7 +267,10 @@ struct PufferMotor {
         yawAcc = yawA
         yawRate += yawA * h
         yawRate *= exp(-h * 1.6 * dk)
-        if puffing && puff != .shake { yawRate += (AQNoise.fbm(t * 0.25, 3.3, octaves: 2, seed: 304) - 0.5) * 0.5 * h * infl }
+        if puffing && puff != .shake {
+            // the ball turns slowly and helplessly; a fin flurry kicks it round a little
+            yawRate += ((AQNoise.fbm(t * 0.25, 3.3, octaves: 2, seed: 304) - 0.5) * 0.5 + (flurry - 0.5) * 0.35) * h * infl
+        }
         yawRate = min(max(yawRate, -ps.yawRateMax), ps.yawRateMax)
         yaw = aqWrap(yaw + yawRate * h)
         var wantPitch = min(max(cmd.facePitch, -ps.pitchDown), ps.pitchUp)
@@ -240,9 +278,9 @@ struct PufferMotor {
         if cmd.facePitch == 0 && vh > 0.1 * L { wantPitch += max(-0.2, min(0.2, atan2(vDes.y, vh) * 0.3)) }
         var wantRoll = max(-0.2, min(0.2, -yawRate * max(0, vf) / L * 0.05))
         if puffing && puff != .shake {
-            // a ball bobs and rolls gently; it cannot hold its trim
-            wantPitch = 0.22 * sin(t * 0.55 + 1) * infl
-            wantRoll = 0.3 * sin(t * 0.41) * infl
+            // a ball bobs and rolls awkwardly; it cannot hold its trim, and the fins' flurries tip it about
+            wantPitch = infl * (0.26 * (AQNoise.fbm(t * 0.45, 7.1, octaves: 2, seed: 305) - 0.5) * 2 + 0.1 * sin(t * 1.9) * flurry)
+            wantRoll = infl * (0.42 * (AQNoise.fbm(t * 0.38, 2.6, octaves: 2, seed: 306) - 0.5) * 2 + 0.12 * sin(t * 2.3 + 1) * flurry)
         }
         pitchRate += ((wantPitch - pitch) * 2.4 - pitchRate * 2.2) * h * 3
         pitch += pitchRate * h
@@ -266,11 +304,20 @@ struct PufferMotor {
         var baseL = 0.95 + 0.35 * min(1, bD + vD * 0.5) - 0.3 * min(1, fD) + 0.12 * max(0, -yD)
         if bursting { medA = 0.12; pR = 0.05; pL = 0.05; baseR = 0.35; baseL = 0.35 }
         if infl > 0.05 {
-            // fins stick out and paddle hard, to little effect
+            // fins stick out of the ball and paddle frantically, to little effect, in irregular flurries
             let k = min(1, infl * 1.4)
-            medA += (0.6 - medA) * k; medF += (7.5 - medF) * k
-            pR += (0.62 - pR) * k; pL += (0.62 - pL) * k; pF += (10.5 - pF) * k
+            flurry = AQNoise.fbm(t * 1.1, 8.8, octaves: 2, seed: 307)
+            let fr = 0.75 + 0.5 * flurry
+            medA += (0.62 * fr - medA) * k; medF += (8.5 * fr / ps.timeScale - medF) * k
+            pR += (0.66 * fr - pR) * k; pL += (0.6 * (1.6 - fr) - pL) * k; pF += (13.5 * fr / ps.timeScale - pF) * k
             baseR += (1.62 - baseR) * k; baseL += (1.62 - baseL) * k
+        }
+        if yawnT >= 0 {
+            // a yawn: fins spread wide while the mouth gapes
+            yawnT += h
+            let y = yawnOpen
+            baseR += 0.45 * y; baseL += 0.45 * y; medA += 0.15 * y
+            if yawnT > 1.3 { yawnT = -1 }
         }
         if shake > 0 { pF += 4 * shake; pR += 0.3 * shake; pL += 0.3 * shake }
         let fk = min(1, h * 5)
@@ -304,8 +351,8 @@ struct PufferMotor {
         if wavePhase > 3000 { wavePhase -= 2 * .pi * 400 }
 
         // ---- breathing, the mouth, the eyes
-        breath += 2 * .pi * (1.05 + 1.2 * alert + 1.8 * (puff == .inflating ? 1 : 0)) * h
-        gape += (max(cmd.gape, puff == .inflating ? 0.8 : 0) - gape) * min(1, h * 12)
+        breath += 2 * .pi * (1.05 + 1.2 * alert + 0.8 * infl) * h
+        gape += (max(max(cmd.gape, gulpGape), max(squirt * 0.9, yawnOpen * 1.3)) - gape) * min(1, h * 16)
         alert *= exp(-h / 6)
         let eR = eyeWorld(1, eyeSH: eyeSH, eyeZ: eyeZ), eL = eyeWorld(-1, eyeSH: eyeSH, eyeZ: eyeZ)
         eyeR.step(h, dir: cmd.lookRight.map { modelDir(from: eR, to: $0) }, rng: &rng, alert: alert)
@@ -314,25 +361,43 @@ struct PufferMotor {
 
     private mutating func stepPuff(_ h: Float) {
         puffT += h
+        gulpGape = 0
+        squirt = max(0, squirt - h * 3)
         switch puff {
         case .none:
             inflate += (0 - inflate) * min(1, h * 3)
+            flurry = 0
         case .inflating:
-            // gulps: the swell comes in three pulses over about a second
-            let T: Float = 1.05
-            let x = min(1, puffT / T)
-            let gulps = x + 0.07 * sin(x * 3 * 2 * .pi)
-            inflate = max(inflate, aqSstep(0, 1, gulps) * 0.97 + 0.03 * x)
-            if puffT >= T { puff = .full; puffT = 0 }
+            // gulps: the mouth opens, a gulp of water goes in and the body jumps a size, three or four times
+            // over about a second, each gulp a little smaller than the last
+            let T: Float = 0.3 * Float(gulps) * ps.timeScale
+            let g = min(Float(gulps) - 1e-4, puffT / T * Float(gulps))
+            let k = Float(Int(g)), fr = g - k
+            let share: (Float) -> Float = { j in 1 - pow(0.62, j) }
+            let total = share(Float(gulps))
+            let lo = share(k) / total, hi = share(k + 1) / total
+            gulpGape = fr < 0.55 ? 0.95 * sin(Float.pi * fr / 0.55) : 0
+            inflate = max(inflate, lo + (hi - lo) * aqSstep(0.15, 0.7, fr))
+            if puffT >= T { puff = .full; puffT = 0; inflate = 1 }
         case .full:
-            inflate = 1 - 0.025 * (1 - cos(puffT * 2.2))
-            if puffT >= puffHold { puff = .deflating; puffT = 0 }
+            // taut: a slight breathing of the ball as the fins work
+            inflate = 1 - 0.02 * (1 - cos(puffT * 2.2))
+            if puffT >= puffHold { puff = .deflating; puffT = 0; stage = 0; stageFrom = inflate }
         case .deflating:
-            // water out in spurts, faster at first
-            let x = min(1, puffT / puffDeflate)
-            let spurts = x + 0.05 * sin(x * 5 * 2 * .pi)
-            inflate = 1 - aqSstep(0, 1, pow(max(0, spurts), 0.8))
-            if puffT >= puffDeflate { puff = .shake; puffT = 0; inflate = 0 }
+            guard stage < stages.count else { puff = .shake; puffT = 0; inflate = 0; break }
+            let st = stages[stage]
+            if puffT < st.release {
+                // a spurt: the mouth opens and the body drops a size, fast at first
+                let x = puffT / st.release
+                inflate = stageFrom + (st.level - stageFrom) * (1 - pow(1 - x, 2.2))
+                squirt = max(squirt, sin(Float.pi * min(1, x * 1.15)))
+            } else {
+                inflate = st.level + 0.012 * sin((puffT - st.release) * 9) * exp(-(puffT - st.release) * 4) * st.level
+            }
+            if puffT >= st.release + st.pause {
+                stageFrom = st.level; stage += 1; puffT = 0
+                if stage >= stages.count { puff = .shake; puffT = 0; inflate = 0 }
+            }
         case .shake:
             inflate = 0
             shake = max(0, 1 - puffT / 0.8)

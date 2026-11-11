@@ -1,0 +1,67 @@
+import Foundation
+import simd
+
+// The standard cast of the Aquarium, in one call (what the app uses):
+//
+//   AquariumFishAssets.baseURL = bundle's Aquarium/fish
+//   let cast = AquariumCast.install(in: aq, scale: 1.5, seed: 0)
+//
+// adds the cardinal tetra school (25), the angelfish pair and the puffer, every species built from its
+// generated mesh (`defaultMethods`), all at `scale` times life size (1.5 by default, Justin 2026-11-11:
+// "at least 1.5x"; revisit on the TV), dynamically similar (FishSpecies.scaled(by:)), and wires them to
+// each other through one FishSociety (the tetras part round the big fish, the angelfish chase a
+// loitering tetra, the puffer watches everyone).
+
+public final class AquariumCast {
+    public let tetras: AquariumFishSchool?
+    public let angelfish: AquariumAngelfishPair?
+    public let puffer: AquariumPuffer?
+    public let society: FishSociety
+    public let scale: Float
+
+    /// The build per species (round 2): the generated mesh everywhere. The tetra and the angelfish with the
+    /// mesh's own maps (C: the tetra's decimated mesh, re-baked, looked cleaner than the photo re-projected
+    /// onto it, D, which smears the photo's fins into the belly), the puffer with its photo skin (D).
+    public static var defaultMethods: (tetra: FishMethod, angelfish: FishMethod, puffer: PufferBuild) = (.mesh, .mesh, .meshPhoto)
+    public static let defaultScale: Float = 1.5
+
+    init(tetras: AquariumFishSchool?, angelfish: AquariumAngelfishPair?, puffer: AquariumPuffer?, society: FishSociety, scale: Float) {
+        self.tetras = tetras; self.angelfish = angelfish; self.puffer = puffer; self.society = society; self.scale = scale
+    }
+
+    /// Build the standard cast and add it to the scene. Returns nil if no species could be built (the fish
+    /// assets are missing); a species whose assets are missing is left out.
+    /// - Parameters:
+    ///   - scale: size relative to life (the tetras 3.5 cm, the angelfish 13 cm long, the puffer 20 cm).
+    ///   - seed: 0 keeps the scene's own random streams (the same tank for the same scene seed); any other
+    ///     value gives the cast its own streams.
+    @discardableResult
+    public static func install(in scene: AquariumScene, scale: Float = defaultScale, seed: UInt64 = 0,
+                               tetraCount: Int = 25, tetraMethod: FishMethod? = nil, angelfishMethod: FishMethod? = nil,
+                               pufferBuild: PufferBuild? = nil) -> AquariumCast? {
+        let salt = seed == 0 ? "" : ".\(seed)"
+        let society = FishSociety()
+        let tetra = tetraCount > 0
+            ? AquariumFishSchool(scene: scene, species: FishSpecies.cardinalTetra.scaled(by: scale),
+                                 methods: [tetraMethod ?? defaultMethods.tetra], count: tetraCount,
+                                 center: SIMD3(0, 34, -24), label: "fish.tetra" + salt)
+            : nil
+        let angels = AquariumAngelfishPair(scene: scene, species: FishSpecies.angelfish.scaled(by: scale),
+                                           methods: [angelfishMethod ?? defaultMethods.angelfish], count: 2,
+                                           label: "fish.angelfish" + salt)
+        let puff = AquariumPuffer(scene: scene, methods: [pufferBuild ?? defaultMethods.puffer], count: 1,
+                                  spec: PufferSpec().scaled(by: scale), label: "fish.puffer" + salt)
+        if tetra == nil && angels == nil && puff == nil { return nil }
+        tetra?.society = society
+        angels?.society = society
+        puff?.society = society
+        // the big fish first, so the tetras see where they are this frame
+        if let p = puff { scene.addAnimals(p) }
+        if let a = angels { scene.addAnimals(a) }
+        if let t = tetra { scene.addAnimals(t) }
+        return AquariumCast(tetras: tetra, angelfish: angels, puffer: puff, society: society, scale: scale)
+    }
+
+    /// All the fish positions (true cm), for framing.
+    public var positions: [SIMD3<Float>] { (tetras?.positions ?? []) + (angelfish?.positions ?? []) + (puffer?.positions ?? []) }
+}
