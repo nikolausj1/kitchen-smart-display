@@ -1,0 +1,270 @@
+import Foundation
+import SceneKit
+import simd
+
+// The swim deformation: one SceneKit geometry shader modifier, shared by every species and
+// every way of building a fish (ring body, photo-skinned body, generated mesh). Works in model
+// space: nose +X, total length 1, x in [-0.5, 0.5], up +Y, right side +Z; s = 0.5 - x runs from
+// the nose (0) to the tail tip (1).
+//
+// Per vertex:
+//  1. part-specific pose: pectoral fins swing about their hinge, built eyes turn about their
+//     centre, median fins fold down when bursting and flutter, the gill cover lifts with each
+//     breath, the jaw drops;
+//  2. the spine: a circular arc of curvature `kappa` about the pivot (turning bend plus the
+//     C-start), exact in arc length so the body never stretches;
+//  3. the travelling wave (KSK 5.1): lateral w(s) = A (e0 + (1 - e0) s^2) sin(k s - phase), the
+//     caudal fin lagging a little more; each cross-section is rotated by the local slope, so the
+//     body keeps its thickness instead of shearing.
+//
+// Uniforms are set per fish on its own material copies (textures and programs stay shared). The phase is integrated on the CPU (FishLocomotion),
+// never time * constant, so frequency changes never pop.
+//
+// Wave formulas adapted, with permission, from the KSK BAITS Bass Aquarium by kskbaits.
+
+public struct FishSwimUniforms {
+    /// x: phase (rad), y: lateral tail amplitude (TL units), z: wave number 2 pi / wavelength, w: caudal lag (rad).
+    public var wave = SIMD4<Float>(0, 0, 2 * .pi, 0.9)
+    /// x: spine curvature (rad per body length, + bends the ends to the right / +z), y: vertical head lift,
+    /// z: pectoral flutter phase, w: fin erection 0 (folded) ... 1 (raised).
+    public var bend = SIMD4<Float>(0, 0, 0, 1)
+    /// x: right pectoral angle, y: left pectoral angle (0 folded back, pi/2 straight out), z: breath 0...1,
+    /// w: mouth gape 0...1.
+    public var fins = SIMD4<Float>(0.5, 0.5, 0, 0)
+    /// x: eye yaw (+ looks to the fish's left), y: eye pitch, z, w: spare.
+    public var life = SIMD4<Float>(0, 0, 0, 0)
+    /// Extra glint of the iridescent stripe (the flash of a startled tetra rolling), 0...1.
+    public var flash: Float = 0
+
+    public init() {}
+
+    /// Set on the fish's own material copies. (Values set on an SCNGeometry only bind to modifiers
+    /// installed on that geometry, not to its materials' modifiers, so each fish owns light material
+    /// copies; textures and compiled programs stay shared.)
+    func apply(to g: SCNGeometry) {
+        let w = NSValue(scnVector4: SCNVector4(wave)), b = NSValue(scnVector4: SCNVector4(bend))
+        let f = NSValue(scnVector4: SCNVector4(fins)), l = NSValue(scnVector4: SCNVector4(life))
+        let fl = NSNumber(value: flash)
+        for m in g.materials {
+            m.setValue(w, forKey: "fs_wave")
+            m.setValue(b, forKey: "fs_bend")
+            m.setValue(f, forKey: "fs_fins")
+            m.setValue(l, forKey: "fs_life")
+            m.setValue(fl, forKey: "fs_flash")
+        }
+    }
+}
+
+extension SCNVector4 {
+    init(_ v: SIMD4<Float>) { self.init(CGFloat(v.x), CGFloat(v.y), CGFloat(v.z), CGFloat(v.w)) }
+}
+
+enum FishShaderPart: Int {
+    case body = 0, medianFin = 1, pectoral = 2, eye = 4
+}
+
+/// Species constants baked into the shader source (one program per species, part and method).
+struct FishShaderConstants {
+    var bodyFrac: Float
+    var e0: Float
+    var pivot: Float
+    var gillS: Float
+    var mouthS: Float
+    var eye: SIMD4<Float>
+    var pecHinge: SIMD3<Float>
+    /// The pose angle the pectoral sheet was built at (0 for procedural fans, the mesh's own for C).
+    var pecRest: Float
+    var pecScale: Float
+    var tailFlatten: Float
+    /// Dorsal and anal base heights (TL units) used for folding median fins.
+    var dorsalBase: Float
+    var analBase: Float
+}
+
+enum FishSwimShader {
+    private static func f(_ v: Float) -> String { String(format: "%.5f", v) }
+
+    /// Geometry modifier source for one part. `tangent`: also rotate the tangent (normal-mapped materials).
+    static func geometry(_ c: FishShaderConstants, part: FishShaderPart, tangent: Bool) -> String {
+        var pre = ""
+        switch part {
+        case .pectoral:
+            pre = """
+            {
+                float side = p.z >= 0.0 ? 1.0 : -1.0;
+                float3 H = float3(\(f(0.5 - c.pecHinge.x)), \(f(c.pecHinge.y)), side * \(f(c.pecHinge.z)));
+                float ang = side * ((side > 0.0 ? fs_fins.x : fs_fins.y) - \(f(c.pecRest)));
+                float3 q = (p - H) * \(f(c.pecScale));
+                float ca = cos(ang), sa = sin(ang);
+                float3 r = float3(q.x * ca + q.z * sa, q.y, -q.x * sa + q.z * ca);
+                // a soft flutter of the outer edge (the fin is a membrane, not a plate)
+                float reach = length(q.xz);
+                r.y += sin(fs_bend.z * 1.7 - reach * 40.0) * reach * reach * 1.2;
+                p = H + r;
+                n = float3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca);
+            }
+            """
+        case .eye:
+            pre = """
+            {
+                float side = p.z >= 0.0 ? 1.0 : -1.0;
+                float3 E = float3(\(f(0.5 - c.eye.x)), \(f(c.eye.y)), side * \(f(c.eye.z)));
+                // both eyes turn together (conjugate gaze): + yaw looks to the fish's left
+                float yaw = fs_life.x;
+                float pit = fs_life.y * side;
+                float3 q = p - E;
+                float cp = cos(pit), sp = sin(pit);
+                q = float3(q.x, q.y * cp + q.z * sp, -q.y * sp + q.z * cp);
+                n = float3(n.x, n.y * cp + n.z * sp, -n.y * sp + n.z * cp);
+                float cy = cos(yaw), sy = sin(yaw);
+                q = float3(q.x * cy + q.z * sy, q.y, -q.x * sy + q.z * cy);
+                n = float3(n.x * cy + n.z * sy, n.y, -n.x * sy + n.z * cy);
+                p = E + q;
+            }
+            """
+        case .medianFin:
+            pre = """
+            {
+                float s0 = 0.5 - p.x;
+                float er = 1.0 - fs_bend.w;
+                // dorsal and anal fins fold back and down when bursting (KSK fold * (1 - erect))
+                if (p.y > \(f(c.dorsalBase)) && s0 < \(f(c.bodyFrac))) {
+                    float r = p.y - \(f(c.dorsalBase));
+                    p.y = \(f(c.dorsalBase)) + r * (1.0 - 0.55 * er);
+                    p.x -= r * 0.75 * er;
+                }
+                if (p.y < \(f(c.analBase)) && s0 > 0.5 && s0 < \(f(c.bodyFrac))) {
+                    float r = \(f(c.analBase)) - p.y;
+                    p.y = \(f(c.analBase)) - r * (1.0 - 0.45 * er);
+                    p.x -= r * 0.6 * er;
+                }
+                // membrane flutter, larger toward the free edge
+                float edge = max(max(p.y - \(f(c.dorsalBase)), \(f(c.analBase)) - p.y), (s0 - \(f(c.bodyFrac))) * 0.6);
+                edge = clamp(edge * 9.0, 0.0, 1.0);
+                p.z += sin(fs_bend.z - s0 * 14.0 + edge * 2.0) * edge * edge * 0.006 * (0.4 + 0.6 * fs_bend.w);
+                p.z *= mix(1.0, \(f(c.tailFlatten)), smoothstep(\(f(c.bodyFrac + 0.005)), \(f(c.bodyFrac + 0.06)), s0));
+            }
+            """
+        case .body:
+            pre = """
+            {
+                float s0 = 0.5 - p.x;
+                // gill cover: the rear rim lifts off the flank with each breath
+                float g = smoothstep(\(f(c.gillS - 0.05)), \(f(c.gillS)), s0) * (1.0 - smoothstep(\(f(c.gillS)), \(f(c.gillS + 0.012)), s0));
+                float flank = smoothstep(0.2, 0.7, abs(n.z));
+                p.z += sign(p.z) * g * flank * fs_fins.z * 0.0045;
+                // the jaw drops (mouth breathing, a gape)
+                float m = 1.0 - smoothstep(0.0, \(f(c.mouthS)), s0);
+                if (p.y < -0.002) { p.y -= m * fs_fins.w * 0.012; }
+                p.z *= mix(1.0, \(f(c.tailFlatten)), smoothstep(\(f(c.bodyFrac + 0.005)), \(f(c.bodyFrac + 0.06)), s0));
+            }
+            """
+        }
+
+        let tangentLine = tangent ? """
+            {
+                float3 tg = _geometry.tangent.xyz;
+                _geometry.tangent.xyz = float3(tg.x * cs + tg.z * sn, tg.y, -tg.x * sn + tg.z * cs);
+            }
+            """ : ""
+
+        return """
+        #pragma arguments
+        float4 fs_wave;
+        float4 fs_bend;
+        float4 fs_fins;
+        float4 fs_life;
+
+        #pragma body
+        float3 p = _geometry.position.xyz;
+        float3 n = _geometry.normal;
+        """ + "\n" + pre + "\n" + """
+        float s = 0.5 - p.x;
+        // travelling wave (KSK lateral), caudal lagging behind the body
+        float A = fs_wave.y, k = fs_wave.z;
+        float e0 = \(f(c.e0));
+        float env = e0 + (1.0 - e0) * s * s;
+        float denv = 2.0 * (1.0 - e0) * s;
+        float lag = fs_wave.w * smoothstep(\(f(c.bodyFrac - 0.08)), 1.0, s);
+        float arg = k * s - fs_wave.x - lag;
+        float w = A * env * sin(arg);
+        float dw = A * (denv * sin(arg) + env * k * cos(arg));
+        // spine: circular arc about the pivot, exact in length
+        float kap = fs_bend.x;
+        float d = s - \(f(c.pivot));
+        float ph = kap * d;
+        float2 P;
+        if (abs(kap) > 1e-3) { P = float2(-sin(ph) / kap, (1.0 - cos(ph)) / kap); }
+        else { P = float2(-d + kap * kap * d * d * d / 6.0, 0.5 * kap * d * d); }
+        float psi = ph + atan(dw);
+        float cs = cos(psi), sn = sin(psi);
+        float2 Ln = float2(sin(ph), cos(ph));
+        float xo = \(f(0.5 - c.pivot)) + P.x + w * Ln.x + p.z * sn;
+        float zo = P.y + w * Ln.y + p.z * cs;
+        // the head lifts or dips a little (pitching into a manoeuvre)
+        float hl = max(0.0, 0.3 - s);
+        float yo = p.y + fs_bend.y * hl * hl;
+        _geometry.position.xyz = float3(xo, yo, zo);
+        _geometry.normal = float3(n.x * cs + n.z * sn, n.y, -n.x * sn + n.z * cs);
+        """ + "\n" + tangentLine
+    }
+
+    /// Surface modifier for skins: the cardinal's neon stripe is structural colour, so its hue swings
+    /// from green-cyan face on to violet-blue at grazing angles; silver areas get a metallic sheen.
+    /// Detects the stripe and the silver from the albedo, so it works for all three methods.
+    static let skinSurface = """
+    #pragma arguments
+    float fs_iridGlow;
+    float fs_silver;
+    float fs_flash;
+
+    #pragma body
+    float3 c = _surface.diffuse.rgb;
+    float cy = clamp((min(c.g, c.b) - c.r) * 3.2 - 0.12, 0.0, 1.0);
+    float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+    float sat = (mx - mn) / max(mx, 1e-3);
+    float silver = clamp((0.3 - sat) * 4.0, 0.0, 1.0) * smoothstep(0.28, 0.55, mx);
+    float ndv = clamp(dot(normalize(_surface.normal), normalize(_surface.view)), 0.0, 1.0);
+    float3 hueFace = float3(0.05, 0.62, 0.78);
+    float3 hueGraze = float3(0.10, 0.12, 0.85);
+    float3 irid = mix(hueGraze, hueFace, smoothstep(0.05, 0.85, ndv));
+    _surface.diffuse.rgb = mix(c, irid * 0.35, cy * 0.75);
+    _surface.emission.rgb += irid * cy * (fs_iridGlow * (0.5 + 0.5 * ndv) + 2.5 * fs_flash);
+    _surface.metalness = mix(_surface.metalness, 0.55, max(cy * 0.6, silver * fs_silver));
+    _surface.roughness = mix(_surface.roughness, 0.22, cy * 0.7);
+    """
+
+    /// Surface modifier for fins: a warm glow when the light comes through the membrane toward the
+    /// eye (KSK backlit). Translucency, not emission of its own.
+    static let finSurface = """
+    #pragma arguments
+    float fs_backlit;
+
+    #pragma body
+    float3 N = normalize(_surface.normal);
+    float3 V = normalize(_surface.view);
+    float3 Lup = normalize((scn_frame.viewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz);
+    // light gets through to the viewer only when the light and the eye are on opposite sides of the sheet
+    float nl = dot(N, Lup), nv = dot(N, V);
+    float through = clamp(-nl * sign(nv), 0.0, 1.0) * smoothstep(0.05, 0.4, abs(nv)) * 0.8 + 0.12;
+    _surface.emission.rgb += _surface.diffuse.rgb * float3(1.12, 1.05, 0.85) * through * fs_backlit;
+    _surface.roughness = mix(1.0, _surface.roughness, smoothstep(0.03, 0.35, abs(nv)));
+    """
+
+    /// Fragment modifier for translucent parts: the water medium, applied so the haze is weighted
+    /// by the coverage (premultiplied output).
+    static let translucentFragment = AQShaders.mediumFunctions + "\n" + """
+
+    #pragma arguments
+    """ + "\n" + AQShaders.mediumArguments + "\n" + """
+
+    #pragma transparent
+    #pragma body
+    """ + "\n" + AQShaders.worldPos + "\n" + """
+    // a membrane seen edge on is nearly invisible: fade everything, the grazing specular included
+    float aq_edge = smoothstep(0.03, 0.35, abs(dot(normalize(_surface.normal), normalize(_surface.view))));
+    _output.color *= aq_edge;
+    float3 hzs = aq_medium(float3(0.0), aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
+    _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 1.0) + hzs * _output.color.a;
+    """
+}

@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Pack the Aquarium fish sources (art-src/aquarium/fish/<species>/) into the shipped
+resource folder tvos/Resources/Aquarium/fish/<species>/.
+
+What it writes per species:
+
+  fish.json      outline in TOTAL-length units (nose at s = 0, tail tip at s = 1),
+                 smoothed and unimodal; body fraction; image mappings for side.png and
+                 top.png (nose, tail-base axis, total length in pixels); mesh info.
+  side.png       the side cut-out, cropped to the fish and scaled (longest side <= max px)
+  top.png        the top cut-out, likewise
+  mesh.bin       the Meshy mesh, normalised (nose +X, length 1, x in [-0.5, 0.5], body
+                 axis on y = 0), split into three triangle groups: body, median fins
+                 (translucent), pectoral fins (foldable). Binary layout below.
+  mesh_albedo.png, mesh_normal.png, mesh_orm.png   mesh textures (<= 2048)
+
+mesh.bin layout (little endian):
+  char[4] "AQFM", uint32 version (1), uint32 vertexCount, uint32 groupCount (3),
+  uint32 indexCount[groupCount], then vertexCount * 8 float32 (px py pz nx ny nz u v),
+  then the uint32 indices of each group in order.
+
+Usage:
+  python3 scripts/aquarium/pack_fish_assets.py [species ...]     (default: all found)
+
+Needs numpy, Pillow and OpenCV (cv2). Deterministic.
+"""
+import json
+import struct
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "art-src" / "aquarium" / "fish"
+DST = ROOT / "tvos" / "Resources" / "Aquarium" / "fish"
+
+# Longest side of the shipped photo plates, per species (a 3.5 cm tetra is under 100 px
+# long on the 4K frame; the 20 cm puffer is over 500 px).
+PLATE_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048}
+MESH_TEX_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048}
+STATIONS_OUT = 48
+
+
+# ----------------------------------------------------------------------------
+# Outline
+# ----------------------------------------------------------------------------
+
+def unimodal(y):
+    """Least-squares unimodal fit (rises to one peak, then falls): isotonic up, isotonic down."""
+    y = np.asarray(y, float)
+    best, best_err = None, None
+    for peak in range(len(y)):
+        up = _isotonic(y[: peak + 1])
+        down = _isotonic(y[peak:][::-1])[::-1]
+        fit = np.concatenate([up[:-1], [max(up[-1], down[0])], down[1:]])
+        err = float(((fit - y) ** 2).sum())
+        if best_err is None or err < best_err:
+            best, best_err = fit, err
+    return best
+
+
+def _isotonic(y):
+    """Pool-adjacent-violators, non-decreasing."""
+    blocks = [[v, 1] for v in y]
+    out = []
+    for b in blocks:
+        out.append(b)
+        while len(out) > 1 and out[-2][0] > out[-1][0]:
+            v2, n2 = out.pop()
+            v1, n1 = out.pop()
+            out.append([(v1 * n1 + v2 * n2) / (n1 + n2), n1 + n2])
+    res = []
+    for v, n in out:
+        res += [v] * n
+    return np.array(res)
+
+
+def smooth_outline(t, v, keep_ends=True):
+    v = np.asarray(v, float)
+    med = np.array([np.median(v[max(0, i - 2): i + 3]) for i in range(len(v))])
+    if keep_ends:
+        med[0], med[-1] = v[0], v[-1]
+    uni = unimodal(med)
+    # light 1-2-1 smoothing, ends pinned
+    sm = uni.copy()
+    for _ in range(2):
+        sm[1:-1] = 0.25 * sm[:-2] + 0.5 * sm[1:-1] + 0.25 * sm[2:]
+    return sm
+
+
+# ----------------------------------------------------------------------------
+# Photo plates
+# ----------------------------------------------------------------------------
+
+def plate_mapping(rgba_path, body_path, view):
+    """Measure nose, tail base, axis line and caudal tip on the uncropped cut-outs."""
+    a = np.asarray(Image.open(rgba_path))[..., 3] / 255.0
+    b = np.asarray(Image.open(body_path))[..., 3] / 255.0
+    cols = np.nonzero((b > 0.5).sum(0))[0]
+    x0, x1 = int(cols.min()), int(cols.max())
+
+    def mid(x):
+        r = np.nonzero(b[:, x] > 0.5)[0]
+        return (r.min() + r.max()) / 2.0
+
+    y0, y1 = mid(min(x0 + 2, x1)), mid(max(x1 - 2, x0))
+    tip = int(np.nonzero((a > 0.5).sum(0))[0].max())
+    return {"noseX": x0, "noseY": y0, "tailBaseX": x1, "tailBaseY": y1, "tipX": tip}
+
+
+def pack_plate(src_path, out_path, m, max_side):
+    im = Image.open(src_path).convert("RGBA")
+    al = np.asarray(im)[..., 3]
+    ys, xs = np.nonzero(al > 6)
+    pad = 16
+    bx0, by0 = max(0, xs.min() - pad), max(0, ys.min() - pad)
+    bx1, by1 = min(im.width, xs.max() + pad + 1), min(im.height, ys.max() + pad + 1)
+    crop = im.crop((bx0, by0, bx1, by1))
+    k = min(1.0, max_side / max(crop.width, crop.height))
+    w, h = max(1, round(crop.width * k)), max(1, round(crop.height * k))
+    crop = crop.resize((w, h), Image.LANCZOS)
+    # Bleed colour into fully transparent pixels so bilinear filtering at the alpha edge
+    # does not pull in black.
+    arr = np.asarray(crop).copy()
+    rgb, alpha = arr[..., :3].astype(np.float32), arr[..., 3]
+    known = (alpha > 8).astype(np.uint8)
+    if known.any():
+        filled = rgb.copy()
+        for _ in range(12):
+            blur = cv2.blur(filled * known[..., None], (5, 5))
+            wsum = cv2.blur(known.astype(np.float32), (5, 5))
+            grow = (known == 0) & (wsum > 0)
+            filled[grow] = blur[grow] / wsum[grow][..., None]
+            known = np.maximum(known, grow.astype(np.uint8))
+        arr[..., :3] = np.clip(filled, 0, 255).astype(np.uint8)
+    Image.fromarray(arr, "RGBA").save(out_path, optimize=True)
+    t = lambda x, o: (x - o) * k
+    return {
+        "image": out_path.name, "width": w, "height": h,
+        "noseX": t(m["noseX"], bx0), "noseY": t(m["noseY"], by0),
+        "tailBaseX": t(m["tailBaseX"], bx0), "tailBaseY": t(m["tailBaseY"], by0),
+        "tipX": t(m["tipX"], bx0),
+    }
+
+
+# ----------------------------------------------------------------------------
+# Mesh
+# ----------------------------------------------------------------------------
+
+def read_obj(path):
+    V, VT, VN, F = [], [], [], []
+    for line in open(path):
+        if line.startswith("v "):
+            V.append([float(x) for x in line.split()[1:4]])
+        elif line.startswith("vt "):
+            VT.append([float(x) for x in line.split()[1:3]])
+        elif line.startswith("vn "):
+            VN.append([float(x) for x in line.split()[1:4]])
+        elif line.startswith("f "):
+            F.append([tuple(int(i) - 1 if i else -1 for i in (p.split("/") + ["", ""])[:3]) for p in line.split()[1:]])
+    return np.array(V), np.array(VT), np.array(VN), F
+
+
+def build_mesh(obj_path, outline, body_frac):
+    V, VT, VN, F = read_obj(obj_path)
+    remap, pos, nrm, uv, tris = {}, [], [], [], []
+    for f in F:
+        ids = []
+        for key in f:
+            if key not in remap:
+                remap[key] = len(pos)
+                vi, ti, ni = key
+                pos.append(V[vi])
+                uv.append(VT[ti] if ti >= 0 else (0, 0))
+                nrm.append(VN[ni] if ni >= 0 else (0, 1, 0))
+            ids.append(remap[key])
+        for k in range(1, len(ids) - 1):
+            tris.append((ids[0], ids[k], ids[k + 1]))
+    pos, nrm, uv = np.array(pos, float), np.array(nrm, float), np.array(uv, float)
+    tris = np.array(tris, np.int64)
+    # normalise: x in [-0.5, 0.5] (nose +X), z centred
+    lo, hi = pos.min(0), pos.max(0)
+    L = hi[0] - lo[0]
+    pos = pos / L
+    lo, hi = pos.min(0), pos.max(0)
+    pos[:, 0] -= (lo[0] + hi[0]) / 2
+    pos[:, 2] -= (lo[2] + hi[2]) / 2
+    s = 0.5 - pos[:, 0]
+    # body axis: midline at the nose tip and at the tail base
+    nose_y = pos[s < 0.01, 1].mean()
+    ped = np.abs(s - (body_frac - 0.01)) < 0.012
+    ped_y = (pos[ped, 1].max() + pos[ped, 1].min()) / 2 if ped.any() else nose_y
+    pos[:, 1] -= (nose_y + ped_y) / 2
+    uv[:, 1] = 1.0 - uv[:, 1]   # OBJ v up -> SceneKit v down
+
+    # classify triangles: pectoral fins (wide, low, behind the gills), median fins (beyond the
+    # body outline or behind the tail base), body
+    st = np.array([o["s"] for o in outline])
+    up = np.interp(s, st, [o["upper"] for o in outline])
+    lw = np.interp(s, st, [o["lower"] for o in outline])
+    hw = np.interp(s, st, [o["half"] for o in outline])
+    az = np.abs(pos[:, 2])
+    y = pos[:, 1]
+    pec_v = (s > 0.14) & (s < 0.42) & (az > hw * 1.18 + 0.004) & (y < up * 0.4)
+    fin_v = (y > up + 0.012) | (y < -lw - 0.012) | (s > body_frac + 0.012)
+    tri_pec = pec_v[tris].sum(1) >= 2
+    tri_fin = (fin_v[tris].sum(1) >= 2) & ~tri_pec
+    groups = [tris[~tri_pec & ~tri_fin], tris[tri_fin], tris[tri_pec]]
+    hinge = None
+    if tri_pec.any():
+        pv = np.unique(tris[tri_pec])
+        right = pv[pos[pv, 2] > 0]
+        inner = right[np.argsort(pos[right, 2])[: max(8, len(right) // 20)]]
+        hinge = pos[inner].mean(0).tolist()
+        tipv = right[np.argmax(pos[right, 2])]
+        reach = pos[tipv] - np.array(hinge)
+        rest_angle = float(np.arctan2(reach[2], -reach[0]))   # 0 = pointing back, pi/2 = straight out
+    else:
+        rest_angle = 0.0
+    return pos, nrm, uv, groups, {"hinge": hinge, "pecRestAngle": rest_angle,
+                                  "groups": [int(len(g)) for g in groups]}
+
+
+def write_mesh(path, pos, nrm, uv, groups):
+    with open(path, "wb") as f:
+        f.write(b"AQFM")
+        f.write(struct.pack("<III", 1, len(pos), len(groups)))
+        f.write(struct.pack("<%dI" % len(groups), *[len(g) * 3 for g in groups]))
+        data = np.hstack([pos, nrm, uv]).astype("<f4")
+        f.write(data.tobytes())
+        for g in groups:
+            f.write(np.asarray(g, "<u4").reshape(-1).tobytes())
+
+
+def fix_dorsal_streak(albedo, pos, uv, groups, outline):
+    """The Meshy bake leaves a pale streak along the dorsal ridge. Find the ridge triangles in
+    UV space and pull their pale texels back to the colour of the back around them."""
+    s = 0.5 - pos[:, 0]
+    st = np.array([o["s"] for o in outline])
+    up = np.interp(s, st, [o["upper"] for o in outline])
+    ridge_v = (np.abs(pos[:, 2]) < 0.016) & (pos[:, 1] > up * 0.72) & (s > 0.06) & (s < 0.74)
+    back_v = (np.abs(pos[:, 2]) < 0.04) & (pos[:, 1] > up * 0.45) & (s > 0.06) & (s < 0.74)
+    H, W = albedo.shape[:2]
+    body = groups[0]
+
+    def raster(mask_v):
+        m = np.zeros((H, W), np.uint8)
+        sel = body[mask_v[body].sum(1) >= 2]
+        for t in sel:
+            pts = np.round(uv[t] * [W - 1, H - 1]).astype(np.int32)
+            cv2.fillConvexPoly(m, pts, 1)
+        return m
+
+    ridge = cv2.dilate(raster(ridge_v), np.ones((3, 3), np.uint8))
+    back = raster(back_v) & (1 - ridge)
+    lum = albedo[..., :3].astype(np.float32) @ np.array([0.3, 0.59, 0.11])
+    if ridge.sum() == 0 or back.sum() == 0:
+        return albedo, 0
+    ref = np.median(albedo[back > 0][:, :3].astype(np.float32), axis=0)
+    ref_l = float(ref @ np.array([0.3, 0.59, 0.11]))
+    pale = (ridge > 0) & (lum > ref_l + 28)
+    out = albedo.copy().astype(np.float32)
+    blur = cv2.GaussianBlur(out, (0, 0), 3)
+    detail = out - blur
+    out[pale, :3] = ref + detail[pale, :3] * 0.6
+    return np.clip(out, 0, 255).astype(np.uint8), int(pale.sum())
+
+
+def resize_tex(arr, size):
+    if arr.shape[0] == size:
+        return arr
+    return np.asarray(Image.fromarray(arr).resize((size, size), Image.LANCZOS))
+
+
+# ----------------------------------------------------------------------------
+
+def pack(species):
+    src, dst = SRC / species, DST / species
+    dst.mkdir(parents=True, exist_ok=True)
+    ol = json.loads((src / "outline.json").read_text())
+    side_m = plate_mapping(src / "side.png", src / "side_body.png", "side")
+    top_m = plate_mapping(src / "top.png", src / "top_body.png", "top")
+    body_px = side_m["tailBaseX"] - side_m["noseX"]
+    total_px = side_m["tipX"] - side_m["noseX"]
+    body_frac = body_px / total_px
+
+    sv, tv = ol["views"]["side"]["stations"], ol["views"]["top"]["stations"]
+    t = np.array([q["t"] for q in sv])
+    upper = smooth_outline(t, [q["upper"] for q in sv])
+    lower = smooth_outline(t, [q["lower"] for q in sv])
+    half = smooth_outline(t, [q["half_width"] for q in tv])
+    ts = np.linspace(0, 1, STATIONS_OUT)
+    outline = [{"s": round(float(x * body_frac), 5),
+                "upper": round(float(np.interp(x, t, upper) * body_frac), 5),
+                "lower": round(float(np.interp(x, t, lower) * body_frac), 5),
+                "half": round(float(np.interp(x, t, half) * body_frac), 5)} for x in ts]
+
+    mx = PLATE_MAX.get(species, 2048)
+    side = pack_plate(src / "side.png", dst / "side.png", side_m, mx)
+    top = pack_plate(src / "top.png", dst / "top.png", top_m, mx)
+
+    info = {"species": species, "version": 1, "bodyFrac": round(body_frac, 5),
+            "convention": "model space: nose +X, total length 1, x in [-0.5, 0.5]; s = 0.5 - x "
+                          "(0 nose, 1 tail tip); outline heights in total-length units above/below "
+                          "the nose to tail-base axis; plate pixels in the shipped images",
+            "outline": outline, "side": side, "top": top}
+
+    obj = src / "mesh" / "obj" / "fish.obj"
+    if obj.exists():
+        pos, nrm, uv, groups, minfo = build_mesh(obj, outline, body_frac)
+        write_mesh(dst / "mesh.bin", pos, nrm, uv, groups)
+        tsz = MESH_TEX_MAX.get(species, 2048)
+        alb = np.asarray(Image.open(src / "mesh" / "obj" / "Image_0.png").convert("RGB"))
+        alb, fixed = fix_dorsal_streak(alb, pos, uv, groups, outline)
+        Image.fromarray(resize_tex(alb, tsz)).save(dst / "mesh_albedo.png", optimize=True)
+        nm = np.asarray(Image.open(src / "mesh" / "obj" / "normal.png").convert("RGB"))
+        Image.fromarray(resize_tex(nm, tsz)).save(dst / "mesh_normal.png", optimize=True)
+        orm = np.asarray(Image.open(src / "mesh" / "obj" / "Image_1.png").convert("RGB"))
+        Image.fromarray(resize_tex(orm, min(tsz, 1024))).save(dst / "mesh_orm.png", optimize=True)
+        minfo.update({"file": "mesh.bin", "albedo": "mesh_albedo.png", "normal": "mesh_normal.png",
+                      "orm": "mesh_orm.png", "vertices": int(len(pos)), "dorsalStreakTexelsFixed": fixed})
+        info["mesh"] = minfo
+    (dst / "fish.json").write_text(json.dumps(info, indent=1))
+    print(species, "bodyFrac %.4f" % body_frac, "->", dst)
+    if "mesh" in info:
+        print("  mesh groups (body, fins, pectorals):", info["mesh"]["groups"],
+              "hinge", info["mesh"]["hinge"], "pecRestAngle %.2f" % info["mesh"]["pecRestAngle"],
+              "streak texels fixed", info["mesh"]["dorsalStreakTexelsFixed"])
+
+
+def main():
+    names = sys.argv[1:] or sorted(p.name for p in SRC.iterdir() if (p / "outline.json").exists())
+    for n in names:
+        pack(n)
+
+
+if __name__ == "__main__":
+    main()

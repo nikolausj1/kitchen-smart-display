@@ -1,0 +1,292 @@
+import Foundation
+import simd
+
+// Locomotion for one fish, species-neutral: a small rigid-body model in true tank centimetres.
+//
+// - Thrust comes only from the tail beat: drive (how hard it beats) sets the beat frequency and
+//   amplitude, and the thrust pulses twice per beat. Speed is never set directly, so a burst
+//   accelerates, a coast decays with water resistance (a glide time constant plus quadratic drag),
+//   and the body straightens while it coasts.
+// - Drag is anisotropic: sideways and vertical slip die out fast, forward motion slowly, so the
+//   velocity swings round behind the heading through a turn (KSK slip).
+// - Turning: yaw rate is capped by what the fish is doing (a beating fish turns hard, a coasting
+//   one gently), turns start on a kick, and the spine bends into the turn (`bend`, the path
+//   curvature in body lengths) rather than the body rotating rigidly.
+// - Gaits: burst-and-coast (tetras), steady undulation; hooks for hover-sculling and bottom-hopping.
+// - The C-start escape: a sharp C bend that turns the head away (stage 1), the tail stroke back
+//   that throws the fish forward (stage 2), then a fast burst-and-coast flight.
+// - Small life: pectorals fold in a burst, open in a coast and scull in a hover with irregular
+//   flicks; median fins fold when bursting; gill and mouth breathing; eye saccades that lead turns.
+//
+// Deterministic: stepped with a fixed `h` from a forked AquariumRandom. Swim numbers adapted, with
+// permission, from the KSK BAITS Bass Aquarium by kskbaits (docs/designs/aquarium-ksk-notes.md 5).
+
+/// What the brain asks for this instant.
+public struct FishIntent {
+    public var direction = SIMD3<Float>(1, 0, 0)
+    /// Wanted cruising speed (cm/s).
+    public var speed: Float = 0
+    public var gait: FishGait = .burstCoast
+    /// 0 relaxed ... 1 fleeing: shorter coasts, harder kicks.
+    public var urgency: Float = 0
+}
+
+struct FishEscape {
+    var t: Float = 0
+    var turn: Float            // signed yaw change (rad)
+    var strength: Float
+    var yawRate1: Float = 0
+    var yawRate2: Float = 0
+}
+
+@inline(__always) func aqWrap(_ a: Float) -> Float {
+    var x = a.truncatingRemainder(dividingBy: 2 * .pi)
+    if x > .pi { x -= 2 * .pi } else if x < -.pi { x += 2 * .pi }
+    return x
+}
+@inline(__always) func aqSstep(_ a: Float, _ b: Float, _ x: Float) -> Float {
+    let t = max(0, min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t)
+}
+
+public struct FishMotor {
+    public let sp: FishSpecies
+    /// Total length (cm).
+    public let L: Float
+    // body state
+    public var pos: SIMD3<Float>
+    public var vel = SIMD3<Float>.zero
+    public var yaw: Float
+    public var pitch: Float = 0
+    public var roll: Float = 0
+    public internal(set) var yawRate: Float = 0
+    var pitchRate: Float = 0
+    // tail
+    public var drive: Float = 0
+    var driveTarget: Float = 0
+    public var phase: Float = 0
+    public var amp: Float = 0
+    public internal(set) var freq: Float = 0
+    public var bend: Float = 0
+    var cstart: Float = 0
+    var headLift: Float = 0
+    // gait
+    var beating = false
+    var beatLeft: Float = 0
+    var coastTime: Float = 0
+    var coastFloor: Float = 0
+    var burstDrive: Float = 1
+    // life
+    var pecR: Float = 0.6, pecL: Float = 0.6
+    var pecPhase: Float = 0
+    var flick: Float = 0          // remaining time of a pectoral flick
+    var flickWait: Float = 1
+    var erect: Float = 1
+    var flutter: Float = 0
+    var breath: Float = 0
+    var exert: Float = 0
+    var eyeYaw: Float = 0, eyePitch: Float = 0
+    var eyeTarget = SIMD2<Float>(0, 0)
+    var eyeWait: Float = 0.5
+    var flash: Float = 0
+    var escape: FishEscape?
+    var rng: AquariumRandom
+
+    public init(species: FishSpecies, length: Float, position: SIMD3<Float>, yaw: Float, rng: AquariumRandom) {
+        sp = species; L = length; pos = position; self.yaw = yaw; self.rng = rng
+        phase = self.rng.range(0, 2 * .pi)
+        pecPhase = self.rng.range(0, 2 * .pi)
+        breath = self.rng.range(0, 2 * .pi)
+        coastFloor = species.cruiseBL * length * 0.6
+    }
+
+    public var forward: SIMD3<Float> { SIMD3(cos(yaw) * cos(pitch), sin(pitch), -sin(yaw) * cos(pitch)) }
+
+    /// Start a C-start toward `awayYaw` (world yaw to flee along). Ignored while one is running.
+    mutating func startle(awayYaw: Float, strength: Float) {
+        if let e = escape, e.t < 0.2 { return }
+        var turn = aqWrap(awayYaw - yaw)
+        // a C-start rarely turns less than about 40 degrees
+        if abs(turn) < 0.7 { turn = (turn >= 0 ? 1 : -1) * 0.7 }
+        escape = FishEscape(turn: turn, strength: strength)
+        exert = min(1, exert + 0.5 * strength)
+        flash = 1
+    }
+
+    mutating func step(_ h: Float, intent: FishIntent, flow: SIMD3<Float>) {
+        let sp = self.sp, L = self.L
+        let K = sp.thrustBL * L
+        var fwd = forward
+        var vf = simd_dot(vel, fwd)
+
+        // ---- desired heading
+        let d = simd_length(intent.direction) > 1e-5 ? simd_normalize(intent.direction) : fwd
+        let wantYaw = atan2(-d.z, d.x)
+        let wantPitch = max(-sp.pitchMax, min(sp.pitchMax, asin(max(-1, min(1, d.y)))))
+        let err = aqWrap(wantYaw - yaw)
+
+        // ---- C-start escape overrides steering and drive
+        var escaping = false
+        var cstartT: Float = 0
+        if var e = escape {
+            let T1: Float = 0.06, T2: Float = 0.15
+            e.t += h
+            let kc = -(e.turn >= 0 ? 1 : -1) * min(2.7, 1.1 + abs(e.turn) * 1.1) * (0.6 + 0.4 * e.strength)
+            if e.t < T1 {
+                cstartT = kc * sin(Float.pi / 2 * e.t / T1)
+                yawRate = 0.55 * e.turn / T1
+                driveTarget = 0
+                escaping = true
+            } else if e.t < T2 {
+                let q = (e.t - T1) / (T2 - T1)
+                cstartT = kc * cos(Float.pi * q) * (1 - 0.4 * q)
+                yawRate = 0.45 * e.turn / (T2 - T1)
+                // the return stroke throws the fish forward
+                vel += fwd * (sp.escapeSpeedBL * L * (0.5 + 0.5 * e.strength) / (T2 - T1)) * h * aqSstep(0, 0.3, q)
+                driveTarget = sp.maxDrive
+                escaping = true
+            }
+            if e.t >= T2 + 0.25 { escape = nil } else { escape = e }
+            if e.t >= T2 { escaping = false }
+        }
+
+        // ---- gait: how hard to beat
+        let urgent = intent.urgency
+        if !escaping {
+            switch intent.gait {
+            case .burstCoast, .bottomHop:
+                if beating {
+                    beatLeft -= h
+                    driveTarget = burstDrive
+                    if beatLeft <= 0 { beating = false; coastTime = 0; coastFloor = intent.speed * rng.range(sp.coastLow.lowerBound, sp.coastLow.upperBound) * (1 - 0.3 * urgent) }
+                } else {
+                    coastTime += h
+                    driveTarget = 0
+                    let needTurn = abs(err) > 0.55 && coastTime > 0.12
+                    let tooSlow = vf < coastFloor && coastTime > 0.08
+                    let hurry = intent.speed > max(vf, 0) * 2.2 + L && coastTime > 0.05
+                    if (tooSlow || needTurn || hurry) && intent.speed > 0.05 * L {
+                        let target = intent.speed * rng.range(sp.coastHigh.lowerBound, sp.coastHigh.upperBound) * (1 + 0.25 * urgent)
+                        let dv = max(0.3 * L, target - max(0, vf))
+                        burstDrive = min(sp.maxDrive, 0.7 + dv / (1.1 * L) + 1.2 * urgent)
+                        let f = min(sp.beatFMax, sp.beatF0 + sp.beatF1 * burstDrive)
+                        let beats: Float = dv < 1.2 * L ? 1 : (dv < 2.6 * L ? 1.5 : 2.5)
+                        beatLeft = (beats + rng.range(-0.25, 0.35)) / f
+                        beating = true
+                    }
+                }
+            case .steady:
+                driveTarget = max(0, min(sp.maxDrive, intent.speed / (K * sp.glideTau) + (intent.speed - vf) * 0.25 / L))
+                beating = driveTarget > 0.3
+            case .hover:
+                // HOOK (puffer, angelfish): pectoral and dorsal sculling with a still body; see README notes.
+                driveTarget = 0.04
+                beating = false
+            }
+        }
+        let rising = driveTarget > drive
+        drive += (driveTarget - drive) * min(1, h * (rising ? 32 : 12))
+
+        // ---- steering (yaw, pitch)
+        if !escaping {
+            let cap: Float
+            if escape != nil { cap = sp.turnBeat * 1.5 }
+            else if intent.gait == .hover { cap = sp.turnHover }
+            else { cap = drive > 0.4 ? sp.turnBeat : sp.turnCoast + (sp.turnBeat - sp.turnCoast) * min(1, drive / 0.4) }
+            let gain: Float = intent.gait == .hover ? 1.2 : (drive > 0.4 ? 5 : 3)
+            let want = max(-cap, min(cap, err * gain))
+            yawRate += (want - yawRate) * min(1, h * (drive > 0.4 ? 16 : 7))
+        }
+        yaw = aqWrap(yaw + yawRate * h)
+        let pitchCap = 0.12 + (sp.pitchMax - 0.12) * min(1, max(0, vf) / (2.5 * L))
+        let wp = max(-pitchCap, min(pitchCap, wantPitch))
+        pitchRate += ((wp - pitch) * 3 - pitchRate) * min(1, h * 6)
+        pitch += pitchRate * h
+
+        // ---- tail beat (integrated phase: frequency changes never pop)
+        freq = min(sp.beatFMax, sp.beatF0 + sp.beatF1 * drive)
+        var ampT = sp.tailAmp * pow(min(1, drive / 0.6), 0.7) * (0.82 + 0.18 * min(1, drive / 3))
+        if intent.gait == .hover { ampT = max(ampT, sp.tailAmp * 0.06) }
+        ampT = max(ampT, sp.tailAmp * 0.035)   // never quite still: a passive flutter while coasting
+        amp += (ampT - amp) * min(1, h * (ampT > amp ? 22 : 9))
+        phase += 2 * .pi * freq * h
+        if phase > 2000 { phase -= 2 * .pi * 300 }
+
+        // ---- forces
+        fwd = forward
+        let thrust = K * drive * (0.5 + sin(phase) * sin(phase))
+        vel += fwd * thrust * h
+        vf = simd_dot(vel, fwd)
+        var lateral = vel - fwd * vf
+        let dragF = vf / sp.glideTau + sp.quadDrag * vf * abs(vf)
+        vf -= dragF * h
+        if intent.gait == .hover {
+            // fins brake and scull toward the wanted point
+            vf *= exp(-h * 2.5)
+            lateral *= exp(-h * 3)
+            vel = fwd * vf + lateral + d * intent.speed * h * 3
+        } else {
+            lateral *= exp(-h / sp.slipTau)
+            vel = fwd * vf + lateral
+        }
+        pos += (vel + flow * 0.6) * h
+
+        // ---- spine bend into the turn (path curvature in body lengths), plus the C-start
+        let speedForBend = max(abs(vf), 1.3 * L)
+        let bendT = max(-1.5, min(1.5, -yawRate * L / speedForBend * 0.85))
+        bend += (bendT - bend) * min(1, h * 14)
+        cstart += (cstartT - cstart) * min(1, h * (escaping ? 60 : 18))
+        headLift += ((pitch - wp) * -0.4 - headLift) * min(1, h * 4)
+
+        // ---- banking into turns; the escape roll flashes the flank
+        var rollT = max(-0.45, min(0.45, -yawRate * max(0, vf) / L * 0.03))
+        if let e = escape, e.t < 0.35 { rollT += (e.turn >= 0 ? 1 : -1) * 0.65 * sin(Float.pi * min(1, e.t / 0.35)) }
+        roll += (rollT - roll) * min(1, h * 10)
+        flash *= exp(-h * 3)
+
+        // ---- pectorals: folded in a burst, open in a coast (braking), sculling in a hover, with flicks
+        let jit = 0.85 + 0.3 * AQNoise.value(pecPhase * 0.07, 3.3, seed: 77)
+        let hover = intent.gait == .hover || vf < 0.4 * L
+        pecPhase += 2 * .pi * sp.pecHz * jit * h * (hover ? 1.15 : 0.8)
+        var base: Float = drive > 1.2 ? 0.22 : (0.55 + 0.25 * min(1, coastTime / 0.4))
+        if vf > intent.speed * 1.15 && !beating { base += 0.25 }          // braking at the end of a glide
+        var sculR: Float = 0, sculL: Float = 0
+        if hover {
+            base = 0.85
+            sculR = 0.32 * sin(pecPhase); sculL = 0.32 * sin(pecPhase + 2.6)
+        } else {
+            sculR = 0.08 * sin(pecPhase); sculL = 0.08 * sin(pecPhase + 1.9)
+        }
+        flickWait -= h
+        if flickWait <= 0 && !beating { flick = 0.14; flickWait = rng.range(0.4, 2.2) }
+        if flick > 0 { flick -= h; let f = sin(Float.pi * max(0, flick) / 0.14) * 0.45; sculR += f; sculL += f }
+        let turnIn = max(-0.4, min(0.4, yawRate * 0.12))
+        let tR = base + sculR + max(0, -turnIn), tL = base + sculL + max(0, turnIn)
+        let pk = min(1, h * (drive > 1.2 ? 18 : 12))
+        pecR += (tR - pecR) * pk; pecL += (tL - pecL) * pk
+        erect += ((1 - 0.7 * aqSstep(1.0, 3.5, drive)) - erect) * min(1, h * 7)
+        flutter += h * 2 * .pi * (2.2 + 0.4 * drive)
+
+        // ---- breathing and eyes
+        exert *= exp(-h / 10)
+        if beating { exert = min(1, exert + h * 0.05 * drive) }
+        breath += 2 * .pi * sp.breathHz * (1 + 1.2 * exert) * h
+        eyeWait -= h
+        if eyeWait <= 0 { eyeTarget = SIMD2(rng.range(-0.32, 0.32), rng.range(-0.12, 0.12)); eyeWait = rng.range(0.35, 2.0) }
+        let lead = max(-0.35, min(0.35, yawRate * 0.08))
+        eyeYaw += (eyeTarget.x + lead - eyeYaw) * min(1, h * 30)
+        eyePitch += (eyeTarget.y - eyePitch) * min(1, h * 30)
+    }
+
+    /// The shader uniforms for this instant.
+    var uniforms: FishSwimUniforms {
+        var u = FishSwimUniforms()
+        u.wave = SIMD4(phase, amp, 2 * .pi / sp.wavelength, sp.caudalLag)
+        u.bend = SIMD4(bend + cstart, headLift, flutter, erect)
+        let gill = 0.5 + 0.5 * sin(breath)
+        let gape = max(0, sin(breath - 1.0)) * (0.25 + 0.5 * exert)
+        u.fins = SIMD4(pecR, pecL, gill * (0.6 + 0.6 * exert), gape)
+        u.life = SIMD4(eyeYaw, eyePitch, 0, 0)
+        u.flash = flash
+        return u
+    }
+}
