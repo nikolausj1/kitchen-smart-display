@@ -16,6 +16,8 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Sources
+        excludes:
+          - "**/README.md"
       - path: Resources
         excludes:
           - "Mixtape"

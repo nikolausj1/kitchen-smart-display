@@ -99,6 +99,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var sway = SIMD3<Float>(0.3, 1.7, 0)
         /// Knocked: the pose it slides to sideways, still leaning, before it falls back flat.
         var slide: (center: SIMD3<Float>, q: simd_quatf)?
+        /// Knocked: the fall, driven as a pivot about its lower corner (start time, start pose, end pose,
+        /// pivot). The free contact simulation could not make it fall reliably (friction on the bed and the
+        /// support held it up on some seeds), so the fall is choreographed; it still collides as a static
+        /// body while it goes over.
+        var knockFall: (t0: Float, c0: SIMD3<Float>, q0: simd_quatf, cf: SIMD3<Float>, qf: simd_quatf, pivot: SIMD3<Float>)?
         init(id: Int, track: Track, model: AquariumSleeveModel?, body: AquariumSleeveBody, samples: Int) {
             self.id = id; self.track = track; self.model = model; self.body = body
             hitCooldown = [Float](repeating: 0, count: samples)
@@ -180,6 +185,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let steers: [AquariumSleeveSteer?] = live.map { s in { [unowned self] b, time in self.steer(s, b, time) } }
                 solver.step(live.map(\.body), world: world, time: simTime, steer: steers)
             }
+            for s in live where s.knockFall != nil { animateKnock(s) }
             for s in live { postStep(s, world: world) }
             particleClock += dt
             let pdt: Float = 1.0 / 120
@@ -275,6 +281,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let cands = spots.enumerated().filter { $0.element.kind.leans }.map(\.offset)
         let keyed = (only.map { [$0] } ?? cands).map { ($0, preferFree ? Float(occupants($0).count) : 0, rng.unit()) }
         let order = keyed.sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.2 < $1.2 }.map(\.0)
+        // first only poses where the cover is fully readable; if no spot has one, take any resting pose
+        for strict in [true, false] {
         for i in order {
             let sp = spots[i]
             for attempt in 0..<8 {
@@ -284,11 +292,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 if let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: sp.reach, physics: physics,
                                                         sand: { [baseSand] x, z in baseSand.height(x, z) },
                                                         support: { [weak self] p in self?.ground?.distance(to: p) ?? 1e3 }),
-                   !coverHidden(center: r.center, q: r.q) {
+                   !strict || !coverHidden(center: r.center, q: r.q) {
                     return (i, (r.center, r.q))
                 }
             }
-            if log { print("  spot '\(sp.name)' has no resting pose within reach") }
+            if log { print("  spot '\(sp.name)' has no \(strict ? "readable " : "")resting pose within reach") }
+        }
         }
         return nil
     }
@@ -480,6 +489,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let c = glassCushion(b)
             r.force += c.force; r.torque += c.torque
             return r
+        case .knocked where s.knockFall != nil:
+            return (.zero, .zero)
         case .knocked:
             // slide sideways along the support while still leaning (in-plane, cheap), then fall back flat
             let age = t - s.steerStart
@@ -696,7 +707,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             o.landTime = -1
             o.contactTime = simTime
             o.target = flatPose(for: o, pushedBy: s)
-            if let ft = o.target { o.slide = (SIMD3(ft.center.x, o.body.x.y, o.body.x.z), o.body.q) }
+            if let ft = o.target {
+                // pivot about the bottom corner on the side it falls toward
+                let b0 = o.body
+                let side: Float = ft.center.x > b0.x.x ? 1 : -1
+                let corner = b0.world(SIMD3(side * physics.half, -physics.half, 0))
+                o.knockFall = (simTime, b0.x, b0.q, ft.center, ft.q, corner)
+                b0.asleep = true; b0.v = .zero; b0.w = .zero
+            }
             s.contactTime = simTime   // the newcomer gets a fresh hold once the way is clear
             o.spot = -1
             raise(.knock, at: o.body.x, strength: 0.5)
@@ -709,7 +727,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             case .falling:
                 s.state = .resting; s.settledTime = simTime
                 if log { print(String(format: "  rests t=%.2f, lean %.1f deg, cover facing z %.2f", simTime, leanDegrees(b), b.normal.z)) }
-            case .knocked:
+            case .knocked where s.knockFall == nil:
                 s.state = .flat; s.settledTime = simTime; s.flatTime = simTime
                 raise(.flatten, at: b.x, strength: 0.25)
                 if log { print(String(format: "  flat t=%.2f, normal y %.2f", simTime, b.normal.y)) }
@@ -868,6 +886,37 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 if d < physics.half + q.R { acc += q.mass / q.settle * exp(-max(0, d - physics.half) / q.R) }
             }
             s.deposit = min(0.45, s.deposit + acc * dt * (s.state == .resting ? 0.008 : 0.02))
+        }
+    }
+
+    /// The knocked sleeve going over: an accelerating fall (as a toppling plate does) about its lower
+    /// corner, a small bounce on the sand, then it lies still (asleep) and the burial starts.
+    private func animateKnock(_ s: Sleeve) {
+        guard let k = s.knockFall else { return }
+        let b = s.body
+        let dur: Float = 1.25
+        let u = (simTime - k.t0) / dur
+        let e: Float
+        if u < 1 { e = u * u * (1.6 - 0.6 * u) } else { e = 1 + 0.04 * sin(min(1, (u - 1) / 0.25) * .pi) * max(0, 1 - (u - 1) / 0.25) }
+        let ee = min(e, 1.04)
+        let dq = k.qf * k.q0.inverse
+        let rot = simd_slerp(simd_quatf(angle: 0, axis: SIMD3(0, 1, 0)), dq, min(ee, 1))
+        var c = k.pivot + rot.act(k.c0 - k.pivot)
+        // where the pure pivot would put it versus where it must lie: blend the difference in
+        let endPivot = k.pivot + dq.act(k.c0 - k.pivot)
+        c += (k.cf - endPivot) * aqSmoothstep(0, 1, min(ee, 1))
+        if ee > 1 { c.y += (ee - 1) * 6 }
+        b.x = c
+        b.q = rot * k.q0
+        b.v = .zero; b.w = .zero
+        b.asleep = true
+        if u >= 1.3 {
+            s.knockFall = nil
+            b.x = k.cf; b.q = k.qf
+            raise(.landing, at: k.cf, strength: 0.3)
+            landingBurst(s, speed: 22, world: AquariumSleeveWorld(tank: tank, sand: { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) },
+                                                                   hardscape: { [weak self] p in self?.ground?.distance(to: p) ?? 1e3 },
+                                                                   flow: { _ in .zero }, dig: { [dents] x, z, d in dents.dig(x: x, z: z, depth: d) }))
         }
     }
 
