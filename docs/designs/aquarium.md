@@ -2,7 +2,7 @@
 title: "Aquarium - A Living Tank Now Playing"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.2
+version: 1.3
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
 ---
@@ -256,11 +256,67 @@ the sleeve enters.
 - Assets: `tvos/Resources/Aquarium/` (shipped), sources in gitignored
   `art-src/aquarium/`.
 
+## Phase 0 results (2026-11-11)
+
+Look development ran overnight on the Mac render harness (`aquarium-render`, SceneKit
+offscreen, deterministic, seeded). Everything is on `feature/aquarium`. Review page:
+`_review/aquarium/phase0/index.html`; showcase clips and stills in
+`_review/aquarium/phase0/showcase/`.
+
+**Built**
+
+- The tank: glass, water tint by path length, caustics, light shafts, surface and
+  side-glass mirrors, sand, two aquascape layouts (A: wood left, rock cave right, open
+  sand centre front; B: central wood island), black or frosted background, filter flow,
+  air pump.
+- Three fish, each made three ways (A procedural painted, B procedural body with a
+  photo skin, C generated mesh). Picks: **cardinal tetra B, angelfish C, puffer D**
+  (D is a hybrid: the mesh with the photo skin re-projected onto it). Method A ranked
+  last for every species.
+- Gaits: burst-and-coast and steady (tetra school, boids), scull (angelfish), hover
+  (puffer, with moving eyes and inflation). The puffer puffs on a timer and sometimes
+  when a sleeve lands close.
+- The sleeve: falling-plate physics at 600 Hz, a release planner that predicts the
+  fall, landing spots on the real hardscape, lean, stack and knock arrivals, hype
+  sticker, entry rings and bubbles, silt.
+- Fish avoid wood, rock and sleeves (`Fish/FishAvoidance.swift`, SDF look-ahead), and
+  react to a drop: tetras shelter 12 to 25 s and return in 20 to 35 s, angelfish hide
+  longer, the puffer watches the fall and inspects the new sleeve first.
+- The tvOS app target compiles with the Aquarium sources. Nothing has run on the Apple
+  TV, and the mode is not yet wired into Now Playing.
+
+**Decisions waiting on Justin**
+
+| Choice | Options | Lead's lean |
+|---|---|---|
+| Layout | A (open sand, more landing spots) or B (central island, prettier, one lean spot) | A for the sleeve |
+| Background | Black or frosted | Black reads deeper; frosted reads brighter |
+| Cast scale | Life size or 1.5x for the larger fish (`--cast-scale`) | 1.5x: life-size fish are small on a 144 cm tank |
+| Fish method | Per species, see picks above | As picked |
+| Sleeve arrivals | Lean, stack, knock | Lean and stack; rethink knock |
+
+**What still looks fake (honest list)**
+
+- Silt reads as soft cotton blobs in the first seconds and lingers as a grey patch.
+- Fish pass through plant stems; sleeves overlap leaves instead of pushing them.
+- The knock is choreographed, and the flattened sleeve is nearly invisible edge-on.
+- Clean lean spots are few: about one drop in four ends flatter than 60 degrees.
+- Plants read as computer-made up close (flat blades, uniform green).
+- Photo skins mirror one photo on both flanks; the puffed puffer is a smooth ball.
+- Angelfish fins vanish against dark water; no motion blur; no reactions between species.
+
+**Cost (M1 Pro, 4K, 4x MSAA)**: about 81 ms a frame for the full scene, up to 99 ms at
+the silt peak; scene update 16 to 25 ms of CPU. The A15 in the Apple TV will need cuts,
+in this order: ambient occlusion (15 ms), shafts (7), mirrors (4 to 6), plant density,
+then rendering below 4K. Frame rate on the device is the biggest open risk.
+
+**Spend**: OpenAI about $8 (fish photos and textures), Meshy 90 credits.
+
 ## Phases
 
 | Phase | Output | Checkpoint |
 |-------|--------|------------|
-| 0. Look development | Mac render harness; the empty planted tank; one fish three ways, swimming; one sleeve drop with silt | **Justin judges** stills and clips: is this real enough, which fish method |
+| 0. Look development (built 2026-11-11) | Mac render harness; the planted tank; three fish three ways, swimming; sleeve drops with silt; fish reactions | **Justin judges** stills and clips: is this real enough, which options (see Phase 0 results) |
 | 1. The living tank | Full cast with gaits and brains, flow field, plants, equipment, reflections; runs on the TV | Device frame rate; **Justin reviews on the TV** |
 | 2. The drop | Sleeve physics and variety, disturbance and recovery, hype sticker | Review |
 | 3. Music | Sonos wiring, snail, air pump, pause and stop, backdrop cycle entry | Review on the TV with real music |

@@ -2,7 +2,7 @@
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
 modified: 2026-11-11
-version: 8.10
+version: 8.11
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -100,8 +100,20 @@ state. Fidelity target and construction approach: the KSK BAITS Bass Aquarium,
 adapted with the author's permission. Design: `docs/designs/aquarium.md`. Branch
 `feature/aquarium` (worktree `.claude/worktrees/aquarium`).
 
-Next: **Phase 0 look development** on a Mac offscreen render harness: the empty
-tank, one fish made three ways, one sleeve drop. Justin judges before the build.
+**Phase 0 look development is built (2026-11-11)** on a Mac offscreen render
+harness: the planted tank in two layouts, three fish each made three ways (picks:
+tetra with a photo skin, angelfish from a mesh, puffer as a mesh with the photo
+skin, and the puffer puffs), sleeve drops with lean, stack and knock arrivals,
+fish that scatter and return. Review page: `_review/aquarium/phase0/index.html`.
+Results, the honest list of what still looks fake, and frame cost are in the
+design doc under "Phase 0 results".
+
+Next: **Justin picks** layout (A or B), background (black or frosted), cast scale
+(life size or 1.5x), and judges whether it is real enough. Then Phase 1: the full
+cast, and the first run on the Apple TV, where frame rate is the open risk (about
+81 ms a 4K frame on an M1 Pro today). Open look items: silt reads as cotton blobs,
+fish pass through plant stems, the knock arrival is weak, plants look
+computer-made up close.
 
 ### Panels and controls (all five chunks BUILT 2026-09-26/27; the first real Home Assistant action waits on Justin)
 
