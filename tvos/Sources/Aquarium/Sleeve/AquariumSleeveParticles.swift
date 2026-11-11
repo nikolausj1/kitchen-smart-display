@@ -11,9 +11,9 @@ final class AquariumSleeveFX {
         var haze = SIMD4<Float>(0, 0, 0, 77)
         var key = SIMD4<Float>(1.0, 0.97, 0.92, 0)
         var ambHigh = SIMD4<Float>(0.22, 0.34, 0.33, 0.75)
-        var ambLow = SIMD4<Float>(0.20, 0.18, 0.14, 1)
+        var ambLow = SIMD4<Float>(0.20, 0.18, 0.14, 2.2)
         var causticRect = SIMD4<Float>(-85, -105, 170, 170)
-        var silt = SIMD4<Float>(0.62, 0.56, 0.46, 1)
+        var silt = SIMD4<Float>(0.50, 0.45, 0.36, 1)
         var misc = SIMD4<Float>(1, 1, 10, 1)
     }
     var uniforms = Uniforms()
@@ -346,7 +346,7 @@ final class AquariumSilt {
     let node = SCNNode()
     private let material: SCNMaterial
     private var rng: AquariumRandom
-    let maxPuffs = 72
+    let maxPuffs = 90
     var enabled = true
     /// Peak count seen, for the cost report.
     private(set) var peak = 0
@@ -400,7 +400,7 @@ final class AquariumSilt {
             if q.p.y < floor { q.p.y = floor; if q.v.y < 0 { q.v.y *= -0.2 } }
             // entrainment and turbulent diffusion: R grows with the shear, then slowly
             let speed = simd_length(SIMD2(rel.x, rel.z))
-            q.R += (0.10 * speed + 0.9 / q.R) * dt
+            q.R += (0.12 * speed + 2.0 / q.R) * dt
             q.R = min(q.R, 15)
             // rolling: the head of a bottom current turns over like a wheel
             let vh = SIMD2<Float>(q.v.x - u.x, q.v.z - u.z)

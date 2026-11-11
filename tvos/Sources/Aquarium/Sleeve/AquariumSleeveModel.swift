@@ -133,12 +133,13 @@ final class AquariumSleeveModel {
             m.clearCoatRoughness.contents = coat
             m.clearCoatRoughness.textureComponents = .green
             m.clearCoatNormal.contents = wrinkles
-            m.clearCoatNormal.intensity = 1
+            m.clearCoatNormal.intensity = 0.45
             scene.medium.apply(to: m, extra: [.surface: AQSleeveShaders.sleeveSurface])
             m.setValue(SCNMaterialProperty(contents: coat as Any), forKey: "sl_coat")
             m.setValue(NSNumber(value: 0), forKey: "sl_silt")
-            m.setValue(NSNumber(value: 1), forKey: "sl_pocketGain")
+            m.setValue(NSNumber(value: 0.6), forKey: "sl_pocketGain")
             m.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
+            AquariumSleeveModel.setCaustic(on: m, scene: scene)
         }
         setup(frontMaterial, diffuse: front, coat: coatF, wrinkles: wrinklesF, paperRoughness: 0.62)
         setup(backMaterial, diffuse: back, coat: coatB, wrinkles: wrinklesB, paperRoughness: 0.78)
@@ -148,12 +149,31 @@ final class AquariumSleeveModel {
         rimMaterial.setValue(NSNumber(value: 0), forKey: "sl_pocketGain")
         rimMaterial.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_coat")
 
+        let exp = ProcessInfo.processInfo.environment["AQ_SLEEVE_EXP"] ?? ""
+        if exp.contains("nocoat") { for m in [frontMaterial, backMaterial, rimMaterial] { m.clearCoat.contents = NSNumber(value: 0) } }
+        if exp.contains("nopocket") { for m in [frontMaterial, backMaterial] { m.setValue(NSNumber(value: 0), forKey: "sl_pocketGain") } }
+        if exp.contains("rough1") { for m in [frontMaterial, backMaterial, rimMaterial] { m.roughness.contents = NSNumber(value: 1.0) } }
+        if exp.contains("noshadow") { node.castsShadow = false }
         let geo = buildMesh()
         geo.materials = [frontMaterial, backMaterial, rimMaterial]
         let body = SCNNode(geometry: geo)
         body.name = "sleeve.body"
         node.addChildNode(body)
         if let s = sticker { node.addChildNode(s.node) }
+    }
+
+    /// Hook the caustic refocusing in the sleeve surface modifier (see AQSleeveShaders.sleeveSurface).
+    static func setCaustic(on m: SCNMaterial, scene: AquariumScene) {
+        let exp = ProcessInfo.processInfo.environment["AQ_SLEEVE_EXP"] ?? ""
+        if let c = scene.caustics, scene.lighting.key.gobo?.contents != nil {
+            m.setValue(SCNMaterialProperty(contents: c.causticTexture), forKey: "sl_caus")
+            m.setValue(NSValue(scnVector4: SCNVector4(SIMD4<Float>(c.causticOrigin.x, c.causticOrigin.y, c.causticExtent.x, c.causticExtent.y))), forKey: "sl_causRect")
+            m.setValue(NSNumber(value: exp.contains("divideonly") ? 2 : (exp.contains("hardcaustic") ? 0 : 1)), forKey: "sl_causMode")
+        } else {
+            m.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_caus")
+            m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 1, 1)), forKey: "sl_causRect")
+            m.setValue(NSNumber(value: 0), forKey: "sl_causMode")
+        }
     }
 
     /// Silt film over the faces (0 clean ... 1 buried); `bottomWeighted` concentrates it on the lower edge
@@ -444,17 +464,17 @@ enum AquariumSleeveArt {
         let wr = wrinkleField(seed: seed, N: N)
         var r = AquariumRandom(seed: UInt64(seed) &+ 41)
         var pockets: [(SIMD2<Float>, SIMD2<Float>, Float)] = []
-        for _ in 0..<(front ? 5 : 3) {
+        for _ in 0..<(front ? 3 : 2) {
             // near the edges and corners, where the film is loose
             var c = SIMD2<Float>(r.range(0.05, 0.95), r.range(0.05, 0.95))
             if r.unit() < 0.7 { if r.unit() < 0.5 { c.x = c.x < 0.5 ? r.range(0.02, 0.12) : r.range(0.88, 0.98) } else { c.y = c.y < 0.5 ? r.range(0.02, 0.12) : r.range(0.88, 0.98) } }
-            pockets.append((c, SIMD2(r.range(0.015, 0.05), r.range(0.01, 0.03)), r.range(0, 3.14)))
+            pockets.append((c, SIMD2(r.range(0.012, 0.035), r.range(0.006, 0.016)), r.range(0, 3.14)))
         }
         for y in 0..<N { for x in 0..<N {
             let u = Float(x) / Float(N), v = Float(y) / Float(N)
             let w = wr[y * N + x]
             let scuff = AQNoise.fbm(u * 9 + 3, v * 9, octaves: 3, seed: seed &+ 43)
-            let rough = 0.05 + 0.20 * min(1, abs(w) * 1.6) + 0.18 * aqSmoothstep(0.7, 0.85, scuff)
+            let rough = 0.10 + 0.22 * min(1, abs(w) * 1.6) + 0.18 * aqSmoothstep(0.7, 0.85, scuff)
             var pocket: Float = 0
             for (c, s, ang) in pockets {
                 let d = SIMD2<Float>(u, v) - c
@@ -463,9 +483,9 @@ enum AquariumSleeveArt {
                 pocket = max(pocket, aqSmoothstep(1.0 + e, 0.6 + e, simd_length(rd)))
             }
             // tiny pockets caught along the wrinkle crests
-            pocket = max(pocket, aqSmoothstep(0.55, 0.85, w) * aqSmoothstep(0.6, 0.8, AQNoise.fbm(u * 30, v * 30, octaves: 2, seed: seed &+ 49)) * 0.8)
+            pocket = max(pocket, aqSmoothstep(0.7, 0.95, w) * aqSmoothstep(0.66, 0.8, AQNoise.fbm(u * 30, v * 30, octaves: 2, seed: seed &+ 49)) * 0.5)
             let o = (y * N + x) * 4
-            px[o] = AQBitmap.byte(0.9); px[o + 1] = AQBitmap.byte(rough); px[o + 2] = AQBitmap.byte(pocket)
+            px[o] = AQBitmap.byte(0.26 + 0.2 * min(1, abs(w))); px[o + 1] = AQBitmap.byte(rough); px[o + 2] = AQBitmap.byte(pocket)
         } }
         return AQBitmap.dataImage(width: N, height: N, rgba: px)
     }
@@ -522,7 +542,7 @@ enum AquariumSleeveArt {
             for y in 0..<N { for x in 0..<N {
                 let p = SIMD2<Float>(Float(x) / Float(N) - 0.5, Float(y) / Float(N) - 0.5) * 31.4
                 let rr = simd_length(p)
-                h[y * N + x] += 0.5 * exp(-pow((rr - 15.0) / 0.35, 2))
+                h[y * N + x] += 0.25 * exp(-pow((rr - 15.0) / 0.35, 2))
             } }
         }
         return normalMap(h, N: N, strength: 3.0)
@@ -535,7 +555,7 @@ enum AquariumSleeveArt {
         for y in 0..<N { for x in 0..<N {
             h[y * N + x] = AQNoise.fbm(Float(x) / 4, Float(y) / 4, octaves: 3, seed: seed &+ 61, period: Int32(N / 4)) * 0.4
             let p = SIMD2<Float>(Float(x) / Float(N) - 0.5, Float(y) / Float(N) - 0.5) * 31.4
-            h[y * N + x] += 0.8 * exp(-pow((simd_length(p) - 15.0) / 0.4, 2))
+            h[y * N + x] += 0.35 * exp(-pow((simd_length(p) - 15.0) / 0.4, 2))
         } }
         return normalMap(h, N: N, strength: 2.0)
     }

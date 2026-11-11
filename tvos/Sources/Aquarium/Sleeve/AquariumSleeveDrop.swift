@@ -547,6 +547,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let e = AquariumSleeveDrop.rotationError(tq.q, b.q)
                 print(String(format: "      steer |T|=%.2e T.e=%.2f e=(%.2f %.2f %.2f)", simd_length(st.torque), simd_dot(st.torque, e) / max(1e-6, simd_length(st.torque) * simd_length(e)), e.x, e.y, e.z))
             }
+            print(String(format: "    silt %d bubbles %d grains", siltPuffCount, bubbleCount))
             print(String(format: "    t=%5.2f %@ x=(%6.1f %5.1f %6.1f) v=(%6.1f %6.1f %6.1f) |w|=%4.2f lean=%5.1f nz=%5.2f upY=%5.2f imm=%.2f tgt=(%5.1f %4.1f %5.1f)",
                          simTime, "\(s.state)", b.x.x, b.x.y, b.x.z, b.v.x, b.v.y, b.v.z, simd_length(b.w), leanDegrees(b), b.normal.z, b.up.y, b.immersion, tgt.x, tgt.y, tgt.z))
         }
@@ -590,6 +591,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             s.landTime = simTime
             let (pt, sp) = b.sandHits.max(by: { $0.1 < $1.1 }) ?? (b.x, 0)
             raise(.landing, at: pt, strength: min(0.8, 0.3 + sp / 40))
+            landingBurst(s, speed: max(sp, simd_length(b.v)), world: world)
             if log { print(String(format: "  landed t=%.2f (fall %.2f s after entry) at (%.1f, %.1f, %.1f) speed %.1f cm/s", simTime, simTime - s.entryTime, pt.x, pt.y, pt.z, sp)) }
         }
         emitImpacts(s, world: world)
@@ -632,7 +634,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 if log { print(String(format: "  buried and removed t=%.2f", simTime)) }
             }
         } else if s.state == .resting {
-            s.siltAmount = min(0.6, s.deposit)
+            s.siltAmount = min(0.35, s.deposit)
         }
     }
 
@@ -661,6 +663,48 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let cands: [(SIMD3<Float>, SIMD3<Float>)] = [(b.up, b.right), (-b.up, b.right), (b.right, b.up), (-b.right, b.up)]
         let best = cands.min { simd_dot($0.0, v) < simd_dot($1.0, v) }!
         return (b.x + best.0 * physics.half, best.1)
+    }
+
+    /// The impact: the plate drives the water under and beside it out along the bed on both sides of the
+    /// edge that hit, a sheet of fine sediment rolling outward (a small turbidity current) with a puff
+    /// thrown up behind it; sand grains and bits of detritus kick up and fall straight back.
+    private func landingBurst(_ s: Sleeve, speed: Float, world: AquariumSleeveWorld) {
+        let b = s.body
+        let a = physics.half
+        // the lowest edge
+        let edges: [(SIMD3<Float>, SIMD3<Float>)] = [(SIMD3(-a, -a, 0), SIMD3(a, -a, 0)), (SIMD3(-a, a, 0), SIMD3(a, a, 0)),
+                                                     (SIMD3(-a, -a, 0), SIMD3(-a, a, 0)), (SIMD3(a, -a, 0), SIMD3(a, a, 0))]
+        let low = edges.min { (b.world($0.0).y + b.world($0.1).y) < (b.world($1.0).y + b.world($1.1).y) }!
+        let p0 = b.world(low.0), p1 = b.world(low.1)
+        let flat = abs(b.normal.y) > 0.75
+        var out = SIMD3<Float>(b.normal.x, 0, b.normal.z)
+        out = simd_length(out) > 0.1 ? simd_normalize(out) : SIMD3(0, 0, 1)
+        let k = min(1.6, max(0.5, speed / 18))
+        let n = Int(32 * k)
+        for i in 0..<n {
+            let t = (Float(i) + rng.unit()) / Float(n)
+            var p = p0 + (p1 - p0) * t
+            p.y = world.sand(p.x, p.z) + 0.8
+            let side: Float = flat ? (rng.unit() < 0.5 ? 1 : -1) : (rng.unit() < 0.62 ? 1 : -1)
+            var dir = out * side
+            let along = simd_normalize(p1 - p0)
+            dir += along * rng.gauss() * 0.3
+            dir.y = 0; dir = simd_normalize(dir)
+            let v = dir * rng.range(12, 30) * k + SIMD3(0, rng.range(1.5, 5) * k, 0)
+            silt.emit(at: p + dir * 1.2, velocity: v, radius: rng.range(2.6, 4.2), mass: rng.range(0.9, 1.6) * k)
+        }
+        // the slower, taller puff that rises off the impact line and hangs
+        for _ in 0..<Int(9 * k) {
+            let t = rng.unit()
+            var p = p0 + (p1 - p0) * t
+            p.y = world.sand(p.x, p.z) + 1.5
+            silt.emit(at: p, velocity: SIMD3(rng.gauss() * 3, rng.range(4, 8) * k, rng.gauss() * 3), radius: rng.range(3.5, 5), mass: rng.range(1.2, 2.0) * k)
+        }
+        for _ in 0..<6 {
+            let t = rng.unit()
+            let p = p0 + (p1 - p0) * t
+            particles.emitGrains(at: SIMD3(p.x, world.sand(p.x, p.z), p.z), out: out * (rng.unit() < 0.5 ? 1 : -1), speed: 14 * k, count: rngCount(4 * k))
+        }
     }
 
     /// Silt, grains and the squeeze jets where the plate meets the bed.

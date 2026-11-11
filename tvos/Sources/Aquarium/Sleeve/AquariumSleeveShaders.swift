@@ -256,7 +256,7 @@ enum AQSleeveShaders {
             float4 n1 = sl_noise.sample(ns, np);
             float4 n2 = sl_noise.sample(ns, np * 2.7 + float3(0.31, 0.17, 0.53) + float3(age * 0.006, 0.0, 0.0));
             float billow = n1.r * 0.62 + n2.g * 0.38;
-            float d = saturate((billow - (1.0 - env) * 0.75 - 0.18) * 2.6) * env;
+            float d = saturate((billow - (1.0 - env) * 1.05 - 0.10) * 1.7) * sqrt(env);
             float sigma = d * dens;
             if (sigma < 1e-4) continue;
             if (!hit) { firstHit = p; hit = true; }
@@ -301,9 +301,26 @@ enum AQSleeveShaders {
     float sl_silt;
     float sl_pocketGain;
     float sl_siltBottom;
+    texture2d<float> sl_caus;
+    float4 sl_causRect;
+    float sl_causMode;
 
     #pragma body
     constexpr sampler sl_s(filter::linear, address::clamp_to_edge);
+    // The key light's caustic gobo does not change with depth, so on a steep face it lays down perfectly
+    // straight, even streaks (a real caustic refocuses with depth and breaks up down a vertical face),
+    // which read as brushed metal. Divide the gobo's pattern out of the albedo and put back a version
+    // blurred by the height above the bed and partly decorrelated, so the face keeps a soft, moving dapple.
+    if (sl_causMode > 0.5) {
+        constexpr sampler sl_cs(filter::linear, mip_filter::linear, address::repeat);
+        float3 sl_wp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+        float2 sl_cuv = (sl_wp.xz - sl_causRect.xy) / sl_causRect.zw;
+        float sl_c0 = max(0.15, sl_caus.sample(sl_cs, sl_cuv, level(0.0)).r);
+        float sl_c1 = sl_caus.sample(sl_cs, sl_cuv + float2(0.0, sl_wp.y * 0.0021), level(2.5 + sl_wp.y * 0.04)).r;
+        float sl_cf = sl_causMode > 1.5 ? 1.0 : mix(1.0, sl_c1, 0.4);
+        _surface.diffuse.rgb *= clamp(sl_cf / sl_c0, 0.0, 3.0);
+        _surface.clearCoat *= clamp(sl_cf / sl_c0, 0.0, 1.5);
+    }
     float2 sl_uv = _surface.diffuseTexcoord;
     float4 sl_cm = sl_coat.sample(sl_s, sl_uv);
     float sl_pocket = sl_cm.b * sl_pocketGain;
@@ -318,6 +335,20 @@ enum AQSleeveShaders {
     _surface.roughness = mix(_surface.roughness, 0.95, sl_cov);
     _surface.metalness *= 1.0 - sl_cov;
     _surface.clearCoat *= 1.0 - sl_cov;
+    """
+
+    /// The sleeve's fragment: the water medium, after softening the caustic light on its faces. The key
+    /// light's caustic gobo does not change with depth, so on a steep face it lays down perfectly straight,
+    /// even streaks (a real caustic refocuses with depth and breaks up down a vertical face), which read as
+    /// brushed metal. Compress the peaks of the direct light so the pattern stays but the stripes go.
+    static let sleeveFragment = AQShaders.mediumFunctions + "\n" + """
+
+    #pragma arguments
+    """ + "\n" + AQShaders.mediumArguments + "\n" + """
+
+    #pragma body
+    """ + "\n" + AQShaders.worldPos + "\n" + """
+    _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
     """
 
     /// The sand bed follows the dent map: height in r (cm), fresh silt deposit in g.
