@@ -10,6 +10,10 @@
 //     --zoom follow,scale  the crop follows the school (the product camera never moves: this is a crop)
 //     --zoom fishN,scale   the crop follows fish N
 //     --disturb t,x,y,z,strength   raise a startle at time t (true cm), repeatable
+//   puffer (Sources/Aquarium/Fish/Puffer): --fish puffer:A|B|C|ABC (repeat --fish for a mixed tank,
+//     e.g. --fish puffer:B --fish tetra:B), [--puff t] (force a puff at t, repeatable),
+//     [--puff-interval a,b] (unprompted puff spacing, s), [--puffer-start x,y,z], [--puffer-approach x,y,z]
+//     (start by swimming slowly to that point and face the glass); --zoom puffer,scale follows it
 //
 // Deterministic: the same seed and time give the same image.
 import Foundation
@@ -33,7 +37,12 @@ struct Options {
     var crf = 20
     var keepFrames: String?
     var options = AquariumOptions()
-    var fish: String?
+    var fish: [String] = []
+    var puffs: [Double] = []
+    var puffInterval: ClosedRange<Float>?
+    var pufferStart: SIMD3<Float>?
+    var pufferApproach: SIMD3<Float>?
+    var followPuffer = false
     var fishCount = 25
     var fishAssets: String?
     var lineup = false
@@ -76,7 +85,17 @@ func parse() -> Options {
         case "--background": guard let b = AquariumBackground(rawValue: next().lowercased()) else { usage() }; o.options.background = b
         case "--stone": guard let s = AquariumStone(rawValue: next().lowercased()) else { usage() }; o.options.stone = s
         case "--bare": o.options.scape = false
-        case "--fish": o.fish = next()
+        case "--fish": o.fish.append(next())
+        case "--puff": o.puffs.append(Double(next()) ?? 0)
+        case "--puff-interval":
+            let p = next().split(separator: ",").compactMap { Float($0) }
+            if p.count == 2 { o.puffInterval = p[0]...p[1] }
+        case "--puffer-start":
+            let p = next().split(separator: ",").compactMap { Float($0) }
+            if p.count == 3 { o.pufferStart = SIMD3(p[0], p[1], p[2]) }
+        case "--puffer-approach":
+            let p = next().split(separator: ",").compactMap { Float($0) }
+            if p.count == 3 { o.pufferApproach = SIMD3(p[0], p[1], p[2]) }
         case "--fish-count": o.fishCount = Int(next()) ?? 25
         case "--fish-assets": o.fishAssets = next()
         case "--lineup": o.lineup = true
@@ -84,6 +103,7 @@ func parse() -> Options {
             let p = next().split(separator: ",").map(String.init)
             guard p.count == 3 || p.count == 2 else { usage() }
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
+            else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
             else { o.zoom = (Double(p[0]) ?? 0.5, Double(p[1]) ?? 0.5, Double(p[2]) ?? 4, false) }
         case "--disturb":
@@ -184,15 +204,36 @@ if ProcessInfo.processInfo.environment["AQ_STATS"] != nil {
 }
 // AQ_PUMP_OFF=t: switch the air pump off at scene time t (the bubble column dies away)
 if let t = Double(ProcessInfo.processInfo.environment["AQ_PUMP_OFF"] ?? "") { aq.equipment?.airPumpSchedule = [(t, false)] }
-// Fish (look development): --fish species:methods
+// Fish (look development): --fish species:methods (repeatable)
 var school: AquariumFishSchool?
-if let spec = opt.fish {
+var puffer: AquariumPuffer?
+let fishAssetsPath = opt.fishAssets ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().appendingPathComponent("Resources/Aquarium/fish").path
+AquariumFishAssets.baseURL = URL(fileURLWithPath: fishAssetsPath)
+for spec in opt.fish {
     let parts = spec.split(separator: ":").map(String.init)
     let methods = (parts.count > 1 ? parts[1] : "A").compactMap { FishMethod(rawValue: String($0)) }
-    let assets = opt.fishAssets ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("Resources/Aquarium/fish").path
-    AquariumFishAssets.baseURL = URL(fileURLWithPath: assets)
     let tf = Date()
+    if parts[0] == "puffer" {
+        var ps = PufferSpec()
+        if let iv = opt.puffInterval { ps.puffInterval = iv }
+        let n = opt.lineup ? max(1, methods.count) : 1
+        guard let p = AquariumPuffer(scene: aq, methods: methods.isEmpty ? [.photo] : methods, count: n, spec: ps,
+                                     start: opt.pufferStart ?? SIMD3(-20, 34, -9)) else {
+            print("fish: could not build \(spec) from \(fishAssetsPath)"); exit(1)
+        }
+        p.approach = opt.pufferApproach
+        if opt.lineup {
+            if let y = ProcessInfo.processInfo.environment["AQ_LINEUP_YAW"], let v = Float(y) { p.lineupYaw = v }
+            let nn = Float(n)
+            p.lineup = (0..<n).map { i in SIMD3<Float>((Float(i) - (nn - 1) / 2) * 30, 38, -12) }
+        }
+        p.forcedPuffs = opt.puffs
+        aq.addAnimals(p)
+        puffer = p
+        print(String(format: "fish: puffer x%d (%@) built in %.2f s", n, methods.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
+        continue
+    }
     let sp: FishSpecies = .cardinalTetra
     if let s = AquariumFishSchool(scene: aq, species: sp, methods: methods.isEmpty ? [.procedural] : methods,
                                   count: opt.lineup ? max(1, methods.count) : opt.fishCount) {
@@ -206,8 +247,15 @@ if let spec = opt.fish {
         print(String(format: "fish: %@ x%d (%@) built in %.2f s", sp.id, opt.lineup ? methods.count : opt.fishCount,
                      methods.map { $0.rawValue }.joined(), Date().timeIntervalSince(tf)))
     } else {
-        print("fish: could not build \(spec) from \(assets)")
+        print("fish: could not build \(spec) from \(fishAssetsPath)")
         exit(1)
+    }
+}
+// the puffer watches passing tetras
+if let p = puffer, let s = school {
+    p.interestSources.append { [weak s] in
+        guard let s = s else { return [] }
+        return s.positions.enumerated().compactMap { i, q in i % 5 == 0 ? (q, 0.3) : nil }
     }
 }
 // AQ_FISH_LOG=file.csv: fish 0's motion per rendered frame (t, speed, drive, amp, Hz, yawRate, bend, x, y, z)
@@ -249,9 +297,13 @@ func applyZoom() {
     let f = 1 / tan(fov / 2)
     let n = Double(baseCam.zNear), fa = Double(baseCam.zFar)
     var target = SIMD2(z.cx, z.cy)
-    if z.follow, let s = school {
-        var c = s.centroid
-        if let fi = opt.followFish, s.positions.indices.contains(fi) { c = s.positions[fi] }
+    var followC: SIMD3<Float>?
+    if z.follow, opt.followPuffer || school == nil, let p = puffer { followC = p.centroid }
+    else if z.follow, let s = school {
+        followC = s.centroid
+        if let fi = opt.followFish, s.positions.indices.contains(fi) { followC = s.positions[fi] }
+    }
+    if let c = followC {
         let cam = aq.cameraNode.simdWorldPosition
         let zw = Double(c.z) * Double(aq.tank.apparentDepthScale)
         let dz = Double(cam.z) - zw
@@ -259,7 +311,7 @@ func applyZoom() {
         target = SIMD2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
     }
     var cz = zoomCenter ?? target
-    cz += (target - cz) * (opt.followFish != nil ? 0.25 : 0.08)
+    cz += (target - cz) * (opt.followFish != nil ? 0.25 : (opt.followPuffer ? 0.12 : 0.08))
     let half = 0.5 / z.scale
     cz.x = min(1 - half, max(half, cz.x)); cz.y = min(1 - half, max(half, cz.y))
     zoomCenter = cz
@@ -279,10 +331,12 @@ func render(at t: Double) -> NSImage {
     }
     let s0 = Date()
     aq.update(time: t)
-    if school != nil { fishUpdateTime += Date().timeIntervalSince(s0); fishUpdates += 1 }
+    if school != nil || puffer != nil { fishUpdateTime += Date().timeIntervalSince(s0); fishUpdates += 1 }
     if debugTop, let s = school { let c = s.centroid; debugCam.simdPosition = SIMD3(c.x, 76, c.z * aq.tank.apparentDepthScale) }
     else { applyZoom() }
-    if let lg = fishLog, let s = school { lg.write((String(format: "%.3f,", t) + s.debugState(0).map { String(format: "%.3f", $0) }.joined(separator: ",") + "\n").data(using: .utf8)!) }
+    if let lg = fishLog, let p = puffer {
+        lg.write((String(format: "%.3f,", t) + p.debugState(0).map { String(format: "%.3f", $0) }.joined(separator: ",") + "," + p.debugAct(0) + "\n").data(using: .utf8)!)
+    } else if let lg = fishLog, let s = school { lg.write((String(format: "%.3f,", t) + s.debugState(0).map { String(format: "%.3f", $0) }.joined(separator: ",") + "\n").data(using: .utf8)!) }
     return renderer.snapshot(atTime: t, with: size, antialiasingMode: aaMode)
 }
 
@@ -304,7 +358,7 @@ if let t = opt.still {
     let dt = Date().timeIntervalSince(s) / Double(max(1, bench))
     guard writePNG(img, to: opt.out) else { print("failed to write \(opt.out)"); exit(1) }
     print(String(format: "still t=%.2f -> %@ (%dx%d) in %.4f s", t, opt.out, opt.width, opt.height, dt))
-    if school != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
+    if school != nil || puffer != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
 }
 
 if let (start, dur) = opt.clip {
@@ -324,7 +378,7 @@ if let (start, dur) = opt.clip {
     }
     let per = Date().timeIntervalSince(s) / Double(max(1, n))
     print(String(format: "rendered %d frames, %.2f s/frame", n, per))
-    if school != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
+    if school != nil || puffer != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
     let ff = Process()
     ff.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
     ff.arguments = ["-y", "-loglevel", "error", "-framerate", String(opt.fps), "-i", (dir as NSString).appendingPathComponent("f%05d.jpg"),

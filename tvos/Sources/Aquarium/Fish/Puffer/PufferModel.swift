@@ -1,0 +1,347 @@
+import Foundation
+import SceneKit
+import simd
+
+// Puffer templates: geometry and materials for each build method, shared by every individual
+// (each gets a geometry copy with its own material copies, on which its uniforms are set).
+//
+// Elements (one draw each): body, fins (dorsal, anal, caudal), pecs, eyeR, eyeL, corneaR, corneaL.
+// Every method has built eyes (an eyeball that turns in its socket under a clear cornea) and the
+// procedural pectoral fans (their rippling is the puffer's signature, and the mesh's own pectorals are
+// rigid slabs). A: ring body, skin painted in code, painted fins. B: ring body, photo skin projected
+// from the side, top and front plates, the photo's own dorsal / anal / caudal fins. C: the Meshy mesh
+// and its PBR maps, its own median fins; the built eyes sit over its painted ones.
+
+public final class PufferTemplate {
+    public let method: FishMethod
+    let geometry: SCNGeometry
+    let constants: PufferShaderConstants
+    /// Eye centre (s, h) and |z| in model units, for aiming the eyes.
+    let eyeSH: SIMD2<Float>
+    let eyeZ: Float
+
+    init(method: FishMethod, geometry: SCNGeometry, constants: PufferShaderConstants, eyeSH: SIMD2<Float>, eyeZ: Float) {
+        self.method = method; self.geometry = geometry; self.constants = constants; self.eyeSH = eyeSH; self.eyeZ = eyeZ
+    }
+
+    func instance(lengthCM: Float) -> (SCNNode, SCNGeometry) {
+        let g = geometry.copy() as! SCNGeometry
+        g.materials = geometry.materials.map { $0.copy() as! SCNMaterial }
+        let n = SCNNode(geometry: g)
+        n.simdScale = SIMD3(repeating: lengthCM)
+        n.name = "fish.puffer.\(method.rawValue)"
+        return (n, g)
+    }
+
+    private static var cache: [String: PufferTemplate] = [:]
+
+    public static func make(_ ps: PufferSpec, method: FishMethod, scene: AquariumScene) -> PufferTemplate? {
+        let key = "puffer.\(method.rawValue).\(ObjectIdentifier(scene).hashValue)"
+        if let t = cache[key] { return t }
+        let sp = FishSpecies.puffer
+        guard let info = AquariumFishAssets.info(sp.id) else {
+            print("PufferTemplate: no assets (AquariumFishAssets.baseURL = \(AquariumFishAssets.baseURL?.path ?? "bundle"))")
+            return nil
+        }
+        let ex = PufferAssetExtras.load()
+        let o = FishOutline(info)
+        let bf = o.bodyFrac
+        let pw = sp.sectionPow
+        // eye and pectoral hinge on the ring body's surface
+        var ec = PufferSkin.eyeCentre(o, pw, ps)
+        let hingeZ = surfaceZ(o, pw, s: ps.pecHinge.x, h: ps.pecHinge.y) - 0.004
+        func mid(_ f: PufferFinSpec, top: Bool) -> SIMD3<Float> {
+            let sm = (f.base0.x + f.base1.x) / 2
+            let y = top ? o.top(sm) - 0.004 : -o.bottom(sm) + 0.004
+            return SIMD3(y, f.base0.x, f.base1.x)
+        }
+        var c = PufferShaderConstants(bodyFrac: bf, pivot: sp.pivot, mouthS: sp.mouthS, gillS: sp.gillS,
+                                      eye: SIMD4(ec.x, ec.y, ec.z, ps.eyeRadius),
+                                      pecHinge: SIMD3(ps.pecHinge.x, ps.pecHinge.y, hingeZ),
+                                      dorsal: mid(ps.dorsal, top: true), anal: mid(ps.anal, top: false),
+                                      inflate: SIMD4(ps.inflateS, ps.inflateA, ps.inflateB, ps.inflateY))
+        var b = FishMeshBuilder()
+        var mats = [String: SCNMaterial]()
+        let medium = scene.medium
+        let finTex = PufferSkin.fin(rays: 14)
+        let t0 = Date()
+
+        switch method {
+        case .procedural, .photo:
+            c.bluntNose = 0.013
+            FishGeometry.body(o, sp: sp, into: &b)
+            if method == .procedural {
+                let skin = PufferSkin.paintedBody(o, sp: sp, ps: ps)
+                mats["body"] = skinMaterial(skin.albedo, skin.normal, c, medium: medium, normalIntensity: 0.5)
+                for f in [ps.dorsal, ps.anal, ps.caudal] { paddle(f, o, uvPlate: nil, grow: 1, into: &b) }
+                mats["fins"] = finMaterial(finTex, c, part: .fins, medium: medium)
+            } else {
+                guard let ex = ex, let alb = PufferSkin.photoBody(info, ex, o, sp: sp),
+                      let side = AquariumFishAssets.image(sp.id, info.side.image) else { return nil }
+                mats["body"] = skinMaterial(alb, PufferSkin.reliefNormal(o, sp: sp), c, medium: medium, normalIntensity: 0.45)
+                for f in [ps.dorsal, ps.anal, ps.caudal] { paddle(f, o, uvPlate: info.side, grow: 1.22, into: &b) }
+                mats["fins"] = finMaterial(FishPhotoSkin.finPlate(side, alphaGain: 0.85), c, part: .fins, medium: medium, clampUV: true)
+            }
+        case .mesh:
+            guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id) else { return nil }
+            c.tailFlatten = 0.4
+            if let me = ex?.meshEyeValue {
+                // centre: in from the painted pupil along the surface normal
+                let n = ex?.meshEyeNormal ?? SIMD3(0, 0, 1)
+                let r = max(ps.eyeRadius, me.w * 1.02)
+                let cen = SIMD3<Float>(me.x, me.y, abs(me.z)) - SIMD3(-n.x, n.y, abs(n.z)) * r * 0.92
+                ec = SIMD3(cen.x, cen.y, cen.z)
+                c.eye = SIMD4(ec.x, ec.y, ec.z, r)
+            }
+            b.pos = md.positions; b.nrm = md.normals; b.uv = md.uvs
+            if md.groups.count > 0 { b.parts.append((.body, "body", md.groups[0])) }
+            if md.groups.count > 1 { b.parts.append((.medianFin, "fins", md.groups[1])) }
+            let alb = AquariumFishAssets.image(sp.id, mi.albedo), nrm = AquariumFishAssets.image(sp.id, mi.normal)
+            let orm = AquariumFishAssets.image(sp.id, mi.orm)
+            let body = skinMaterial(alb, nrm, c, medium: medium, normalIntensity: 0.7)
+            body.roughness.contents = orm; body.roughness.textureComponents = .green
+            mats["body"] = body
+            let fm = finMaterial(alb, c, part: .fins, medium: medium)
+            fm.transparency = 0.5
+            fm.multiply.contents = AQColor.aq(0.85, 0.85, 0.82)
+            fm.isDoubleSided = true
+            mats["fins"] = fm
+        }
+        pectorals(ps, hingeZ: hingeZ, into: &b)
+        mats["pecs"] = finMaterial(PufferSkin.fin(rays: 11, baseAlpha: 0.4, tipAlpha: 0.17, membrane: SIMD3(0.6, 0.6, 0.5)), c, part: .pectoral, medium: medium)
+        eyes(SIMD3(c.eye.x, c.eye.y, c.eye.z), radius: c.eye.w, into: &b)
+        let eyeTex = PufferSkin.eye()
+        for n in ["eyeR", "eyeL"] { mats[n] = eyeMaterial(eyeTex, c, medium: medium, name: n) }
+        for n in ["corneaR", "corneaL"] { mats[n] = corneaMaterial(c, name: n) }
+        if let hide = ProcessInfo.processInfo.environment["AQ_FISH_HIDE"] {
+            for k in hide.split(separator: ",") { for (n, m) in mats where n.hasPrefix(String(k)) { m.colorBufferWriteMask = []; m.writesToDepthBuffer = false } }
+        }
+        let g = b.geometry(materials: mats)
+        g.name = "fish.puffer.\(method.rawValue)"
+        print(String(format: "puffer %@: %d vertices, %d elements, built in %.2f s", method.rawValue, b.pos.count, b.parts.count, Date().timeIntervalSince(t0)))
+        let t = PufferTemplate(method: method, geometry: g, constants: c, eyeSH: SIMD2(c.eye.x, c.eye.y), eyeZ: c.eye.z)
+        cache[key] = t
+        return t
+    }
+
+    static func surfaceZ(_ o: FishOutline, _ pw: SIMD3<Float>, s: Float, h: Float) -> Float {
+        var best: Float = 0, bd: Float = 1
+        for i in 0...400 {
+            let a = PufferSkin.section(o, pw, s, Float(i) / 400 * .pi)
+            if abs(a.x - h) < bd { bd = abs(a.x - h); best = a.y }
+        }
+        return best
+    }
+
+    // MARK: geometry
+
+    /// A paddle fin as two single-sided sheets (each lit from its own side). UV: the grid (t, r) for a
+    /// painted fin, or the side plate for the photo's own fin (its matte gives the shape; `grow` makes
+    /// the sheet a little larger than the fin so the matte, not the grid, is the edge).
+    static func paddle(_ f: PufferFinSpec, _ o: FishOutline, uvPlate: FishPlate?, grow: Float, nt: Int = 16, nr: Int = 9,
+                       into b: inout FishMeshBuilder) {
+        func base(_ t: Float) -> SIMD2<Float> {
+            var p = simd_mix(f.base0, f.base1, SIMD2(repeating: t))
+            if f.followBody { p.y = f.kind == .dorsal ? o.top(p.x) + p.y : -o.bottom(p.x) + p.y }
+            return p
+        }
+        func tip(_ t: Float) -> SIMD2<Float> {
+            let l0 = 2 * (t - 0.5) * (t - 1), l1 = -4 * t * (t - 1), l2 = 2 * t * (t - 0.5)
+            return f.tip0 * l0 + f.tipMid * l1 + f.tip1 * l2
+        }
+        var p = [SIMD3<Float>](), uv = [SIMD2<Float>]()
+        for i in 0...nt {
+            let t = Float(i) / Float(nt)
+            let b0 = base(t), t1 = b0 + (tip(t) - b0) * grow
+            for j in 0...nr {
+                let r = Float(j) / Float(nr)
+                let q = simd_mix(b0, t1, SIMD2(repeating: r))
+                p.append(SIMD3(0.5 - q.x, q.y, 0))
+                if let pl = uvPlate { uv.append(pl.uv(s: q.x, h: q.y, bodyFrac: o.bodyFrac)) } else { uv.append(SIMD2(t, r / grow)) }
+            }
+        }
+        var front = [UInt32](), back = [UInt32]()
+        let R = nr + 1
+        for i in 0..<nt {
+            for j in 0..<nr {
+                let a = UInt32(i * R + j), bb = a + UInt32(R), c = bb + 1, d = a + 1
+                front += [a, bb, d, d, bb, c]
+                back += [a, d, bb, d, c, bb]
+            }
+        }
+        let nf = AQGeometry.normals(p, front)
+        b.add(.medianFin, "fins", positions: p, normals: nf, uvs: uv, indices: front)
+        b.add(.medianFin, "fins", positions: p, normals: nf.map { -$0 }, uvs: uv, indices: back)
+    }
+
+    /// The pectoral fans, built folded back along the flank in a vertical plane: a short vertical base
+    /// at the hinge, rays fanning back from it, longest in the middle. UV (t from the lower ray, r out).
+    static func pectorals(_ ps: PufferSpec, hingeZ: Float, into b: inout FishMeshBuilder) {
+        let NA = 18, nr = 8
+        for side: Float in [1, -1] {
+            var p = [SIMD3<Float>](), uv = [SIMD2<Float>]()
+            let H = SIMD3<Float>(0.5 - ps.pecHinge.x, ps.pecHinge.y, side * hingeZ)
+            for i in 0...NA {
+                let t = Float(i) / Float(NA)
+                let a = (t - 0.5) * ps.pecSpread
+                let len = ps.pecLength * (0.62 + 0.38 * cos((t * 2 - 1) * Float.pi / 2)) * (1 + 0.1 * (t - 0.5))
+                let B = H + SIMD3(0, (t - 0.5) * ps.pecBase, 0)
+                for j in 0...nr {
+                    let r = Float(j) / Float(nr)
+                    // the membrane bows outward a little between the base and the edge
+                    let bow = sin(r * .pi) * 0.006
+                    p.append(B + SIMD3(-cos(a) * len * r, sin(a) * len * r, side * bow))
+                    uv.append(SIMD2(t, r))
+                }
+            }
+            var front = [UInt32](), back = [UInt32]()
+            let R = nr + 1
+            for i in 0..<NA {
+                for j in 0..<nr {
+                    let a = UInt32(i * R + j), bb = a + UInt32(R), c = bb + 1, d = a + 1
+                    front += [a, bb, d, d, bb, c]
+                    back += [a, d, bb, d, c, bb]
+                }
+            }
+            let n = AQGeometry.normals(p, front)
+            b.add(.pectoral, "pecs", positions: p, normals: n, uvs: uv, indices: front)
+            b.add(.pectoral, "pecs", positions: p, normals: n.map { -$0 }, uvs: uv, indices: back)
+        }
+    }
+
+    /// Eyeballs (full spheres, the pole looking out; UV a disc, the pole at the centre) and corneas (a
+    /// clear cap a little proud of the ball).
+    static func eyes(_ e: SIMD3<Float>, radius R: Float, into b: inout FishMeshBuilder) {
+        for side: Float in [1, -1] {
+            let C = SIMD3<Float>(0.5 - e.x, e.y, side * e.z)
+            for (name, scale, maxTh, rings) in [(side > 0 ? "eyeR" : "eyeL", Float(1), Float.pi, 18),
+                                                (side > 0 ? "corneaR" : "corneaL", Float(1.035), Float(1.0), 10)] {
+                let seg = 28
+                var p = [SIMD3<Float>](), n = [SIMD3<Float>](), uv = [SIMD2<Float>](), idx = [UInt32]()
+                for j in 0...rings {
+                    let th = Float(j) / Float(rings) * maxTh
+                    for i in 0...seg {
+                        let ph = Float(i) / Float(seg) * 2 * .pi
+                        let d = SIMD3<Float>(sin(th) * cos(ph), sin(th) * sin(ph), cos(th) * side)
+                        // the cornea bulges a little more at its centre
+                        let r = R * scale * (name.hasPrefix("cornea") ? (1 + 0.05 * cos(th)) : 1)
+                        p.append(C + d * r)
+                        n.append(d)
+                        let rr = th / Float.pi
+                        uv.append(SIMD2(0.5 + 0.5 * rr * cos(ph), 0.5 + 0.5 * rr * sin(ph) * side))
+                    }
+                }
+                for j in 0..<rings {
+                    for i in 0..<seg {
+                        let a = UInt32(j * (seg + 1) + i), bb = a + UInt32(seg + 1), c = bb + 1, d = a + 1
+                        idx += side > 0 ? [a, bb, d, d, bb, c] : [a, d, bb, d, c, bb]
+                    }
+                }
+                b.add(.eye, name, positions: p, normals: n, uvs: uv, indices: idx)
+            }
+        }
+    }
+
+    // MARK: materials
+
+    static func skinMaterial(_ albedo: Any?, _ normal: Any?, _ c: PufferShaderConstants, medium: AquariumMedium, normalIntensity: CGFloat) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.name = "body"
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = albedo
+        m.diffuse.mipFilter = .linear
+        m.diffuse.wrapT = .repeat
+        m.normal.contents = normal
+        m.normal.intensity = normalIntensity
+        m.normal.wrapT = .repeat
+        m.roughness.contents = NSNumber(value: 0.5)
+        m.metalness.contents = NSNumber(value: 0.0)
+        m.clearCoat.contents = NSNumber(value: 0.16)
+        m.clearCoatRoughness.contents = NSNumber(value: 0.38)
+        medium.apply(to: m, extra: [.geometry: PufferShader.geometry(c, part: .body, tangent: normal != nil),
+                                    .surface: PufferShader.skinSurface(c)])
+        m.setValue(NSNumber(value: 0), forKey: "pf_inflate")
+        m.setValue(NSNumber(value: 0), forKey: "pf_spines")
+        m.setValue(NSNumber(value: 0.32), forKey: "pf_velvet")
+        return m
+    }
+
+    static func finMaterial(_ tex: Any?, _ c: PufferShaderConstants, part: PufferPart, medium: AquariumMedium, clampUV: Bool = false) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.name = part == .pectoral ? "pecs" : "fins"
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = tex
+        m.diffuse.mipFilter = .linear
+        if clampUV { m.diffuse.wrapS = .clamp; m.diffuse.wrapT = .clamp }
+        m.roughness.contents = NSNumber(value: 0.6)
+        m.metalness.contents = NSNumber(value: 0)
+        m.blendMode = .alpha
+        m.transparencyMode = .aOne
+        m.writesToDepthBuffer = false
+        m.isDoubleSided = false
+        medium.apply(to: m, fragment: FishSwimShader.translucentFragment,
+                     extra: [.geometry: PufferShader.geometry(c, part: part, tangent: false), .surface: FishSwimShader.finSurface])
+        m.setValue(NSNumber(value: 0.3), forKey: "fs_backlit")
+        return m
+    }
+
+    static func eyeMaterial(_ tex: Any?, _ c: PufferShaderConstants, medium: AquariumMedium, name: String) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.name = name
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = tex
+        m.diffuse.mipFilter = .linear
+        // glossy over the iris, matte skin beyond it (the lid side of the ball)
+        m.roughness.contents = PufferSkin.eyeRoughness()
+        m.metalness.contents = NSNumber(value: 0.0)
+        medium.apply(to: m, extra: [.geometry: PufferShader.geometry(c, part: .eye, tangent: false)])
+        return m
+    }
+
+    static func corneaMaterial(_ c: PufferShaderConstants, name: String) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.name = name
+        // unlit and additive: only what the surface modifier writes (the glint and a faint rim)
+        m.lightingModel = .constant
+        m.diffuse.contents = AQColor.black
+        m.blendMode = .add
+        m.writesToDepthBuffer = false
+        m.shaderModifiers = [.geometry: PufferShader.geometry(c, part: .eye, tangent: false), .surface: PufferShader.corneaSurface]
+        m.setValue(NSNumber(value: 1.0), forKey: "pf_glint")
+        return m
+    }
+}
+
+/// Uniforms for one puffer, set on its own material copies; each eye's materials get that eye's turn.
+struct PufferUniforms {
+    var wave = SIMD4<Float>(0, 0, 5.7, 0.9)
+    var bend = SIMD4<Float>(0, 0, 0, 0.2)
+    var fins = SIMD4<Float>(1.2, 1.2, 0, 0)
+    var fin = SIMD4<Float>(0.15, 0, 0, 0)
+    var pec = SIMD4<Float>(0, 0, 0.2, 0.2)
+    var eyeR = SIMD2<Float>(0.1, 0), eyeL = SIMD2<Float>(0.1, 0)
+    var inflate: Float = 0
+    var spines: Float = 0
+
+    func apply(to g: SCNGeometry) {
+        let w = NSValue(scnVector4: SCNVector4(wave)), b = NSValue(scnVector4: SCNVector4(bend))
+        let f = NSValue(scnVector4: SCNVector4(fins)), fi = NSValue(scnVector4: SCNVector4(fin)), pe = NSValue(scnVector4: SCNVector4(pec))
+        let lifeR = NSValue(scnVector4: SCNVector4(SIMD4(eyeR.x, eyeR.y, inflate, 0)))
+        let lifeL = NSValue(scnVector4: SCNVector4(SIMD4(eyeL.x, eyeL.y, inflate, 0)))
+        let life0 = NSValue(scnVector4: SCNVector4(SIMD4(0, 0, inflate, 0)))
+        for m in g.materials {
+            m.setValue(w, forKey: "fs_wave")
+            m.setValue(b, forKey: "fs_bend")
+            m.setValue(f, forKey: "fs_fins")
+            m.setValue(fi, forKey: "pf_fin")
+            m.setValue(pe, forKey: "pf_pec")
+            let n = m.name ?? ""
+            m.setValue(n.hasSuffix("R") && (n.hasPrefix("eye") || n.hasPrefix("cornea")) ? lifeR
+                       : (n.hasSuffix("L") && (n.hasPrefix("eye") || n.hasPrefix("cornea")) ? lifeL : life0), forKey: "fs_life")
+            if n == "body" {
+                m.setValue(NSNumber(value: inflate), forKey: "pf_inflate")
+                m.setValue(NSNumber(value: spines), forKey: "pf_spines")
+            }
+        }
+    }
+}
