@@ -128,7 +128,22 @@ the node reflected; the instances copy the mask).
 
 ## Costs (M1 Pro, Mac render tool, one puffer, 4K, 4x MSAA)
 
-COSTS
+Average of 3 interleaved runs of 90 frames (`AQ_BENCH=90`), render plus readback, the puffer in
+view at the front glass. The machine was shared with other renders (load 6 to 10), so treat the
+deltas as about 1.5 to 2 ms, not to the tenth.
+
+| Case | All tank effects | Lean (`AQ_OFF=mirrors,surface,shafts,ao,dof`) |
+|------|------------------|-----------------------------------------------|
+| No fish | 65.3 ms | 41.9 ms |
+| A, procedural | 66.9 ms (+1.6) | 43.7 ms (+1.8) |
+| B, photo skin | 67.0 ms (+1.8) | 43.7 ms (+1.8) |
+| C, Meshy mesh | 66.8 ms (+1.5) | 44.1 ms (+2.2) |
+| D, hybrid | 66.9 ms (+1.6) | 44.0 ms (+2.1) |
+
+Seven or eight draws per pass (body, fins, pectorals, two eyes, two corneas; C and D add the
+flank patch, D the photo caudal), drawn again by the three mirrors and the shadow pass. A and B
+are 6.3 k vertices, C and D 29.5 k. Build: A 0.35 s (skin painting), B 0.5 s, C 0.25 s, D 0.7 s
+(the UV-space bake). The simulation is under 0.1 ms per frame.
 
 ## Shared files touched
 
@@ -142,4 +157,16 @@ COSTS
 
 ## Known limits
 
-KNOWN
+- The pectoral fans can read as pale, slightly crumpled membranes for a frame when seen flat on;
+  there is no motion blur on their fast beat.
+- D: a small pale flap of the mesh's anal-fin root stays under the belly in front of the anal fin
+  (the trim keeps the belly whole); the belly underside of B and D shows soft banding (no plate
+  sees the belly from below).
+- Both flanks are the same photo, mirrored (as the tetra).
+- The inflated body is a smooth ellipsoid: no creases at the fin bases, and the spines are a
+  surface pattern (normal and colour), only visible close up.
+- A: the maze fragments in places and the colours are flatter than the photo.
+- The cornea glint comes from a fixed direction (the light bar), not the real key light.
+- Plants are not obstacles (it passes through stems); hardscape is avoided through the SDF.
+- Pecks open the beak but kick up nothing; it does not yet nose sleeves or chase the snail (the
+  interest API is there for them).

@@ -34,8 +34,8 @@ public final class AquariumPuffer: AquariumAnimals {
     public var lineupYaw: Float = 0 { didSet { reset() } }
     /// Look development: force the act sequence to start with a slow approach to this point, ending
     /// facing `approachYaw` (default: straight out through the glass).
-    public var approach: SIMD3<Float>?
-    public var approachYaw: Float = -Float.pi / 2
+    public var approach: SIMD3<Float>? { didSet { reset() } }
+    public var approachYaw: Float = -Float.pi / 2 { didSet { reset() } }
 
     public private(set) var centroid = SIMD3<Float>(0, 35, -10)
     public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
@@ -338,7 +338,7 @@ public final class AquariumPuffer: AquariumAnimals {
             if let t = forcedPuffs.first(where: { $0 <= now && $0 > now - Double(dt) * 1.01 }), t >= 0 { f.motor.startPuff() }
             let ahead = m.pos + SIMD3(0, 0, 60)
             cmd.lookRight = ahead + SIMD3(8 * sin(Float(now) * 0.3), 0, 0)
-            cmd.lookLeft = rng.unit() < 0.5 ? nil : ahead
+            cmd.lookLeft = ahead - SIMD3(8 * sin(Float(now) * 0.23), 0, 0)
             f.cmd = cmd
             fish[i] = f
             return

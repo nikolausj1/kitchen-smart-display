@@ -61,7 +61,7 @@ struct PufferEye {
         if let d = dir {
             // this eye's pole is (side * sin yaw * cos pitch, sin pitch, side * cos yaw * cos pitch)
             let y = atan2(d.x, d.z * side), p = asin(max(-1, min(1, d.y)))
-            if PufferEye.yawRange.contains(y) || (d.z * side > -0.15 && y < PufferEye.yawRange.upperBound + 0.5) {
+            if PufferEye.yawRange.contains(y) || d.x > 0.2 {
                 want = SIMD2(min(max(y, PufferEye.yawRange.lowerBound), PufferEye.yawRange.upperBound),
                              min(max(p, PufferEye.pitchRange.lowerBound), PufferEye.pitchRange.upperBound))
             }
@@ -183,7 +183,7 @@ struct PufferMotor {
                 behind = simd_dot(e, fwd) < -0.2 * dist && dist < 1.4 * L
             }
         }
-        var aDes = (vDes - vel) / 0.75
+        let aDes = (vDes - vel) / 0.75
         // ---- heading
         var wantYaw = yaw
         if let fy = cmd.faceYaw { wantYaw = fy }
