@@ -44,6 +44,9 @@ public final class AquariumScene {
     public private(set) var animals: [AquariumAnimals] = []
     public var sleeve: AquariumSleeve? { didSet { attach(sleeve, replacing: oldValue) } }
     public private(set) var disturbances: [AquariumDisturbance] = []
+    /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
+    /// each update, before the animals move.
+    public var movingObstacles: [AquariumMovingObstacle] = []
 
     let medium: AquariumMedium
     let sand: AquariumSand
@@ -278,8 +281,11 @@ public final class AquariumScene {
                                   sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         hardscape?.update(context: ctx)
         plants?.update(context: ctx)
-        for a in animals { a.update(context: ctx) }
+        // the sleeve first: its disturbances and obstacles reach the fish in the same frame
         sleeve?.update(context: ctx)
+        let ctxFish = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,
+                                      sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
+        for a in animals { a.update(context: ctxFish) }
         equipment?.update(context: ctx)
         SCNTransaction.commit()
         if let m = surfaceMirror {

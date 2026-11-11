@@ -191,6 +191,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 depositOnSleeves(dt: pdt)
             }
         }
+        // obstacles for the fish: every sleeve in the water
+        scene?.movingObstacles = sleeves.compactMap { s in
+            guard s.state != .buried, s.body.immersion > 0.05 else { return nil }
+            let moving = (s.state == .falling && s.contactTime < 0) || s.state == .knocked
+            return AquariumMovingObstacle(center: s.body.x, orientation: s.body.q,
+                                          half: SIMD3(physics.half, physics.half, physics.thickness / 2 + 0.3),
+                                          velocity: s.body.asleep ? .zero : s.body.v, falling: moving)
+        }
         // visuals
         for s in sleeves {
             guard let m = s.model else { continue }

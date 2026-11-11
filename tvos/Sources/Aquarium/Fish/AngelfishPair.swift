@@ -63,6 +63,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     private var external: [AquariumDisturbance] = []
     private var sandHeight: ((Float, Float) -> Float)?
     private let obstacle: ((SIMD3<Float>) -> Float)?
+    private let field: FishObstacleField
+    /// Look development: body size relative to life size (`--cast-scale`).
+    public let scale: Float
     /// Tall-plant cover (above the mid-ground) and leaves to peck at.
     private var tallCover: [(position: SIMD3<Float>, radius: Float)] = []
     private var leaves: [SIMD3<Float>] = []
@@ -71,8 +74,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     private let lineupTurn = ProcessInfo.processInfo.environment["AQ_LINEUP_TURN"] == "1"
 
     public init?(scene: AquariumScene, species: FishSpecies = .angelfish, methods: [FishMethod], count: Int = 2,
-                 center: SIMD3<Float> = SIMD3(-8, 42, -26), label: String = "fish.angelfish") {
+                 center: SIMD3<Float> = SIMD3(-8, 42, -26), label: String = "fish.angelfish", scale: Float = 1) {
         self.species = species
+        self.scale = scale
         tank = scene.tank
         self.count = count
         start = center
@@ -82,6 +86,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         for m in methods { guard let tp = FishTemplate.make(species, method: m, scene: scene) else { return nil }; t.append(tp) }
         templates = t
         if let hs = scene.hardscape { obstacle = { hs.distance(to: $0) } } else { obstacle = nil }
+        field = FishObstacleField(scene: scene)
         let cps = scene.plants?.coverPoints ?? []
         tallCover = cps.filter { $0.position.y >= 15 && $0.radius <= 9 }
         if tallCover.isEmpty { tallCover = cps.filter { $0.position.y >= 8 } }
@@ -102,7 +107,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         let heading: Float = rng.unit() < 0.5 ? 0.2 : Float.pi - 0.2
         for i in 0..<count {
             let tp = templates[i % templates.count]
-            let L = species.lengthCM * max(0.85, 1 + species.lengthSpread * rng.gauss())
+            let L = species.lengthCM * scale * max(0.85, 1 + species.lengthSpread * rng.gauss())
             var p = start + SIMD3(Float(i) * 15 - 7, rng.gauss() * 3, rng.gauss() * 3)
             var yaw0 = heading + rng.gauss() * 0.3
             if let lu = lineup, i < lu.count { p = lu[i]; yaw0 = lineupYaw }
@@ -202,6 +207,10 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 fish[i].motor.scull.faceYaw = fish[i].faceYaw
                 fish[i].motor.step(h, intent: fish[i].intent, flow: flow)
                 constrain(&fish[i].motor)
+                // a tall, thin disc: keep a body's half height off wood, rock and sleeves
+                var mp = fish[i].motor.pos, mv = fish[i].motor.vel
+                field.resolve(position: &mp, velocity: &mv, radius: fish[i].motor.L * 0.42)
+                fish[i].motor.pos = mp; fish[i].motor.vel = mv
             }
             simTime += Self.step
             stepIndex += 1
@@ -263,7 +272,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                           rng.range(-34, -12))
             }
             g.z = min(-9, max(-tank.depth + 10, g.z))
-            if let ob = obstacle, ob(g) < 9 { continue }
+            if let ob = obstacle, ob(g) < 9 + species.lengthCM * (scale - 1) { continue }
+            if let s = sleeveNear(g, within: 14) { _ = s; continue }
             if let n = near, simd_length(g - n) > 55 && attempt < 20 { continue }
             if let a = avoid, simd_length(g - a) < 25 && attempt < 25 { continue }
             return g
@@ -293,7 +303,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 it.urgency = 0.8
                 if simd_length(to) < 6 || f.actLeft <= 0 {
                     f.act = .hide
-                    f.actLeft = rng.range(6, 10) * (0.6 + 0.5 * f.fear)
+                    // angelfish are shy: they stay in the stems well after the tetras are back out
+                    f.actLeft = rng.range(12, 20) * (0.6 + 0.5 * f.fear)
                 }
             case .hide:
                 // tucked into the stems, facing out (toward the front glass), barely moving
@@ -423,11 +434,15 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     if leader { f.act = .glide; f.actLeft = rng.range(5, 9); f.target = pickSpot(near: me.pos + dir * 25, avoid: nil) }
                 }
             }
-            // glass, floor, surface, hardscape; the depth band
+            // glass, floor, surface; then wood, rock and sleeves (slide along them, never through); the depth band
             let push = avoid(me)
-            if simd_length(push) > 1e-4 {
-                it.direction = simd_normalize(it.direction * max(0.2, it.speed / max(L, 1e-3)) + push)
-                if it.speed < 0.25 * L { it.speed = max(it.speed, 0.25 * L * min(1, simd_length(push))) }
+            var want = it.direction * max(0.2, it.speed / max(L, 1e-3)) + push
+            want = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: want, length: L,
+                               radius: L * 0.42, range: 0.8 * L, side: i % 2 == 0 ? 1 : -1, fallingRange: 30)
+            let bent = simd_length(want - it.direction * max(0.2, it.speed / max(L, 1e-3)))
+            if bent > 1e-4 {
+                it.direction = simd_normalize(want + SIMD3(0, 1e-5, 0))
+                if it.speed < 0.25 * L { it.speed = max(it.speed, 0.25 * L * min(1, bent)) }
             }
             if me.pos.y < species.depthBand.lowerBound { it.direction.y += 0.3 }
             if me.pos.y > species.depthBand.upperBound { it.direction.y -= 0.3 }
@@ -451,7 +466,12 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         return best
     }
 
-    /// Look-ahead push off the glass, floor, surface and hardscape.
+    /// A sleeve (resting or falling) within `within` cm of p, if any.
+    private func sleeveNear(_ p: SIMD3<Float>, within: Float) -> AquariumMovingObstacle? {
+        field.moving().first { $0.distance(to: p) < within + ($0.falling ? 20 : 0) }
+    }
+
+    /// Look-ahead push off the glass, floor and surface (wood, rock and sleeves: `field`).
     private func avoid(_ m: FishMotor) -> SIMD3<Float> {
         let ahead = m.pos + m.forward * (0.8 * m.L + max(0, simd_dot(m.vel, m.forward)) * 0.8)
         var push = SIMD3<Float>.zero
@@ -465,14 +485,6 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         if ahead.y < floor + 4 { push.y += pow((floor + 4 - ahead.y) / 6, 2) * 2 }
         let top = tank.waterline - m.L * 0.8
         if ahead.y > top { push.y -= pow((ahead.y - top) / 6, 2) * 2 }
-        if let ob = obstacle {
-            let d = ob(ahead)
-            if d < 8 {
-                let e: Float = 0.5
-                let g = SIMD3(ob(ahead + SIMD3(e, 0, 0)) - d, ob(ahead + SIMD3(0, e, 0)) - d, ob(ahead + SIMD3(0, 0, e)) - d)
-                if simd_length(g) > 1e-5 { push += simd_normalize(g) * pow((8 - d) / 8, 2) * 3 }
-            }
-        }
         return push
     }
 }
