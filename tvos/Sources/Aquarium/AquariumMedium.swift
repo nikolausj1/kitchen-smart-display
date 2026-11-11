@@ -17,6 +17,13 @@ public final class AquariumMedium {
     public let zScale: Float
     public let waterline: Float
 
+    /// Show-tank water: very clear, a touch of blue; the haze is the light bar's scatter, brighter in front
+    /// of the backlit frosted film than in front of a black one.
+    func configure(for background: AquariumBackground) {
+        sigma = SIMD3<Float>(0.0042, 0.0019, 0.0022)
+        haze = background == .frosted ? SIMD3<Float>(0.20, 0.30, 0.33) : SIMD3<Float>(0.07, 0.12, 0.14)
+    }
+
     init(tank: AquariumTankSpec) {
         zScale = tank.apparentDepthScale
         waterline = tank.waterline

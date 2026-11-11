@@ -90,7 +90,7 @@ final class AquariumWater {
             medium.apply(to: m, fragment: AQShaders.shaftFragment)
             m.setValue(prop, forKey: "aq_caustic")
             m.setValue(NSValue(scnVector4: rect), forKey: "aq_causticRect")
-            m.setValue(NSNumber(value: 0.016), forKey: "aq_shaftGain")
+            m.setValue(NSNumber(value: 0.010), forKey: "aq_shaftGain")
             plane.materials = [m]
             let n = SCNNode(geometry: plane)
             n.name = "water.shaft\(i)"
@@ -124,7 +124,7 @@ final class AquariumWater {
         m.writesToDepthBuffer = false
         m.isDoubleSided = true
         medium.apply(to: m, fragment: AQShaders.particleFragment, extra: [.geometry: AQShaders.particleGeometry])
-        m.setValue(NSValue(scnVector3: SCNVector3(SIMD3<Float>(0.9, 0.0, 0.25))), forKey: "aq_flow")
+        m.setValue(NSValue(scnVector3: SCNVector3(SIMD3<Float>(-0.35, 0.0, 0.1))), forKey: "aq_flow")
         m.setValue(NSNumber(value: 1.0), forKey: "aq_particleGain")
         if let c = caustics {
             m.setValue(SCNMaterialProperty(contents: c.causticTexture), forKey: "aq_caustic")

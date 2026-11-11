@@ -1,0 +1,607 @@
+import Foundation
+import SceneKit
+import simd
+
+/// A place the sleeve worker can land a 31.4 cm album sleeve, resolved against the real geometry at build.
+public struct AquariumLandingSpot {
+    public enum Kind: String { case leanOnRock, leanOnWood, woodFork, openSand }
+    public var name: String
+    public var kind: Kind
+    /// Where the middle of the sleeve's bottom edge rests (true cm): on the sand, or in the fork.
+    public var base: SIMD3<Float>
+    /// Yaw of the cover's face normal about +y (radians, 0 = facing the front glass, +z).
+    public var yaw: Float
+    /// Unit normal of the cover face when resting (points out of the cover, toward the viewer side).
+    public var faceNormal: SIMD3<Float>
+    /// Lean from horizontal in degrees: 90 upright, 0 lying flat (open sand).
+    public var leanAngle: Float
+    /// The first point of the hardscape the sleeve's back touches when leaning (nil on open sand).
+    public var support: SIMD3<Float>?
+    /// Outward surface normal of the hardscape at `support` (SDF gradient).
+    public var supportNormal: SIMD3<Float>?
+    /// What it leans on: "rock 5", "wood 3", "sand".
+    public var surface: String
+}
+
+/// The aquascape's hardscape: a branching spiderwood piece, a stacked rock group with a crayfish cave,
+/// moss and anubias spots for the plants, a signed distance field for fish avoidance and sleeve
+/// collision, and the named landing spots for sleeves.
+///
+/// Geometry: wood is tubes swept along seeded Catmull-Rom arms (KSK's driftwood generator, adapted with
+/// permission: elliptical, fluted, knotted sections, flared base, tapered tips) plus generated twigs,
+/// with a generated wood-grain texture and normal map; rocks are displaced icospheres (low broad shape,
+/// ridged seams, broken flat faces, dragon-stone pits or seiryu strata), triplanar-textured with the
+/// generated stone texture. One draw call for all wood, one for all rock.
+public final class AquariumScape: AquariumHardscape {
+    public let node = SCNNode()
+    public private(set) var landingSpots: [AquariumLandingSpot] = []
+    /// Centre of the cave mouth (true cm, at the opening on the sand), its width and height.
+    public private(set) var cave: (mouth: SIMD3<Float>, inside: SIMD3<Float>, width: Float, height: Float) = (.zero, .zero, 0, 0)
+    /// (x, z, radius) footprints on the sand, for the bed's contact darkening.
+    private(set) var contacts: [(x: Float, z: Float, r: Float)] = []
+    /// Up-facing points on the wood (position, outward normal, branch radius) for moss.
+    private(set) var mossSpots: [(p: SIMD3<Float>, n: SIMD3<Float>, r: Float)] = []
+    /// Points on the chosen branches (and the capstone) where anubias rhizomes sit.
+    private(set) var anubiasSpots: [(p: SIMD3<Float>, n: SIMD3<Float>)] = []
+    public private(set) var triangleCount = 0
+
+    let comp: AquariumComposition
+    let tank: AquariumTankSpec
+    private let sandHeight: (Float, Float) -> Float
+
+    // SDF pieces
+    private struct Seg { var a: SIMD3<Float>; var b: SIMD3<Float>; var ra: Float; var rb: Float; var branch: Int }
+    private var segs: [Seg] = []
+    private var branchBoxes: [(lo: SIMD3<Float>, hi: SIMD3<Float>)] = []
+    private struct RockSDF { var c: SIMD3<Float>; var rot: simd_float3x3; var inv: simd_float3x3; var radii: SIMD3<Float>; var table: [Float]; var reach: Float }
+    private var rockSDF: [RockSDF] = []
+    private let tw = 64, th = 32
+    // baked grid
+    private var grid: [Float] = []
+    private let gLo = SIMD3<Float>(-74, -2, -57)
+    private let gStep: Float = 1.5
+    private var gN = SIMD3<Int>(0, 0, 0)
+
+    init(composition: AquariumComposition, tank: AquariumTankSpec, sandHeight: @escaping (Float, Float) -> Float) {
+        comp = composition
+        self.tank = tank
+        self.sandHeight = sandHeight
+        node.name = "hardscape"
+    }
+
+    // MARK: - Build
+
+    func build(medium: AquariumMedium) {
+        let t0 = Date()
+        let rockMesh = buildRocks()
+        let woodMesh = buildWood()
+        triangleCount = rockMesh.triangleCount + woodMesh.triangleCount
+
+        let wg = woodMesh.geometry()
+        wg.materials = [AquariumScape.woodMaterial(medium: medium)]
+        let wn = SCNNode(geometry: wg)
+        wn.name = "hardscape.wood"
+        node.addChildNode(wn)
+
+        let rg = rockMesh.geometry()
+        rg.materials = [AquariumScape.rockMaterial(stone: comp.stone, medium: medium)]
+        let rn = SCNNode(geometry: rg)
+        rn.name = "hardscape.rocks"
+        node.addChildNode(rn)
+
+        bakeGrid()
+        resolveLandings()
+        print(String(format: "Aquarium: hardscape %@ built in %.2f s (%d tris, %d wood segments, %d rocks)",
+                     comp.choice.rawValue, Date().timeIntervalSince(t0), triangleCount, segs.count, rockSDF.count))
+    }
+
+    public func update(context: AquariumContext) {}
+
+    // MARK: - Wood
+
+    private func buildWood() -> AQMesh {
+        var mesh = AQMesh()
+        var r = AquariumRandom(seed: UInt64(comp.wood.first?.seed ?? 1))
+        var branches = comp.wood
+        // twigs: thin twisting offshoots from each arm (spiderwood is busy with them)
+        for (bi, b) in comp.wood.enumerated() where bi > 0 || comp.wood.count == 1 {
+            let c = AQCurve.sample(b.points, step: 1)
+            let n = Int(r.range(2, 4.99))
+            for _ in 0..<n {
+                let i = Int(r.range(0.25, 0.85) * Float(c.count - 1))
+                let fr = AQCurve.frames(c)[i]
+                let ang = r.range(0, 2 * Float.pi)
+                var dir = simd_normalize(fr.t * 0.6 + (fr.n * cos(ang) + fr.b * sin(ang)) * 0.8 + SIMD3(0, 0.35, 0))
+                let len = r.range(6, 15)
+                var pts = [c[i]]
+                var p = c[i]
+                for _ in 0..<4 {
+                    dir = simd_normalize(dir + SIMD3(r.gauss() * 0.3, r.gauss() * 0.2 + 0.08, r.gauss() * 0.3))
+                    p += dir * len / 4
+                    p.y = min(p.y, tank.waterline - 1.5)
+                    p.x = max(-tank.width / 2 + 2, min(tank.width / 2 - 2, p.x))
+                    p.z = max(-tank.depth + 2, min(-3, p.z))
+                    pts.append(p)
+                }
+                let rad = AquariumScape.radiusAt(b, Float(i) / Float(c.count - 1))
+                branches.append(AQBranchSpec(points: pts, r0: min(0.95, rad * 0.55), r1: 0.22, seed: UInt32(truncatingIfNeeded: r.next())))
+            }
+        }
+        for (bi, b) in branches.enumerated() {
+            mesh.append(tube(b, index: bi, primary: bi < comp.wood.count))
+        }
+        return mesh
+    }
+
+    static func radiusAt(_ b: AQBranchSpec, _ t: Float) -> Float { b.r0 + (b.r1 - b.r0) * pow(t, 0.8) }
+
+    private func tube(_ b: AQBranchSpec, index bi: Int, primary: Bool) -> AQMesh {
+        var m = AQMesh()
+        let c = AQCurve.sample(b.points, step: 0.45)
+        let fr = AQCurve.frames(c)
+        let N = c.count
+        var len: Float = 0
+        var arc = [Float](repeating: 0, count: N)
+        for i in 1..<N { len += simd_length(c[i] - c[i - 1]); arc[i] = len }
+        let M = b.r0 > 3 ? 30 : (b.r0 > 1.5 ? 22 : (b.r0 > 0.7 ? 14 : 9))
+        let s = Float(b.seed % 997) * 0.37
+        let flat = 0.12 + 0.18 * AQNoise.hash(Int32(bi), 3, b.seed)
+        let meanR = (b.r0 + b.r1) * 0.5
+        let reps = max(1, (2 * Float.pi * meanR / 11).rounded())
+        // knots
+        var knots = [(t: Float, a: Float, h: Float)]()
+        let nk = 1 + Int(len / 14)
+        for k in 0..<nk {
+            knots.append((AQNoise.hash(Int32(k), 7, b.seed), AQNoise.hash(Int32(k), 8, b.seed) * 2 * Float.pi, 0.12 + 0.25 * AQNoise.hash(Int32(k), 9, b.seed)))
+        }
+        var lo = SIMD3<Float>(repeating: 1e9), hi = SIMD3<Float>(repeating: -1e9)
+        var ringStart = [UInt32]()
+        for i in 0..<N {
+            let t = arc[i] / max(len, 1e-3)
+            var rad = AquariumScape.radiusAt(b, t) * (1 + 0.2 * (AQNoise.fbm(t * len * 0.22 + s, s, octaves: 3, seed: b.seed) - 0.45))
+            rad *= 1 - 0.82 * aqSmoothstep(0.86, 1.0, t)
+            if b.flare { rad *= 1 + 0.75 * (1 - aqSmoothstep(0, 0.14, t)) }
+            rad = max(rad, 0.08)
+            let fa = t * len * 0.05 + s
+            ringStart.append(UInt32(m.vertexCount))
+            for j in 0...M {
+                let a = Float(j) / Float(M) * 2 * Float.pi
+                let ell = 1 + flat * cos(2 * (a - fa))
+                let twist = t * len * 0.09   // spiral fluting
+                let ridge = abs(sin(a * 5 + twist + 3 * AQNoise.fbm(t * len * 0.12, a, octaves: 2, seed: b.seed &+ 3)))
+                let n3 = AQNoise3.fbm(SIMD3(cos(a) * 1.3, sin(a) * 1.3, t * len * 0.35) + s, octaves: 3, seed: b.seed &+ 5)
+                var bump = ell * (1 + 0.16 * (n3 - 0.5) + 0.13 * (ridge - 0.6) - 0.06 * pow(1 - ridge, 8))
+                for k in knots {
+                    let dt = (t - k.t) * len / 1.6
+                    bump *= 1 + k.h * exp(-dt * dt) * pow(max(0, cos(a - k.a)), 3)
+                }
+                let dirv = fr[i].n * cos(a) + fr[i].b * sin(a)
+                let p = c[i] + dirv * rad * bump
+                lo = simd_min(lo, p); hi = simd_max(hi, p)
+                // colour: bleached, worn tops; dark undersides; green-brown biofilm in grooves; dark near the sand
+                let up = aqSmoothstep(0.2, 0.95, dirv.y)
+                let under = aqSmoothstep(0.1, 0.9, -dirv.y)
+                let groove = 1 - ridge
+                let sandY = sandHeight(p.x, p.z)
+                let wet = 1 - aqSmoothstep(0, 4, p.y - sandY)
+                var col = SIMD3<Float>(1, 1, 1) * (0.92 + 0.22 * up) * (1 - 0.42 * under) * (1 - 0.25 * groove * groove)
+                let film = aqSmoothstep(0.55, 0.8, AQNoise3.fbm(p * 0.18, octaves: 2, seed: b.seed &+ 9)) * (0.5 + 0.5 * under)
+                col = simd_mix(col, SIMD3(0.55, 0.62, 0.38) * col, SIMD3(repeating: film * 0.6))
+                col *= 1 - 0.45 * wet
+                m.add(p, dirv, SIMD2(Float(j) / Float(M) * reps, arc[i] / 13), SIMD4(col, 1))
+                if primary && dirv.y > 0.5 && j % 3 == 0 && i % 4 == 0 && rad > 0.6 && p.y < tank.waterline - 6 {
+                    mossSpots.append((p, dirv, rad))
+                }
+            }
+            // SDF samples every few rings
+            if i > 0 && (i % 3 == 0 || i == N - 1) {
+                let ia = max(0, i - 3)
+                let ta = arc[ia] / max(len, 1e-3)
+                var ra = AquariumScape.radiusAt(b, ta) * (b.flare ? 1 + 0.75 * (1 - aqSmoothstep(0, 0.14, ta)) : 1)
+                var rb = rad
+                ra *= 1.05; rb *= 1.05
+                segs.append(Seg(a: c[ia], b: c[i], ra: ra, rb: rb, branch: bi))
+            }
+        }
+        for i in 0..<(N - 1) {
+            for j in 0..<M {
+                let a = ringStart[i] + UInt32(j), bb = ringStart[i + 1] + UInt32(j)
+                m.quad(a, a + 1, bb, bb + 1)
+            }
+        }
+        // cap the tip with a point; the start is buried in the sand or in the parent
+        let tip = m.add(c[N - 1] + fr[N - 1].t * 0.15, fr[N - 1].t, SIMD2(0, len / 13), SIMD4(0.8, 0.78, 0.74, 1))
+        for j in 0..<M { m.tri(ringStart[N - 1] + UInt32(j), ringStart[N - 1] + UInt32(j + 1), tip) }
+        if !b.flare {
+            let st = m.add(c[0] - fr[0].t * 0.1, -fr[0].t, SIMD2(0, 0), SIMD4(0.5, 0.48, 0.45, 1))
+            for j in 0..<M { m.tri(ringStart[0] + UInt32(j + 1), ringStart[0] + UInt32(j), st) }
+        }
+        m.recomputeNormals()
+        // anubias rhizomes ride on the chosen primary branches, low down where they are thick
+        if primary, comp.anubiasOnWood.contains(bi) {
+            for f in [Float(0.28), 0.5] {
+                let i = Int(f * Float(N - 1))
+                let p = c[i] + SIMD3(0, AquariumScape.radiusAt(b, f) * 0.8, 0)
+                anubiasSpots.append((p, SIMD3(0, 1, 0)))
+            }
+        }
+        branchBoxes.append((lo - 1, hi + 1))
+        if b.flare || c[0].y < sandHeight(c[0].x, c[0].z) + 3 {
+            contacts.append((c[0].x, c[0].z, b.r0 * 2.2))
+        }
+        // lying parts that touch the sand darken it too
+        for i in stride(from: 0, to: N, by: 8) where c[i].y - sandHeight(c[i].x, c[i].z) < AquariumScape.radiusAt(b, arc[i] / len) + 1.5 {
+            contacts.append((c[i].x, c[i].z, AquariumScape.radiusAt(b, arc[i] / len) * 1.6))
+        }
+        return m
+    }
+
+    // MARK: - Rocks
+
+    private func rockShape(_ q0: SIMD3<Float>, spec: AQRockSpec, planes: [(SIMD3<Float>, Float)]) -> (SIMD3<Float>, Float) {
+        // q0 is a unit direction; returns the displaced point in unit local space and a cavity measure
+        let s = spec.seed
+        let so = SIMD3<Float>(Float(s % 101), Float(s % 37), Float(s % 53))
+        let low = 1 + 0.5 * (AQNoise3.fbm(q0 * 1.1 + so, octaves: 4, seed: s) - 0.5)
+        let rid = 1 - abs(AQNoise3.fbm(q0 * 3.6 + so, octaves: 3, seed: s &+ 1) * 2 - 1)
+        var rr = low + 0.075 * (rid - 0.6) + 0.035 * (AQNoise3.fbm(q0 * 11, octaves: 3, seed: s &+ 2) - 0.5) + 0.012 * (AQNoise3.fbm(q0 * 34, octaves: 2, seed: s &+ 3) - 0.5)
+        var cav: Float = 0
+        switch comp.stone {
+        case .dragon:
+            // sponge-like pits and holes
+            let h1 = AQNoise3.fbm(q0 * 6.5 + so, octaves: 2, seed: s &+ 4)
+            let pit = aqSmoothstep(0.58, 0.74, h1)
+            rr -= 0.075 * pit
+            let h2 = AQNoise3.value(q0 * 15 + so, seed: s &+ 6)
+            rr -= 0.025 * aqSmoothstep(0.62, 0.8, h2)
+            cav = pit + 0.4 * aqSmoothstep(0.62, 0.8, h2)
+        case .seiryu:
+            // sharp ridges and roughly horizontal weathered strata
+            rr += 0.05 * (rid - 0.5)
+            let strata = sin(q0.y * 21 + AQNoise3.fbm(q0 * 2.2, octaves: 2, seed: s &+ 7) * 7)
+            rr -= 0.022 * aqSmoothstep(0.6, 1, strata)
+            cav = 0.6 * aqSmoothstep(0.6, 1, strata)
+        }
+        var q = q0 * rr
+        for (n, d) in planes {
+            let h = simd_dot(q, n)
+            if h > d { q -= n * (h - d) * 0.9; cav -= 0.2 }
+        }
+        q.y = max(q.y, -0.55)
+        return (q, cav)
+    }
+
+    private func buildRocks() -> AQMesh {
+        var mesh = AQMesh()
+        var built: [(spec: AQRockSpec, local: [SIMD3<Float>], cav: [Float], idx: [UInt32], rot: simd_float3x3)] = []
+        for spec in comp.rocks {
+            let ico = AquariumScape.icosphere(spec.detail)
+            var r = AquariumRandom(seed: UInt64(spec.seed))
+            var planes = [(SIMD3<Float>, Float)]()
+            for _ in 0..<5 {
+                var n = simd_normalize(SIMD3(r.gauss(), r.gauss() * 0.7 + 0.25, r.gauss()))
+                if n.y < -0.3 { n.y = -n.y }
+                planes.append((n, r.range(0.70, 0.95)))
+            }
+            var loc = [SIMD3<Float>](), cav = [Float]()
+            for v in ico.v { let (q, c) = rockShape(v, spec: spec, planes: planes); loc.append(q); cav.append(c) }
+            let rot = simd_float3x3(simd_quatf(angle: spec.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: spec.tiltZ, axis: SIMD3(0, 0, 1)) * simd_quatf(angle: spec.tiltX, axis: SIMD3(1, 0, 0)))
+            built.append((spec, loc, cav, ico.f, rot))
+        }
+        // place: on the sand, sunk by `sink`; the capstone (y == 0 marker) on its two supports (the two before it)
+        var centres = [SIMD3<Float>]()
+        var tops = [Float]()
+        for (k, b) in built.enumerated() {
+            let ws = b.local.map { b.rot * ($0 * b.spec.radii) }
+            let minY = ws.map { $0.y }.min() ?? 0, maxY = ws.map { $0.y }.max() ?? 0
+            var cy: Float
+            if b.spec.y != nil && k >= 2 {
+                let supTop = min(tops[k - 1], tops[k - 2])
+                cy = supTop - minY - 1.1
+            } else {
+                let sy = sandHeight(b.spec.x, b.spec.z)
+                cy = sy - minY - (maxY - minY) * b.spec.sink
+            }
+            centres.append(SIMD3(b.spec.x, cy, b.spec.z))
+            tops.append(cy + maxY)
+        }
+        for (k, b) in built.enumerated() {
+            let c = centres[k]
+            var m = AQMesh()
+            // cavity relative to neighbours for crevice darkening
+            for (i, q) in b.local.enumerated() {
+                let wp = c + b.rot * (q * b.spec.radii)
+                let sy = sandHeight(wp.x, wp.z)
+                let buried = 1 - aqSmoothstep(-0.5, 3, wp.y - sy)
+                let nrmGuess = simd_normalize(b.rot * (q / b.spec.radii))
+                let up = aqSmoothstep(0.35, 0.95, nrmGuess.y)
+                let crev = max(0, min(1, b.cav[i]))
+                var col = SIMD3<Float>(1, 1, 1) * (1 - 0.5 * crev) * (1 - 0.35 * buried)
+                // algae film and fine sediment on the tops
+                let alg = up * aqSmoothstep(0.4, 0.75, AQNoise3.fbm(wp * 0.25, octaves: 3, seed: b.spec.seed &+ 11))
+                col = simd_mix(col, col * SIMD3(0.72, 0.86, 0.52), SIMD3(repeating: alg * 0.7))
+                col *= 1 + 0.12 * up
+                m.add(wp, nrmGuess, .zero, SIMD4(col, 1))
+            }
+            m.idx = b.idx
+            m.recomputeNormals()
+            mesh.append(m)
+            // SDF radial table (unit local space, directions of the displaced vertices)
+            var table = [Float](repeating: -1, count: tw * th)
+            for q in b.local {
+                let d = simd_normalize(q)
+                let ti = tableIndex(d)
+                table[ti] = max(table[ti], simd_length(q))
+            }
+            for i in table.indices where table[i] < 0 {
+                // fill holes from neighbours
+                let y = i / tw, x = i % tw
+                var best: Float = 0.9
+                outer: for rad in 1...4 {
+                    for dy in -rad...rad { for dx in -rad...rad {
+                        let yy = max(0, min(th - 1, y + dy)), xx = (x + dx + tw) % tw
+                        if table[yy * tw + xx] > 0 { best = table[yy * tw + xx]; break outer }
+                    } }
+                }
+                table[i] = best
+            }
+            let reach = b.spec.radii.max() * 1.25
+            rockSDF.append(RockSDF(c: c, rot: b.rot, inv: b.rot.transpose, radii: b.spec.radii, table: table, reach: reach))
+            if c.y - b.spec.radii.y < sandHeight(c.x, c.z) + 2 {
+                contacts.append((c.x, c.z, max(b.spec.radii.x, b.spec.radii.z) * 1.05))
+            }
+        }
+        // the cave: between the two supports, under the capstone
+        if let capIdx = comp.rocks.firstIndex(where: { $0.y != nil }), capIdx >= 2 {
+            let l = centres[capIdx - 2], rr = centres[capIdx - 1], cap = centres[capIdx]
+            let mx = (l.x + rr.x) / 2
+            let mz = max(l.z, rr.z) + comp.rocks[capIdx].radii.z * 0.6
+            let sy = sandHeight(mx, mz)
+            let gapW = (rr.x - comp.rocks[capIdx - 1].radii.x * 0.9) - (l.x + comp.rocks[capIdx - 2].radii.x * 0.9)
+            let height = (cap.y - comp.rocks[capIdx].radii.y * 0.7) - sy
+            cave = (SIMD3(mx, sy, mz), SIMD3(mx, sy + 3, (l.z + rr.z) / 2 - 3), gapW, height)
+            anubiasSpots.append((SIMD3(cap.x - comp.rocks[capIdx].radii.x * 0.45, tops[capIdx] - 0.8, cap.z - 2), SIMD3(0, 1, 0)))
+        }
+        return mesh
+    }
+
+    private func tableIndex(_ d: SIMD3<Float>) -> Int {
+        let u = (atan2(d.z, d.x) / (2 * Float.pi) + 0.5) * Float(tw)
+        let v = acos(max(-1, min(1, d.y))) / Float.pi * Float(th)
+        return min(th - 1, max(0, Int(v))) * tw + (Int(u) % tw + tw) % tw
+    }
+
+    static func icosphere(_ level: Int) -> (v: [SIMD3<Float>], f: [UInt32]) {
+        let t: Float = (1 + sqrt(5)) / 2
+        var v: [SIMD3<Float>] = [SIMD3(-1, t, 0), SIMD3(1, t, 0), SIMD3(-1, -t, 0), SIMD3(1, -t, 0), SIMD3(0, -1, t), SIMD3(0, 1, t),
+                                 SIMD3(0, -1, -t), SIMD3(0, 1, -t), SIMD3(t, 0, -1), SIMD3(t, 0, 1), SIMD3(-t, 0, -1), SIMD3(-t, 0, 1)].map { simd_normalize($0) }
+        var f: [UInt32] = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                           3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1]
+        for _ in 0..<level {
+            var cache = [UInt64: UInt32]()
+            func mid(_ a: UInt32, _ b: UInt32) -> UInt32 {
+                let key = a < b ? (UInt64(a) << 32 | UInt64(b)) : (UInt64(b) << 32 | UInt64(a))
+                if let i = cache[key] { return i }
+                v.append(simd_normalize((v[Int(a)] + v[Int(b)]) * 0.5))
+                let i = UInt32(v.count - 1); cache[key] = i; return i
+            }
+            var nf = [UInt32](); nf.reserveCapacity(f.count * 4)
+            var i = 0
+            while i < f.count {
+                let a = f[i], b = f[i + 1], c = f[i + 2]
+                let ab = mid(a, b), bc = mid(b, c), ca = mid(c, a)
+                nf += [a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca]
+                i += 3
+            }
+            f = nf
+        }
+        return (v, f)
+    }
+
+    // MARK: - Signed distance
+
+    /// Exact-ish signed distance (cm, positive outside) from the live pieces (capsules, rock radial tables).
+    public func exactDistance(to p: SIMD3<Float>) -> Float {
+        var best: Float = 1e9
+        for s in segs {
+            let pa = p - s.a, ba = s.b - s.a
+            let h = max(0, min(1, simd_dot(pa, ba) / max(simd_dot(ba, ba), 1e-6)))
+            let d = simd_length(pa - ba * h) - (s.ra + (s.rb - s.ra) * h)
+            if d < best { best = d }
+        }
+        for r in rockSDF {
+            let lp = r.inv * (p - r.c)
+            if simd_length(lp) - r.reach > best { continue }
+            let q = lp / r.radii
+            let l = simd_length(q)
+            if l < 1e-4 { best = min(best, -r.radii.min()); continue }
+            let f = r.table[tableIndex(q / l)]
+            let d = (l - f) * r.radii.min()
+            if d < best { best = d }
+        }
+        return best
+    }
+
+    private func bakeGrid() {
+        let hi = SIMD3<Float>(74, tank.waterline + 2, 2)
+        gN = SIMD3(Int(((hi.x - gLo.x) / gStep).rounded(.up)) + 1, Int(((hi.y - gLo.y) / gStep).rounded(.up)) + 1, Int(((hi.z - gLo.z) / gStep).rounded(.up)) + 1)
+        grid = [Float](repeating: 0, count: gN.x * gN.y * gN.z)
+        let nx = gN.x, ny = gN.y, nz = gN.z
+        grid.withUnsafeMutableBufferPointer { buf in
+            DispatchQueue.concurrentPerform(iterations: nz) { k in
+                for j in 0..<ny {
+                    for i in 0..<nx {
+                        let p = gLo + SIMD3(Float(i), Float(j), Float(k)) * gStep
+                        buf[(k * ny + j) * nx + i] = min(self.exactDistance(to: p), 40)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Signed distance (cm, positive outside) to the nearest hardscape surface: trilinear lookup of a 1.5 cm
+    /// grid baked at build, so it is cheap enough for every fish every frame. Use `exactDistance(to:)` for
+    /// contact tests (sleeves).
+    public func distance(to p: SIMD3<Float>) -> Float {
+        let g = (p - gLo) / gStep
+        let gi = simd_clamp(g, .zero, SIMD3(Float(gN.x - 1) - 0.001, Float(gN.y - 1) - 0.001, Float(gN.z - 1) - 0.001))
+        let i0 = SIMD3<Int>(Int(gi.x), Int(gi.y), Int(gi.z))
+        let f = gi - SIMD3(Float(i0.x), Float(i0.y), Float(i0.z))
+        func at(_ i: Int, _ j: Int, _ k: Int) -> Float { grid[((i0.z + k) * gN.y + (i0.y + j)) * gN.x + (i0.x + i)] }
+        let c00 = at(0, 0, 0) + (at(1, 0, 0) - at(0, 0, 0)) * f.x
+        let c10 = at(0, 1, 0) + (at(1, 1, 0) - at(0, 1, 0)) * f.x
+        let c01 = at(0, 0, 1) + (at(1, 0, 1) - at(0, 0, 1)) * f.x
+        let c11 = at(0, 1, 1) + (at(1, 1, 1) - at(0, 1, 1)) * f.x
+        let c0 = c00 + (c10 - c00) * f.y, c1 = c01 + (c11 - c01) * f.y
+        let outside = simd_length(g - gi) * gStep
+        return c0 + (c1 - c0) * f.z + outside
+    }
+
+    /// Outward normal of the hardscape near `p` (normalised SDF gradient).
+    public func normal(at p: SIMD3<Float>) -> SIMD3<Float> {
+        let e: Float = 0.4
+        let g = SIMD3<Float>(exactDistance(to: p + SIMD3(e, 0, 0)) - exactDistance(to: p - SIMD3(e, 0, 0)),
+                             exactDistance(to: p + SIMD3(0, e, 0)) - exactDistance(to: p - SIMD3(0, e, 0)),
+                             exactDistance(to: p + SIMD3(0, 0, e)) - exactDistance(to: p - SIMD3(0, 0, e)))
+        return simd_length(g) > 1e-6 ? simd_normalize(g) : SIMD3(0, 1, 0)
+    }
+
+    /// Which piece is nearest p: "wood n" or "rock n".
+    func nearestPiece(_ p: SIMD3<Float>) -> String {
+        var best: Float = 1e9, name = "sand"
+        for s in segs {
+            let pa = p - s.a, ba = s.b - s.a
+            let h = max(0, min(1, simd_dot(pa, ba) / max(simd_dot(ba, ba), 1e-6)))
+            let d = simd_length(pa - ba * h) - (s.ra + (s.rb - s.ra) * h)
+            if d < best { best = d; name = "wood \(s.branch)" }
+        }
+        for (i, r) in rockSDF.enumerated() {
+            let q = (r.inv * (p - r.c)) / r.radii
+            let l = simd_length(q)
+            let d = (l - r.table[tableIndex(q / max(l, 1e-4))]) * r.radii.min()
+            if d < best { best = d; name = "rock \(i)" }
+        }
+        return name
+    }
+
+    // MARK: - Landing spots
+
+    static let sleeveSide: Float = 31.4
+
+    /// Lowest lean angle (degrees) at which a sleeve standing on `base` with face normal `n` first touches the
+    /// hardscape when tipped back from upright, or nil if it falls past 40 degrees.
+    private func contactAngle(base: SIMD3<Float>, n: SIMD3<Float>, skipBottom: Float) -> (Float, SIMD3<Float>)? {
+        let right = simd_normalize(simd_cross(SIMD3(0, 1, 0), n))
+        let S = AquariumScape.sleeveSide
+        var th: Float = 89
+        while th >= 40 {
+            let a = th * Float.pi / 180
+            let up = -n * cos(a) + SIMD3(0, 1, 0) * sin(a)
+            var hit: (Float, SIMD3<Float>)?
+            for si in 0...14 {
+                let s = skipBottom + (S - skipBottom) * Float(si) / 14
+                for ui in 0...8 {
+                    let u = (Float(ui) / 8 - 0.5) * S * 0.96
+                    let p = base + right * u + up * s - n * 0.2
+                    let d = exactDistance(to: p)
+                    if d < 0.35 && (hit == nil || d < hit!.0) { hit = (d, p) }
+                }
+            }
+            if let h = hit { return (th, h.1) }
+            th -= 0.5
+        }
+        return nil
+    }
+
+    private func resolveLandings() {
+        landingSpots = []
+        for req in comp.landings {
+            let n = SIMD3<Float>(sin(req.yaw), 0, cos(req.yaw))
+            var base = SIMD3<Float>(req.x, req.y ?? sandHeight(req.x, req.z), req.z)
+            if req.kind == .openSand {
+                landingSpots.append(AquariumLandingSpot(name: req.name, kind: req.kind, base: base, yaw: req.yaw,
+                                                        faceNormal: SIMD3(0, 1, 0), leanAngle: 0, support: nil, supportNormal: nil, surface: "sand"))
+                continue
+            }
+            let skip: Float = req.kind == .woodFork ? 2.5 : 0.8
+            var result: (Float, SIMD3<Float>)?
+            for _ in 0..<30 {
+                if req.y == nil { base.y = sandHeight(base.x, base.z) }
+                guard let c = contactAngle(base: base, n: n, skipBottom: skip) else { base -= n * 1.0; continue }
+                result = c
+                if c.0 > 79 { base += n * 1.0; continue }
+                if c.0 < 62 { base -= n * 1.0; continue }
+                break
+            }
+            guard let (ang, sp) = result else {
+                print("Aquarium: landing \"\(req.name)\" found no support")
+                continue
+            }
+            let a = ang * Float.pi / 180
+            let face = simd_normalize(n * sin(a) + SIMD3(0, 1, 0) * cos(a))
+            landingSpots.append(AquariumLandingSpot(name: req.name, kind: req.kind, base: base, yaw: req.yaw, faceNormal: face,
+                                                    leanAngle: ang, support: sp, supportNormal: normal(at: sp), surface: nearestPiece(sp)))
+        }
+        for s in landingSpots {
+            print(String(format: "Aquarium: landing \"%@\" base (%.1f, %.1f, %.1f) lean %.1f deg on %@", s.name, s.base.x, s.base.y, s.base.z, s.leanAngle, s.surface))
+        }
+    }
+
+    /// Ground footprints the plants must keep clear of: every landing spot's sleeve plus margin, and the cave mouth.
+    func clearZones() -> [SIMD4<Float>] {
+        var z = [SIMD4<Float>]()
+        for s in landingSpots {
+            let half = AquariumScape.sleeveSide / 2 + 2
+            let depthBack: Float = s.leanAngle > 0 ? 13 : AquariumScape.sleeveSide
+            if s.kind == .woodFork { continue }
+            z.append(SIMD4(s.base.x - half, s.base.x + half, s.base.z - depthBack, min(0, s.base.z + (s.leanAngle > 0 ? 4 : 2))))
+        }
+        if cave.width > 0 {
+            z.append(SIMD4(cave.mouth.x - cave.width / 2 - 2, cave.mouth.x + cave.width / 2 + 2, cave.mouth.z - 14, min(0, cave.mouth.z + 9)))
+        }
+        return z
+    }
+
+    // MARK: - Materials
+
+    static func woodMaterial(medium: AquariumMedium) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        if let a = AquariumAssets.image("textures/wood_albedo.jpg") {
+            m.diffuse.contents = a
+            m.multiply.contents = AQColor.aq(0.86, 0.80, 0.74)
+        } else {
+            m.diffuse.contents = AQColor.aq(0.42, 0.31, 0.22)
+        }
+        if let n = AquariumAssets.image("textures/wood_normal.png") { m.normal.contents = n; m.normal.intensity = 1.0 }
+        for p in [m.diffuse, m.normal] { p.wrapS = .repeat; p.wrapT = .repeat; p.mipFilter = .linear; p.maxAnisotropy = 8 }
+        m.roughness.contents = NSNumber(value: 0.82)
+        m.metalness.contents = NSNumber(value: 0)
+        medium.apply(to: m)
+        return m
+    }
+
+    static func rockMaterial(stone: AquariumStone, medium: AquariumMedium) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = AQColor.white
+        m.roughness.contents = NSNumber(value: stone == .dragon ? 0.9 : 0.78)
+        m.metalness.contents = NSNumber(value: 0)
+        let albedo = AquariumAssets.image("textures/\(stone.rawValue)_albedo.jpg")
+        let normal = AquariumAssets.image("textures/\(stone.rawValue)_normal.png")
+        if let a = albedo, let n = normal {
+            medium.apply(to: m, extra: [.surface: AQShaders.triplanarSurface])
+            let pa = SCNMaterialProperty(contents: a); pa.wrapS = .repeat; pa.wrapT = .repeat; pa.mipFilter = .linear
+            let pn = SCNMaterialProperty(contents: n); pn.wrapS = .repeat; pn.wrapT = .repeat; pn.mipFilter = .linear
+            m.setValue(pa, forKey: "aq_triAlbedo")
+            m.setValue(pn, forKey: "aq_triNormal")
+            m.setValue(NSNumber(value: stone == .dragon ? 1.0 / 16.0 : 1.0 / 20.0), forKey: "aq_triScale")
+            m.setValue(NSNumber(value: medium.zScale), forKey: "aq_triZ")
+            m.setValue(NSNumber(value: stone == .dragon ? 1.2 : 1.0), forKey: "aq_triBump")
+        } else {
+            m.diffuse.contents = stone == .dragon ? AQColor.aq(0.55, 0.45, 0.30) : AQColor.aq(0.40, 0.42, 0.44)
+            medium.apply(to: m)
+        }
+        return m
+    }
+}

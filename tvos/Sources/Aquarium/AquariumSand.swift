@@ -13,6 +13,10 @@ public final class AquariumSand {
     let seed: UInt32
     /// Things resting on the sand (x, z, radius) that should darken it underneath. Set before `build()`.
     var contacts: [(x: Float, z: Float, r: Float)] = []
+    /// Drifted mounds from the layout (x, z, radius, height cm), e.g. banked up under the rock group.
+    var mounds: [SIMD4<Float>] = []
+    /// Where the sleeves land: the shallow scoop is centred here (x, z, half width, half depth).
+    var scoop = SIMD4<Float>(6, -14, 34, 11)
     private let step: Float = 0.5
     private let tileCm: Float = 8
 
@@ -29,8 +33,12 @@ public final class AquariumSand {
         // broad drifts
         h += (AQNoise.fbm(x / 38 + 3.1, z / 30 + 1.7, octaves: 3, seed: seed) - 0.5) * 3.2 * (0.35 + 0.65 * t)
         // a shallow scoop in the open foreground where the sleeves will land
-        let dx = (x - 6) / 34, dz = (z + 14) / 11
+        let dx = (x - scoop.x) / scoop.z, dz = (z - scoop.y) / scoop.w
         h -= 0.9 * exp(-(dx * dx + dz * dz))
+        for m in mounds {
+            let mx = (x - m.x) / m.z, mz = (z - m.y) / m.z
+            h += m.w * exp(-(mx * mx + mz * mz))
+        }
         // ripples: fine, wandering, strongest in the open sand
         let warp = AQNoise.fbm(x / 14, z / 14, octaves: 2, seed: seed &+ 7) * 7
         let rip = sin((x * 0.92 + z * 0.38) * (2 * Float.pi / 3.1) + warp)

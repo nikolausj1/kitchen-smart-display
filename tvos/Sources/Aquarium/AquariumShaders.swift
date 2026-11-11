@@ -134,11 +134,13 @@ enum AQShaders {
     float below = aq_waterY - aq_wp.y;
     float2 q = float2(aq_wp.x, aq_wp.z) + float2(0.16, 0.04) * below;
     float2 uv = (q - aq_causticRect.xy) / aq_causticRect.zw;
-    float c = aq_caustic.sample(aq_s, uv * float2(1.0, 0.35), level(5.0)).r;
-    float c2 = aq_caustic.sample(aq_s, uv * float2(0.5, 0.2) + 0.31, level(5.5)).r;
-    float streak = max(0.0, c * c2 - 0.85);
-    float fall = exp(-below / 26.0) * smoothstep(0.0, 9.0, below) * smoothstep(5.0, 40.0, aq_wp.y);
-    float edge = smoothstep(72.0, 58.0, abs(aq_wp.x));
+    // fine streaks: a sharp mip of the caustic, stretched front to back, gated by a broad slow mask so
+    // they come and go in soft groups instead of standing as spotlights
+    float c = aq_caustic.sample(aq_s, uv * float2(1.0, 0.22), level(2.5)).r;
+    float c2 = aq_caustic.sample(aq_s, uv * float2(0.35, 0.12) + 0.31, level(6.0)).r;
+    float streak = max(0.0, c - 1.15) * smoothstep(0.7, 1.3, c2);
+    float fall = exp(-below / 30.0) * smoothstep(0.0, 6.0, below) * smoothstep(4.0, 30.0, aq_wp.y);
+    float edge = smoothstep(72.0, 60.0, abs(aq_wp.x));
     float I = streak * fall * edge * aq_shaftGain;
     float3 col = float3(0.80, 0.97, 0.90) * I;
     col = aq_medium(col, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 1.0);
@@ -167,11 +169,11 @@ enum AQShaders {
     float3 ext = float3(144.0, aq_waterY - 1.0, 55.0);
     float t = aq_time;
     float3 p = _geometry.position.xyz + aq_flow * t * (0.5 + h1);
-    p += float3(sin(t * (0.11 + 0.1 * h2) + h3 * 40.0) * 0.9,
+    p += float3(sin(t * (0.07 + 0.06 * h2) + h3 * 40.0) * 0.9,
                 sin(t * (0.09 + 0.08 * h1) + h2 * 40.0) * 0.5 - t * 0.012 * h3,
                 sin(t * (0.07 + 0.1 * h3) + h1 * 40.0) * 0.7);
     p = lo + (p - lo) - ext * floor((p - lo) / ext);
-    float r = 0.025 + pow(h2, 5.0) * 0.12;
+    float r = 0.018 + pow(h2, 6.0) * 0.06;
     float nearBlur = 1.0 - smoothstep(0.0, 6.0, -p.z);
     r *= 1.0 + nearBlur * 4.0;
     p.xy += corner * r;
@@ -204,7 +206,7 @@ enum AQShaders {
     float below = aq_waterY - aq_wp.y;
     float2 cq = (float2(aq_wp.x, aq_wp.z) + float2(0.16, 0.04) * below - aq_causticRect.xy) / aq_causticRect.zw;
     float beam = aq_caustic.sample(aq_cs, cq * float2(1.0, 0.35), level(5.0)).r * aq_caustic.sample(aq_cs, cq * float2(0.5, 0.2) + 0.31, level(5.5)).r;
-    float lit = (0.18 + 1.6 * max(0.0, beam - 0.7)) * (0.5 + 0.7 * smoothstep(5.0, aq_waterY, aq_wp.y));
+    float lit = (0.06 + 2.4 * max(0.0, beam - 0.75)) * (0.5 + 0.7 * smoothstep(5.0, aq_waterY, aq_wp.y));
     float fade = smoothstep(0.5, 2.5, aq_wp.y) * smoothstep(0.0, 2.0, aq_waterY - 0.5 - aq_wp.y) * smoothstep(72.0, 69.0, abs(aq_wp.x)) * smoothstep(0.0, 1.5, tz) * smoothstep(55.0, 53.0, tz);
     float3 col = float3(0.92, 0.95, 0.85) * a * lit * fade * (0.35 + 0.65 * h1) * aq_particleGain;
     col = aq_medium(col, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 1.0);
@@ -278,5 +280,38 @@ enum AQShaders {
         aq_waves(p, P.time, W, P.waveCount, P.drift, h, g, H);
         outT.write(float4(g.x, g.y, h, 1.0), gid);
     }
+    """
+}
+
+extension AQShaders {
+    /// Triplanar stone: the generated stone texture and its normal map projected along the three world
+    /// axes (true cm), blended by the normal (UDN blend), multiplied into the vertex colour (crevices, algae).
+    static let triplanarSurface = """
+    #pragma arguments
+    texture2d<float> aq_triAlbedo;
+    texture2d<float> aq_triNormal;
+    float aq_triScale;
+    float aq_triZ;
+    float aq_triBump;
+
+    #pragma body
+    float3 tp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    tp.z /= aq_triZ;
+    float3 tn = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
+    float3 tw = pow(abs(tn), float3(4.0));
+    tw /= (tw.x + tw.y + tw.z);
+    constexpr sampler ts(filter::linear, mip_filter::linear, address::repeat);
+    float2 ux = tp.zy * aq_triScale, uy = tp.xz * aq_triScale + 0.37, uz = tp.xy * aq_triScale + 0.71;
+    float3 alb = aq_triAlbedo.sample(ts, ux).rgb * tw.x + aq_triAlbedo.sample(ts, uy).rgb * tw.y + aq_triAlbedo.sample(ts, uz).rgb * tw.z;
+    float3 nx = aq_triNormal.sample(ts, ux).xyz * 2.0 - 1.0;
+    float3 ny = aq_triNormal.sample(ts, uy).xyz * 2.0 - 1.0;
+    float3 nz = aq_triNormal.sample(ts, uz).xyz * 2.0 - 1.0;
+    nx.xy *= aq_triBump; ny.xy *= aq_triBump; nz.xy *= aq_triBump;
+    float3 bx = float3(nx.xy + tn.zy, tn.x);
+    float3 by = float3(ny.xy + tn.xz, tn.y);
+    float3 bz = float3(nz.xy + tn.xy, tn.z);
+    float3 wn = normalize(bx.zyx * tw.x + by.xzy * tw.y + bz.xyz * tw.z);
+    _surface.normal = normalize((scn_frame.viewTransform * float4(wn, 0.0)).xyz);
+    _surface.diffuse.rgb *= alb * 1.15;
     """
 }

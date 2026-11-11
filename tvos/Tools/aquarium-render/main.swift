@@ -26,6 +26,7 @@ struct Options {
     var aa = 4
     var crf = 20
     var keepFrames: String?
+    var options = AquariumOptions()
 }
 
 func usage() -> Never {
@@ -33,6 +34,7 @@ func usage() -> Never {
     usage: aquarium-render --still <t> --out <png> | --clip <start> <duration> --out <mp4>
            [--fps 30] [--size 3840x2160|1920x1080] [--seed N] [--waterline cm] [--quality mac|tv]
            [--aa 1|4] [--crf 20] [--keep-frames dir]
+           [--layout A|B] [--background black|frosted] [--stone dragon|seiryu] [--bare]
     """)
     exit(2)
 }
@@ -57,6 +59,10 @@ func parse() -> Options {
         case "--aa": o.aa = Int(next()) ?? 4
         case "--crf": o.crf = Int(next()) ?? 20
         case "--keep-frames": o.keepFrames = next()
+        case "--layout": guard let l = AquariumLayoutChoice(rawValue: next().uppercased()) else { usage() }; o.options.layout = l
+        case "--background": guard let b = AquariumBackground(rawValue: next().lowercased()) else { usage() }; o.options.background = b
+        case "--stone": guard let s = AquariumStone(rawValue: next().lowercased()) else { usage() }; o.options.stone = s
+        case "--bare": o.options.scape = false
         case "-h", "--help": usage()
         default: usage()
         }
@@ -92,8 +98,11 @@ for k in (ProcessInfo.processInfo.environment["AQ_OFF"] ?? "").split(separator: 
     }
 }
 
+// shipped assets (textures) straight from the source tree
+AquariumAssets.searchPaths = [URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().appendingPathComponent("Resources/Aquarium")]
 let t0 = Date()
-let aq = AquariumScene(device: device, seed: opt.seed, tank: tank, quality: quality)
+let aq = AquariumScene(device: device, seed: opt.seed, tank: tank, quality: quality, options: opt.options)
 // AQ_EXP: ad hoc experiments on the built scene (look development only)
 for k in (ProcessInfo.processInfo.environment["AQ_EXP"] ?? "").split(separator: ",") {
     let key = aq.scene.rootNode.childNode(withName: "lighting.key", recursively: true)?.light

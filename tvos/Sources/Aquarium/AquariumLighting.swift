@@ -28,7 +28,7 @@ final class AquariumLighting {
         return (SIMD2(-side / 2, cz - side / 2), SIMD2(side, side))
     }
 
-    func build(scene: SCNScene, caustics: AquariumCaustics?) {
+    func build(scene: SCNScene, caustics: AquariumCaustics?, background: AquariumBackground = .frosted) {
         node.name = "lighting"
         let cz = -tank.depth * tank.apparentDepthScale / 2
 
@@ -36,7 +36,7 @@ final class AquariumLighting {
         // and span 2 * orthographicScale. (A spot this far up is dimmed by inverse-square falloff.)
         key.type = .directional
         key.color = AQColor.aq(1.0, 0.975, 0.94)
-        key.intensity = 1100
+        key.intensity = 1500
         key.orthographicScale = CGFloat(causticRect().extent.x / 2)
         key.castsShadow = true
         key.shadowMapSize = CGSize(width: 4096, height: 4096)
@@ -44,7 +44,7 @@ final class AquariumLighting {
         key.shadowSampleCount = 24
         key.shadowMode = .forward
         key.shadowBias = 4
-        key.shadowColor = AQColor.aq(0, 0, 0, 0.82)
+        key.shadowColor = AQColor.aq(0, 0, 0, 0.72)
         key.zNear = CGFloat(keyHeight - 120)
         key.zFar = CGFloat(keyHeight + 20)
         key.categoryBitMask = ~0
@@ -74,20 +74,20 @@ final class AquariumLighting {
         bn.simdEulerAngles = SIMD3(-Float.pi / 2, 0, 0)
         node.addChildNode(bn)
 
-        scene.lightingEnvironment.contents = AquariumLighting.environmentImage()
-        scene.lightingEnvironment.intensity = 2.1
+        scene.lightingEnvironment.contents = AquariumLighting.environmentImage(background: background)
+        scene.lightingEnvironment.intensity = 2.4
         scene.background.contents = AQColor.aq(0.012, 0.012, 0.013)
     }
 
     /// Equirectangular surround seen from inside the water.
-    static func environmentImage() -> CGImage? {
+    static func environmentImage(background: AquariumBackground = .frosted) -> CGImage? {
         let W = 512, H = 256
         var px = [UInt8](repeating: 255, count: W * H * 4)
         for y in 0..<H {
             let v = 1 - (Float(y) + 0.5) / Float(H) * 2     // +1 up .. -1 down
             for x in 0..<W {
                 let u = (Float(x) + 0.5) / Float(W) * 2 * Float.pi
-                let top = SIMD3<Float>(0.45, 0.62, 0.60), mid = SIMD3<Float>(0.05, 0.13, 0.13), low = SIMD3<Float>(0.46, 0.40, 0.30)
+                let top = SIMD3<Float>(0.55, 0.68, 0.68), mid = SIMD3<Float>(0.10, 0.17, 0.18), low = SIMD3<Float>(0.50, 0.45, 0.36)
                 var c = v > 0 ? simd_mix(mid, top, SIMD3(repeating: pow(v, 1.6))) : simd_mix(mid, low, SIMD3(repeating: pow(-v, 0.8)))
                 // the bar overhead, long along x
                 let dir = SIMD3<Float>(sqrt(max(0, 1 - v * v)) * cos(u), v, sqrt(max(0, 1 - v * v)) * sin(u))
@@ -96,6 +96,8 @@ final class AquariumLighting {
                 // the room, dimly, through the front glass (+z): lifts the faces turned to the viewer
                 let front = max(0, dir.z) * (1 - abs(v))
                 c += SIMD3<Float>(0.30, 0.28, 0.25) * front * front
+                // the backlit frosted film behind (-z) lights the backs of leaves and fish
+                if background == .frosted { let back = max(0, -dir.z) * (1 - abs(v) * 0.6); c += SIMD3<Float>(0.30, 0.42, 0.50) * back * back }
                 let o = (y * W + x) * 4
                 px[o] = AQBitmap.byte(min(1, c.x)); px[o + 1] = AQBitmap.byte(min(1, c.y)); px[o + 2] = AQBitmap.byte(min(1, c.z))
             }

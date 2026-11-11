@@ -17,17 +17,23 @@ final class AquariumTank {
 
     init(tank: AquariumTankSpec) { self.tank = tank }
 
-    func build(medium: AquariumMedium, random: AquariumRandom, mirrors: [AquariumSurfaceMirror]) {
+    func build(medium: AquariumMedium, random: AquariumRandom, mirrors: [AquariumSurfaceMirror], background: AquariumBackground = .frosted) {
         waterNode.name = "tank.water"
         airNode.name = "tank.air"
         let W = tank.width, D = tank.depth, Hw = tank.waterline
 
-        // Background film behind the back glass (dark blue-black, matte).
+        // Background film behind the back glass: matte black, or frosted light blue lit from behind.
         let film = SCNPlane(width: CGFloat(W + 4), height: CGFloat(tank.height + 2))
         let fm = SCNMaterial()
-        fm.lightingModel = .physicallyBased
-        fm.diffuse.contents = AQColor.aq(0.035, 0.045, 0.05)
-        fm.roughness.contents = NSNumber(value: 0.75)
+        switch background {
+        case .black:
+            fm.lightingModel = .physicallyBased
+            fm.diffuse.contents = AQColor.aq(0.010, 0.012, 0.014)
+            fm.roughness.contents = NSNumber(value: 0.55)
+        case .frosted:
+            fm.lightingModel = .constant
+            fm.diffuse.contents = AquariumTank.frostedImage(random: random)
+        }
         medium.apply(to: fm)
         film.materials = [fm]
         let fn = SCNNode(geometry: film)
@@ -182,6 +188,29 @@ final class AquariumTank {
             px[o] = AQBitmap.byte(k); px[o + 1] = AQBitmap.byte(k * 0.96); px[o + 2] = AQBitmap.byte(k * 0.90)
         }
         return AQBitmap.image(width: 1, height: H, rgba: px)
+    }
+
+    /// A frosted film lit from behind by a strip light: pale sky blue, brightest in a broad band just above
+    /// the middle, falling off toward the sand and the ends, with the faint mottling of the frosting.
+    static func frostedImage(random: AquariumRandom) -> CGImage? {
+        var r = random.fork("frosted")
+        let seed = UInt32(truncatingIfNeeded: r.next())
+        let Wd = 512, H = 288
+        var px = [UInt8](repeating: 255, count: Wd * H * 4)
+        for y in 0..<H {
+            let v = Float(y) / Float(H - 1)              // 0 top .. 1 bottom (plane spans the full tank height)
+            for x in 0..<Wd {
+                let u = Float(x) / Float(Wd - 1) * 2 - 1
+                let band = exp(-pow((v - 0.42) / 0.42, 2))
+                let ends = 1 - 0.28 * pow(abs(u), 2.2)
+                let mott = 1 + 0.035 * (AQNoise.fbm(Float(x) / 40, Float(y) / 40, octaves: 3, seed: seed) - 0.5)
+                let k = (0.36 + 0.64 * band) * ends * mott
+                let c = simd_mix(SIMD3<Float>(0.40, 0.62, 0.80), SIMD3<Float>(0.80, 0.92, 0.98), SIMD3(repeating: band * 0.85))
+                let o = (y * Wd + x) * 4
+                px[o] = AQBitmap.byte(c.x * k); px[o + 1] = AQBitmap.byte(c.y * k); px[o + 2] = AQBitmap.byte(c.z * k)
+            }
+        }
+        return AQBitmap.image(width: Wd, height: H, rgba: px)
     }
 
     static func meniscusImage() -> CGImage? {

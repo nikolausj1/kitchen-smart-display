@@ -50,7 +50,9 @@ public final class AquariumScene {
     let water: AquariumWater
     let tankGlass: AquariumTank
     let lighting: AquariumLighting
-    let placeholders: AquariumPlaceholders
+    public let options: AquariumOptions
+    /// The default aquascape's pieces (nil when `options.scape` is off or replaced through the slots).
+    public private(set) var scape: AquariumScape?
     public let caustics: AquariumCaustics?
     let surfaceMirror: AquariumSurfaceMirror?
     let sideMirrors: [AquariumSurfaceMirror]
@@ -64,7 +66,7 @@ public final class AquariumScene {
     public struct Quality {
         public var mirrors = true
         public var shafts = true
-        public var particles = 1000
+        public var particles = 320
         public var causticSize = 1024
         public var ambientOcclusion = true
         public var depthOfField = true
@@ -77,16 +79,18 @@ public final class AquariumScene {
         public static var appleTV: Quality { var q = Quality(); q.mirrorWidth = 1920; q.mirrorRefreshInterval = 2; q.causticSize = 512; q.depthOfField = false; return q }
     }
 
-    public init(device: MTLDevice?, seed: UInt64 = 1, tank: AquariumTankSpec = AquariumTankSpec(), quality: Quality = .mac) {
+    public init(device: MTLDevice?, seed: UInt64 = 1, tank: AquariumTankSpec = AquariumTankSpec(), quality: Quality = .mac,
+                options: AquariumOptions = AquariumOptions()) {
+        self.options = options
         self.seed = seed
         self.tank = tank
         self.random = AquariumRandom(seed: seed)
         medium = AquariumMedium(tank: tank)
+        medium.configure(for: options.background)
         sand = AquariumSand(tank: tank, random: random)
         water = AquariumWater(tank: tank, random: random)
         tankGlass = AquariumTank(tank: tank)
         lighting = AquariumLighting(tank: tank)
-        placeholders = AquariumPlaceholders(random: random)
         flowField = AquariumConstantFlow(waterline: tank.waterline)
         let rect = lighting.causticRect()
         if let d = device {
@@ -103,13 +107,23 @@ public final class AquariumScene {
         scene.rootNode.addChildNode(waterRoot)
         scene.rootNode.addChildNode(airRoot)
 
-        sand.contacts = placeholders.contacts
+        // The aquascape: the layout shapes the sand, the hardscape rests on it and darkens it.
+        var comp: AquariumComposition?
+        if options.scape {
+            let c = AquariumComposition(choice: options.layout, stone: options.stone, random: random)
+            sand.mounds = c.mounds
+            let o = c.openSand
+            sand.scoop = SIMD4((o.x + o.y) / 2, (o.z + o.w) / 2 - 2, max(20, (o.y - o.x) / 2), 11)
+            let hs = AquariumScape(composition: c, tank: tank, sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
+            hs.build(medium: medium)
+            sand.contacts = hs.contacts
+            scape = hs
+            comp = c
+        }
         sand.build()
         for m in sand.node.childNodes.compactMap({ $0.geometry?.firstMaterial }) { medium.apply(to: m) }
         waterRoot.addChildNode(sand.node)
-
-        placeholders.build(sandHeight: { [sand] x, z in sand.height(x: x, z: z) }, medium: medium)
-        waterRoot.addChildNode(placeholders.node)
+        _ = comp
 
         var sides = [AquariumSurfaceMirror]()
         if let d = device, quality.mirrors {
@@ -126,12 +140,12 @@ public final class AquariumScene {
             }
         }
         sideMirrors = sides
-        tankGlass.build(medium: medium, random: random, mirrors: sides)
+        tankGlass.build(medium: medium, random: random, mirrors: sides, background: options.background)
         waterRoot.addChildNode(tankGlass.waterNode)
         airRoot.addChildNode(tankGlass.airNode)
 
         water.particleCount = quality.particles
-        water.shaftSheets = quality.shafts ? 10 : 0
+        water.shaftSheets = quality.shafts ? 14 : 0
         if let d = device, quality.surfaceMirror {
             let D = viewDistance, zs = tank.apparentDepthScale
             let half = tank.height / 2
@@ -147,13 +161,12 @@ public final class AquariumScene {
         water.build(medium: medium, caustics: caustics, mirror: surfaceMirror)
         waterRoot.addChildNode(water.node)
 
-        lighting.build(scene: scene, caustics: quality.causticGobo ? caustics : nil)
+        lighting.build(scene: scene, caustics: quality.causticGobo ? caustics : nil, background: options.background)
         scene.rootNode.addChildNode(lighting.node)
 
         // Opaque things in the water are what the mirrors show.
-        for n in [sand.node, placeholders.node] {
-            n.enumerateHierarchy { c, _ in c.categoryBitMask = 1 | AquariumScene.reflectedCategory }
-        }
+        sand.node.enumerateHierarchy { c, _ in c.categoryBitMask = 1 | AquariumScene.reflectedCategory }
+        if let hs = scape { hardscape = hs; attach(hs, replacing: nil) }
         tankGlass.waterNode.childNodes.filter { $0.name == "tank.backFilm" || $0.name == "tank.seam" }
             .forEach { $0.categoryBitMask = 1 | AquariumScene.reflectedCategory }
         // the motes and the shafts show in the mirrors too; the surface underside shows in the side panes
@@ -179,7 +192,7 @@ public final class AquariumScene {
         cam.zFar = 800
         cam.wantsHDR = true
         cam.wantsExposureAdaptation = false
-        cam.exposureOffset = 0.15
+        cam.exposureOffset = 0.55
         cam.averageGray = 0.18
         cam.whitePoint = 2.4
         cam.minimumExposure = -10
