@@ -2,7 +2,7 @@
 title: "Aquarium - A Living Tank Now Playing"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.3
+version: 1.4
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
 ---
@@ -294,6 +294,18 @@ offscreen, deterministic, seeded). Everything is on `feature/aquarium`. Review p
 | Cast scale | Life size or 1.5x for the larger fish (`--cast-scale`) | 1.5x: life-size fish are small on a 144 cm tank |
 | Fish method | Per species, see picks above | As picked |
 | Sleeve arrivals | Lean, stack, knock | Lean and stack; rethink knock |
+
+**Justin's picks (2026-11-11, after the review)**
+
+- Layout: open sand in front. More open-sand layouts, chosen at random, so the tank is
+  not always the same.
+- Background: black by default; frosted stays as an option.
+- Size: fish at least 1.5x life size (revisit on the TV); the sleeves read small, so they
+  grow too (default 1.3x, to be judged against 1.5x).
+- Fish method: the generated mesh for every species (the puffer keeps its photo skin on
+  the mesh).
+- Sleeve arrivals: lean and stack, with more variety welcome.
+- "Do all the things that make it look less fake": round 2 works through the list below.
 
 **What still looks fake (honest list)**
 

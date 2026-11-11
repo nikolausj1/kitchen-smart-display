@@ -2,7 +2,7 @@
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
 modified: 2026-11-11
-version: 8.11
+version: 8.12
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -108,8 +108,9 @@ fish that scatter and return. Review page: `_review/aquarium/phase0/index.html`.
 Results, the honest list of what still looks fake, and frame cost are in the
 design doc under "Phase 0 results".
 
-Next: **Justin picks** layout (A or B), background (black or frosted), cast scale
-(life size or 1.5x), and judges whether it is real enough. Then Phase 1: the full
+Justin picked on 2026-11-11 (see the Decisions Log). Now: **round 2**, the less-fake
+pass (silt, plants, more open-sand layouts, bigger sleeves and fish, mesh fish,
+new arrivals) and the Apple TV wiring. Then the full
 cast, and the first run on the Apple TV, where frame rate is the open risk (about
 81 ms a 4K frame on an M1 Pro today). Open look items: silt reads as cotton blobs,
 fish pass through plant stems, the knock arrival is weak, plants look
@@ -858,6 +859,12 @@ Append-only, newest first. Locked product decisions also live in
 `PRD - Smart Displays.md` ("Decisions Made") and `docs/Apple-TV-Display-PRD.md`; this log
 captures decisions made during working sessions.
 
+- **2026-11-11 - Aquarium picks after the Phase 0 review.** Open sand in front, with
+  several open-sand layouts chosen at random; black background by default, frosted
+  kept as an option; fish at least 1.5x life size and bigger sleeves (revisit on
+  the TV); generated mesh for every fish; lean and stack arrivals plus new ones.
+  Round 2 works through everything on the "still looks fake" list. Design:
+  `docs/designs/aquarium.md`.
 - **2026-11-11 - Aquarium: a new Apple TV music style, native in SceneKit.**
   Justin wants the TV to look exactly like an aquarium, with the album sleeve
   dropping in at each song and the fish reacting. Decided: TV only; a planted

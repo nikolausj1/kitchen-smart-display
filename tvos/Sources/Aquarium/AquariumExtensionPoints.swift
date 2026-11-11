@@ -69,6 +69,39 @@ public protocol AquariumPlants: AquariumComponent {
     var coverPoints: [(position: SIMD3<Float>, radius: Float)] { get }
 }
 
+/// A plant stem, or a tight clump of stems, that an animal should weave around rather than swim through.
+/// True cm. `softness` 0 is a woody stem to steer round; 1 is leaves that simply part (see `AquariumPlantPusher`).
+public struct AquariumStemObstacle {
+    public var base: SIMD3<Float>
+    public var height: Float
+    public var radius: Float
+    public var softness: Float
+    public init(base: SIMD3<Float>, height: Float, radius: Float, softness: Float) {
+        self.base = base; self.height = height; self.radius = radius; self.softness = softness
+    }
+}
+
+/// A body moving through the water that leaves and stems should bend away from: a fish, a falling or
+/// resting sleeve. Components append these to `AquariumScene.plantPushers` during their update; the plants
+/// read them at their next update (one frame later), then the scene clears the list.
+public struct AquariumPlantPusher {
+    public var position: SIMD3<Float>
+    /// Reach of the push (cm): roughly the body's half-size plus the water it drags.
+    public var radius: Float
+    /// Velocity of the body (cm/s). A still body (a resting sleeve) holds leaves aside; a fast one flicks them.
+    public var velocity: SIMD3<Float>
+    public init(position: SIMD3<Float>, radius: Float, velocity: SIMD3<Float>) {
+        self.position = position; self.radius = radius; self.velocity = velocity
+    }
+}
+
+/// Optional second face of the plants: what animals steer around, and what bends the plants.
+/// `AquariumScene` hands the frame's pushers over just before the plants update.
+public protocol AquariumPlantInteraction: AnyObject {
+    var stemObstacles: [AquariumStemObstacle] { get }
+    func setPushers(_ pushers: [AquariumPlantPusher])
+}
+
 /// The one water velocity field (cm/s) that bends the plants, carries the particles and the silt, and
 /// pushes the fish. Must be cheap: it is sampled thousands of times per frame.
 public protocol AquariumFlowField: AnyObject {

@@ -2,7 +2,7 @@
 title: "STATUS - Smart Display"
 created: 2026-07-24
 modified: 2026-11-11
-version: 5.18
+version: 5.19
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags:
 ---
@@ -51,8 +51,6 @@ The other remaining risk is unchanged: the full-permission `immich-go-import` AP
 
 ## Waiting on Me
 
-- [ ] **Review the Aquarium look development and pick the options** - open `_review/aquarium/phase0/index.html`, watch the showcase clips, and choose: layout A or B, black or frosted background, life size or 1.5x fish, and whether it reads as real enough to build on. The page has a "Copy decisions" button (~15 min)
-      - unblocks: Aquarium Phase 1 (the full cast, and the first run on the Apple TV)
 - [ ] **Replace the kitchen Pi's power supply (urgent)** - it runs off a USB-A port built into a wall outlet (~12W, no USB-C PD negotiation); a Pi 5 needs the official 27W USB-C PD supply in a real AC socket, and the panel should keep the outlet's USB port. The new heartbeat shows it is not only at boot: 201 undervoltage dips this boot by 08:42 on 2026-09-25, about 2 s each, and still dipping: 262 by 13:14 on 2026-09-26, 312 by 13:04 on 2026-09-27, the latest at about 10:49 (~10 min)
       - unblocks: the kitchen display staying up unattended. This is the likely cause of the 2026-09-22 outage, which also took music and the morning countdown off the Apple TV until the Pi was reset. The dashboard's Power line turns green once the dips stop.
 - [ ] **Turn on Advertise as Player in the Plex app on the Apple TV, then watch the family-room Echo follow** - the setting is in the Plex app's own settings on the Living Room Apple TV. Then play something: the family-room Echo should switch to the Plex view after about 10 s, with play, pause, skip and captions buttons, and go back about 30 s after you stop (~5 min)
@@ -85,7 +83,7 @@ The other remaining risk is unchanged: the full-permission `immich-go-import` AP
 
 ## Next Up
 
-0. Aquarium Phase 0 (look development) is built on `feature/aquarium` (2026-11-11, local only): the planted tank, three fish each made three ways, sleeve drops, fish that scatter and return. Justin reviews `_review/aquarium/phase0/index.html` and picks layout, background and cast scale (see Waiting on Me). Then Phase 1: the full cast and the first run on the Apple TV. Design: `docs/designs/aquarium.md`. The Mixtape polish round merged to `main` 2026-11-11 (not pushed).
+0. Aquarium Phase 0 (look development) is built on `feature/aquarium` (2026-11-11, local only): the planted tank, three fish each made three ways, sleeve drops, fish that scatter and return. Justin reviewed and picked on 2026-11-11: open sand with several random layouts, black background, fish at least 1.5x, bigger sleeves, mesh fish. Round 2 is running: the less-fake pass and the Apple TV wiring. Then the full cast and the first run on the Apple TV. Design: `docs/designs/aquarium.md`. The Mixtape polish round merged to `main` 2026-11-11 (not pushed).
 
 1. Justin: the 27 W supply for the kitchen Pi (urgent: 312 dips this boot by 13:04 on 2026-09-27), one tap on each Echo after the 10:42 deploy, then Advertise as Player on the Apple TV (see Waiting on Me).
 2. With Justin: confirm the two seeded Home Assistant choices, then the first real action, then the dashboard PIN and the actions switch, which is what brings the Home Assistant buttons and picker built on 2026-09-27 to life (they draw disabled until then).

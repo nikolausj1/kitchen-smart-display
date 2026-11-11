@@ -47,6 +47,11 @@ public final class AquariumScene {
     /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
     /// each update, before the animals move.
     public var movingObstacles: [AquariumMovingObstacle] = []
+    /// Bodies the plants should bend away from this frame (fish, sleeves). Components append during their
+    /// update; the plants receive them at the next update and the list is cleared. See `AquariumPlantPusher`.
+    public var plantPushers: [AquariumPlantPusher] = []
+    /// Stems the animals weave around, from the plants when they offer them (empty otherwise).
+    public var stemObstacles: [AquariumStemObstacle] { (plants as? AquariumPlantInteraction)?.stemObstacles ?? [] }
 
     let medium: AquariumMedium
     let sand: AquariumSand
@@ -287,6 +292,8 @@ public final class AquariumScene {
         let ctx = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,
                                   sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         hardscape?.update(context: ctx)
+        (plants as? AquariumPlantInteraction)?.setPushers(plantPushers)
+        plantPushers.removeAll(keepingCapacity: true)
         plants?.update(context: ctx)
         // the sleeve first: its disturbances and obstacles reach the fish in the same frame
         sleeve?.update(context: ctx)
