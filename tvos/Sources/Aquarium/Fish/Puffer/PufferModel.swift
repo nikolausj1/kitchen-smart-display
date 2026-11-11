@@ -111,7 +111,7 @@ public final class PufferTemplate {
             if var bodyIdx = md.groups.first {
                 // drop the torn stub of the fin root that stands proud of the flank (the patch covers it)
                 var keep = [UInt32](); keep.reserveCapacity(bodyIdx.count)
-                let zCut = Float(ProcessInfo.processInfo.environment["AQ_PUFFER_ZCUT"] ?? "0.05") ?? 0.05
+                let zCut = Float(ProcessInfo.processInfo.environment["AQ_PUFFER_ZCUT"] ?? "0.02") ?? 0.02
                 var k = 0
                 while k + 2 < bodyIdx.count {
                     let t3 = [bodyIdx[k], bodyIdx[k + 1], bodyIdx[k + 2]]
@@ -123,7 +123,7 @@ public final class PufferTemplate {
                         drop = abs(cen.z) > zs + 0.004
                     }
                     // D draws the photo's fins: drop the mesh's fin roots standing above the back or below the belly
-                    if method == .meshPhoto && s > 0.58 && s < bf - 0.01 && abs(cen.z) < zCut && (cen.y > o.top(s) - 0.012 || cen.y < -o.bottom(s) + 0.004) { drop = true }
+                    if method == .meshPhoto && s > 0.58 && s < bf - 0.01 && ((abs(cen.z) < 0.012 && cen.y > o.top(s) + 0.008) || (abs(cen.z) < zCut && cen.y < -o.bottom(s) - 0.004)) { drop = true }
                     if !drop { keep += t3 }
                     k += 3
                 }
