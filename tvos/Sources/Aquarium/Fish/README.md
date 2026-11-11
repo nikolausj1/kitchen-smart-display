@@ -174,8 +174,20 @@ around `FishMotor` with your own brain).
 
 ## Costs (M1 Pro, Mac render tool)
 
-See the report table in the review folder (`_review/aquarium/phase0/fish/`); measured with
-25 fish at 4K, 4x MSAA, all tank effects on.
+25 tetras, 4K, 4x MSAA, average of 60 frames (render plus readback, `AQ_BENCH=60`):
+
+| Case | All tank effects | Lean (`AQ_OFF=mirrors,surface,shafts,ao,dof`) |
+|------|------------------|-----------------------------------------------|
+| No fish | 43.5 ms | 26.7 ms |
+| A, procedural | 71.7 ms (+28) | 43.2 ms (+16.5) |
+| B, photo skin | 54.4 ms (+11) | 33.7 ms (+7) |
+| C, Meshy mesh | 56.0 ms (+12.5) | 32.6 ms (+6) |
+
+The fish are drawn again by the three mirror passes and the shadow pass. A costs most because
+it has eight elements per fish (body, eyes, five fins, pectorals: 200 draws per pass); merging
+its fins into one atlas would bring it to B's cost. 1080p clip frames ran at 0.05 to 0.06 s
+including JPEG encode. The simulation (fixed 1/120 s steps, O(n^2) neighbour search at 30 Hz)
+is a small part of the per-frame update.
 
 ## Known limits
 
@@ -184,4 +196,8 @@ See the report table in the review folder (`_review/aquarium/phase0/fish/`); mea
 - Method C fins are closed slabs drawn translucent, so the anal and pelvic fins can look
   doubled up close; its eyes cannot track.
 - Hardscape avoidance waits for `obstacle`; the placeholder stones are not avoided.
+- Method A's pectoral fans still show a faint pale arc on the lower flank when seen near edge on
+  (overlapping translucent layers); B and C fade theirs.
+- `--zoom` crops are look development only: depth of field must be off (`AQ_OFF=dof`) and the
+  mirrors are sampled at their full-frame resolution.
 - The brain is the minimal Phase 0 one (see above).
