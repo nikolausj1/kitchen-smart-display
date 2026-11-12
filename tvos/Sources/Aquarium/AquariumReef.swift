@@ -313,7 +313,7 @@ public final class AquariumReef {
             for k in 0...sides {
                 let a = Float(k) / Float(sides) * 2 * .pi
                 let nn = SIMD3<Float>(cos(a), 0, sin(a))
-                let col = SIMD3<Float>(0.55, 0.48, 0.38) * (0.8 + 0.2 * sin(f * 37)) * (0.7 + 0.3 * f)
+                let col = SIMD3<Float>(0.40, 0.34, 0.26) * (0.88 + 0.12 * sin(f * 37)) * (0.6 + 0.4 * f)
                 m.add(c + nn * tubeR * ringy * (1 + 0.15 * (1 - f)), nn, SIMD2(0, f), SIMD4(col, 1), h: 0, phase: 0, root: SIMD3(0, f, 0), amp: 0)
             }
         }
@@ -419,7 +419,8 @@ public final class AquariumReef {
                 let rad = R * rho
                 // dome, thicker on the arms' midlines; knobbly
                 // rows of knobs (tubercles) along each arm
-                let knob = pow(max(0, sin(rho * R * 4.2) * cos(a * 40)), 4)
+                let kx = cos(a) * rad, kz = sin(a) * rad
+                let knob = aqSmoothstep(0.6, 0.85, AQNoise3.value(SIMD3(kx * 1.9, 3.1, kz * 1.9), seed: 41)) * aqSmoothstep(1, 0.6, rho)
                 let bump = 0.25 * s * knob
                 let hgt = (1.3 * s * pow(1 - rho, 0.6) * (0.5 + 0.5 * armF) + bump) * (j == nr ? 0.25 : 1)
                 let q = SIMD3<Float>(cos(a) * rad, hgt, sin(a) * rad)

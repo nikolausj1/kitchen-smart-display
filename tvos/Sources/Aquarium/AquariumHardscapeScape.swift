@@ -727,7 +727,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             m.setValue(NSNumber(value: stone == .dragon ? 1.0 / 30.0 : 1.0 / 26.0), forKey: "aq_triScale")
             m.setValue(NSNumber(value: medium.zScale), forKey: "aq_triZ")
             m.setValue(NSNumber(value: stone == .dragon ? 1.2 : 0.8), forKey: "aq_triBump")
-            if stone == .seiryu { m.multiply.contents = AQColor.aq(1.0, 1.0, 1.02) }
+            if stone == .seiryu { m.multiply.contents = AQColor.aq(0.9, 0.9, 0.92) }
         } else {
             m.diffuse.contents = stone == .dragon ? AQColor.aq(0.55, 0.45, 0.30) : AQColor.aq(0.40, 0.42, 0.44)
             medium.apply(to: m)

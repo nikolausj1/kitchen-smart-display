@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.2
+version: 1.3
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -56,11 +56,15 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumWater.swift` | The surface seen from below, light shafts, suspended particles |
 | `AquariumTank.swift` | Side panes, back film, silicone seams, meniscus, mineral line, room wall, light bar |
 | `AquariumSand.swift` | Height-field bed, procedural tileable grain (albedo + normal), detritus, contact darkening, the cross-section at the front glass |
-| `AquariumLayout.swift` | `AquariumOptions` (layout A / B, background black / frosted, stone), the authored, seeded compositions |
+| `AquariumLayout.swift` | `AquariumOptions` (layout A to E, background black / frosted, stone), `AquariumLayoutChoice.random(seed:)`, compositions A and B |
+| `AquariumLayoutsMore.swift` | Round 2 compositions C (iwagumi), D (wood arch), E (slope and ledge) |
 | `AquariumAssets.swift` | Loads shipped textures from `Resources/Aquarium` (procedural fallbacks if missing) |
 | `AquariumGeometryKit.swift` | 3D value noise, Catmull-Rom curves and frames, `AQMesh` (merged mesh with sway attributes) |
 | `AquariumHardscapeScape.swift` | `AquariumScape`: spiderwood, rock group and cave, SDF, landing spots, moss and anubias spots |
-| `AquariumPlantBed.swift` | `AquariumPlantBed`: every species as one merged mesh, cover points, drifting floaters |
+| `AquariumPlantBed.swift` | `AquariumPlantBed`: every species as one merged mesh, cover points, stem obstacles, drifting floaters; owns the reef |
+| `AquariumPlantShaders.swift` | Plant sway (length-tuned, travelling gusts) with the pushers, procedural leaf detail, backlit translucency |
+| `AquariumPlantPushers.swift` | The pusher springs (`AquariumPlantInteraction.setPushers`): slots, damped springs, plant-top map |
+| `AquariumReef.swift` | `AquariumReef`: anemones, feather-duster worms, urchins, the starfish on the glass, their reactions and shaders |
 | `AquariumFlow.swift` | `AquariumFilterFlow`: outflow jet, circulation cell, intake, gusts, turbulence (Swift and Metal) |
 | `AquariumEquipment.swift` | Lily pipe, intake, heater, airstone and bubble column (`airPumpOn`), thermometer |
 | `AquariumShaders.swift` | All shader modifiers and the compute kernel source (compiled at runtime) |
@@ -82,20 +86,39 @@ Set these on `AquariumScene` before the first update; each lives in its own file
 With `options.scape` on (the default) the scene installs the aquascape itself: `scene.scape`
 (`AquariumScape`, also `hardscape`), `scene.plantBed` (also `plants`), `scene.flowField`
 (`AquariumFilterFlow`) and `scene.equipment` (`airPumpOn`, the play state). Layout and backdrop are
-build options: `AquariumScene(device:..., options: AquariumOptions())` with `.layout = .a | .b`,
-`.background = .black | .frosted`, `.stone = .dragon | .seiryu` (default dragon for A, seiryu for B).
+build options: `AquariumScene(device:..., options: AquariumOptions())` with `.layout = .a ... .e`,
+`.background = .black` (default) `| .frosted`, `.stone = .dragon | .seiryu` (default dragon for A and E, seiryu for B,
+C and D). `AquariumLayoutChoice.random(seed:)` picks from `openSandPool` (A, C, D, E: open sand front and centre,
+three lean spots); call it per launch or with the day number. B stays selectable, outside the pool.
+
+### Layouts
+
+| Layout | Character | Lean spots (47 cm sleeve) |
+|---|---|---|
+| A | Spiderwood left, dragon-stone cave group right | wood (left), rock (centre), flank stone (right); the wood fork is gone |
+| B | Central island of seiryu and wood, open sand both sides | rock, wood fork (two leans; not in the pool) |
+| C | Iwagumi: three seiryu stones in a hairgrass carpet, a sand path up the middle | main stone, centre stone, right stone |
+| D | Wood arch over a stone, a stone at each foot, stems framed by the arch | left foot stone, stone under the arch, right foot stone |
+| E | Bed banked up to a slab ledge with the cave (back left), a stone spire, a leaning log | spire, centre stone, stone at the log's foot |
+
+Spots in C, D and E are spread left, centre (about 12 cm deeper) and right so three 47 cm sleeves stand at once; the
+build warns if two spots' sleeves would cut through each other.
 
 ### Hardscape API (for sleeves and fish)
 
 - `distance(to:)`: signed distance in cm, positive outside, trilinear from a 1.5 cm grid baked at build
   (cheap, every fish every frame). `exactDistance(to:)` evaluates the live capsules and rock radial
   tables (contact tests). `normal(at:)`: SDF gradient.
-- `landingSpots: [AquariumLandingSpot]`, resolved at build against the real geometry by tipping a 31.4 cm
-  sleeve back from upright until it touches: `name`, `kind` (`.leanOnRock`, `.leanOnWood`, `.woodFork`,
+- `landingSpots: [AquariumLandingSpot]`, resolved at build against the real geometry by tipping a 47 cm (1.5x)
+  sleeve back from upright until it touches, the base moved until the lean is 70 to 77 degrees and the touch is
+  within 26 cm of the bottom edge (so a 31.4 or 41 cm sleeve touches the same point); twigs and anubias are never
+  grown in a spot's column, plants keep their reach out of the footprint and the column in front of the cover
+  (the carpet runs under it, trimmed to 2 cm): `name`, `kind` (`.leanOnRock`, `.leanOnWood`, `.woodFork`,
   `.openSand`), `base` (middle of the bottom edge), `yaw` (face normal about +y, 0 = front glass),
   `faceNormal`, `leanAngle` (degrees from horizontal, 0 = flat), `support` and `supportNormal` (the
-  touching point), `surface` ("rock 4", "wood 3", "sand"). Layout A: "lean on rock", "lean on wood",
-  "wedge in the wood fork", "open sand"; layout B adds "open sand right".
+  touching point), `surface` ("rock 4", "wood 3", "sand"). Every layout also has an "open sand" spot (B two).
+- `inSleeveVolume(_:margin:)`, `inFrontOfSleeve(_:margin:)`: whether a point is in a resting sleeve's footprint or
+  column, or in front of its plane (what plants and decor ask).
 - `cave`: mouth (on the sand), inside point, width and height (about 13 x 10 cm, the crayfish den).
 
 ### Flow field API
@@ -132,7 +155,11 @@ $R --clip 0 12 --fps 30 --size 1920x1080 --out clip.mp4     # frames + ffmpeg (l
 
 Options: `--waterline <cm>`, `--quality mac|tv`, `--aa 1|4`, `--crf N`, `--keep-frames <dir>`,
 `--layout A|B`, `--background black|frosted`, `--stone dragon|seiryu`, `--bare` (no aquascape).
-`AQ_STATS=1` prints triangles and draw calls; `AQ_PUMP_OFF=t` switches the air pump off at scene time t.
+`--layout random:N` (the seeded pool pick), `--pusher t0,t1,x0,y0,z0,x1,y1,z1,radius` (a synthetic plant pusher on a
+straight line, repeatable: the plants part and the reef reacts as they will to fish and sleeves), `--sleeve-side cm`
+(the physics sleeve for `--sleeve-check`: 31.4 today, 41 is 1.3x, 47 is 1.5x).
+`AQ_STATS=1` prints triangles and draw calls; `AQ_PUMP_OFF=t` switches the air pump off at scene time t;
+`AQ_PUSH_DEBUG=1` prints the first pusher slot each frame.
 Debug environment: `AQ_OFF=shafts,particles,mirrors,surface,gobo,ao,dof` switches effects off,
 `AQ_BENCH=N` averages N frames for timing, `AQ_DUMP_CAUSTIC=file.png` writes the caustic
 texture, `AQ_EXP=...` holds ad hoc experiments (see `main.swift`).
@@ -170,6 +197,27 @@ a render scale below native 4K. Measure on the device early in Phase 1.
 Plants sway in the vertex shader; each species is one merged mesh (one draw call). For the A15 the
 first levers are rock detail (level 6 icospheres are 82 k triangles each), plant density, and leaving
 plants out of the mirror passes.
+
+## Plants that react, and the living decor (round 2)
+
+- **Pushers.** `AquariumScene.plantPushers` (fish, sleeves) reach `AquariumPlantBed.setPushers` each frame.
+  `AquariumPlantPushers` keeps up to `Quality.plantPushers` slots (8 mac, 4 TV), each two damped springs: how far
+  the leaves are held aside (in fast, nearly critically damped; out slow and underdamped, so they swing back past
+  rest once) and a drag along the body's motion (a fast pass flicks them). Only pushers among plants count (a 3 cm
+  map of plant tops); the biggest and fastest win the slots. The plant vertex shader bends every vertex near a
+  slot away from it, mostly sideways and up or down (what the viewer sees), capped at 14 cm.
+- **Stem obstacles.** `stemObstacles`: every stem clump (softness 0.35), ribbon clump (0.85), sword (0.6), crypt
+  (0.7), and the reef animals (anemones 0.2, worms 0.3, urchins 0).
+- **Leaf detail.** `AQPlantShaders`: the ribbons, stem leaves and carpet carry their uv into a surface modifier
+  (veins, a lighter midrib, mottling, a varying wet roughness; damaged ribbons, `uv.x >= 2`, get algae blotches and
+  dark pinhole spots). Only the scanned leaves keep a discard (alpha cut): a discard switches off early depth
+  rejection for the whole mesh.
+- **The reef** (`AquariumReef`, owned by the plant bed, `Quality.reefDensity` 1 mac, 0.75 TV): one node and draw call
+  per animal (about 10 to 13 per layout), placed from `AquariumScape.rockAnchors`, never in front of a resting
+  sleeve (`inFrontOfSleeve`) or in the cave mouth. Reactions integrate at 30 Hz from `AquariumContext.disturbances`
+  (arriving at 2 m/s plus a per-animal latency of 0.03 to 0.28 s) and the pushers; a backwards seek replays from
+  t = 0. Geometry shader uniforms: `aq_state` (retraction, time, phase), `aq_flowL` (local flow), `aq_mouth`
+  (worms), `aq_toward` (urchins).
 
 ## Known limits
 

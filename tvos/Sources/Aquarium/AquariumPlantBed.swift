@@ -187,7 +187,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         m.roughness.contents = NSNumber(value: roughness)
         m.metalness.contents = NSNumber(value: 0)
         var extra: [SCNShaderModifierEntryPoint: String] = [.geometry: geo]
-        if cut > 0 || detail > 0 { extra[.surface] = AQPlantShaders.surface }
+        if cut > 0 { extra[.surface] = AQPlantShaders.surface }
+        else if detail > 0 { extra[.surface] = AQPlantShaders.surfaceNoDiscard }
         medium.apply(to: m, fragment: AQPlantShaders.fragment, extra: extra)
         m.setValue(NSNumber(value: cut), forKey: "aq_alphaCut")
         m.setValue(NSNumber(value: detail), forKey: "aq_detail")
@@ -219,10 +220,21 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let minD = z.count > 1 ? sqrt(area / Float(z.count)) * (z.kind == .hairgrass ? 0.55 : 0.6) : 0
         var pts = [SIMD2<Float>]()
         var tries = 0
+        // a hash grid of minD cells for the spacing test (the carpets run to thousands of tufts)
+        let cell = max(minD, 0.5)
+        var grid: [SIMD2<Int32>: [Int]] = [:]
+        func key(_ q: SIMD2<Float>) -> SIMD2<Int32> { SIMD2(Int32(floor(q.x / cell)), Int32(floor(q.y / cell))) }
+        func crowded(_ q: SIMD2<Float>) -> Bool {
+            let k = key(q)
+            for dy: Int32 in -1...1 { for dx: Int32 in -1...1 {
+                if let l = grid[k &+ SIMD2(dx, dy)], l.contains(where: { simd_distance(pts[$0], q) < minD }) { return true }
+            } }
+            return false
+        }
         while pts.count < z.count && tries < z.count * 40 {
             tries += 1
             let p = SIMD2<Float>(r.range(z.rect.x, z.rect.y), r.range(z.rect.z, z.rect.w))
-            if pts.contains(where: { simd_distance($0, p) < minD }) { continue }
+            if minD > 0 && crowded(p) { continue }
             let y = sandHeight(p.x, p.y)
             if z.kind == .hairgrass {
                 // the carpet may run under a lean spot (kept low there, see hairgrass), never into open sand or the cave
@@ -234,6 +246,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 if let s = scape, s.inSleeveVolume(SIMD3(p.x, y + 2, p.y), margin: reach) { continue }
             }
             if let s = scape, s.distance(to: SIMD3(p.x, y + 0.5, p.y)) < (z.kind == .hairgrass ? 0.6 : 1.5) { continue }
+            grid[key(p), default: []].append(pts.count)
             pts.append(p)
         }
         return pts

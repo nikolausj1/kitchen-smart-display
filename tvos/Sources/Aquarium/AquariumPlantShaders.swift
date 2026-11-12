@@ -93,44 +93,51 @@ enum AQPlantShaders {
     }
 
     /// aq_alphaCut > 0: cut-out scanned leaf. aq_detail > 0: procedural leaf detail on the untextured species.
-    static let surface = """
+    /// Two variants: with discard (scanned leaves, damaged ribbons with pinholes) and without, because a
+    /// discard anywhere in a material switches off early depth rejection for all of it (the dense ribbons and
+    /// carpet cost several ms more with it).
+    static let surface = surfaceSource(discard: true)
+    static let surfaceNoDiscard = surfaceSource(discard: false)
+
+    static func surfaceSource(discard: Bool) -> String {
+        let cut = discard ? "if (aq_alphaCut > 0.0 && _surface.diffuse.a < aq_alphaCut) { discard_fragment(); }" : ""
+        let hole = discard ? "if (r1 > 0.72 && hole < 0.12 + 0.1 * fract(r1 * 13.0)) { discard_fragment(); }" : ""
+        return """
     #pragma arguments
     float aq_alphaCut;
     float aq_detail;
 
     #pragma body
-    if (aq_alphaCut > 0.0 && _surface.diffuse.a < aq_alphaCut) { discard_fragment(); }
+    \(cut)
     if (aq_detail > 0.0) {
         float2 uv = _surface.diffuseTexcoord;
         float damaged = step(1.5, uv.x);
         float u = fract(uv.x);
         float v = uv.y;
         float hsh = fract(sin(dot(floor(float2(u * 3.0, v * 0.5)), float2(12.9898, 78.233))) * 43758.5453);
-        // parallel veins and a lighter midrib
         float veins = 0.5 + 0.5 * cos(u * 6.2832 * 7.0);
         float mid = 1.0 - smoothstep(0.0, 0.07, abs(u - 0.5));
         float xv = 0.5 + 0.5 * cos(v * 6.2832 * 9.0 + u * 2.0);
         float shade = 0.90 + 0.07 * veins + 0.03 * xv;
-        // soft mottling along the leaf
         float m1 = sin(v * 3.1 + u * 1.7 + hsh * 6.0) * sin(v * 1.3 + 2.0);
         float3 c = _surface.diffuse.rgb * shade * (1.0 + 0.10 * m1);
         c = mix(c, c * float3(1.18, 1.16, 0.92) + 0.01, mid * 0.6 * aq_detail);
-        // damage: algae film (brown-green blotches) and pinholes
         if (damaged > 0.5) {
             float2 q = float2(u * 6.0, v * 2.2);
             float2 qi = floor(q);
             float r1 = fract(sin(dot(qi, float2(127.1, 311.7))) * 43758.5453);
             float2 qc = qi + float2(fract(r1 * 7.13), fract(r1 * 3.71));
             float hole = length(q - qc);
-            if (r1 > 0.72 && hole < 0.12 + 0.1 * fract(r1 * 13.0)) { discard_fragment(); }
+            \(hole)
             float blot = smoothstep(0.65, 0.2, length(fract(float2(u * 2.0, v * 0.45)) - 0.5) + 0.25 * sin(v * 2.0 + u * 9.0));
             c = mix(c, float3(0.20, 0.17, 0.07), blot * 0.55);
+            c = mix(c, c * 0.45, step(hole, 0.16) * step(0.72, r1));
         }
         _surface.diffuse.rgb = c;
-        // wet: smooth on the blade, a little rougher on the veins and the film
         _surface.roughness = clamp(_surface.roughness * (0.85 + 0.3 * veins) + damaged * 0.2, 0.18, 1.0);
     }
     """
+    }
 
     static let fragment = AQShaders.mediumFunctions + "\n" + """
 
