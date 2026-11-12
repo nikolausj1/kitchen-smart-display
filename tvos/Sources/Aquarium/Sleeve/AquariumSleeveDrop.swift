@@ -230,6 +230,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var dull: Float = 0
         var slapped = false
         var hurry = false
+        var shadeStamped = false
+        var shadeLine: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>) = (.zero, .zero, .zero)
         /// When the old cover stopped facing the room for good (or went under): the one-album check.
         var hiddenTime: Float = -1
         /// Burial: how far it can sink straight down before a stone under it stops it; and the next landing's
@@ -762,7 +764,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let lean = ctx.rng.range(lo3, max(lo3 + 0.02, hi3))
                 let turn = toward * ctx.rng.range(0.18, 0.36) * (attempt < 8 ? 1 : 0.7)
                 let yaw = sp.yaw + turn
-                let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -ctx.rng.range(0, 8) * wide
+                let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -ctx.rng.range(2, 10) * wide
                 let base = sp.base + right * ctx.rng.range(-5, 5) * wide + back
                 guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: max(sp.reach, 16), physics: physics,
                                                            sand: { [baseSand] x, z in baseSand.height(x, z) },
@@ -773,9 +775,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let readable = !coverHidden(center: r.center, q: r.q)
                 let corridor = corridorClearance(center: r.center, q: r.q)
                 nSolved += 1; nReadable += readable ? 1 : 0; nClear += corridor >= 1.5 ? 1 : 0
-                var score = abs(lean * 180 / .pi - 70) * 0.12 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
+                var score = abs(lean * 180 / .pi - 73) * 0.12 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
                 // set back from the glass (its foot 10 cm or more behind it) and turned off it
-                score += max(0, r.base.z + 10) * 0.12
+                score += max(0, r.base.z + 11) * 0.35
                 let ry = abs(atan2(r.q.act(SIMD3(0, 0, 1)).x, r.q.act(SIMD3(0, 0, 1)).z))
                 score += max(0, 0.15 - ry) * 25
                 // composed off-centre like a photograph (a third of the way in, not dead centre)
@@ -1510,6 +1512,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             switch s.state {
             case .falling:
                 s.state = .resting; s.settledTime = simTime
+                stampShade(s, 1)
                 if log { print(String(format: "  rests t=%.2f, lean %.1f deg, cover facing z %.2f", simTime, leanDegrees(b), b.normal.z)) }
             case .knocked where s.knockGoal == .propped:
                 s.state = .propped; s.settledTime = simTime
@@ -1544,6 +1547,23 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         } else if s.state == .resting || s.state == .propped {
             s.siltAmount = min(0.35, s.deposit)
         }
+    }
+
+    /// The soft shade in the crease where a resting sleeve's foot meets the sand (round 3b), and taken away again
+    /// when it goes.
+    private func stampShade(_ s: Sleeve, _ sign: Float) {
+        if sign > 0 {
+            let b = s.body
+            let a = physics.half - 0.5
+            let p0 = b.world(SIMD3(-a, -physics.half, 0)), p1 = b.world(SIMD3(a, -physics.half, 0))
+            var back = SIMD2<Float>(-b.normal.x, -b.normal.z)
+            back = simd_length(back) > 1e-3 ? simd_normalize(back) : SIMD2(0, -1)
+            s.shadeLine = (SIMD2(p0.x, p0.z), SIMD2(p1.x, p1.z), back)
+            s.shadeStamped = true
+        } else {
+            s.shadeStamped = false
+        }
+        dents.shadeLine(s.shadeLine.0, s.shadeLine.1, back: s.shadeLine.2, width: 2.6, amount: 0.75 * sign)
     }
 
     /// How a retired sleeve will sink out of sight: down its own plane (or straight down if it lies flat),
@@ -1703,6 +1723,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// comes to rest. Older sleeves already lying flat are hurried under.
     private func retire(_ o: Sleeve, by s: Sleeve) {
         guard o.state != .buried, o.state != .flat, o.state != .hauled, o.state != .retiring, o.retireStart < 0 else { return }
+        if o.shadeStamped { stampShade(o, -1) }
         o.retireStart = simTime
         o.spot = -1
         o.retireIDs = []
@@ -2191,6 +2212,8 @@ final class AquariumSandDents {
     let W: Int, H: Int
     private var h: [Float]
     private var dep: [Float]
+    /// Contact shade (round 3b): where a resting sleeve's foot meets the sand, the crease is in its shadow.
+    private var shade: [Float]
     private var dirty = false
     private var depositDirty = false
     private var uploads = 0
@@ -2201,6 +2224,7 @@ final class AquariumSandDents {
         W = Int(tank.width / step) + 1; H = Int(tank.depth / step) + 1
         h = [Float](repeating: 0, count: W * H)
         dep = [Float](repeating: 0, count: W * H)
+        shade = [Float](repeating: 0, count: W * H)
         if let d = device {
             let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg32Float, width: W, height: H, mipmapped: false)
             td.usage = .shaderRead
@@ -2271,6 +2295,27 @@ final class AquariumSandDents {
         return k
     }
 
+    /// Add (or with a negative amount, take away) contact shade along the segment p0 to p1 on the bed: strongest
+    /// on the line, falling off over `width` cm, more on the side `back` (behind the board, under its lean).
+    func shadeLine(_ p0: SIMD2<Float>, _ p1: SIMD2<Float>, back: SIMD2<Float>, width: Float, amount: Float) {
+        let lo = simd_min(p0, p1) - width * 2, hi = simd_max(p0, p1) + width * 2
+        let i0 = max(0, Int((lo.x - x0) / step)), i1 = min(W - 1, Int((hi.x - x0) / step))
+        let j0 = max(0, Int((lo.y - z0) / step)), j1 = min(H - 1, Int((hi.y - z0) / step))
+        guard i0 <= i1, j0 <= j1 else { return }
+        let ab = p1 - p0, L2 = max(simd_dot(ab, ab), 1e-4)
+        for j in j0...j1 { for i in i0...i1 {
+            let q = SIMD2<Float>(x0 + Float(i) * step, z0 + Float(j) * step)
+            let t = max(0, min(1, simd_dot(q - p0, ab) / L2))
+            let d = q - (p0 + ab * t)
+            let behind = simd_dot(d, back) > 0
+            let w = width * (behind ? 1.6 : 0.7)
+            let k = j * W + i
+            shade[k] = max(0, shade[k] + amount * exp(-simd_dot(d, d) / (w * w)))
+        } }
+        dirty = true
+        markBox(i0, i1, j0, j1)
+    }
+
     func deposit(x: Float, z: Float, amount: Float, radius: Float) {
         guard amount > 0 else { return }
         let ci = Int((x - x0) / step), cj = Int((z - z0) / step)
@@ -2312,7 +2357,7 @@ final class AquariumSandDents {
         var px = [Float](repeating: 0, count: bw * bh * 2)
         for j in 0..<bh { for i in 0..<bw {
             let k = (box.j0 + j) * W + box.i0 + i
-            px[(j * bw + i) * 2] = h[k]; px[(j * bw + i) * 2 + 1] = dep[k]
+            px[(j * bw + i) * 2] = h[k]; px[(j * bw + i) * 2 + 1] = dep[k] - shade[k]
         } }
         px.withUnsafeBytes { t.replace(region: MTLRegionMake2D(box.i0, box.j0, bw, bh), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: bw * 8) }
         dirty = false; depositDirty = false

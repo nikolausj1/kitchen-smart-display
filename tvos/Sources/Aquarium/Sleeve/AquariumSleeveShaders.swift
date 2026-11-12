@@ -418,6 +418,8 @@ enum AQSleeveShaders {
     float sl_turned = smoothstep(0.02, 0.35, abs(sl_d.r));
     _surface.diffuse.rgb *= 1.0 - 0.22 * sl_turned;
     float sl_dep = smoothstep(0.0, 1.0, sl_d.g);
+    // contact shade under a resting sleeve's foot (negative values, round 3b)
+    _surface.diffuse.rgb *= 1.0 - 0.55 * saturate(-sl_d.g);
     _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.60, 0.55, 0.46), sl_dep * 0.55);
     """
 }
