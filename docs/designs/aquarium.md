@@ -122,6 +122,10 @@ Apple TV only for now. Branch `feature/aquarium` (worktree
 - Generated surface textures (OpenAI Images, surface only): wood, dragon stone, seiryu, moss, sword,
   anubias and crypt leaf scans. Sources in `art-src/aquarium/textures/`, shipped in
   `tvos/Resources/Aquarium/textures/`, script `scripts/aquarium/gen_textures.py`.
+- Still reads as CG after round 2: the starfish (smooth, a pinwheel at its centre), anemone tentacles (even tubes,
+  no slime sheen), worm crowns (combs, not feathers), seiryu faces (flat clipped planes), ribbons up close (kinks
+  where they twist), the surface mirror showing the ribbons as straight bars, the carpet's patch edges. Sleeves of
+  31.4 cm end a few degrees flatter than the spot (about one in four under 60 degrees); 41 cm is the best fit.
 - Review renders: `_review/aquarium/phase0/scape/`, round 2 `_review/aquarium/round2/scape/`. Details in
   `tvos/Sources/Aquarium/README.md`.
 

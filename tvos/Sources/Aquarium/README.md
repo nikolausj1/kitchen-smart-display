@@ -185,14 +185,22 @@ about 3 ms, the surface mirror about 2 ms, caustic compute plus gobo about 1 ms,
 DOF off, mirrors refreshed every other frame at half width, 512 caustic texture, and probably
 a render scale below native 4K. Measure on the device early in Phase 1.
 
-## Aquascape cost (M1 Pro, 4K, 4x MSAA, everything on, layout A)
+## Aquascape cost (M1 Pro, 4K, 4x MSAA, everything on, no fish)
 
-| | |
-|---|---|
-| triangles | 1.63 M (plants 1.14 M, hardscape 0.41 M, equipment 4 k); `--quality tv` (plant density 0.5): 1.14 M |
-| draw calls | 53 main pass, +21 shadow, +42 per mirror pass (3 mirrors) |
-| frame | about 65 ms per 4K snapshot incl. readback and the CPU bubble and mote sims, vs about 48 ms for the bare tank; 36 ms at 1080p |
-| build | hardscape 0.3 s (incl. SDF bake), plants 0.25 to 0.45 s |
+| Layout | Triangles | Main-pass draw calls | Reef |
+|---|---|---|---|
+| A | 1.71 M (Phase 0: 1.64 M; plants 1.23 M incl. reef 26 k, hardscape 0.41 M) | 64 (+30 shadow, +53 per mirror pass) | 3 anemones, 6 worms, starfish |
+| B | 1.67 M | 58 | 3 anemones, 1 worm, starfish |
+| C | 1.43 M (`--quality tv`: 1.02 M) | 60 | 4 anemones, 5 worms, starfish |
+| D | 1.18 M | 60 | 3 anemones, 3 worms, urchin, starfish |
+| E | 1.25 M | 62 | 3 anemones, 5 worms, starfish |
+
+The round 2 additions cost at most 4 percent more triangles (layout A); the new layouts are lighter than A (fewer
+level 6 stones, less wood). Frame times could not be measured cleanly in round 2 (three other workers were rendering
+on the same GPU); the minimum of four interleaved 10-frame runs was 174 ms for A against 191 ms for the Phase 0
+build in the same conditions, 100 to 126 ms for C, D and E, 102 ms for C at `--quality tv`: no measurable regression,
+but repeat on a quiet machine. Plant build 0.2 to 0.3 s (it was quadratic in the number of instances: 2.8 s for C's
+carpet before the fix). TV levers added: `Quality.plantPushers` (slots in the plant shader), `Quality.reefDensity`.
 
 Plants sway in the vertex shader; each species is one merged mesh (one draw call). For the A15 the
 first levers are rock detail (level 6 icospheres are 82 k triangles each), plant density, and leaving
