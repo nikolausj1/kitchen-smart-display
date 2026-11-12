@@ -343,6 +343,8 @@ public final class AquariumReef {
         mat.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 1)), forKey: "aq_mouth")
         mat.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_toward")
         mat.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_push")
+        mat.setValue(NSValue(scnVector3: SCNVector3(1, 1, 1)), forKey: "aq_wband")
+        mat.setValue(NSNumber(value: 6), forKey: "aq_wbandN")
         mat.setValue(NSNumber(value: Float(kind == .anemone ? 0 : (kind == .worm ? 1 : (kind == .urchin ? 2 : 3)))), forKey: "aq_kind")
         g.materials = [mat]
         let n = SCNNode(geometry: g)
@@ -459,7 +461,7 @@ public final class AquariumReef {
             let half = i % 2
             let a = (Float(i / 2) / Float(nRad / 2)) * .pi * 0.92 + Float(half) * .pi + rng.gauss() * 0.04
             let out = SIMD3<Float>(cos(a), 0, sin(a))
-            let open = rng.range(0.38, 0.6)
+            let open = rng.range(0.48, 0.68)
             let root = tubeTop + out * tubeR * 0.7
             var rows = [UInt32]()
             let n = density >= 0.9 ? 7 : 5
@@ -470,8 +472,7 @@ public final class AquariumReef {
                 let tdir = simd_normalize(out * sin(ang) + SIMD3(0, cos(ang), 0))
                 let side = simd_normalize(simd_cross(tdir, out))
                 let w = s * 0.30 * (1 - 0.5 * h)
-                let band = 0.5 + 0.5 * sin(h * 38 + Float(half) * 0.4)
-                let col = simd_mix(c1, c2, SIMD3(repeating: aqSmoothstep(0.42, 0.58, band))) * rng.range(0.9, 1.05) * (0.55 + 0.45 * aqSmoothstep(0, 0.3, h))
+                let col = c2 * rng.range(0.9, 1.05) * (0.55 + 0.45 * aqSmoothstep(0, 0.3, h))   // bands: surface shader (aq_wband)
                 let nrm = simd_normalize(simd_cross(side, tdir))
                 rows.append(m.add(q - side * w * 0.5, nrm, SIMD2(0, h * 30), SIMD4(col, 1), h: max(0.001, h), phase: ph + Float(i) * 0.013, root: root, amp: Lr * 0.12))
                 m.add(q + side * w * 0.5, nrm, SIMD2(1, h * 30), SIMD4(col, 1), h: max(0.001, h), phase: ph + Float(i) * 0.013, root: root, amp: Lr * 0.12)
@@ -481,6 +482,8 @@ public final class AquariumReef {
         let c = attach(m, kind: .worm, at: p, up: up, size: s, trans: SIMD3(0.55, 0.42, 0.10), rough: 0.62, feather: 1, glow: 0, medium: medium)
         // the shader folds the crown into the tube mouth: hand it over (local)
         c.material.setValue(NSValue(scnVector4: SCNVector4(tubeTop.x, tubeTop.y, tubeTop.z, Lr)), forKey: "aq_mouth")
+        c.material.setValue(NSValue(scnVector3: SCNVector3(c1 / c2)), forKey: "aq_wband")
+        c.material.setValue(NSNumber(value: rng.range(5, 8)), forKey: "aq_wbandN")
         obstacles.append(AquariumStemObstacle(base: p, height: tubeL + Lr, radius: Lr * 0.8, softness: 0.3))
     }
 
@@ -919,6 +922,8 @@ enum AQReefShaders {
     #pragma arguments
     float aq_feather;
     float aq_glow;
+    float3 aq_wband;
+    float aq_wbandN;
 
     #pragma body
     float2 uv = _surface.diffuseTexcoord;
@@ -928,6 +933,9 @@ enum AQReefShaders {
         float pin = fract(uv.y * 2.4 - side * 0.9);
         float keep = side < 0.12 ? 1.0 : step(pin, 0.3 * (1.15 - side));
         if (keep < 0.5) { discard_fragment(); }
+        // rings of colour across the crown (uv.y runs 0 to 30 along each radiole); dark at the base
+        float wb = 0.5 + 0.5 * sin(uv.y / 30.0 * aq_wbandN * 6.2832);
+        _surface.diffuse.rgb *= mix(aq_wband, float3(1.0), smoothstep(0.35, 0.65, wb));
     }
     // glow amount: uv.x on procedural creatures; on hybrid anemones (aq_feather < 0) only the procedural parts glow,
     // their uv.x runs 0.95 ... 0.99 in the white strip of the baked texture
