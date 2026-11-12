@@ -263,6 +263,9 @@ plants out of the mirror passes.
   - **Starfish** (`addMeshStarfish`, `AquariumReef.starfishEnabled`): the generated mesh, 11 to 13 cm, on a stone face
     turned toward the room, draped per vertex column, in about 30 percent of layouts; matte, warmer skin since round
     3; a slow Lissajous creep and arm tips lifting in turn (`AQReefMeshShaders`).
+  - **Zoanthids** (`AquariumReefZoanthids.swift`, experiment, off: `AquariumReef.zoanthidsEnabled`, `AQ_REEF_ZOAS=1`): a
+    colony of button polyps that pinch shut and reopen slowly. Not in the default tank: the faces read as cartoon
+    discs and the polyps stand on the rock without the connecting mat.
   Reactions integrate at 30 Hz from `AquariumContext.disturbances` (arriving at 2 m/s plus a per-animal latency of 0.03
   to 0.28 s) and the pushers; a backwards seek replays from t = 0.
   Look development: `AQ_REEF_LOG=1` prints each animal, where it sits on the frame, the seat funnel, how many seats
