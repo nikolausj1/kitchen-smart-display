@@ -482,6 +482,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // integration, round 3: a buried sleeve lets go of its model (geometry, art textures) and its cover
                 // image; before, every song's sleeve stayed in memory (the app grew by about 45 MB a song)
                 if m.node.parent != nil { m.node.removeFromParentNode() }
+                m.airCopy?.removeFromParentNode()
+                // and the images in its materials: SceneKit's texture caches otherwise keep the cover, sticker and
+                // print images (about 30 MB a song) alive after the nodes are gone
+                for root in [m.node, m.airCopy].compactMap({ $0 }) { AquariumSleeveDrop.releaseImages(root) }
                 s.model = nil; s.track.cover = nil
                 continue
             }
@@ -729,8 +733,23 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         }
     }
 
+    /// Empty every material property of a node tree (the buried sleeve's images, see the visuals loop).
+    static func releaseImages(_ root: SCNNode) {
+        root.enumerateHierarchy { n, _ in
+            for mat in n.geometry?.materials ?? [] {
+                for p in [mat.diffuse, mat.normal, mat.roughness, mat.metalness, mat.emission, mat.transparent,
+                          mat.ambientOcclusion, mat.specular, mat.multiply, mat.clearCoat, mat.clearCoatNormal,
+                          mat.clearCoatRoughness, mat.displacement, mat.selfIllumination, mat.reflective] { p.contents = nil }
+                for k in ["sl_coat", "sl_caus"] where mat.value(forKey: k) != nil { mat.setValue(nil, forKey: k) }
+            }
+            n.geometry = nil
+        }
+    }
+
     private func activate(_ s: Sleeve) {
         sleeves.append(s)
+        // the art is in the model's textures now: the decoded cover image is not needed again (integration)
+        if s.model != nil { s.track.cover = nil }
         if let m = s.model {
             m.node.simdPosition = s.body.x
             m.node.simdOrientation = s.body.q

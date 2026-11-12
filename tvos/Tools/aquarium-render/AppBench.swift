@@ -114,6 +114,7 @@ func runAppBench() {
     let m1 = footprintMB()
     let aq = stage.scene
     if cfg.live { aq.liveCommandQueue = queue }
+    if off.contains("silt") { stage.sleeve.siltEnabled = false }
     print(String(format: "build: %.2f s, footprint %.0f -> %.0f MB (+%.0f)", stage.buildSeconds, m0, m1, m1 - m0))
 
     if let t = drop, !off.contains("sleeve") {
