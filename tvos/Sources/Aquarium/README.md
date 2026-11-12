@@ -1,8 +1,8 @@
 ---
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
-modified: 2026-11-11
-version: 1.9
+modified: 2026-11-12
+version: 2.0
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -236,9 +236,19 @@ plants out of the mirror passes.
     percent bulbless fingers; the magnificent is a folded carpet of short blunt fingers over an undulating disc margin
     and a magenta column; sebae taper with violet tips over an orange column. Smooth tubes (10 sides mac, 7 TV; 9 to
     17 rings) with analytic normals from the radius profile and hemisphere caps; a knobbly column, a disc with
-    radial lines and a lipped mouth. Tissue (`AQAnemoneShaders`): stripes along each tentacle, a few white flecks,
-    glassy translucency (deep colour face on, a bright rim, backlit transmission, a soft inner glow, sharp wet
-    highlights from a clear coat), verrucae on the column.
+    radial lines and a lipped mouth. Tissue (`AQAnemoneShaders`, round 3b, judged against the photos as frosted
+    glass, not rubber): the surface modifier bends the lighting normal toward the viewer (wrap lighting, no
+    terminator) and keeps the true normal in `clearCoatNormal` for the fragment's rim and transmission; a paler
+    core face on, saturation rising toward the silhouette, a thin crisp outline, fluorescence (emission in the
+    tissue colour, independent of the light; `glow` per species, tuned against the sand under the key light),
+    far-side transmission, fine pale speckle, a white-hot nipple on bubble tips (`aq_tipHot`), no specular except
+    one soft sheen from a weak clear coat. Translucent shells (Mac preset, `AquariumReef.anemoneShells`,
+    `AQ_REEF_SHELLS=0` off): each tentacle is an opaque core at 0.62 of the radius plus an outer shell drawn in a
+    second geometry (one more draw call per anemone, alpha blend, no depth writes, rendering order 10) whose alpha
+    is 0.3 face on and 0.9 at the silhouette, so the deeper core and the tentacles behind show through, softened.
+    The shell is not in the mirror passes (category 1 only). The TV preset draws the opaque tube only. Bubble tips
+    are a mop: roots from a tenth of the disc, inner tentacles standing, outer ones radiating out to near
+    horizontal, bulbs 2.1 to 2.6 times the stalk on short stalks.
   - **Anemone motion** (`AQReefShaders.geometry`, kind 0, all in the vertex shader): the crown leans downstream in
     the local flow (`aq_flowL`) and waves run through the whole crown along the flow; each tentacle lags root to tip
     with a beat of its own, the tips hook now and then, the length is kept as they bend; the nearest pusher within
@@ -266,6 +276,10 @@ plants out of the mirror passes.
   - **Zoanthids** (`AquariumReefZoanthids.swift`, experiment, off: `AquariumReef.zoanthidsEnabled`, `AQ_REEF_ZOAS=1`): a
     colony of button polyps that pinch shut and reopen slowly. Not in the default tank: the faces read as cartoon
     discs and the polyps stand on the rock without the connecting mat.
+  - **Plant pusher cap** (round 3b, in `AQPlantShaders.geometry` and `AquariumPlantPushers`): with the 1.8x cast the
+    pushers bent ribbons into hoops and folded short stems flat. The push on a vertex is now capped at
+    `min(8, 0.55 * L)` cm (L: its distance up the blade from the root), the slot's spring amount is clamped to
+    -0.35 ... 1.05 before use (the release overshoot), and the drag target is at most 5 cm.
   Reactions integrate at 30 Hz from `AquariumContext.disturbances` (arriving at 2 m/s plus a per-animal latency of 0.03
   to 0.28 s) and the pushers; a backwards seek replays from t = 0.
   Look development: `AQ_REEF_LOG=1` prints each animal, where it sits on the frame, the seat funnel, how many seats
