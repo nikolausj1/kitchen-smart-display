@@ -57,6 +57,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         var pinT: Float = 0
         var ghost: Float = 0
         var ghostDir = SIMD3<Float>(0, 1, 0)
+        var crowd: Float = 0      // round 3: seconds its screen disc has sat on the puffer's
         var fear: Float = 0
         var home = SIMD3<Float>.zero        // where it was before the fright
         var cover = SIMD3<Float>.zero
@@ -301,13 +302,15 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         let half = m.L * 0.55
         let xMax = tank.width / 2 - half
         let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L * 0.7
-        let top = tank.waterline - m.L * 0.6
+        // round 3: the top few centimetres of its band and the front glass are out of bounds (at 1.8x the pair kept
+        // ending pinned against the surface or the glass, filling the top of the picture)
+        let top = min(tank.waterline - m.L * 0.6, species.depthBand.upperBound - 3)
         func clampAxis(_ v: inout Float, _ lo: Float, _ hi: Float, _ vel: inout Float) {
             if v < lo { v = lo; if vel < 0 { vel = 0 } }
             if v > hi { v = hi; if vel > 0 { vel = 0 } }
         }
         clampAxis(&m.pos.x, -xMax, xMax, &m.vel.x)
-        clampAxis(&m.pos.z, -tank.depth + half * 0.5, -m.L * 0.3, &m.vel.z)
+        clampAxis(&m.pos.z, -tank.depth + half * 0.5, -m.L * 0.85, &m.vel.z)
         clampAxis(&m.pos.y, floor, top, &m.vel.y)
     }
 
@@ -558,6 +561,21 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             // round 3: drift back into its own half of the picture (the halves swap every few minutes)
             let into = FishSociety.intoAngelHalf(me.pos.x, at: simTime)
             if into < 18 && f.act != .flee && f.act != .hide { push.x += FishSociety.angelSide(at: simTime) * min(1, (18 - into) / 20) * 1.6 }
+            // round 3, the deadlock breaker: on the puffer's screen disc for 3 s whatever the rules above did (both
+            // pinned, a hiding place behind it): it leaves for a spot in its own half, away from the puffer
+            if let pf = society?.puffers.first {
+                let d = simd_length(FishSociety.screen(me.pos) - FishSociety.screen(pf.position))
+                if d < 0.5 * L + pf.radius + 4 { f.crowd += dt } else { f.crowd = max(0, f.crowd - dt) }
+                if f.crowd > 3 && f.act != .flee {
+                    f.crowd = -6
+                    let far = SIMD3<Float>(FishSociety.angelSide(at: simTime) * rng.range(30, 50), rng.range(46, 58), rng.range(-42, -24))
+                    f.target = pickSpot(near: far, avoid: pf.position)
+                    f.act = .glide; f.actLeft = rng.range(6, 10); f.faceYaw = nil; f.leaf = nil
+                    f.home = f.target
+                    f.motor.scull.dartRequest = 0.35
+                    it.direction = simd_normalize(f.target - me.pos + SIMD3(0, 1e-3, 0)); it.speed = 0.9 * L
+                }
+            }
             // round 3, give way: an angelfish whose screen disc meets the puffer's swims out of it at once (up or
             // aside), whatever it was doing short of a flight; the hard rule, the pushes above only shape it
             if f.act != .flee, let pf = society?.puffers.first,
@@ -566,6 +584,12 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                                              halfWidth: tank.width / 2) {
                 var o = out
                 o.y = min(o.y, species.depthBand.upperBound - 6)
+                // flattened by the ceiling: sideways, away from the puffer, toward the middle of its half
+                if simd_length(o - me.pos) < 0.4 * L {
+                    let away: Float = me.pos.x >= pf.position.x ? 1 : -1
+                    o.x = me.pos.x + away * 0.9 * L
+                    if abs(o.x) > tank.width / 2 - 0.8 * L { o.x = me.pos.x - away * 0.9 * L }
+                }
                 it.direction = simd_normalize(o - me.pos + SIMD3(0, 1e-3, 0))
                 it.speed = max(it.speed, 0.7 * L)
                 f.faceYaw = nil

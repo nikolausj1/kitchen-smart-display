@@ -191,7 +191,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
             let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
             m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
             bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0))
-            scene?.pushPlants(at: m.pos, radius: m.L * 0.6, velocity: m.vel)
+            scene?.pushPlants(at: m.pos, radius: m.L * 0.42, velocity: m.vel)
         }
         society?.gouramis = bodies
         centroid = c / Float(max(1, fish.count))

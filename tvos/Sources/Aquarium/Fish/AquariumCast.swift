@@ -72,12 +72,18 @@ public final class AquariumCast {
         if let a = angels { scene.addAnimals(wrap?(a) ?? a) }
         if let t = tetra { scene.addAnimals(wrap?(t) ?? t) }
         let cast = AquariumCast(tetras: tetra, angelfish: angels, puffer: puff, society: society, scale: scale)
-        if pleco ?? plecoInDefaultCast, let pl = AquariumPleco(scene: scene, scale: scale, seed: "fish.pleco" + salt) {
+        // look development and the bench: AQ_CAST_OFF=pleco,gourami leaves those out; AQ_CAST_ON=... adds them
+        let env = ProcessInfo.processInfo.environment
+        let off = Set((env["AQ_CAST_OFF"] ?? "").split(separator: ",").map(String.init))
+        let on = Set((env["AQ_CAST_ON"] ?? "").split(separator: ",").map(String.init))
+        let plecoOn = !off.contains("pleco") && (on.contains("pleco") || (pleco ?? plecoInDefaultCast))
+        let gouramiOn = !off.contains("gourami") && (on.contains("gourami") || (gourami ?? gouramiInDefaultCast))
+        if plecoOn, let pl = AquariumPleco(scene: scene, scale: scale, seed: "fish.pleco" + salt) {
             pl.society = society
             scene.addAnimals(wrap?(pl) ?? pl)
             cast.pleco = pl
         }
-        if gourami ?? gouramiInDefaultCast,
+        if gouramiOn,
            let gp = AquariumGouramiPair(scene: scene, species: FishSpecies.pearlGourami.scaled(by: gouramiScale), methods: [.mesh],
                                         count: 2, label: "fish.gourami" + salt) {
             gp.society = society
