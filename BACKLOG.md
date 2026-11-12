@@ -2,7 +2,7 @@
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
 modified: 2026-11-11
-version: 8.13
+version: 9.12
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -230,6 +230,39 @@ the art. Concepts sheet: `_review/mockups/mixtape-label-concepts.html`
 (six concepts on real deck and tape pixels). Justin picks, then it is built
 and redeployed; merge after that.
 
+### Music Videos: muted video backdrop for the Apple TV (phase 1 BUILT 2026-10-16 on `feature/music-videos`, hub deployed and reaching the NAS since 2026-11-11, TV not installed)
+
+When friends are over, the living room TV shows the official music video for the
+song Sonos is playing, muted, as a new stop in the Framed backdrop cycle next to
+Mixtape. Picking the backdrop is the switch. The hub does the matching
+(yt-dlp search, official video or nothing, Sonos duration as the gate), streams
+the first play within seconds while it saves a 720p file with audio to
+`\\MissionControl\Media\Music Videos TV` (100 GB cap, least recently played
+evicted, an `overrides\` folder that always wins), prefetches the next track on
+Spotify queues, and gets a Videos page on the dashboard (collection, Re-match,
+paste a link, per-favorite Yes/No, yt-dlp health). On the TV: seek once to the
+Sonos position then free-run, hold the last frame when a video runs short, snow
+or a test pattern with the art on a miss, a long press on the center button to
+mark a video wrong, and a revert to the previous backdrop after an hour of
+silence. The same round prunes the cycle to Drift, Smoke, Marble, Mixtape plus
+Music Videos (removed values load as Smoke, Smoke becomes the default). Phase 1
+is the engine with a plain look; phase 2 is a nostalgic TV skin (CRT, VHS,
+scrambled cable, test pattern) explored with ChatGPT renders first. Setup gate:
+the hub service must run under Justin's account to write to the NAS. Full design,
+contract, states, scoring and the ChatGPT prompt: `docs/designs/music-videos.md`
+(v1.3). **Phase 1 built 2026-10-16** (Fable lead, five Sonnet workers): the hub
+resolver with its 134 tests, the stream proxy, the dashboard card, the TV
+backdrop with all six states checked in the simulator against a stub hub, the
+pruning, and `setup-videos.ps1`. The spike proved stream-first (a proxied
+video-only 720p mp4 plays and seeks in AVFoundation). Waiting on Justin: run
+the setup script on the NUC and switch the service account so the hub can
+write to the NAS, then install the TV build and try a real long press, which
+the simulator cannot send. Found on the way: `RootView`'s `morningTick` timer
+never fires because the 1 Hz clock rebuilds the view and restarts the
+publisher, so the Today morning auto-show has been dead code; the videos
+revert uses a `.task` loop instead (BACKLOG item under Apple TV).
+
+
 ### Sonos and /api/state to the hub (BUILT 2026-09-24, see Recently Shipped)
 
 Built on `feature/echo-hub` together with the Echo Show screen; the final
@@ -316,6 +349,21 @@ Remaining:
   the kitchen frame. Short ribbon was the deciding variable. Rigid right-angle
   adapters (Option B) failed on geometry twice and are closed. Reference build
   for every frame in the house: `docs/designs/frame-cabling-hdmi.md` v2.0.
+- **Kitchen frame build, Michaels Ashland shadow box** (IN PROGRESS 2026-10-24) -
+  glass broken out; liner opening 15 7/8 x 11 3/4 in, groove 5.45 mm deep,
+  1.5 in usable depth. The mat is a printed bezel (six bars, tongue in the old
+  glass groove, 45 degree window bevel, printed face down on the textured
+  plate) and the panel sits in a printed carrier (two halves, Pi bosses on the
+  back, cooler through a window in the backing into the cleat gap). Generator:
+  `scripts/frame/frame_parts.py` (manifold3d), STLs in `_review/frame-parts/`.
+  Measured so far: groove gap 1.91 mm, panel 13.68 mm thick, ports on the right
+  edge, low. Still assumed: active area, panel width and height. Power: replace the
+  outlet with a Leviton T5636 (two USB-C PD ports, 30 W each) and sleeve two
+  USB-C cables as one cord; no wall wart. Decided 2026-10-24. Hardware ordered
+  2026-10-26 (CC1P6-W outlet on backorder, aluminium Z-bar cleat plus 3/4 in wood
+  spacer rails for the cooler gap; no grommet, no right-angle cables). Build guide and
+  animated assembly: `_review/frame-build-guide.html`, `_review/frame-assembly.html`
+  (transient; regenerate the parts with the script if `_review/` is cleared).
 - **Front door frame build** (TODO, parts ordered 2026-09-10) - third screen,
   same EVICIV B0CYLTZSWD panel as the kitchen. **Ordered:** `B0CYLTZSWD` panel,
   `B0DFMNHL62` Vemico Pi 5 8GB kit, `B01787RBUO` JSER micro-to-mini FPC kit (both
@@ -401,6 +449,30 @@ Remaining:
 
 ### Apple TV / Frame TV app
 
+- **Music Videos backdrop + backdrop pruning** (DESIGN, decided 2026-10-16,
+  waits on Justin's OK to build) - see Active design topics and
+  `docs/designs/music-videos.md`. Phase 1 starts with the NAS service-account
+  setup and the AVPlayer stream spike.
+- **Music Videos follow-ups from the first evening** (TODO, 2026-11-11: twelve
+  songs, ten matched and saved, two missed) - (1) still-image uploads: "King
+  of Spain" and "Guilty Filthy Soul" matched the artist's own channel but the
+  files are about 4 MB for three and a half minutes, which is a cover held on
+  screen, not a video; after a download, measure the video bitrate (ffprobe)
+  and treat anything under about 300 kbps as a miss. (2) Label channels: the
+  real "Your Easy Lovin' Ain't Pleasin' Nothin'" video is on Stones Throw
+  with a plain title and scores 31.6, under the floor of 40, next to fan
+  re-uploads at 28 to 30; nothing in a flat search says a channel is a label,
+  so today this is a dashboard Pick. An allow-list of label channels on the
+  dashboard would fix it. (3) A live session can win when its title does not
+  say "live" ("MoneyGrabber (12 of 15)", Live from Daryl's House, on the
+  band's channel); the long press is the fix. Fixed the same day: "&" and
+  "and" now match in titles (Miike Snow, "Black & Blue" against the artist's
+  "Black and Blue"), and remixes are rejected unless Sonos is playing one.
+- **`morningTick` never fires** (BUG, found 2026-10-16) - `RootView` is rebuilt
+  every second by the 1 Hz clock, which restarts the Timer publisher before it
+  can tick, so the Today morning auto-show it drives never happens. The Music
+  Videos revert sidestepped it with a `.task` loop; move the morning check to
+  the same loop or hoist the timer out of the rebuilt view.
 - **Mixtape follow-ups** (POLISH) - clip the label to the real paper outline
   (the chamfered Memorex shows a square art corner); ballpoint pressure
   variation on the handwritten fallback; verify the Siri Remote key press,
@@ -500,6 +572,15 @@ progress bar). Remaining:
 
 ### Shared / infrastructure
 
+- **Sonos write hardening** (parts 2 and 3 BUILT 2026-10-29, committed and the watchdog DEPLOYED to the hub 2026-11-11; part 1 waits on Justin) -
+  three parts: (1) Justin: a DHCP reservation on the router for the Family
+  Room Playbar, `94:9F:3E:61:11:84`, so its address stops changing; (2) the
+  card aborts volume, join and leave requests client-side after about 3 s so
+  one stuck player cannot fill the browser's connection pool and stall the
+  zones poll (`useSonosActions` sendRaw, `AbortController`); (3) a watchdog
+  on the hub that restarts `SmartDisplaySonosAPI` when the Sonos log shows
+  sustained `ETIMEDOUT` to one player, or a nightly restart as the cheap
+  version.
 - **Lock the kitchen Pi to localhost after the soak** (TODO, from 2026-10-01) -
   the Pi's legacy routes (`/api/state`, `/api/flags`, `/api/lunch`,
   `/api/schoolcal`, `/api/sonos`) and its `node-sonos-http-api` service stayed
@@ -539,7 +620,25 @@ progress bar). Remaining:
   profile that hangs a screen unattended and reads as a software fault. The
   likely cause of the 2026-09-22 outage. Fix: the official Raspberry Pi 27W
   USB-C PD supply into a real AC socket. Nothing is wrong with the SD card (no
-  I/O errors, no ext4 journal replay) or the Pi itself. **Check the total budget
+  I/O errors, no ext4 journal replay) or the Pi itself. **Corrected 2026-10-22: the
+  dips do destroy files.** The kitchen went off Wi-Fi on 2026-10-20 and stayed
+  dark until found on 2026-10-21: a 17 s boot at 15:04 lost power while
+  NetworkManager was rewriting its connection files, and both
+  `/etc/netplan/90-NM-*.yaml` came back zero bytes (classic ext4 truncation on
+  power loss), so the Pi booted with no Wi-Fi profile and no way to say so.
+  Fixed over a temporary Ethernet cable on 2026-10-22: the `journey24`
+  connection rebuilt with nmcli from the cloud-init
+  `/boot/firmware/network-config`, now a keyfile in
+  `/etc/NetworkManager/system-connections/`. A plug-in USB-A charger in
+  place of the outlet port did not help (7 dips in the first 8 minutes).
+  **Built the same day:** `pi/wifi-selfheal.sh` + `wifi-selfheal.service`
+  (installed and enabled by `deploy.sh pi`) run at every boot after
+  NetworkManager: zero-byte connection files go to
+  `/home/pi/wifi-selfheal-backup/`, and if no Wi-Fi profile is left the
+  script rebuilds it from `/boot/firmware/network-config` and brings it up.
+  Tested on the Pi on 2026-10-22 by deleting the profile: healed and back on
+  Wi-Fi in 5 s. Each boot logs one line (`journalctl -b -t wifi-selfheal`).
+  The power supply is still the real fix; this only closes one failure mode. **Check the total budget
   on that outlet:** per the front door entry below, the EVICIV panel is also
   powered from an outlet USB port, and a dual-USB outlet typically shares one
   2.4A budget across both ports. A Pi 5 alone wants more than the whole outlet
@@ -893,6 +992,45 @@ captures decisions made during working sessions.
 - **2026-11-11 - `feature/mixtape-polish` merged to `main`** (fast-forward, 5
   commits: the realism round and the counter moved under the right VU meter).
   Local only until pushed.
+- **2026-10-31 - Apple TV Photos: the center button splits by photo type; mat
+  off means no caption; music off hides the corner and the lines; the setting
+  stays on the TV.** On an art-album artwork with the mat on, the center button
+  keeps cycling Art Display (Shadow Box, Fill, Fill + Music); on ordinary photos
+  or any photo with the mat off, it toggles the music presence (corner art plus
+  track lines), with a 1.5 s toast. Fill + Music only joins the rotation while
+  the music presence is shown. Chosen over making the thumbnail toggle win
+  everywhere, and over short press vs long press. With the mat off the whole
+  white caption goes, not just the date, and music off hides both the corner
+  art and the lines, so mat off plus music off is a bare full-bleed image for
+  full-screen pictures with no metadata. Persistence by whatever is easiest:
+  local UserDefaults (`tv.photosMusicThumbnail`, default on), no hub sync, no
+  Settings row. Built and installed on the Living Room TV at 13:19, after
+  re-downloading the Metal Toolchain that the Xcode 27.2 update dropped.
+- **2026-10-16 - The Sound card becomes a mixer (per-room volume); built the
+  same day, see Recently Shipped.** Group volume stays the hero on top; when Main is grouped,
+  one compact row per room in the group sits under it (Main first, then
+  Playroom and Family Room, then anything grouped from the Sonos app): white
+  tick to leave, name, number, minus, track, plus, steps of 2 with hold to
+  repeat (`/<room>/volume/N`). Rooms outside the group stay as "Also play in"
+  chips, tucked into one compact line under the rows. Main alone: the card is
+  unchanged from today. Volume model: Sonos group volume is the mean of the
+  room volumes (live: Family Room 19, Main 7, Playroom 8, group 11), so the
+  rows are the truth and the group number is derived from them; stepping the
+  group scales every room in proportion, stepping a room moves only that room.
+  Only the touched row is optimistic; the rest follow the next poll. Auto-close
+  8 s when rows show, 6 s solo. Echo Show rows drop the track (narrow column).
+  Three rows fit above the transport on the kitchen; four slide the card down
+  over the transport rather than clipping. Not now: draggable tracks, per-room
+  mute, the Apple TV. Mockup: `_review/mockups/sound-mixer-mockup.html`.
+- **2026-10-16 - Music Videos decided (grill session), not built.** A muted
+  official-video backdrop for the Apple TV, fifth stop in the Framed cycle, hub
+  resolver with stream-first playback and a 720p-with-audio collection on the
+  NAS (100 GB cap, adjustable), official video or nothing, seek once then
+  free-run, hold the last frame, snow or test pattern for misses, per-favorite
+  No, one-hour revert, long press to mark a video wrong, yt-dlp and ffmpeg on
+  the NUC self-updating weekly. Backdrops pruned to Drift, Smoke, Marble,
+  Mixtape and Music Videos; Smoke is the new default. Engine first, nostalgic
+  TV skin second. `docs/designs/music-videos.md`.
 - **2026-10-10 - `feature/echo-hub` merged to `main`** (fast-forward, 128
   commits: the hub migration, Echo Show, layout editor, Entry board, Today
   layouts and Mixtape with label v2 and deck v2) after Justin checked the
@@ -1389,6 +1527,39 @@ captures decisions made during working sessions.
 
 Newest first.
 
+- **2026-10-31 - Apple TV Photos: center button toggles the music presence, and
+  a bare full-bleed mode** (`feature/music-videos`; installed on the Living
+  Room TV at 13:19; not committed). On the
+  Photos view the Siri Remote center button turns the album-art corner
+  thumbnail and the handwritten track lines on the mat on and off, with a 1.5 s
+  "Music On" / "Music Off" toast. It is a TV-local setting
+  (`photosMusicThumbnail`, UserDefaults `tv.photosMusicThumbnail`, default on),
+  kept across relaunches, not synced to the hub, no Settings row. An artwork
+  from an art album with the mat on keeps the old center-button job (cycling
+  Art Display: Shadow Box, Fill, Fill + Music, which joins the rotation only
+  while the music presence shows). With the mat off the unmatted white
+  location + date caption is gone (`ExifCaptionOverlay` removed), so mat off
+  plus music off is a bare full-bleed image with nothing drawn on it.
+- **2026-10-22 - Kitchen Wi-Fi self-heal.** After the 2026-10-20 brownout
+  truncated NetworkManager's connection files and took the kitchen off Wi-Fi
+  for a day, `pi/wifi-selfheal.sh` + `wifi-selfheal.service` now restore the
+  profile from the Imager's `network-config` at every boot. Deployed and
+  tested on the Pi (profile deleted, healed in 5 s).
+- **2026-10-16 - Sound card mixer: per-room volume on Now Playing** (deployed
+  to the hub and the kitchen Pi at 16:12, build `5c762f0`; the Echos pick it up
+  on their reload; not committed). When Main is grouped the card shows one
+  row per room under the group volume: white tick to leave (a speaker for
+  Main, which cannot), name, number, minus, track, plus; steps of 2 with hold
+  to repeat through `/<room>/volume/N`. The zones poll now carries
+  `roomVolumes`; the group number is the mean of the rows, so a room step
+  moves it at once while a group step shows its own target until the rows
+  catch up. Join chips tuck into one compact line when rows are showing;
+  auto-close is 8 s grouped, 6 s solo; a card too tall for the space above the
+  transport slides down over it; Echo rows (`body[data-kiosk="echo"]`) drop
+  the track. Checked live against the Main group at 1920x1080 and the Echo's
+  1280x800 (one Playroom step up and back). Files: `useSonosState.js`,
+  `SoundControl.jsx`, `NowPlaying.css`. Mockup:
+  `_review/mockups/sound-mixer-mockup.html`.
 - **2026-10-16 - Mixtape polish round, realism items 1 to 7** (`feature/mixtape-polish`):
   reel spin-up and coast with a rock-back, wow and flutter, a flickering lamp
   in the window with pack edge light, drifting glass with a specular sweep on
@@ -1909,6 +2080,17 @@ Newest first.
 
 ## Housekeeping / Ops
 
+- **2026-10-29 - Sonos service held a stale address for the Family Room
+  Playbar for six days.** The Playbar moved from 192.168.4.67 to .64 on
+  2026-10-23 17:21 UTC (DHCP) and `node-sonos-http-api` on the NUC kept the
+  old one: 78,417 `connect ETIMEDOUT 192.168.4.67:1400` lines in
+  `C:\Services\SonosHTTPAPI\logs\service.log`. Reads stayed right (the
+  group coordinator carries the members' state) but every write to that
+  player (its volume, the group volume, join, leave) hung 21 s and failed,
+  and the kitchen card looked dead for the Family Room because hung requests
+  filled the browser's six connections to the hub and stalled the poll.
+  `Restart-Service SmartDisplaySonosAPI` fixed it (0.06 s afterwards). Follow-
+  ups in the Shared / infrastructure backlog (Sonos write hardening).
 - **2026-06-10 - Merged `feature/apple-tv-display` into main** (merge commit
   31d6af4) after the TV app proved out in daily use. Day-to-day work continues
   on main; origin (GitHub) has not been pushed - push when ready.
