@@ -262,6 +262,17 @@ public final class AquariumReef {
                 if sc.exactDistance(to: q) > 0.4 { clearSides += 1 }
             }
             guard clearSides >= 8 else { rej2[3] += 1; continue }
+            // and no rock knob may come up through the disc: the space just over the disc (centre and a ring at a
+            // fifth of D) must be open water
+            var knob = false
+            for hh in [Float(2.0), 4.0] {
+                if sc.exactDistance(to: st.p + up * hh) < 0.2 { knob = true }
+                for k in 0..<6 where hh > 3 {
+                    let ang = Float(k) / 6 * 2 * .pi
+                    if sc.exactDistance(to: st.p + up * hh + (t1 * cos(ang) + t2 * sin(ang)) * (D * 0.15)) < 0.2 { knob = true }
+                }
+            }
+            guard !knob else { rej2[3] += 1; continue }
             addAnemone(seat: st.p, up: up, diameter: D, sink: sink, species: name, medium: medium)
             hiddenUsed.formUnion(hs)
             passLog.append(pass)
