@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.7
+version: 1.8
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -260,6 +260,35 @@ plants out of the mirror passes.
 An anemone is about 15 to 17 k triangles on the Mac and 11 to 13 k at TV density (the column 1 to 2 k), the starfish
 5 k; every animal one draw call (plus its shadow and mirror passes). Shipped reef assets 3.6 MB (two columns and the
 starfish: mesh, 1024 albedo, normal and roughness each).
+
+## Round 2 integration (one scene, cost)
+
+- **One assembly.** `App/AquariumStage.assemble(device:tank:config:)` builds the product scene: the layout picked by
+  `AquariumLayoutChoice.random(seed:)` over the open-sand pool (`AquariumStageConfig.layoutSeed`, default the scene
+  seed; the app passes the day), black, `AquariumOptions.sleeveScale` (1.3) for the scape and the sleeve alike,
+  `AquariumCast.install(scale: 1.5)` and the sleeve drop. The app, `--app-bench` and the render tool's `--cast` all go
+  through it; without `--layout` the render tool uses the same seeded pick.
+- **Live mode** (`AquariumStageConfig.live`, the app): `AquariumScene.live` plus `liveCommandQueue` (the SCNView's
+  queue, set from the render callback): the caustic compute and the mirror passes are queued ahead of the frame instead
+  of waiting for the GPU; the sleeve prepares and plans off the render thread (see the sleeve section); at build every
+  material is compiled for the mirror renderers (`AquariumScene.prepare`). Offline everything waits, deterministic.
+- **Mirrors** refresh staggered (`refreshPhase`): the surface on one frame, the side panes on the other.
+- **FXAA** (`AquariumFXAA`, an `SCNTechnique` with runtime Metal): the TV preset's `Quality.fxaa` hint; the app puts it
+  on the view when there is no MSAA. +0.4 ms at 1080p against +1.1 ms for MSAA 2x (M1 Pro).
+- **Profiler.** `AQ_STATS=1` times every part of `update(time:)` (`AquariumScene.profileReport`, `worstReport`); the
+  render tool prints it after stills and clips, the bench prints the worst single update with its parts.
+
+Update cost on the M1 Pro (quiet machine):
+
+| | update | where it goes |
+|---|---|---|
+| render tool, Mac quality 4K, at rest (offline, waits for the GPU) | 18.7 ms | caustics 6.7 and mirrors 9.6 (both GPU waits), plants and reef 0.5, fish 0.7, commit 0.9, sleeve 0.1, water 0.1 |
+| the same during a fall | 28.7 ms | caustics 11.4, mirrors 10.3 (waits), sleeve 4.6 (600 Hz plate), the rest as above |
+| app bench, TV preset 1080p, live, no drop | 4.6 ms mean | caustics compute 2.0, fish 0.75, plants 0.36, the rest 1.5; worst frame 6 to 14 ms when the side mirrors encode |
+| app bench, TV preset 1080p, live, during a drop | 5.1 to 5.4 ms mean | worst single update 11 to 15 ms at the landing (contact physics about 6 ms plus a mirror encode); before: 1.2 s inside the update and 0.25 s in `drop()` |
+
+GPU main pass, TV preset: 5.3 ms at 1080p (5.5 during a drop), 7.3 ms at 1440p (7.6); SceneKit encode 5.2 to 6.4 ms.
+The tetras are 108k triangles and 75 of the 157 draw calls (three elements per fish); fish CPU is 0.75 ms.
 
 ## Known limits
 
