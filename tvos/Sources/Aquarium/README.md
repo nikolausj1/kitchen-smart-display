@@ -185,65 +185,90 @@ plants out of the mirror passes.
 ## The sleeve drop (`Sleeve/`)
 
 `AquariumSleeveDrop` (an `AquariumSleeve`) drops the song's 12 inch sleeve into the tank: `drop(track, at:, arrival:)`
-schedules one (art prepared at once), `place(track)` puts one at rest with no drop (first appearance). Arrivals
-`lean`, `stack` (up to three, like a crate) and `knock` (the old sleeve pivots over its lower corner and falls flat
-to the side, is buried by silt and removed), chosen by the track hash when not forced. Since the integration
-(branch `aq/integrate`) it lands on the real hardscape: `AquariumScape` adopts `AquariumSleeveLandingSpots` and
-hands over its resolved spots; a bare tank (`--bare`) gets `AquariumOpenSandGround` (sand only).
+schedules one (art prepared at once), `place(track)` puts one at rest with no drop (first appearance). It lands on
+the real hardscape: `AquariumScape` adopts `AquariumSleeveLandingSpots` and hands over its resolved spots; a bare
+tank (`--bare`) gets `AquariumOpenSandGround` (sand only).
+
+**Size.** `AquariumSleevePhysics.scale` (default 1.3, about 41 cm; a real jacket is 31.4 cm) is the one knob: mesh,
+sticker, contacts, mass (excess mass grows with the area, so it falls like the real one) and the steering gains
+(`forceGain`) all follow. The scape's own spots are resolved for a 31.4 cm sleeve; the planner adapts them (below).
 
 | File | What it does |
 |------|--------------|
 | `AquariumSleeveLanding.swift` | `AquariumLandingSpot` (the one spot type: radians, `AquariumLandingKind`), `AquariumSleeveLandingSpots`, `AquariumSleeveGround`, `AquariumOpenSandGround` for a bare tank |
-| `AquariumSleevePhysics.swift` | Falling-plate dynamics (Kirchhoff added mass, anisotropic drag, lift, rotational lift, centre of pressure), contacts, sleep, resting-pose solver |
-| `AquariumSleeveDrop.swift` | The component: release planning by exact prediction, glide steering, entry, landing, knock, burial, events, sand dents |
-| `AquariumSleeveModel.swift` | Mesh (rounded worn edges, warp), cover / back / rim / shrink-wrap textures, materials |
-| `AquariumSleeveSticker.swift` | The hype sticker: four styles, fitted title, die-cut geometry |
-| `AquariumSleeveParticles.swift` | Bubbles, grains, detritus (sprites) and the silt cloud (raymarched volume puffs), via SCNProgram |
+| `AquariumSleevePhysics.swift` | Falling-plate dynamics (Kirchhoff added mass, anisotropic drag, lift, rotational lift, centre of pressure), contacts, sleep, resting-pose solver, the scale knob |
+| `AquariumSleeveDrop.swift` | The component: arrival choice, the scored pose planner and spot scan, release planning by exact prediction, glide steering, entry, landing, knock and retirement, burial, plant pushers, events, sand dents |
+| `AquariumSleeveModel.swift` | Mesh (rounded worn edges, warp), cover / back / rim / shrink-wrap textures, materials, wet darkening |
+| `AquariumSleeveSticker.swift` | The hype sticker: four styles, fitted title, die-cut geometry (scales with the sleeve) |
+| `AquariumSleeveParticles.swift` | Bubbles, grains, detritus (sprites) and the silt (`AquariumSilt`, particle sprites), via SCNProgram |
 | `AquariumSleeveShaders.swift` | Metal library for the particle programs; modifiers for the sleeve and the dented sand |
 
-Foundation hooks it uses: `AquariumCaustics.ripples` (rings in the caustics and surface normals),
-`AquariumSand.heightOffset` (dents), `AquariumScene.movingObstacles` (it publishes every sleeve in the water as
-a box each update, before the animals move: the fish avoid them and the puffer inspects new ones),
+Foundation hooks it uses: `AquariumCaustics.ripples`, `AquariumSand.heightOffset` (dents),
+`AquariumScene.movingObstacles` (every sleeve in the water as a box, before the animals move),
+`AquariumScene.plantPushers` (five pushers per sleeve in the water each update: the centre and the middles of the four
+quarters, radius 0.62 of the half side plus 2 cm, the board's velocity there; zero velocity at rest),
 `AquariumScene.sleeveCategory` and `AquariumLighting.keyClean`.
 
-How it looks and behaves since the integration:
+### Arrivals
 
-- **Lit by a gobo-free key.** A directional gobo is constant down a steep face, so on a near-vertical card it
-  laid straight streaks into the specular that no surface modifier can remove. The sleeves (category
-  `AquariumScene.sleeveCategory`, set by `markSleeve`) are lit by `keyClean` (same light, no gobo, its own 2048
-  shadow map); the surface modifier adds a soft caustic dapple, decorrelated with height (`sl_causMode` 3).
-- **Printed card behind film.** The board is fully rough (a glossier base laid a grey sheen over dark covers);
-  the albedo gets a soft shoulder (`x / (1 + 0.62 x)`, a touch more saturation) so a pale cover keeps its art;
-  the shrink wrap is a low even clear coat with a few broad, soft wrinkles; the glinting air chips are gone (one
-  or two loose pockets at the edges remain, faint).
-- **Readable at rest.** `planLean` refuses poses where wood, a twig (exact field) or an anubias sits in front of
-  the cover or pokes through it (`coverHidden`), and only falls back to such a pose when no spot has a clean one.
-  Plants are not collided: the scape keeps them clear of the landing footprints, and a sword or crypt leaf in
-  front may overlap a cover softly.
-- **Entry.** Three rings along the edge that hit plus two slower rings (surface mirror and caustics), a burst of
-  650 bubbles with a broad spread of sizes (fine ones linger), the trailing cavity's string. The part of the
-  sleeve still above the water is a second copy in `airRoot` (true depth, no haze), the water copy clipped at the
-  waterline (`sl_clip`).
-- **Silt.** The impact sends a low, fast front of flattened puffs rolling along the bed (ellipsoids that round out
-  over two seconds, smooth noise first, lobes later); the taller billow is emitted 0.3 to 0.8 s later as the front
-  slows. Puffs never cross the glass.
-- **Knock.** Free contact simulation could not make the old sleeve fall reliably (bed and support friction held it
-  up on some seeds), so its fall is choreographed: an accelerating pivot over its lower corner onto open sand to
-  the side, a small bounce, a landing puff; it collides as a static body meanwhile.
+Chosen per song from a hash of title and artist, weighted over what is possible now: lean 3, glide 2, tumble 2,
+dive 1 (when a lean spot is free), stack 3 and knock 1.2 (when a sleeve stands). Every style ends in a pose the
+planner has checked; if a style finds no readable pose it falls back (stack, then lean) and says so (`FALLBACK`).
 
-Render tool flags: `--drop cover.png@t` (repeat), `--title`, `--artist`, `--arrival lean|stack|knock` (repeat, in order),
-`--resting cover.png`, `--sleeve-seed N`, `--sleeve-log`, `--sleeve-check <s>` (physics only, prints outcomes).
-Clips now pipe raw frames to ffmpeg (no frame files); stills ending in `.jpg` are JPEG quality 0.92.
-Debug environment: `AQ_OFF=silt`, `AQ_SLEEVE_TRACE=1`, `AQ_SLEEVE_PHYS=name=value,...` (tunables),
-`AQ_SLEEVE_EXP=nocoat,nopocket,rough1,divideonly,hardcaustic,blinn,lambert`, `AQ_PLACE_AWAKE=1`.
+| Arrival | What happens |
+|---|---|
+| `lean` | Flutters down and leans on a rock or the wood, cover to the glass |
+| `stack` | Leans in front of the front-most standing sleeve, shifted and turned a little (a crate of up to three) |
+| `knock` | Strikes the front-most standing sleeve, which slides aside and down to rest propped low (23 to 40 degrees) against the hardscape, cover up and tilted to the room; the newcomer leans where it stood. Guided physics (contacts on), no animation. Only when both poses check out; otherwise it stacks |
+| `glide` | Let go 21 to 30 cm off to the side with a wide falling-leaf swing (0.55 to 0.72 rad, 2.3 to 2.9 s): it swoops across in arcs and ends leaning |
+| `tumble` | Let go cover-down: it turns over on the way down and ends leaning |
+| `dive` | Let go steep (72 to 81 degrees) and facing the room, a light corner roll: it slices down fast, lands hard (a big silt burst) and rocks onto its edge |
+| `fork` | Forced only (`--arrival fork`): comes down through the driftwood to lean at the foot of its fork. Not drawn by the hash: the way down passes close to branches |
 
-Integration flags: `--fish` repeats for all three species (`--fish tetra:B --fish angelfish:C --fish puffer:D`),
-`--cast-scale 1.5` scales the angelfish and the puffer (not the tetras), `--react-check <s>` steps the scene without
-rendering and prints once a second how far each species is from the sleeve, and the closest any fish got to wood,
-rock or a sleeve. Stills with a drop step the scene at 15 Hz up to the still's time (fish and sleeve interact frame
-by frame).
+Three in view at most: when a fourth arrives, the oldest (a propped one first) is laid down by the landing's jolt
+(guided to a flat pose beside), then buried by silt and removed, as before.
 
-Cost (M1 Pro, 4K, 4x MSAA, real tank layout A): the silt at its peak now adds about 6 to 9 ms (at most 56 puffs, 7
-march steps, one noise fetch deep inside; the sleeve branch measured about 25 ms with 66 puffs and 10 steps); the
-drop physics is a fixed 600 Hz step, about 0.3 ms per sub-step while in contact; the release planner runs about 0.5
-to 1 s of prediction at the moment of the drop (do it when the next track is known, before it starts).
+### Resting poses
+
+- **Scored planner.** Every candidate lean (each allowed spot, 14 leans, yaws and bases each) is solved against the
+  hardscape and scored: readable (nothing between the art and the camera, no twig through the board), a clear fall
+  corridor (the pose lifted to the surface and drawn forward must not meet a branch), clear of the other sleeves,
+  inside the glass, near 73 degrees (it settles a few degrees flatter than planned). The best wins, with a small
+  random term for variety.
+- **Spot scan.** At the first drop the planner also scans the front of the hardscape (bases every 4 cm across the
+  tank, three facings) for extra lean spots that are readable with a clear corridor, and keeps up to six (named
+  "found: rock 4 x 34"). Authored spots are preferred (a 1 point penalty on found ones). This is what makes any
+  layout work with any sleeve size; it costs about 0.3 to 0.7 s once.
+- **Exact contact check.** `solveLean` samples the back face every 2 cm and refines against the exact surface
+  (the baked 1.5 cm grid let rock bumps sit inside the board).
+- **Hold until settled.** The steering no longer lets go the moment the plate is braced (on a rounded rock or a soft
+  foot it then slid out to 50 degrees): it holds until the plate sleeps, and a braced, slow plate within 5 degrees
+  of the planned attitude is put to sleep.
+
+### Silt (`AquariumSilt`)
+
+Many small soft sprites instead of a few raymarched puffs. Coarse sand (440 x strength) rides the jet of water the
+plate squeezes out along the bed (a parcel velocity decaying over 0.3 to 0.65 s) and falls out of it at 2.5 to
+6.5 cm/s: back on the sand within a second or two, a little deposit each. Fine silt (180 x strength, some lifted to
+5 to 11 cm) rides further and higher, then hangs: carried by the flow field, stirred by curl noise (three octaves,
+14 to 39 cm and 6 cm, divergence free so it folds into wisps), each sprite growing and thinning, gone in 8 to 14 s.
+A jet that reaches the front glass turns and spreads along it. Sprites are stretched along their screen motion and
+broken up by the 3D noise texture; coarse ones grainier. CPU at 60 Hz (flow sampled every sixth step per particle),
+at most 2400 particles, one draw call.
+
+### Small realism
+
+- Wet darkening: the board soaks over about 70 s after entry (rim 30 percent darker, back 16, front behind the wrap 7).
+- Air trapped in the jacket escapes from its open (right) edge as a stream of small bubbles for the first seconds.
+- Board warp, rounded worn edges and a silt film on the lower edge at rest (unchanged).
+
+### Flags and cost
+
+Render tool flags: `--drop cover.png@t` (repeat), `--title`, `--artist`, `--arrival lean|stack|knock|dive|glide|tumble|fork`
+(repeat, in order), `--resting cover.png`, `--sleeve-seed N`, `--sleeve-scale 1.3`, `--sleeve-log`, `--sleeve-check <s>`
+(physics only; prints each sleeve with `readable=yes|NO`, its spot and `FALLBACK`). Debug environment: `AQ_OFF=silt`,
+`AQ_SLEEVE_TRACE=1`, `AQ_SLEEVE_PHYS=name=value,...` (now also `scale`), `AQ_SLEEVE_PROF=1` (CPU per part, printed by
+`--sleeve-check`), `AQ_SILT_X=N` (draw the silt N times, for GPU cost checks), `AQ_SLEEVE_HIDDEN=1` (why a pose is
+unreadable), `AQ_SLEEVE_EXP=...`, `AQ_PLACE_AWAKE=1`.
+
+COSTPLACEHOLDER

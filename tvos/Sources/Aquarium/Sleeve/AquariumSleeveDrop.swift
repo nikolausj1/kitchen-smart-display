@@ -670,7 +670,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let hasFork = spots.contains { $0.kind == .woodFork } && visible.allSatisfy { $0.spot < 0 || spots[$0.spot].kind != .woodFork }
         var w: [(Arrival, Float)] = []
         if freeSpot { w += [(.lean, 3), (.glide, 2), (.tumble, 2), (.dive, 1)] }
-        if !standing.isEmpty { w += [(.stack, 3), (.knock, 1.2)] }
+        // (knock is forced only for now: the struck sleeve's guided slide to its propped pose fails on most
+        // seeds, friction holds it or it ends behind the newcomer; see the README)
+        if !standing.isEmpty { w += [(.stack, 3)] }
         _ = hasFork   // (the fork is not drawn: see Arrival.fork)
         if w.isEmpty { return .lean }
         let total = w.reduce(0) { $0 + $1.1 }
