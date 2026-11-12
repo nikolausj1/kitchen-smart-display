@@ -138,11 +138,11 @@ final class AquariumSleeveModel {
             m.clearCoatRoughness.contents = coat
             m.clearCoatRoughness.textureComponents = .green
             m.clearCoatNormal.contents = wrinkles
-            m.clearCoatNormal.intensity = 0.55
+            m.clearCoatNormal.intensity = 0.3   // (round 3b: 0.55 drew the record's ring as a bright hoop at grazing angles)
             scene.medium.apply(to: m, extra: [.surface: AQSleeveShaders.sleeveSurface])
             m.setValue(SCNMaterialProperty(contents: coat as Any), forKey: "sl_coat")
             m.setValue(NSNumber(value: 0), forKey: "sl_silt")
-            m.setValue(NSNumber(value: 0.18), forKey: "sl_pocketGain")
+            m.setValue(NSNumber(value: 0.07), forKey: "sl_pocketGain")   // round 3b: the record ring under the wrap read as a big silver hoop
             m.setValue(NSNumber(value: 0), forKey: "sl_clip")
             m.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
             m.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")

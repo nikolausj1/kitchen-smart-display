@@ -760,7 +760,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             for attempt in 0..<16 {
                 let wide: Float = attempt < 8 ? 1 : 0.5
                 let lean = ctx.rng.range(lo3, max(lo3 + 0.02, hi3))
-                let turn = toward * ctx.rng.range(0.11, 0.34) * wide
+                let turn = toward * ctx.rng.range(0.18, 0.36) * (attempt < 8 ? 1 : 0.7)
                 let yaw = sp.yaw + turn
                 let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -ctx.rng.range(0, 8) * wide
                 let base = sp.base + right * ctx.rng.range(-5, 5) * wide + back
@@ -777,7 +777,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // set back from the glass (its foot 10 cm or more behind it) and turned off it
                 score += max(0, r.base.z + 10) * 0.12
                 let ry = abs(atan2(r.q.act(SIMD3(0, 0, 1)).x, r.q.act(SIMD3(0, 0, 1)).z))
-                score += max(0, 0.10 - ry) * 25
+                score += max(0, 0.15 - ry) * 25
                 // composed off-centre like a photograph (a third of the way in, not dead centre)
                 score += max(0, 22 - abs(r.center.x)) * 0.12
                 if corridor < 1.5 { score += 6 + (1.5 - corridor) * 2 }
