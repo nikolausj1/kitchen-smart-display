@@ -63,7 +63,7 @@ public final class AquariumSnail: AquariumAnimals {
     public var cruise: Float = 0.35
     public var topSpeed: Float = 1.6
     let regrow: Double = 25
-    var filmGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] ?? "3") ?? 3
+    var filmGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] ?? "1") ?? 1
 
     public init(scene: AquariumScene, scale: Float, seed: UInt64) {
         self.scene = scene
@@ -239,17 +239,21 @@ public final class AquariumSnail: AquariumAnimals {
 
     // MARK: - The algae film
 
-    // The film is a strip that follows the snail's path (rows at fixed offsets from it), textured with a coverage
-    // map baked on the CPU (texel = 0.5 cm along the glass by 0.5 cm across) whenever the track changes: the film
-    // densest just above the sand and thinning upward, blotchy, and the grazed band cleared where the snail has been.
-    static let filmOffMin: Float = -8, filmOffMax: Float = 7
+    // The film (round 3c): a NARROW band of glass algae along the snail's path only, its crawling height plus or
+    // minus about 3.5 cm, patchy (denser spots and streaks, clear gaps, soft top and bottom edges). It is drawn
+    // with a MULTIPLY blend: it can only tint and darken what is behind it a little, so over dark rock or plants it
+    // all but vanishes and over the bright, lit sand it shows as a faint green-brown film. The glass outside the band
+    // is clean. The grazed track is clean glass, crisp right behind the snail and softening with distance along the
+    // track (the film creeping back); the last song's track regrows over 25 s. Coverage is baked on the CPU into a
+    // small texture (0.5 cm along the glass by 0.25 cm across) whenever the snail has moved 0.25 cm.
+    static let filmOffMin: Float = -3.6, filmOffMax: Float = 3.6
     static let filmW = 288, filmH = 30
     var filmBlotch: [Float] = []
 
     func buildFilmGeometry() {
         let tankW = scene?.tank.width ?? 144
         var v = [SCNVector3](), tc = [CGPoint](), idx = [UInt32]()
-        let cols = Int(tankW), rows = 12
+        let cols = Int(tankW), rows = 6
         for ci in 0...cols {
             let xx = -tankW / 2 + Float(ci)
             let py = pathAt(xx)
@@ -270,56 +274,61 @@ public final class AquariumSnail: AquariumAnimals {
                             elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
         g.materials = [filmMat]
         film.geometry = g
-        // blotches, fixed to the glass
+        // patches fixed to the glass: blotches with clear gaps, a few diagonal streaks, fine speckle
         let W = AquariumSnail.filmW, H = AquariumSnail.filmH
         filmBlotch = [Float](repeating: 0, count: W * H)
+        let cmX = tankW / Float(W), cmY = (AquariumSnail.filmOffMax - AquariumSnail.filmOffMin) / Float(H)
         for y in 0..<H { for x in 0..<W {
-            let gx = Float(x) * 0.5, gy = Float(y) * 0.5
-            let b = AQNoise.fbm(gx / 2.5, gy / 2.5, octaves: 3, seed: 77)
-            let sp = AQNoise.value(gx * 1.6, gy * 1.6, seed: 78)
-            filmBlotch[y * W + x] = 0.7 + 0.6 * (b - 0.5) + (sp > 0.82 ? 0.25 : 0)
+            let gx = Float(x) * cmX, gy = Float(y) * cmY
+            let b = AQNoise.fbm(gx / 2.2, gy / 1.6, octaves: 4, seed: 77)
+            let streak = AQNoise.value((gx + gy * 0.7) / 0.9, gy * 0.15, seed: 79)
+            let sp = AQNoise.value(gx * 2.2, gy * 2.2, seed: 78)
+            var c = smooth(0.42, 0.68, b)                 // patches and clear gaps
+            c = max(c, smooth(0.72, 0.9, streak) * 0.7)   // streaks
+            c += sp > 0.86 ? 0.3 : 0
+            filmBlotch[y * W + x] = min(1, c)
         } }
     }
 
     func rebuildFilm(force: Bool) {
         if film.geometry == nil { buildFilmGeometry() }
+        film.isHidden = filmGain <= 0
         let regrowing = old.map { simTime - $0.since < regrow } ?? false
-        let (lt, la, lb, _) = lastFilmBuild
-        if !force && abs(clean.a - la) < 0.25 && abs(clean.b - lb) < 0.25 && (!regrowing || simTime - lt < 0.4) { return }
-        lastFilmBuild = (simTime, clean.a, clean.b, 0)
+        let (lt, la, lb, lx) = lastFilmBuild
+        if !force && abs(clean.a - la) < 0.25 && abs(clean.b - lb) < 0.25 && abs(x - lx) < 0.25 && (!regrowing || simTime - lt < 0.4) { return }
+        lastFilmBuild = (simTime, clean.a, clean.b, x)
         let tankW = scene?.tank.width ?? 144
         let band: Float = 1.9 * k
         let W = AquariumSnail.filmW, H = AquariumSnail.filmH
         let oldA = old?.a ?? 0, oldB = old?.b ?? 0
         let oldLevel: Float = old.map { Float(min(1, (simTime - $0.since) / regrow)) } ?? 1
-        var px = [UInt8](repeating: 0, count: W * H * 4)
-        let tint = SIMD3<Float>(0.30, 0.34, 0.15)
-        for x in 0..<W {
-            let xx = -tankW / 2 + (Float(x) + 0.5) / Float(W) * tankW
-            let py = pathAt(xx)
-            let sl = sandLine[min(sandLine.count - 1, max(0, Int(xx + 72)))]
+        var px = [UInt8](repeating: 255, count: W * H * 4)
+        // what full cover multiplies the scene by: a little darker, a little green-brown
+        let tint = SIMD3<Float>(0.62, 0.72, 0.46)
+        let strength = min(1, 0.75 * filmGain)
+        for xi in 0..<W {
+            let xx = -tankW / 2 + (Float(xi) + 0.5) / Float(W) * tankW
             let edge: Float = 0.5
             let inside = smooth(clean.a - edge, clean.a, xx) * (1 - smooth(clean.b, clean.b + edge, xx))
+            // crisp right behind the snail, softer far back along the track
+            let fresh = 1 - 0.45 * min(1, abs(xx - x) / 70)
             let insideOld = smooth(oldA - edge, oldA, xx) * (1 - smooth(oldB, oldB + edge, xx)) * (1 - oldLevel)
-            let grazed = 1 - (1 - inside) * (1 - insideOld)
-            // the band's edge is scalloped by the radula's sweeps
+            let grazed = max(inside * fresh, insideOld)
             let scallop = 0.18 * abs(sin(xx * 4.1))
             for y in 0..<H {
                 let o = AquariumSnail.filmOffMax - (Float(y) + 0.5) / Float(H) * (AquariumSnail.filmOffMax - AquariumSnail.filmOffMin)
-                let hgt = py + o - sl
-                // densest in a soft band around the snail's crawling height, so its clean track reads against it
-                var a: Float = hgt < -0.5 ? 0 : 0.35 * max(0, 1 - hgt / 10) + exp(-pow((hgt - 3.6 * k) / 2.6, 2))
-                a *= filmBlotch[y * W + x]
-                let inBand = 1 - smooth(band - 0.1 + scallop, band + 0.25 + scallop, abs(o))
-                a *= 1 - 0.95 * grazed * inBand
-                a = min(0.8, a * 0.3 * filmGain)
-                let i = (y * W + x) * 4
-                a = a.squareRoot()   // SceneKit applies the coverage twice on this path (measured): store its square root
-                px[i] = UInt8(tint.x * a * 255); px[i + 1] = UInt8(tint.y * a * 255); px[i + 2] = UInt8(tint.z * a * 255); px[i + 3] = UInt8(a * 255)
+                // soft top and bottom edges of the band
+                let fade = smooth(AquariumSnail.filmOffMin, AquariumSnail.filmOffMin + 1.4, o) * (1 - smooth(AquariumSnail.filmOffMax - 1.6, AquariumSnail.filmOffMax, o))
+                var c = filmBlotch[y * W + xi] * fade
+                let inBand = 1 - smooth(band - 0.1 + scallop, band + 0.3 + scallop, abs(o))
+                c *= 1 - 0.97 * grazed * inBand
+                c *= strength
+                let m = SIMD3<Float>(1, 1, 1) - (SIMD3<Float>(1, 1, 1) - tint) * c
+                let i = (y * W + xi) * 4
+                px[i] = UInt8(m.x * 255); px[i + 1] = UInt8(m.y * 255); px[i + 2] = UInt8(m.z * 255)
             }
         }
-        let fimg = AQBitmap.image(width: W, height: H, rgba: px)
-        filmMat.diffuse.contents = fimg
+        filmMat.diffuse.contents = AQBitmap.image(width: W, height: H, rgba: px)
     }
 
     static func AQWater_white() -> CGImage? { AQBitmap.image(width: 1, height: 1, rgba: [255, 255, 255, 255]) }
@@ -328,14 +337,13 @@ public final class AquariumSnail: AquariumAnimals {
         let t = min(1, max(0, (x - a) / max(1e-4, b - a))); return t * t * (3 - 2 * t)
     }
 
-    /// The film: blotchy, faint, a little speckled; alpha from the vertex colour times the blotch texture.
+    /// The film: a multiply blend (it can only darken and tint what is behind it), unlit.
     static func filmMaterial() -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .constant
         m.diffuse.wrapS = .clamp; m.diffuse.wrapT = .clamp
         m.diffuse.magnificationFilter = .linear
-        m.blendMode = .alpha
-        m.transparencyMode = .aOne
+        m.blendMode = .multiply
         m.writesToDepthBuffer = false
         m.isDoubleSided = true
         return m
