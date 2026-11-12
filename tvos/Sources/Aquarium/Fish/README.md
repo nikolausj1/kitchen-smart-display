@@ -150,7 +150,7 @@ and "do all the things that make it look less fake".
   quick release with the mouth open and a jolt backwards, then a pause, then the shake.
 - **Recovery.** Tetras: boldness spread wider (fear fades in 3 to 18 s) and each fish schools mostly with
   fish about as frightened as itself, so bold scouts go to look first, then small groups, then stragglers
-  (in the log: 1 fish near the sleeve at 25 s, 7 at 30 s, 13 at 40 s). Angelfish: hide 8 to 13 s (was 12
+  (review log, drop at 4 s: 2 fish within 25 cm of the sleeve at 16 s, 6 at 25 s, 11 at 30 s, 18 at 35 s, then they drift off again). Angelfish: hide 8 to 13 s (was 12
   to 20), longer and quicker creeping legs, fewer retreats, faster calming; they are back to normal life
   within 30 to 45 s.
 - **Between species** (`FishSociety`): tetras part round the angelfish and the puffer (personal space
@@ -195,6 +195,8 @@ probe is near a surface. On the A15 expect roughly twice these numbers: well und
 - Species coupling runs at the frame rate (each component reads the others' last published bodies), so
   it is not exactly reproducible across frame rates, like the fish and sleeve coupling before it.
 - No motion blur.
+- The puffer and the angelfish pair still drift into the same patch of water too often (the pair's give-room push
+  is gentle and the puffer likes to watch them); in a 30 s clip they overlap on screen for several seconds.
 
 ## Model space and the swim shader
 
