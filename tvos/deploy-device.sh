@@ -11,6 +11,10 @@ cd "$(dirname "$0")"
 DEVICE_ID="1E4E3F1F-DB68-5049-AFB7-244A8E91C5C5"   # Living Room Apple TV
 BUNDLE_ID="com.nikolaus.kitchendisplay.tv"
 SCHEME="KitchenDisplayTV"
+# Release by default: the Aquarium simulates fish, plants and caustics on the CPU every frame, and an unoptimized
+# Debug build runs that several times slower (the frame budget was measured on optimized builds only).
+# CONFIG=Debug ./deploy-device.sh for a debuggable build.
+CONFIG="${CONFIG:-Release}"
 DD="$PWD/build/dd-device"
 mkdir -p build
 LOG="$PWD/build/deploy-$(date +%Y%m%d-%H%M%S).log"
@@ -26,16 +30,16 @@ xcodegen generate >>"$LOG" 2>&1
 # prepare/connect the physical Apple TV (which times out if the device is in a
 # "needs to be unlocked / preparation errors" state). We install separately
 # via devicectl below, which is more robust.
-echo "==> Building + signing for device (generic)"
+echo "==> Building + signing for device (generic, $CONFIG)"
 xcodebuild -project KitchenDisplayTV.xcodeproj -scheme "$SCHEME" \
-  -configuration Debug \
+  -configuration "$CONFIG" \
   -destination "generic/platform=tvOS" \
   -derivedDataPath "$DD" \
   -allowProvisioningUpdates \
   build >>"$LOG" 2>&1 || { tail -25 "$LOG"; exit 1; }
 echo "    BUILD SUCCEEDED"
 
-APP="$DD/Build/Products/Debug-appletvos/$SCHEME.app"
+APP="$DD/Build/Products/$CONFIG-appletvos/$SCHEME.app"
 test -d "$APP" || { echo "No app at $APP"; exit 1; }
 echo "==> App: $APP"
 echo "    built: $(stat -f '%Sm' "$APP/$SCHEME" 2>/dev/null || stat -f '%Sm' "$APP")"
