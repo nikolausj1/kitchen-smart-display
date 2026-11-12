@@ -133,7 +133,7 @@ enum CrayfishModel {
         rig.abdomen.append(rig.telson); rig.abdomenPivots.append(tp)
         start = m.pos.count
         m.limb([SIMD3(x0 + 0.2, cy, 0), SIMD3(x0 - 0.5, cy - 0.04, 0), SIMD3(x0 - 1.3, cy - 0.1, 0), SIMD3(x0 - 2.05, cy - 0.14, 0), SIMD3(x0 - 2.2, cy - 0.14, 0)],
-               radii: [SIMD2(0.55, 0.32), SIMD2(0.62, 0.16), SIMD2(0.72, 0.1), SIMD2(0.62, 0.06), SIMD2(0.2, 0.03)], up: SIMD3(0, 1, 0),
+               radii: [SIMD2(0.9, 0.62), SIMD2(0.75, 0.3), SIMD2(0.72, 0.1), SIMD2(0.62, 0.06), SIMD2(0.2, 0.03)], up: SIMD3(0, 1, 0),
                color: { i in i >= 3 ? joint : blue }, bones: { _ in (rig.telson, rig.telson, 0) }, sides: 12)
         shade(from: start, chitin)
         for (si, s) in [Float(-1), 1].enumerated() {

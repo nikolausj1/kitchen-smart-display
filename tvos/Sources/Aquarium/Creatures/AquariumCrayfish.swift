@@ -255,7 +255,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
         s.antennaePrev = s.antennae
         siltNode?.reset()
-        s.flex = [0.04, 0.05, 0.05, 0.06, 0.07, 0.09, 0.06]
+        s.flex = [0.02, 0.025, 0.03, 0.03, 0.035, 0.04, -0.06]
         simTime = 0
         started = true
     }
@@ -648,7 +648,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         s.tuck += (0 - s.tuck) * min(1, h * 3)
         s.fan += (0 - s.fan) * min(1, h * 4)
         // abdomen: resting curve, a slow breath, flexes a little with the walk
-        let base: [Float] = [0.04, 0.05, 0.05, 0.06, 0.07, 0.09, 0.06]
+        let base: [Float] = [0.02, 0.025, 0.03, 0.03, 0.035, 0.04, -0.06]
         for j in 0..<7 {
             let br = 0.015 * sin(s.breath * 1.3 + Float(j) * 0.5)
             s.flex[j] += (base[j] + br + haulEffort * 0.07 - s.flex[j]) * min(1, h * 5)
