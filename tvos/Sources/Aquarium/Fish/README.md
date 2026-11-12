@@ -2,7 +2,7 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.2
+version: 2.0
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -31,19 +31,32 @@ KSK BAITS Bass Aquarium by kskbaits (`docs/designs/aquarium-ksk-notes.md` sectio
 | `FishScull.swift` | The `.scull` gait (`FishMotor.stepScull`), `FishScullSpec`, `FishScullState`, `FishSpecies.angelfish`, `FishSpecies.named` |
 | `FishScullShader.swift` | Angelfish shader pieces: tall soft median fins, ventral filament pendulum, the membrane fin surface, the silver sheen skin surface |
 | `AngelfishModel.swift` | `FishTemplate.makeScull`: the angelfish three ways; `AngelfishPainter` (method A skin, fin atlas, eye; method B photo fin alpha), ventral ribbons |
-| `AngelfishPair.swift` | `AquariumAngelfishPair` (an `AquariumAnimals` component): the pair's brain, startle to cover and the cautious return |
+| `AngelfishPair.swift` | `AquariumAngelfishPair` (an `AquariumAnimals` component): the pair's brain, startle to cover and the cautious return, posturing, chasing a loitering tetra |
+| `AquariumCast.swift` | `AquariumCast.install(in:scale:seed:)`: the standard cast (25 tetras, the angelfish pair, the puffer) at 1.5x, default builds, wired together (round 2) |
+| `FishSociety.swift` | `FishSociety`, `FishBody`: how the species see each other; `AquariumScene.pushPlants` (round 2) |
+| `FishProfiler.swift` | Per-section CPU cost of the cast (brain, motor, apply per species), on with `AQ_STATS=1` or `--react-check` (round 2) |
 
 Assets: `tvos/Resources/Aquarium/fish/<species>/`, made by
-`python3 scripts/aquarium/pack_fish_assets.py [species]` from `art-src/aquarium/fish/<species>/`.
-Only the tetra is packed and committed; run the script for your species.
+`python3 scripts/aquarium/pack_fish_assets.py [species]` from `art-src/aquarium/fish/<species>/`
+(the puffer: `pack_puffer.py`). The tetra ships a decimated mesh: first
+`Blender -b --factory-startup --python scripts/aquarium/decimate_fish_mesh.py -- art-src/aquarium/fish/tetra/mesh/obj 0.14 1024`
+(see "Round 2" below), then the pack script picks up `fish_lod.obj` and its re-baked maps.
 
 ## Using it
 
 ```swift
 AquariumFishAssets.baseURL = folderHoldingSpeciesFolders   // the app: its bundle's Aquarium/fish
-let school = AquariumFishSchool(scene: aq, species: .cardinalTetra, methods: [.photo], count: 25)!
+let cast = AquariumCast.install(in: aq, scale: 1.5, seed: 0)   // the whole cast, the way the app should do it
+aq.disturb(AquariumDisturbance(position: p, strength: 1, time: t))   // every species picks it up
+```
+
+One species by hand (look development): build it from a scaled species and give the components one
+`FishSociety` so they see each other:
+
+```swift
+let school = AquariumFishSchool(scene: aq, species: FishSpecies.cardinalTetra.scaled(by: 1.5), methods: [.mesh], count: 25)!
+school.society = society
 aq.addAnimals(school)
-school.react(to: AquariumDisturbance(position: p, strength: 1, time: t))   // or just aq.disturb(...)
 ```
 
 The school also picks up every new entry in `context.disturbances`, so the sleeve only needs
@@ -63,7 +76,12 @@ $R --clip 0 15 --fish tetra:B --disturb 6,2,46,-12,1 --out startle.mp4
 
 | Flag or variable | Meaning |
 |------------------|---------|
-| `--fish tetra:A`, `:B`, `:C`, `:ABC` | build method(s); several letters cycle over the fish |
+| `--cast` | the standard cast through `AquariumCast.install` (round 2) |
+| `--cast-scale k` | size of every species relative to life (default 1.5; tetras included since round 2) |
+| `--test-stems row\|grove` | synthetic firm plant stems (drawn as dark rods) the fish must weave round; the real ones come from `AquariumScene.stemObstacles` |
+| `--zoom tetraN,s`, `angelN,s`, `puffer,s` | the crop follows that tetra, that angelfish, or the puffer |
+| `AQ_STATS=1` | also prints the fish cost per section after a clip (`FishProfiler`) |
+| `--fish tetra:A`, `:B`, `:C`, `:D`, `:ABCD` | build method(s); several letters cycle over the fish; default C |
 | `--fish-count N`, `--fish-assets dir` | school size (25); asset folder (default `tvos/Resources/Aquarium/fish`) |
 | `--lineup` | one fish per method pinned side by side, swimming in place (a treadmill) |
 | `--zoom cx,cy,scale` / `follow,scale` / `fishN,scale` | a crop of the 4K frame (the camera never moves; only its projection narrows); fixed, following the school, or following fish N. Use `AQ_OFF=dof`: depth of field is computed for the full frame and turns to mush when cropped |
@@ -73,6 +91,110 @@ $R --clip 0 15 --fish tetra:B --disturb 6,2,46,-12,1 --out startle.mp4
 | `AQ_FISH_LOG=file.csv` | fish 0 per frame: t, speed, drive, amplitude, beat Hz, yaw rate, bend, x, y, z |
 | `AQ_LINEUP_YAW=rad` | heading of the line-up |
 | `AQ_DEBUGCAM=top`, `AQ_DEBUGCAM_SCALE=cm` | kinematics only: an orthographic camera straight down on the school (to see the body wave and the C-starts) |
+
+## Round 2 (branch `aq2/fish`)
+
+Justin's calls after Phase 0: the generated mesh for every species, every fish at least 1.5x life size,
+and "do all the things that make it look less fake".
+
+### The cast and the scale
+
+- `AquariumCast.install(in:scale:seed:tetraCount:...)` builds the 25 tetras, the angelfish pair and the
+  puffer, adds them to the scene (big fish first) and gives them one `FishSociety`. `seed: 0` keeps the
+  scene's own random streams; other values fork new ones. `AquariumCast.defaultMethods` holds the builds:
+  tetra C, angelfish C, puffer D. `defaultScale` is 1.5.
+- `FishSpecies.scaled(by:)` and `PufferSpec.scaled(by:)` make a bigger fish dynamically similar (Froude
+  scaling), so it reads as a bigger fish and not a sped-up small one: length x k, speeds in body lengths per
+  second / sqrt(k) (so cm/s x sqrt(k)), tail, fin and breathing rates / sqrt(k), accelerations in body
+  lengths per second squared / k, glide and slip times x sqrt(k), turn rates / sqrt(k), quadratic drag / k.
+  `timeScale` (sqrt k) stretches the motor's fixed timings (C-start stages, flicks, saccade waits, yawns,
+  the puffer's gulps); `sizeScale` scales the brains' absolute margins (glass, floor, reach, refuge
+  clearance). School spacing, separation and avoidance look-ahead are in body lengths and follow by
+  themselves; reaction reach grows with sqrt(k).
+
+### The tetra on the mesh (C versus D)
+
+- The Meshy tetra is 31 k triangles; 25 of them were 0.77 M triangles a pass, drawn again by the shadow
+  and three mirror passes. `scripts/aquarium/decimate_fish_mesh.py` (Blender, background) welds it (the
+  export is split at every atlas seam), decimates it symmetrically to 4.3 k triangles, unwraps it afresh
+  and bakes the full mesh's albedo and ORM onto the new atlas with Cycles. Decimating through Meshy's
+  atlas directly tore it (pale and dark cracks across the flank). The baked tangent-space normal map did
+  not match the app's tangents and shaded in blotches, so the pack script derives a fine relief normal from
+  the albedo instead (scales, lateral line). 25 tetras are now 108 k triangles.
+- Method D (`FishMethod.meshPhoto`, `FishPhotoSkin.photoOnMesh`): the photo plates re-projected onto the
+  mesh, the puffer's recipe. Compared at 1.5x in the tank and up close, C won: the photo on the mesh
+  smears the photo's fins into the belly as red streaks and bands near the throat, and C's own atlas
+  already has two differently painted flanks. D stays available (`--fish tetra:D`).
+
+### Less fake
+
+- **Stems.** `FishObstacleField` now probes the plants' stems (`AquariumScene.stemObstacles`, through
+  `FishStemIndex`, a 10 cm grid rebuilt when the list changes): firm stems (softness < 0.85) bend the
+  wanted direction like wood does, softer ones are approached closer, and stems with softness < 0.3 are
+  also a hard limit after each step. Leaves (softness >= 0.85) are not obstacles: every fish appends an
+  `AquariumPlantPusher` (radius about half its length, its velocity) to `AquariumScene.plantPushers` each
+  update so they part. Tested with `--test-stems` while the plants on this branch publish none.
+- **Flanks.** `FishPhotoSkin.flankWarp`: on photo skins (B, D, the puffer's D) the left flank samples the
+  photo through a gentle warp (a few millimetres of the real fish) with its own fine mottle, and the right
+  flank gets a weaker mottle of its own.
+- **Angelfish fins.** The membrane surface gives dark pigment a smoky grey where light comes through, a
+  sheen where its rays catch the light from above and a faint rim, so the black parts read against dark
+  water. The fins' sideways flex is capped below the gap to the caudal and, behind the body, follows the
+  caudal's flex, so in a hard turn the dorsal tip no longer swings through the tail.
+- **The puff** (`PufferMotor.stepPuff`, `PufferShader`): three or four gulps, each opening the mouth and
+  jumping the body a size (each smaller than the last), a little forward lurch with each; the stretched
+  skin rises in small bumps each carrying a pale prickle (staggered, jittered cells shared by the geometry
+  and the surface, more on the belly and lower flanks), the belly goes tight and creamy white; the fins
+  stick out about 65 degrees and paddle frantically in irregular flurries; the ball bobs, rolls and turns
+  helplessly (noise and the flurries tip it about); then the water goes out in three or four spurts, each a
+  quick release with the mouth open and a jolt backwards, then a pause, then the shake.
+- **Recovery.** Tetras: boldness spread wider (fear fades in 3 to 18 s) and each fish schools mostly with
+  fish about as frightened as itself, so bold scouts go to look first, then small groups, then stragglers
+  (in the log: 1 fish near the sleeve at 25 s, 7 at 30 s, 13 at 40 s). Angelfish: hide 8 to 13 s (was 12
+  to 20), longer and quicker creeping legs, fewer retreats, faster calming; they are back to normal life
+  within 30 to 45 s.
+- **Between species** (`FishSociety`): tetras part round the angelfish and the puffer (personal space
+  grows in front of a moving big fish and round a puffed puffer) and bolt, with a C-start, from a fish
+  coming at them fast. The angelfish keep clear of the puffer, posture to each other now and then (squared
+  up, heads dipping, a shimmy), and chase off a tetra that loiters in front of one for a couple of seconds
+  (a short rush with real tail beats, then back). The puffer watches and follows tetras and angelfish.
+- **Idle life.** Tetras hover facing into the current and shuffle, peck at stems and the sand (an approach,
+  one to three lunges with the mouth open, back to the school), yawn now and then (jaw wide, gill covers
+  flared, fins spread, a snap shut), and rarely scratch (a dive to the sand, a roll onto one flank and a
+  flick along it). The angelfish and the puffer yawn too. Gill covers, mouths, eye saccades (built eyes)
+  and the pectorals' constant adjustment were already there.
+- **Motion blur.** Not attempted: the C-start lasts 3 to 5 frames at 30 fps and a per-fish smear risked
+  looking cheap; the time went into the list above instead.
+
+### Cost
+
+`FishProfiler` per scene update (M1 Pro, `--react-check`, 30 updates a second, layout A):
+
+| Case | Brains | Motors | Apply (poses, uniforms, pushers) | Total |
+|------|--------|--------|----------------------------------|-------|
+| Before (Phase 0 code: tetras B life size, angelfish C and puffer D at 1.5x) | 0.07 ms | 0.07 ms | 0.73 ms | 0.87 ms |
+| After, the cast at 1.5x, calm | 0.12 ms | 0.06 ms | 0.64 ms | 0.81 ms |
+| After, with 26 firm stems | 0.17 ms | 0.07 ms | 0.48 ms | 0.72 ms |
+| After, with a sleeve drop (60 s) | 0.24 ms | 0.09 ms | 0.70 ms | 1.02 ms |
+
+Measured while rendering 1080p clips it reads 2 ms (the render competes for the caches). The fish were
+never the 16 to 25 ms scene update: with only the puffer in the tank the update is the same, so that time
+is elsewhere (plants, sleeve, SceneKit's own work). The biggest fish cost is setting SceneKit uniforms
+(about a microsecond each): materials now get only the uniforms their shaders read
+(`FishUniformMask`), which cut the tetras' share from 0.55 to 0.35 to 0.45 ms. Flow sampling moved from
+120 to 30 Hz, the neighbour search allocates nothing, and the hardscape normal is only worked out when a
+probe is near a surface. On the A15 expect roughly twice these numbers: well under the 3 ms budget.
+
+### Known limits (round 2)
+
+- The decimated tetra has a re-baked atlas at 1024 px and an albedo-derived relief instead of Meshy's
+  normal map; up close (15x crop) it is a little softer than the 31 k mesh.
+- Tetras on the mesh have painted eyes: no saccades (the angelfish and the puffer have built eyes).
+- The puffed puffer's pectorals point toward the camera in a three-quarter view and read as thin dark
+  slivers; the belly underside still shows soft banding; prickles are a cell pattern, regular up close.
+- Species coupling runs at the frame rate (each component reads the others' last published bodies), so
+  it is not exactly reproducible across frame rates, like the fish and sleeve coupling before it.
+- No motion blur.
 
 ## Model space and the swim shader
 
@@ -205,15 +327,15 @@ is a small part of the per-frame update.
 
 ## Known limits
 
-- Method B bakes the photo's pectoral fin into the flank (a faint pink smear behind the gill)
-  and both flanks are the same photo, mirrored.
+- Method B bakes the photo's pectoral fin into the flank (a faint pink smear behind the gill);
+  the two flanks are one photo, the left one warped and mottled differently (round 2).
 - Method C fins are closed slabs drawn translucent, so the anal and pelvic fins can look
   doubled up close; its eyes cannot track.
 - Avoidance (since the integration) is `FishObstacleField` (`FishAvoidance.swift`), shared by all three brains:
   probes along the wanted way slide a fish along wood, rock and sleeves (the scape's baked SDF and gradient; the
   sleeves as boxes from `AquariumScene.movingObstacles`), a falling sleeve is probed ahead of time and the water
-  column under it kept clear, and a hard limit puts a fish that still got inside its body radius back out. Plant
-  stems are not obstacles (fish pass through them, as the builders left it).
+  column under it kept clear, and a hard limit puts a fish that still got inside its body radius back out. Since
+  round 2 the plants' firm stems are obstacles too (see "Round 2").
 - Method A's pectoral fans still show a faint pale arc on the lower flank when seen near edge on
   (overlapping translucent layers); B and C fade theirs.
 - `--zoom` crops are look development only: depth of field must be off (`AQ_OFF=dof`) and the

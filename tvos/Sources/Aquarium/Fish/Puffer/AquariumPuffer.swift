@@ -380,7 +380,7 @@ public final class AquariumPuffer: AquariumAnimals {
         // the other fish (FishSociety): every fifth tetra, both angelfish (sources 100 and 101)
         if let so = society {
             for (k, b) in so.tetras.enumerated() where k % 5 == 0 { out.append((b.position, 0.3, 100, k)) }
-            for (k, b) in so.angelfish.enumerated() { out.append((b.position, 0.45, 101, k)) }
+            for (k, b) in so.angelfish.enumerated() { out.append((b.position, 0.18, 101, k)) }   // a glance, not a shadow
         }
         for (k, it) in timedInterests.enumerated() { out.append((it.p, it.salience, -1, k)) }
         return out

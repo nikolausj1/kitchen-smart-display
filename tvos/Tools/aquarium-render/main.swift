@@ -431,7 +431,8 @@ if let secs = opt.sleeveCheck, let d = sleeveDrop {
 if let secs = opt.reactCheck {
     FishProfiler.enabled = true
     var t = 0.0, next = 0.0
-    var worstHS: Float = 1e3, worstSleeve: Float = 1e3
+    var worstHS: Float = 1e3, worstSleeve: Float = 1e3, worstStem: Float = 1e3
+    var stemHits = 0
     func stats(_ ps: [SIMD3<Float>], _ c: SIMD3<Float>?) -> String {
         guard let c, !ps.isEmpty else { return "-" }
         let d = ps.map { simd_length(SIMD2($0.x - c.x, $0.z - c.z)) }
@@ -444,6 +445,11 @@ if let secs = opt.reactCheck {
         for p in all {
             if let h = aq.scape { worstHS = min(worstHS, h.distance(to: p)) }
             for o in aq.movingObstacles { worstSleeve = min(worstSleeve, o.distance(to: p)) }
+            for st in FishStemIndex.testStems + aq.stemObstacles where st.softness < 0.3 && p.y > st.base.y && p.y < st.base.y + st.height {
+                let d = simd_length(SIMD2(p.x - st.base.x, p.z - st.base.z)) - st.radius
+                worstStem = min(worstStem, d)
+                if d < 0.5 { stemHits += 1 }
+            }
         }
         if t >= next - 1e-6 {
             let c = aq.movingObstacles.last.map { $0.center }
@@ -456,7 +462,7 @@ if let secs = opt.reactCheck {
         t += 1.0 / 30
     }
     print(FishProfiler.report())
-    print(String(format: "closest any fish got: hardscape %.2f cm, sleeve %.2f cm (centre of body)", worstHS, worstSleeve))
+    print(String(format: "closest any fish got: hardscape %.2f cm, sleeve %.2f cm, firm stem %.2f cm (centre of body; %d fish-frames within 0.5 cm of a stem)", worstHS, worstSleeve, worstStem, stemHits))
     exit(0)
 }
 let renderer = SCNRenderer(device: device, options: nil)

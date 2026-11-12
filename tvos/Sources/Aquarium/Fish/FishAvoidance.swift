@@ -69,7 +69,8 @@ public final class FishStemIndex {
     /// The nearest stem surface within `reach` of p: distance (cm, from the stem's surface, made a little
     /// longer for softer stems so fish brush them) and the outward normal. Firm stems only if `firmOnly`.
     @inline(__always) func nearest(_ p: SIMD3<Float>, reach: Float, firmOnly: Bool = false) -> (d: Float, n: SIMD3<Float>)? {
-        guard !stems.isEmpty else { return nil }
+        guard !stems.isEmpty, reach.isFinite else { return nil }
+        let reach = max(0.5, reach)      // (a probe already inside wood or rock asks with a negative reach)
         let r = reach + 2
         let x0 = Int(floor((p.x - r) / cell)), x1 = Int(floor((p.x + r) / cell))
         let z0 = Int(floor((p.z - r) / cell)), z1 = Int(floor((p.z + r) / cell))

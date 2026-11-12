@@ -50,7 +50,8 @@ public final class AquariumCast {
                                            methods: [angelfishMethod ?? defaultMethods.angelfish], count: 2,
                                            label: "fish.angelfish" + salt)
         let puff = AquariumPuffer(scene: scene, methods: [pufferBuild ?? defaultMethods.puffer], count: 1,
-                                  spec: PufferSpec().scaled(by: scale), label: "fish.puffer" + salt)
+                                  spec: PufferSpec().scaled(by: scale),
+                                  start: SIMD3(32, 36, -10), label: "fish.puffer" + salt)   // across the tank from the pair
         if tetra == nil && angels == nil && puff == nil { return nil }
         tetra?.society = society
         angels?.society = society
