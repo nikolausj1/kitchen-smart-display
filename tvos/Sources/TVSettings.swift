@@ -206,7 +206,10 @@ final class TVSettings: ObservableObject {
         // Music presence on Photos defaults ON (the center button hides it).
         photosMusicThumbnail = (d.object(forKey: Key.photosMusicThumbnail) as? Bool) ?? true
         // Music mat defaults to Framed (the full mat treatment).
-        musicMatMode = (d.object(forKey: Key.musicMatMode) as? Int)
+        // integer(forKey:) rather than `as? Int`: a launch argument such as
+        // `-tv.framedBackdrop 10` arrives as the string "10", which `as? Int`
+        // rejects (it silently fell back to the default).
+        musicMatMode = (d.object(forKey: Key.musicMatMode) != nil ? d.integer(forKey: Key.musicMatMode) : nil)
             .flatMap(MusicMatMode.init(rawValue:)) ?? .framed
         // Today mat defaults ON (mats are on by default across all views).
         todayMatEnabled = (d.object(forKey: Key.todayMatEnabled) as? Bool) ?? true
@@ -216,7 +219,7 @@ final class TVSettings: ObservableObject {
         // Art facts default ON - the educational half of the art feature.
         artFacts = (d.object(forKey: Key.artFacts) as? Bool) ?? true
         // Framed music backdrop defaults to Smoke; removed styles load as Smoke.
-        framedBackdrop = (d.object(forKey: Key.framedBackdrop) as? Int)
+        framedBackdrop = (d.object(forKey: Key.framedBackdrop) != nil ? d.integer(forKey: Key.framedBackdrop) : nil)
             .map(FramedBackdrop.init(stored:)) ?? .fallback
         // Art rendering defaults to the shadow box (the chosen-from-comps look).
         artDisplay = (d.object(forKey: Key.artDisplay) as? Int)
