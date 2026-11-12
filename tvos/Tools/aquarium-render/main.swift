@@ -13,7 +13,7 @@
 //     --zoom fishN,scale   the crop follows fish N
 //     --disturb t,x,y,z,strength   raise a startle at time t (true cm), repeatable
 //   sleeve:  --drop cover.png@2.0 (repeat)  --title "Golden Hour" --artist "Wandering Lights" (repeat, in order)
-//            --arrival lean|stack|knock (repeat, in order)  --resting cover.png (already in the tank, repeat)
+//            --arrival lean|stack|knock|dive|glide|tumble|fork (repeat, in order)  --resting cover.png (already in the tank, repeat)
 //            --sleeve-seed N  --sleeve-log  --sleeve-check <seconds> (physics only, prints the outcome)
 //            --sleeve-scale 1.3 (size relative to a real 31.4 cm LP jacket; default 1.3)
 //   puffer (Sources/Aquarium/Fish/Puffer): --fish puffer:A|B|C|D|ABCD (D: the mesh with the photo skin; repeat --fish for a mixed tank,
@@ -75,7 +75,7 @@ func usage() -> Never {
            [--aa 1|4] [--crf 20] [--keep-frames dir]
            [--layout A|B] [--background black|frosted] [--stone dragon|seiryu] [--bare]
            [--fish species:methods ...] [--fish-count N] [--cast-scale 1.5] [--lineup] [--zoom ...] [--disturb t,x,y,z,s]
-           [--drop cover.png@t ...] [--title T ...] [--artist A ...] [--arrival lean|stack|knock ...]
+           [--drop cover.png@t ...] [--title T ...] [--artist A ...] [--arrival lean|stack|knock|dive|glide|tumble|fork ...]
            [--resting cover.png ...] [--sleeve-seed N] [--sleeve-scale 1.3] [--sleeve-log] [--sleeve-check seconds]
     """)
     exit(2)

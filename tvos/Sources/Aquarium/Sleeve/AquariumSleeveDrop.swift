@@ -28,7 +28,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         /// A long falling-leaf swoop: let go well off to one side, it swings across the tank in wide arcs and
         /// ends leaning.
         case glide
-        /// Slides down the back of the driftwood and wedges in a fork (only on layouts with a usable fork).
+        /// Let go cover-down: it turns over on the way down (a slow half roll as it sinks) and lands leaning.
+        case tumble
+        /// Comes down through the driftwood to lean at the foot of its fork (layouts with a fork spot).
+        /// Forced only: the way down passes close to branches and it is not drawn by the hash.
         case fork
     }
 
@@ -54,9 +57,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             case .dive:
                 f.swayAmp = 0.05...0.10; f.pitch = 1.25...1.42; f.roll = -0.1...0.1
                 f.cornerRoll = 0.62; f.minGlide = 74 * .pi / 180; f.flipChance = 0
+            case .tumble:
+                f.swayAmp = 0.2...0.3; f.pitch = 0.3...0.6; f.flipChance = 1
             case .glide:
                 f.swayAmp = 0.55...0.72; f.swayPeriod = 2.3...2.9; f.pitch = 0.35...0.6
-                f.sideOffset = 34; f.driftCap = 20; f.flipChance = 0
+                f.sideOffset = 30; f.driftCap = 26; f.flipChance = 0
             default: break
             }
             return f
@@ -150,6 +155,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         weak var retire: Sleeve?
         /// Held roll about the normal while falling (radians, signed).
         var cornerRoll: Float = 0
+        var wetShown: Float = -1
         /// Falling-leaf swing: amplitude (rad), period (s), phase.
         var sway = SIMD3<Float>(0.3, 1.7, 0)
         /// Knocked: where it is going (propped low beside its old spot, or flat to be buried).
@@ -294,7 +300,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             m.node.simdOrientation = s.body.q
             // (attaching the component to the scene marks it reflected, which also adds bit 0: undo that)
             if m.node.categoryBitMask != AquariumScene.sleeveCategory | AquariumScene.reflectedCategory { scene?.markSleeve(m.node) }
-            m.setSilt(s.siltAmount, bottomWeighted: s.state == .resting)
+            m.setSilt(s.siltAmount, bottomWeighted: s.state == .resting || s.state == .propped)
+            // soaking: none while dry, then over a minute or so (placed sleeves have been in a while)
+            let wet: Float = !s.entered ? 0 : (s.entryTime < 0 ? 1 : (s.fullyIn ? aqSmoothstep(0, 70, t - s.entryTime) : 0))
+            if abs(wet - s.wetShown) > 0.01 { m.setWet(wet); s.wetShown = wet }
             // above the water: the air copy (true depth, no haze), the water copy clipped at the surface
             let crossing = s.body.immersion < 0.999 && s.state == .falling && !s.fullyIn
             if crossing, let sc = scene {
@@ -580,25 +589,36 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private func planStack(for s: Sleeve, spot: Int) -> (center: SIMD3<Float>, q: simd_quatf)? {
         guard let front = occupants(spot).last else { return nil }
         let sp = spots[spot]
-        let side: Float = (occupants(spot).count % 2 == 0 ? 1 : -1) * rng.range(4, 7)
-        let yaw = sp.yaw + rng.range(-0.10, 0.10)
+        let right = SIMD3<Float>(cos(sp.yaw), 0, -sin(sp.yaw))
+        let facing = SIMD3<Float>(sin(sp.yaw), 0, cos(sp.yaw))
         let frontBase = front.body.x - front.body.up * (physics.half - physics.thickness / 2)
-        let base = SIMD3<Float>(frontBase.x + side, 0, frontBase.z + 4)
         let others = occupants(spot).map(\.body)
+        let elsewhere = visible.filter { o in o !== s && o.state != .flat && !others.contains { $0 === o.body } }.map(\.body)
         let support: (SIMD3<Float>) -> Float = { [weak self] p in
             var d = self?.groundDistance(p) ?? 1e3
             for o in others { d = min(d, o.distance(to: p, half: self!.physics.half, halfThick: self!.physics.thickness / 2)) }
             return d
         }
-        var fallback: (center: SIMD3<Float>, q: simd_quatf)?
-        for _ in 0..<6 {
-            let lean = rng.range(66, 78) * Float.pi / 180
-            if let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: 12, physics: physics,
-                                                    sand: { [baseSand] x, z in baseSand.height(x, z) }, support: support) {
-                if coverHidden(center: r.center, q: r.q) { fallback = fallback ?? (r.center, r.q); continue }
-                return (r.center, r.q)
-            }
+        let exact: (SIMD3<Float>) -> Float = { [weak self] p in
+            var d = self?.exactGroundDistance(p) ?? 1e3
+            for o in others { d = min(d, o.distance(to: p, half: self!.physics.half, halfThick: self!.physics.thickness / 2)) }
+            return d
         }
+        var fallback: (center: SIMD3<Float>, q: simd_quatf)?
+        let alt: Float = occupants(spot).count % 2 == 0 ? 1 : -1
+        for attempt in 0..<10 {
+            // shifted sideways a little (alternating), so the ones behind still show an edge
+            let side = (attempt < 5 ? alt : -alt) * rng.range(4, 8) * physics.scale
+            let yaw = sp.yaw + rng.range(-0.10, 0.10)
+            let base = frontBase + right * side + facing * 4
+            let lean = rng.range(67, 79) * Float.pi / 180
+            guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: 14, physics: physics,
+                                                       sand: { [baseSand] x, z in baseSand.height(x, z) }, support: support, exact: exact),
+                  insideTank(r.center, r.q), !elsewhere.contains(where: { platesOverlap(r.center, r.q, $0) }) else { continue }
+            if coverHidden(center: r.center, q: r.q) { fallback = fallback ?? (r.center, r.q); continue }
+            return (r.center, r.q)
+        }
+        if fallback != nil { s.fallback = true }
         return fallback
     }
 
@@ -648,9 +668,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let freeSpot = spots.enumerated().contains { $0.element.kind.leans && $0.element.kind != .woodFork && occupants($0.offset).isEmpty }
         let hasFork = spots.contains { $0.kind == .woodFork } && visible.allSatisfy { $0.spot < 0 || spots[$0.spot].kind != .woodFork }
         var w: [(Arrival, Float)] = []
-        if freeSpot { w += [(.lean, 3), (.dive, 2), (.glide, 2)] }
+        if freeSpot { w += [(.lean, 3), (.dive, 2), (.glide, 2), (.tumble, 1.5)] }
         if !standing.isEmpty { w += [(.stack, 3), (.knock, 1.2)] }
-        if hasFork { w.append((.fork, 1)) }
+        _ = hasFork   // (the fork is not drawn: see Arrival.fork)
         if w.isEmpty { return .lean }
         let total = w.reduce(0) { $0 + $1.1 }
         var u = Float(AquariumSleeveSticker.hash(s.track.key + "#arrival") % 10_000) / 10_000 * total
@@ -683,7 +703,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             return false
         }
         switch arrival {
-        case .lean, .dive, .glide:
+        case .lean, .dive, .glide, .tumble:
             if !planLeanAny() { if planStackAny() { arrival = .stack } }
         case .fork:
             if let (i, pose) = planLean(for: s, preferFree: true, kinds: [.woodFork]), !s.fallback { s.spot = i; s.target = pose }
@@ -740,6 +760,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         s.cornerRoll = st.cornerRoll * (rng.unit() < 0.5 ? 1 : -1)
         // a glide comes in from the side with more open water (toward the middle of the tank)
         let glideSide: Float = tgt.center.x > 0 ? -1 : 1
+        let aim0 = AquariumSleeveDrop.diveAim(tgt, cornerRoll: s.cornerRoll, half: physics.half)
         var best: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float)?
         for _ in 0..<16 {
             let pitch = rng.range(st.pitch.lowerBound, st.pitch.upperBound)   // the plate's lean from the horizontal on release
@@ -750,7 +771,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             var v = SIMD3<Float>(rng.range(-8, 8), -rng.range(25, 55), rng.range(-6, 6))
             if st.sideOffset > 0 { v.x = -glideSide * rng.range(6, 14) }
             let w = SIMD3<Float>(rng.gauss(), rng.gauss(), rng.gauss()) * 0.5
-            var x = SIMD3<Float>(tgt.center.x + glideSide * st.sideOffset, tank.waterline + 7 + physics.half * sin(pitch) + 1, tgt.center.z)
+            var x = SIMD3<Float>(aim0.x + glideSide * st.sideOffset, tank.waterline + 7 + physics.half * sin(pitch) + 1, aim0.z)
             // refine the release by the measured miss (the prediction is the real fall up to touchdown)
             for _ in 0..<4 {
                 x.x = max(-tank.width / 2 + physics.half + 4, min(tank.width / 2 - physics.half - 4, x.x))
@@ -761,7 +782,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 }
                 x.z = max(-tank.depth + physics.half * 1.1, min(-physics.half * 0.7, x.z))
                 guard let pr = predictFall(q: q, v: v, w: w, x: x, target: tgt, warp: s.body.warp, sway: s.sway, style: st, cornerRoll: s.cornerRoll) else { break }
-                let miss = SIMD2<Float>(tgt.center.x - pr.arrival.x, tgt.center.z - pr.arrival.y)
+                let miss = SIMD2<Float>(aim0.x - pr.arrival.x, aim0.z - pr.arrival.y)
                 var score = pr.att + 0.12 * simd_length(miss)
                 score += max(0, pr.time - 5.0) * 1.5 + max(0, 2.8 - pr.time) * 1.5
                 if best == nil || score < best!.score { best = (score, x, q, v, w, pr.time) }
@@ -803,13 +824,15 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             if b.immersion > 0.3 && s.contactTime < 0 {
                 // the mean drift (the swoops themselves are left alone): toward the spot over the time left
                 let h = b.x.y - tgt.center.y
-                let tgo = max(0.8, h / 14)
-                var vdes = (tgt.center - b.x) / tgo
+                // a glide carries its sideways momentum: it arrives with the swoop, not by a late correction
+                let glide = s.style.sideOffset > 0
+                let tgo = glide ? max(0.6, h / 22) : max(0.8, h / 14)
+                var vdes = (AquariumSleeveDrop.diveAim(tgt, cornerRoll: s.cornerRoll, half: physics.half) - b.x) / tgo
                 vdes.y = 0
                 let cap = s.style.driftCap
                 let l = simd_length(vdes); if l > cap { vdes *= cap / l }
                 var err = vdes - s.vLow; err.y = 0
-                r.force += 2600 * physics.forceGain * err * aqSmoothstep(0, 8, h)
+                r.force += (glide ? 5200 : 2600) * physics.forceGain * err * aqSmoothstep(0, 8, h)
             }
             let c = glassCushion(b)
             r.force += c.force; r.torque += c.torque
@@ -852,6 +875,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                           style: FallStyle = FallStyle(), cornerRoll: Float = 0) -> (force: SIMD3<Float>, torque: SIMD3<Float>) {
         guard b.immersion > 0.3 else { return (.zero, .zero) }
         let h = b.x.y - tgt.center.y
+        let aimC = diveAim(tgt, cornerRoll: cornerRoll, half: p.half)
         var posW = position ? aqSmoothstep(18, 5, h) : 0
         var attW = aqSmoothstep(48, 30, h) * 0.8 + aqSmoothstep(16, 6, h) * 0.2
         if contactAge >= 0 {
@@ -873,7 +897,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let f = SIMD3<Float>(sin(yaw), 0, cos(yaw))
             // the last few centimetres are flown at the resting lean, which carries the plate forward by
             // cot(lean) per cm of drop: aim the glide short of the spot by that much
-            let ahead = simd_dot(tgt.center - b.x, f) - min(max(h, 0), 8) / max(0.2, tan(finalLean))
+            let ahead = simd_dot(aimC - b.x, f) - min(max(h, 0), 8) / max(0.2, tan(finalLean))
             var glide = max(style.minGlide, min(125 * Float.pi / 180, atan2(max(h, 1), ahead * 1.3)))
             // pitching up from flat sweeps the plate forward (through the forward-gliding angles), so
             // while the spot is still well behind, stay flatter and let it slide back in its own plane
@@ -886,14 +910,24 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // the other (in its own plane), so it swoops from side to side; fades out before it lands
             let swing = sway.x * sin(2 * Float.pi * time / sway.y + sway.z) * aqSmoothstep(7, 22, h)
             // a dive holds its corner down until the corner is in the sand
-            att = att * simd_quatf(angle: swing + cornerRoll * aqSmoothstep(0.5, 4, h), axis: SIMD3(0, 0, 1))
+            // (rolling back level over the last few cm: a corner planted with the full roll pivots the plate
+            // sideways off its planned pose, and the rest then ends half behind the rock)
+            att = att * simd_quatf(angle: swing + cornerRoll * aqSmoothstep(1.5, 10, h), axis: SIMD3(0, 0, 1))
         }
-        var r = steerPose(target: (tgt.center, att), b, physics: p, posW: posW, attW: attW)
+        var r = steerPose(target: (contactAge < 0 ? aimC : tgt.center, att), b, physics: p, posW: posW, attW: attW)
         let e = AquariumSleeveDrop.rotationError(tgt.q, b.q)
         let n = b.normal
         let Jz = 2 * p.mass * p.side * p.side / 12
         r.torque += 0.25 * Jz * (1.2 * simd_dot(e, n) * n - 2.0 * simd_dot(b.w, n) * n)
         return r
+    }
+
+    /// Where a corner-first dive must aim its centre: the corner that lands is the one the plate then rocks
+    /// over onto its bottom edge, so the fall aims that corner at the resting pose's corner.
+    static func diveAim(_ tgt: (center: SIMD3<Float>, q: simd_quatf), cornerRoll: Float, half: Float) -> SIMD3<Float> {
+        // the roll is levelled before touchdown (see steerFall), so the corner lands at the planned corner with
+        // the centre over the planned centre: no offset (a full-roll pivot moved the plate 5 to 10 cm off)
+        tgt.center
     }
 
     static func steerPose(target tgt: (center: SIMD3<Float>, q: simd_quatf), _ b: AquariumSleeveBody, physics p: AquariumSleevePhysics,
@@ -1007,6 +1041,15 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let n = Int(Float(rngCount(speed * dt * 26)))
             particles.emitPlume(at: SIMD3(hit.p.x, wl - 0.6, hit.p.z), along: hit.e, length: physics.side * 0.9, velocity: b.v, count: n)
             if b.immersion > 0.995 { s.fullyIn = true }
+        }
+        if s.fullyIn && s.state == .falling && simTime - s.entryTime < 3.5 {
+            // air trapped inside the jacket escapes from its open edge (the right side) as it falls
+            let age = simTime - s.entryTime
+            for _ in 0..<rngCount(dt * 26 * exp(-age / 1.1)) {
+                let l = SIMD3<Float>(physics.half - 0.4, rng.range(-0.85, 0.85) * physics.half, rng.range(-0.1, 0.1))
+                let p = b.world(l)
+                particles.addBubble(p: p, v: b.velocity(at: p) * 0.8 + b.right * 4, r: rng.unit() < 0.8 ? rng.range(0.04, 0.12) : rng.range(0.12, 0.28))
+            }
         }
         if s.fullyIn && s.state == .falling && simTime - s.entryTime < 0.9 {
             // the air cavity behind the trailing edge pinches off into a string of bubbles

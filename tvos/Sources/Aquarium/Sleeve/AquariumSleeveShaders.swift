@@ -267,6 +267,8 @@ enum AQSleeveShaders {
     float sl_causMode;
     float sl_clip;
     float sl_waterline;
+    float sl_wet;
+    float sl_wetGain;
 
     #pragma body
     constexpr sampler sl_s(filter::linear, address::clamp_to_edge);
@@ -284,6 +286,10 @@ enum AQSleeveShaders {
         float sl_l = dot(sl_a, float3(0.2126, 0.7152, 0.0722));
         sl_a = max(float3(0.0), mix(float3(sl_l), sl_a, 1.10));
         _surface.diffuse.rgb = sl_a / (1.0 + 0.62 * sl_a);
+        // board soaking up water through the open edge over the first minute: darker and a touch richer
+        // (most on the raw edge, least behind the shrink wrap)
+        float sl_wl = dot(_surface.diffuse.rgb, float3(0.2126, 0.7152, 0.0722));
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, mix(float3(sl_wl), _surface.diffuse.rgb, 1.12), sl_wet * sl_wetGain * 2.0) * (1.0 - sl_wet * sl_wetGain);
     }
     // The key light's caustic gobo does not change with depth, so on a steep face it lays down perfectly
     // straight, even streaks (a real caustic refocuses with depth and breaks up down a vertical face),
