@@ -11,13 +11,28 @@ import simd
 /// floating rosettes. Broad leaves use generated leaf scans (sword, crypt, anubias) mapped through the
 /// leaf's own outline measured from the scan's alpha, so the geometry is the leaf shape; ribbons, stem
 /// leaves, hairgrass and floaters are shaped and coloured procedurally. Thin leaves glow when backlit.
-public final class AquariumPlantBed: AquariumPlants {
+public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
     public let node = SCNNode()
     public private(set) var coverPoints: [(position: SIMD3<Float>, radius: Float)] = []
     public private(set) var triangleCount = 0
     public private(set) var drawCalls = 0
     /// Fraction of the dense instances (stems, carpet, ribbons) to build; set before `build`.
     public var density: Float = 1
+    /// Pusher slots in the plant shader (0 switches the interaction off); set before `build`.
+    public var pusherSlots = 8
+    /// Fraction of the living decor (anemones, tube worms, urchins, starfish) to build; set before `build`.
+    public var reefDensity: Float = 1
+    /// Stems and clumps the fish weave around (AquariumPlantInteraction), built with the plants.
+    public private(set) var stemObstacles: [AquariumStemObstacle] = []
+    /// The living decor on the rocks (anemones, feather dusters, urchins, a starfish).
+    public private(set) var reef: AquariumReef?
+    private var pushers = AquariumPlantPushers(slots: 0)
+    private var lastPushers: [AquariumPlantPusher] = []
+
+    public func setPushers(_ p: [AquariumPlantPusher]) {
+        lastPushers = p
+        pushers.set(p)
+    }
 
     let comp: AquariumComposition
     let tank: AquariumTankSpec
@@ -45,6 +60,7 @@ public final class AquariumPlantBed: AquariumPlants {
 
     func build(medium: AquariumMedium) {
         let t0 = Date()
+        pushers = AquariumPlantPushers(slots: pusherSlots)
         let clear = scape?.clearZones() ?? []
         carpetClear = scape?.clearZones(includeLeans: false) ?? []
         var meshes: [String: AQMesh] = [:]
@@ -57,47 +73,73 @@ public final class AquariumPlantBed: AquariumPlants {
                 case .vallisneria:
                     var m = mesh("vallis"); vallisClump(&m, at: p, scale: s); meshes["vallis"] = m
                     coverPoints.append((SIMD3(p.x, 25, p.y), 7))
+                    let b = SIMD3(p.x, sandHeight(p.x, p.y), p.y)
+                    stemObstacles.append(AquariumStemObstacle(base: b, height: tank.waterline - b.y, radius: 2.2, softness: 0.85))
+                    pushers.markPlant(x: p.x, z: p.y, r: 6, y: tank.waterline)
                 case .rotala, .ludwigia:
                     // dome: taller in the middle of the zone
                     let cx = (zone.rect.x + zone.rect.y) / 2, hw = (zone.rect.y - zone.rect.x) / 2
                     let dome = 1 - 0.35 * pow(abs(p.x - cx) / max(hw, 1), 2)
                     var m = mesh("stems"); stem(&m, at: p, scale: s * dome, ludwigia: zone.kind == .ludwigia); meshes["stems"] = m
                     if i % 6 == 0 { coverPoints.append((SIMD3(p.x, 20, p.y), 6)) }
+                    let b = SIMD3(p.x, sandHeight(p.x, p.y), p.y)
+                    let H = min(tank.waterline - b.y - 2, 44 * s * dome)
+                    stemObstacles.append(AquariumStemObstacle(base: b, height: H, radius: 1.6, softness: 0.35))
+                    pushers.markPlant(x: p.x, z: p.y, r: 4, y: b.y + H)
                 case .sword:
                     var m = mesh("sword"); rosette(&m, at: p, scale: s, kind: .sword); meshes["sword"] = m
                     coverPoints.append((SIMD3(p.x, sandHeight(p.x, p.y) + 10, p.y), 14))
+                    let b = SIMD3(p.x, sandHeight(p.x, p.y), p.y)
+                    stemObstacles.append(AquariumStemObstacle(base: b, height: 26 * s, radius: 5, softness: 0.6))
+                    pushers.markPlant(x: p.x, z: p.y, r: 16, y: b.y + 30 * s)
                 case .crypt:
                     var m = mesh("crypt"); rosette(&m, at: p, scale: s, kind: .crypt); meshes["crypt"] = m
                     coverPoints.append((SIMD3(p.x, sandHeight(p.x, p.y) + 4, p.y), 6))
+                    let b = SIMD3(p.x, sandHeight(p.x, p.y), p.y)
+                    stemObstacles.append(AquariumStemObstacle(base: b, height: 12 * s, radius: 3.5, softness: 0.7))
+                    pushers.markPlant(x: p.x, z: p.y, r: 9, y: b.y + 14 * s)
                 case .hairgrass:
                     var m = mesh("grass"); hairgrass(&m, at: p, zone: zone); meshes["grass"] = m
+                    pushers.markPlant(x: p.x, z: p.y, r: 1.5, y: sandHeight(p.x, p.y) + 6)
                 default: break
                 }
             }
         }
         if let sc = scape {
             var m = mesh("anubias")
-            for (i, a) in sc.anubiasSpots.enumerated() { anubias(&m, at: a.p, seed: i) }
+            for (i, a) in sc.anubiasSpots.enumerated() {
+                anubias(&m, at: a.p, seed: i)
+                pushers.markPlant(x: a.p.x, z: a.p.z, r: 9, y: a.p.y + 9)
+            }
             meshes["anubias"] = m
             var mm = mesh("moss")
-            for spot in sc.mossSpots where r.unit() < 0.55 { mossTuft(&mm, at: spot.p, n: spot.n, branchR: spot.r) }
+            for spot in sc.mossSpots where r.unit() < 0.55 {
+                mossTuft(&mm, at: spot.p, n: spot.n, branchR: spot.r)
+                pushers.markPlant(x: spot.p.x, z: spot.p.z, r: 3, y: spot.p.y + 3)
+            }
             meshes["moss"] = mm
             coverPoints.append((sc.cave.inside, max(5, sc.cave.width * 0.5)))
         }
-        let geoShader = AQShaders.plantGeometry(tank: tank)
-        let specs: [(String, String?, Float, SIMD3<Float>, Float)] = [   // key, texture, roughness, translucency (key, back, ambient), alpha cut
-            ("vallis", nil, 0.5, SIMD3(0.28, 0.16, 0.02), 0),
-            ("stems", nil, 0.7, SIMD3(0.22, 0.08, 0.015), 0),
-            ("sword", "textures/sword_rgba.png", 0.48, SIMD3(0.32, 0.2, 0.02), 0.4),
-            ("crypt", "textures/crypt_rgba.png", 0.55, SIMD3(0.30, 0.20, 0.03), 0.4),
-            ("anubias", "textures/anubias_rgba.png", 0.5, SIMD3(0.10, 0.05, 0.0), 0.4),
-            ("grass", nil, 0.6, SIMD3(0.22, 0.12, 0.02), 0),
-            ("moss", "textures/moss_rgba.png", 0.75, SIMD3(0.25, 0.20, 0.06), 0.45)
+        let geoShader = AQPlantShaders.geometry(tank: tank, slots: pusherSlots)
+        // the folded ribbons need their crease in the normals
+        if var v = meshes["vallis"] { v.recomputeNormals(); meshes["vallis"] = v }
+        // and the stem leaves their cupping and midrib (they were shaded flat)
+        if var v = meshes["stems"] { v.recomputeNormals(); meshes["stems"] = v }
+        // key, texture, roughness (wet: low, varied in the surface modifier), translucency (key, back, ambient),
+        // alpha cut, procedural leaf detail
+        let specs: [(String, String?, Float, SIMD3<Float>, Float, Float)] = [
+            ("vallis", nil, 0.36, SIMD3(0.40, 0.22, 0.03), 0, 1),
+            ("stems", nil, 0.5, SIMD3(0.30, 0.10, 0.02), 0, 0.6),
+            ("sword", "textures/sword_rgba.png", 0.38, SIMD3(0.42, 0.24, 0.025), 0.4, 0),
+            ("crypt", "textures/crypt_rgba.png", 0.45, SIMD3(0.36, 0.22, 0.03), 0.4, 0),
+            ("anubias", "textures/anubias_rgba.png", 0.3, SIMD3(0.10, 0.05, 0.0), 0.4, 0),
+            ("grass", nil, 0.5, SIMD3(0.30, 0.14, 0.025), 0, 0.5),
+            ("moss", "textures/moss_rgba.png", 0.75, SIMD3(0.25, 0.20, 0.06), 0.45, 0)
         ]
-        for (key, tex, rough, trans, cut) in specs {
+        for (key, tex, rough, trans, cut, detail) in specs {
             guard let m = meshes[key], m.vertexCount > 0 else { continue }
             let g = m.geometry()
-            let mat = material(tex: tex, roughness: rough, trans: trans, cut: cut, geo: geoShader, medium: medium)
+            let mat = material(tex: tex, roughness: rough, trans: trans, cut: cut, geo: geoShader, medium: medium, detail: detail)
             g.materials = [mat]
             let n = SCNNode(geometry: g)
             n.name = "plants.\(key)"
@@ -109,10 +151,25 @@ public final class AquariumPlantBed: AquariumPlants {
             drawCalls += 1
         }
         buildFloaters(medium: medium, geo: geoShader)
+        if let sc = scape, reefDensity > 0 {
+            let rf = AquariumReef(scape: sc, composition: comp, tank: tank, flow: flow, random: r.fork("reef"), sandHeight: sandHeight)
+            rf.density = reefDensity
+            rf.build(medium: medium)
+            node.addChildNode(rf.node)
+            stemObstacles += rf.obstacles
+            reef = rf
+            triangleCount += rf.triangleCount
+            drawCalls += rf.drawCalls
+        }
         print(String(format: "Aquarium: plants built in %.2f s (%d tris, %d draw calls)", Date().timeIntervalSince(t0), triangleCount, drawCalls))
     }
 
-    private func material(tex: String?, roughness: Float, trans: SIMD3<Float>, cut: Float, geo: String, medium: AquariumMedium) -> SCNMaterial {
+    static let whiteTexture: CGImage? = {
+        let px = [UInt8](repeating: 255, count: 4 * 4 * 4)
+        return AQBitmap.image(width: 4, height: 4, rgba: px)
+    }()
+
+    private func material(tex: String?, roughness: Float, trans: SIMD3<Float>, cut: Float, geo: String, medium: AquariumMedium, detail: Float = 0) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.isDoubleSided = true
@@ -120,15 +177,24 @@ public final class AquariumPlantBed: AquariumPlants {
             m.diffuse.contents = img
             m.diffuse.mipFilter = .linear
             m.diffuse.wrapS = .clamp; m.diffuse.wrapT = .clamp
+        } else if detail > 0, let w = AquariumPlantBed.whiteTexture {
+            // a white texture so the surface modifier gets the leaf's uv
+            m.diffuse.contents = w
+            m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat
         } else {
             m.diffuse.contents = AQColor.white
         }
         m.roughness.contents = NSNumber(value: roughness)
         m.metalness.contents = NSNumber(value: 0)
         var extra: [SCNShaderModifierEntryPoint: String] = [.geometry: geo]
-        if cut > 0 { extra[.surface] = AQShaders.plantSurface }
-        medium.apply(to: m, fragment: AQShaders.plantFragment, extra: extra)
-        if cut > 0 { m.setValue(NSNumber(value: cut), forKey: "aq_alphaCut") }
+        if cut > 0 || detail > 0 { extra[.surface] = AQPlantShaders.surface }
+        medium.apply(to: m, fragment: AQPlantShaders.fragment, extra: extra)
+        m.setValue(NSNumber(value: cut), forKey: "aq_alphaCut")
+        m.setValue(NSNumber(value: detail), forKey: "aq_detail")
+        for i in 0..<pusherSlots {
+            m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_pu\(i)")
+            m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_pv\(i)")
+        }
         m.setValue(NSValue(scnVector3: SCNVector3(trans)), forKey: "aq_trans")
         m.setValue(NSNumber(value: 1.0), forKey: "aq_swayGain")
         m.setValue(NSValue(scnVector3: SCNVector3(0, 0, 0)), forKey: "aq_offset")
@@ -139,7 +205,9 @@ public final class AquariumPlantBed: AquariumPlants {
 
     public func update(context: AquariumContext) {
         for m in swayMaterials { flow.setUniforms(on: m, time: context.time) }
+        pushers.update(dt: context.dt, materials: swayMaterials)
         updateFloaters(time: context.time)
+        reef?.update(context: context, pushers: lastPushers)
     }
 
     // MARK: - Placement
@@ -180,27 +248,40 @@ public final class AquariumPlantBed: AquariumPlants {
         let along = max(-0.2, min(1, (room - 8) / 30))
         let zs: Float = p.y < -tank.depth / 2 ? 1 : -1
         let surfaceDir = simd_normalize(SIMD2<Float>(-flow.side * along, zs * (1 - along) * 0.9 + r.gauss() * 0.25))
+        // the clump's own green (one plant, its runners share it), leaves vary around it
+        let clumpHue = SIMD3<Float>(r.range(0.9, 1.1), r.range(0.93, 1.07), r.range(0.8, 1.15))
         for _ in 0..<n {
             let root = SIMD3<Float>(p.x + r.gauss() * 0.9, sandHeight(p.x, p.y) - 0.3, p.y + r.gauss() * 0.9)
-            let L = r.range(30, 95) * scale
-            let W = r.range(0.5, 1.0)
-            let age = r.unit()
+            // leaf condition: young (short, light), healthy, older (yellowing toward the tip), algae film and
+            // pinholes, or a torn tip
+            let cls = r.unit()
+            let young = cls < 0.12, old = cls >= 0.72 && cls < 0.86, algae = cls >= 0.86 && cls < 0.94, torn = cls >= 0.94
+            let L = r.range(30, 95) * scale * (young ? r.range(0.35, 0.6) : 1)
+            let W = r.range(0.5, 1.0) * (young ? 0.75 : 1)
+            let age = young ? r.range(0, 0.15) : r.unit()
             let lean = simd_normalize(SIMD2<Float>(r.gauss(), r.gauss() * 0.6 + 0.25))
             let leanAmt = r.range(0.05, 0.3)
-            let twist = r.gauss() * 1.2
+            let twist = r.gauss() * 1.4 + (r.unit() < 0.4 ? r.range(1.5, 3.5) : 0)   // some spiral (V. spiralis habit)
             let wave = r.range(0.4, 1.4), wf = r.range(1.2, 2.6)
             let phase = r.unit()
             let seg = 30
-            let base = SIMD3<Float>(0.17, 0.36, 0.10), mature = SIMD3<Float>(0.11, 0.26, 0.07), old = SIMD3<Float>(0.32, 0.31, 0.10)
-            var tint = simd_mix(simd_mix(base, mature, SIMD3(repeating: age)), old, SIMD3(repeating: max(0, age - 0.75) * 2.4))
-            tint *= r.range(0.7, 1.1)
+            let base = SIMD3<Float>(0.17, 0.36, 0.10), mature = SIMD3<Float>(0.11, 0.26, 0.07), oldC = SIMD3<Float>(0.36, 0.33, 0.09)
+            var tint = simd_mix(base, mature, SIMD3(repeating: age)) * clumpHue
+            if young { tint = SIMD3(0.27, 0.46, 0.13) * r.range(0.9, 1.1) }
+            if algae { tint *= SIMD3(0.85, 0.8, 0.7) }
+            tint *= r.range(0.78, 1.1)
             tint.x *= r.range(0.85, 1.2)
+            let yellowFrom: Float = old ? r.range(0.25, 0.6) : 2
+            let tornAt: Float = torn ? r.range(0.62, 0.9) : 1
+            let jag = r.range(0.2, 0.6)
             var pos = root
             var dir = simd_normalize(SIMD3<Float>(lean.x * leanAmt, 1, lean.y * leanAmt))
             let top = tank.waterline - 0.8
             var rows = [UInt32]()
             let step = L / Float(seg)
-            for i in 0...seg {
+            let rowsN = max(4, Int(Float(seg) * tornAt))
+            let ub: Float = algae ? 2 : 0
+            for i in 0...rowsN {
                 let s = Float(i) / Float(seg)
                 if i > 0 {
                     // grow: up with a slow S, then lie along the surface current once at the top
@@ -213,26 +294,34 @@ public final class AquariumPlantBed: AquariumPlants {
                     pos += dir * step
                     pos.y = min(pos.y, top)
                 }
-                let w = W * (s < 0.04 ? 0.6 + 10 * s : (s > 0.93 ? sqrt(max(0, (1 - s) / 0.07)) * 0.9 + 0.05 : 1))
+                var w = W * (s < 0.04 ? 0.6 + 10 * s : (s > 0.93 ? sqrt(max(0, (1 - s) / 0.07)) * 0.9 + 0.05 : 1))
+                if torn && i >= rowsN - 1 { w *= i == rowsN ? jag : 0.85 }   // ragged end where it tore
                 let ang = twist * s + phase * 6.28
                 let flatAtTop = aqSmoothstep(top - 3, top, pos.y)
                 var side = simd_normalize(simd_cross(dir, SIMD3(0, 1, 0)) + SIMD3(0.001, 0, 0.001))
                 side = simd_normalize(side * cos(ang * (1 - flatAtTop)) + simd_cross(dir, side) * sin(ang * (1 - flatAtTop)))
                 let nrm = simd_normalize(simd_cross(side, dir))
+                // colour along the leaf: pale where it leaves the sand, a slow wander in tone, yellowing and a
+                // brown tip on older leaves
                 let ao = 0.45 + 0.55 * aqSmoothstep(0, 0.3, s)
-                let tipBrown = aqSmoothstep(0.82, 1, s) * age
-                let c = simd_mix(tint, SIMD3(0.40, 0.34, 0.16), SIMD3(repeating: tipBrown * 0.7)) * ao
-                let col = SIMD4(c, 1)
-                let cup = w * 0.18
-                let a = m.add(pos - side * w * 0.5 + nrm * cup, nrm, SIMD2(0, s * L / 6), col, h: s, phase: phase, root: root, amp: 2.4)
-                _ = m.add(pos, nrm, SIMD2(0.5, s * L / 6), col * SIMD4(1.08, 1.08, 1.0, 1), h: s, phase: phase, root: root, amp: 2.4)
-                _ = m.add(pos + side * w * 0.5 + nrm * cup, nrm, SIMD2(1, s * L / 6), col, h: s, phase: phase, root: root, amp: 2.4)
-                rows.append(a)
+                var c = tint * (1 + 0.09 * sin(s * 7.3 + phase * 11) + 0.05 * sin(s * 23 + phase * 3))
+                c = simd_mix(c, SIMD3(0.42, 0.44, 0.30), SIMD3(repeating: (1 - aqSmoothstep(0, 0.06, s)) * 0.6))
+                c = simd_mix(c, oldC, SIMD3(repeating: aqSmoothstep(yellowFrom, yellowFrom + 0.35, s) * 0.85))
+                let tipBrown = aqSmoothstep(0.8, 1, s) * age + (torn ? aqSmoothstep(tornAt - 0.08, tornAt, s) * 0.6 : 0)
+                c = simd_mix(c, SIMD3(0.36, 0.28, 0.12), SIMD3(repeating: min(1, tipBrown) * 0.75)) * ao
+                // the cross-section: a shallow V along the midrib (a keel), the edges curling a little forward
+                let keel = w * 0.11, curl = w * 0.16
+                let v = s * L / 6
+                let row = m.add(pos - side * w * 0.5 + nrm * curl, nrm, SIMD2(ub, v), SIMD4(c * 0.96, 1), h: s, phase: phase, root: root, amp: 2.4)
+                _ = m.add(pos - side * w * 0.25 - nrm * keel * 0.4, nrm, SIMD2(ub + 0.25, v), SIMD4(c, 1), h: s, phase: phase, root: root, amp: 2.4)
+                _ = m.add(pos - nrm * keel, nrm, SIMD2(ub + 0.5, v), SIMD4(c * SIMD3(1.1, 1.1, 1.0), 1), h: s, phase: phase, root: root, amp: 2.4)
+                _ = m.add(pos + side * w * 0.25 - nrm * keel * 0.4, nrm, SIMD2(ub + 0.75, v), SIMD4(c, 1), h: s, phase: phase, root: root, amp: 2.4)
+                _ = m.add(pos + side * w * 0.5 + nrm * curl, nrm, SIMD2(ub + 0.999, v), SIMD4(c * 0.96, 1), h: s, phase: phase, root: root, amp: 2.4)
+                rows.append(row)
             }
-            for i in 0..<seg {
+            for i in 0..<rowsN {
                 let a = rows[i], b = rows[i + 1]
-                m.quad(a, a + 1, b, b + 1)
-                m.quad(a + 1, a + 2, b + 1, b + 2)
+                for k in UInt32(0)..<4 { m.quad(a + k, a + k + 1, b + k, b + k + 1) }
             }
         }
     }
@@ -253,7 +342,7 @@ public final class AquariumPlantBed: AquariumPlants {
             let c = base + dir * (s * L) - nrm * droop
             let col = SIMD4(simd_mix(color, back, SIMD3(repeating: 0.15)), 1)
             let a = m.add(c - side * w + nrm * w * 0.3, nrm, SIMD2(0, s), col, h: h, phase: phase, root: root, amp: amp)
-            _ = m.add(c, nrm, SIMD2(0.5, s), SIMD4(color * 1.05, 1), h: h, phase: phase, root: root, amp: amp)
+            _ = m.add(c - nrm * w * 0.12, nrm, SIMD2(0.5, s), SIMD4(color * 1.05, 1), h: h, phase: phase, root: root, amp: amp)
             _ = m.add(c + side * w + nrm * w * 0.3, nrm, SIMD2(1, s), col, h: h, phase: phase, root: root, amp: amp)
             rows.append(a)
         }
@@ -302,6 +391,9 @@ public final class AquariumPlantBed: AquariumPlants {
             let topness = aqSmoothstep(0.5, 1, s)
             var c = simd_mix(green * st.healthy, st.tipC, SIMD3(repeating: topness * st.redness))
             c *= 0.5 + 0.5 * aqSmoothstep(0.1, 0.55, s)
+            // leaf to leaf: a little tone wander, the odd yellowing or browning leaf low on the stem
+            c *= SIMD3(r.range(0.88, 1.12), r.range(0.9, 1.1), r.range(0.85, 1.1))
+            if s < 0.45 && r.unit() < 0.09 { c = simd_mix(c, SIMD3(0.40, 0.34, 0.11), SIMD3(repeating: r.range(0.5, 0.9))) }
             let L = (lud ? 2.4 : 1.8) * (1 - 0.4 * topness * topness) * r.range(0.8, 1.15)
             let W = lud ? L * 0.55 : L * 0.3
             let up = (lud ? 0.2 : 0.5) + 0.9 * topness * topness
@@ -440,8 +532,14 @@ public final class AquariumPlantBed: AquariumPlants {
             let petEnd = start + petDir * petL
             let age = 1 - f
             var tint = SIMD3<Float>(repeating: r.range(0.85, 1.08))
-            if sword { tint *= simd_mix(SIMD3(1.06, 1.06, 0.95), SIMD3(0.82, 0.86, 0.72), SIMD3(repeating: age * 0.8)) }
-            else { tint *= simd_mix(SIMD3(1.0, 1.04, 0.95), SIMD3(0.9, 0.82, 0.78), SIMD3(repeating: age * 0.6)) }
+            if sword {
+                // new leaves lighter and yellower, the outer old ones darker, the oldest yellowing
+                tint *= simd_mix(SIMD3(1.12, 1.12, 0.86), SIMD3(0.8, 0.86, 0.72), SIMD3(repeating: age * 0.85))
+                if age > 0.8 && r.unit() < 0.45 { tint *= SIMD3(1.25, 1.1, 0.55) }
+            } else {
+                tint *= simd_mix(SIMD3(1.0, 1.04, 0.95), SIMD3(0.9, 0.82, 0.78), SIMD3(repeating: age * 0.6))
+                tint *= SIMD3(r.range(0.9, 1.15), r.range(0.9, 1.08), r.range(0.9, 1.1))
+            }
             let petTint = sword ? SIMD3<Float>(0.75, 0.85, 0.6) : SIMD3<Float>(0.9, 0.62, 0.55)
             petiole(&m, from: start, to: petEnd, bow: SIMD3(0, 0.15, 0) * petL, width: sword ? 0.28 : 0.18, stalkV: pf.stalkV, tint: petTint,
                     h0: 0, h1: 0.35, phase: phase, root: root, amp: 0.9)
@@ -529,13 +627,15 @@ public final class AquariumPlantBed: AquariumPlants {
         if let s = scape, s.inSleeveVolume(root, margin: 1) { Hm = min(Hm, 2.2) * 0.8 }
         let n = Int(r.range(7, 15))
         let phase = r.unit()
-        let g = SIMD3<Float>(0.20, 0.40, 0.11) * r.range(0.8, 1.12)
+        var g = SIMD3<Float>(0.20, 0.40, 0.11) * r.range(0.8, 1.12)
+        g *= SIMD3(r.range(0.85, 1.2), r.range(0.92, 1.08), r.range(0.7, 1.1))
+        let yellowTips = r.unit() < 0.25
         for _ in 0..<n {
             let a = r.range(0, 6.28)
             let lean = r.range(0.05, 0.45)
             let d = simd_normalize(SIMD3<Float>(cos(a) * lean, 1, sin(a) * lean))
             let H = Hm * r.range(0.6, 1.15)
-            let w = r.range(0.05, 0.09)
+            let w = r.range(0.06, 0.12)
             let side = simd_normalize(simd_cross(d, SIMD3(cos(a + 1.3), 0, sin(a + 1.3))))
             let b0 = root + SIMD3(r.gauss() * 0.25, 0, r.gauss() * 0.25)
             var rows = [UInt32]()
@@ -543,7 +643,9 @@ public final class AquariumPlantBed: AquariumPlants {
                 let s = Float(i) / 3
                 let c = b0 + d * (s * H) + SIMD3(cos(a), 0, sin(a)) * (s * s * H * 0.25 * lean)
                 let ww = w * (1 - s * 0.85)
-                let col = SIMD4(g * (0.5 + 0.6 * s) * SIMD3(1, 1, 1 - 0.3 * s), 1)
+                var cg = g * (0.5 + 0.6 * s) * SIMD3(1, 1, 1 - 0.3 * s)
+                if yellowTips { cg = simd_mix(cg, SIMD3(0.42, 0.40, 0.16), SIMD3(repeating: s * s * 0.6)) }
+                let col = SIMD4(cg, 1)
                 let nn = simd_normalize(simd_cross(side, d))
                 rows.append(m.add(c - side * ww * 0.5, nn, SIMD2(0, s), col, h: s, phase: phase, root: root, amp: 0.55))
                 m.add(c + side * ww * 0.5, nn, SIMD2(1, s), col, h: s, phase: phase, root: root, amp: 0.55)

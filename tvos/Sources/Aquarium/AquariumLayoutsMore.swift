@@ -39,8 +39,8 @@ extension AquariumComposition {
             AQLandingRequest(name: "open sand", kind: .openSand, x: 0, z: -8, yaw: 0)
         ]
         plants = [
-            AQPlantZone(kind: .hairgrass, rect: SIMD4(-71.5, -20, -54, -1.5), count: 2600),
-            AQPlantZone(kind: .hairgrass, rect: SIMD4(20, 71.5, -54, -1.5), count: 2600),
+            AQPlantZone(kind: .hairgrass, rect: SIMD4(-71.5, -20, -54, -1.5), count: 3600),
+            AQPlantZone(kind: .hairgrass, rect: SIMD4(20, 71.5, -54, -1.5), count: 3600),
             AQPlantZone(kind: .hairgrass, rect: SIMD4(-20, 20, -54, -42), count: 500),
             AQPlantZone(kind: .rotala, rect: SIMD4(-71, -46, -54, -46), count: 26, scale: 0.75...1.0),
             AQPlantZone(kind: .rotala, rect: SIMD4(-40, -14, -54.5, -50), count: 14, scale: 0.55...0.75),

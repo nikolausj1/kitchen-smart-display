@@ -597,7 +597,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
                 continue
             }
             let skip: Float = req.kind == .woodFork ? 2.5 : 0.8
-            // Aim for a steep lean (68 to 76 degrees: the steeper, the less the bed's friction has to hold),
+            // Aim for a steep lean (70 to 77 degrees: the steeper, the less the bed's friction has to hold),
             // touching the support low enough (within 26 cm of the bottom edge) that a 31.4 or 41 cm sleeve on
             // the same base touches the same point at the same angle, not a lower one further up.
             var result: (Float, SIMD3<Float>, Float)?
@@ -605,8 +605,8 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
                 if req.y == nil { base.y = sandHeight(base.x, base.z) }
                 guard let c = contactAngle(base: base, n: n, skipBottom: skip) else { base -= n * 1.0; continue }
                 result = c
-                if c.0 > 76 { base += n * 0.7; continue }
-                if c.0 < 68 || c.2 > 26 { base -= n * 0.7; continue }
+                if c.0 > 77 { base += n * 0.7; continue }
+                if c.0 < 70 || c.2 > 26 { base -= n * 0.7; continue }
                 break
             }
             if let c = result, c.2 > 26 { print(String(format: "Aquarium: landing \"%@\" touches %.0f cm up the sleeve (a small sleeve will lean flatter)", req.name, c.2)) }
@@ -653,6 +653,21 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             if sideSign != 0 && (h > 0) != (sideSign > 0) { return true }
             sideSign = h
         } }
+        return false
+    }
+
+    /// In front of (or inside, or on the footprint of) a resolved lean spot's resting 47 cm sleeve, with
+    /// `margin`: what the living decor asks. Behind the sleeve's plane (the top of the support stone behind
+    /// it) is allowed: hidden while a sleeve stands there, in view when the spot is empty.
+    func inFrontOfSleeve(_ p: SIMD3<Float>, margin: Float) -> Bool {
+        for s in landingSpots where s.kind.leans {
+            let q = sleeveQuad(s)
+            let d = p - q.o
+            let x = simd_dot(d, q.r), y = simd_dot(d, q.u)
+            let n = simd_normalize(simd_cross(q.r, q.u))
+            let side = simd_dot(d, n) * (simd_dot(n, s.faceNormal) >= 0 ? 1 : -1)
+            if abs(x) < AquariumScape.sleeveSide / 2 + margin && y < AquariumScape.sleeveSide + margin && side > -margin { return true }
+        }
         return false
     }
 

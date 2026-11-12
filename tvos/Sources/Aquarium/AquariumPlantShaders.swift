@@ -1,0 +1,157 @@
+import Foundation
+
+// Round 2 plant shaders (replace AQShaders.plantGeometry / plantSurface / plantFragment for the plant bed).
+//
+// Geometry: the shared-flow sway, now with a natural frequency per blade from its length (long ribbons swing
+// slowly, short leaves flutter), a gust that travels with the current instead of every plant moving at
+// once, and the pushers: up to `AquariumPlantPushers.slots` bodies (fish, sleeves) whose damped springs the
+// CPU integrates; every flexible vertex near one is bent away from it and dragged along its motion.
+//
+// Surface: leaf detail without textures for the procedural species (ribbons, stem leaves, grass): parallel
+// veins and a lighter midrib, colour mottling, a wet specular that varies over the leaf, pinholes and algae
+// film on the leaves flagged as damaged (uv.x >= 2), and the alpha cut for the scanned leaves.
+//
+// Fragment: thin leaves transmit when lit from behind, thin edges more than the middle, the transmitted
+// light warmer and more saturated than the reflected; then the water medium.
+enum AQPlantShaders {
+    /// Pusher slots per material. A TV preset can lower `AquariumScene.Quality.plantPushers`.
+    static let maxSlots = 8
+
+    static func geometry(tank: AquariumTankSpec, slots: Int) -> String {
+        var pushArgs = ""
+        var pushBody = ""
+        for i in 0..<max(0, min(maxSlots, slots)) {
+            pushArgs += "float4 aq_pu\(i);\nfloat4 aq_pv\(i);\n"
+            pushBody += """
+            if (aq_pu\(i).w > 0.0) {
+                float3 d = Pw - aq_pu\(i).xyz;
+                d.y *= 0.45;
+                float dist = max(length(d), 0.001);
+                float R = aq_pu\(i).w;
+                float fall = 1.0 - smoothstep(R * 0.45, R * 2.0, dist);
+                // part sideways and up/down more than in depth (what the viewer sees), a little downward bias
+                float3 dir = normalize(float3(d.x, d.y * 0.8, d.z * 0.55) + float3(0.0, -0.08, 0.0));
+                push += (dir * max(0.0, R * 1.3 - dist * 0.5) * aq_pv\(i).w + aq_pv\(i).xyz) * fall;
+            }
+
+            """
+        }
+        return AquariumFilterFlow.metalSource(tank: tank) + "\n" + """
+
+        #pragma arguments
+        """ + "\n" + AquariumFilterFlow.metalArguments + "\n" + """
+        float aq_swayGain;
+        float3 aq_offset;
+        """ + "\n" + pushArgs + """
+
+        #pragma body
+        float2 sw = _geometry.texcoords[1];
+        float2 rt = _geometry.texcoords[2];
+        float2 am = _geometry.texcoords[3];
+        float h = sw.x;
+        float amp = am.x;
+        if (amp > 0.0) {
+            float3 P = _geometry.position.xyz;
+            float3 root = float3(rt.x, am.y, rt.y);
+            float3 Pw = P + aq_offset;
+            float3 F = aq_flow(mix(root + aq_offset, Pw, 0.75), aq_flowA, aq_flowB, aq_flowC, aq_flowD);
+            float fb = fract(sin(sw.y * 12.9898 + rt.x * 78.233) * 43758.5453);
+            float stiff = 0.75 + 0.5 * fb;
+            float sp = length(F);
+            float L = max(length(P - root), 0.5);
+            // natural frequency from the blade's whole length (estimated from this vertex's height along it)
+            float Ltot = clamp(L / max(h, 0.08), 2.0, 120.0);
+            float wn = clamp(sqrt(28.0 / Ltot), 0.55, 2.4);
+            // a gust travels with the current: its phase advances along the flow, so neighbours lag
+            float2 fd = F.xz / max(sp, 0.01);
+            float t = aq_flowD.w - dot(root.xz, fd) * 0.035;
+            float fl = 0.32 * sin(t * (1.1 + 0.7 * fb) * wn + sw.y * 6.2832 - h * 3.2 - rt.x * 0.15)
+                     + 0.14 * sin(t * (2.6 + 1.1 * fb) * wn + sw.y * 3.1 - h * 6.0);
+            float fz = 0.24 * sin(t * (0.83 + 0.5 * fb) * wn + sw.y * 4.7 - h * 2.4 + rt.y * 0.2);
+            float gust = 0.8 + 0.35 * sin(t * 0.31 + root.x * 0.02) * sin(t * 0.13 + 1.7);
+            float3 off = (F * 0.85 * stiff * gust + float3(fl, 0.0, fz) * (0.35 + 0.45 * sp)) * amp * h * h * aq_swayGain;
+            off.y *= 0.35;
+            // bodies pushing through: bend away, drag along, spring back (springs integrated on the CPU)
+            float3 push = float3(0.0);
+            Pw = P + off + aq_offset;
+        """ + "\n" + pushBody + """
+            // a stem pushed at mid height bends from near its base: everything above the root moves
+            float flex = smoothstep(0.0, 0.3, h) * clamp(0.55 + amp * 0.35, 0.55, 1.25);
+            float pl = length(push);
+            push *= min(1.0, 14.0 / max(pl, 0.001));
+            off += push * flex;
+            P += off;
+            P.y -= dot(off.xz, off.xz) / (2.0 * L) * h;
+            float3 lim = P + aq_offset;
+            lim.y = min(lim.y, \(String(format: "%.3f", tank.waterline - 0.4)));
+            lim.y = max(lim.y, root.y + aq_offset.y - 0.5);
+            lim.x = clamp(lim.x, -71.6, 71.6);
+            lim.z = clamp(lim.z, -54.6, -0.4);
+            _geometry.position.xyz = lim - aq_offset;
+        }
+        """
+    }
+
+    /// aq_alphaCut > 0: cut-out scanned leaf. aq_detail > 0: procedural leaf detail on the untextured species.
+    static let surface = """
+    #pragma arguments
+    float aq_alphaCut;
+    float aq_detail;
+
+    #pragma body
+    if (aq_alphaCut > 0.0 && _surface.diffuse.a < aq_alphaCut) { discard_fragment(); }
+    if (aq_detail > 0.0) {
+        float2 uv = _surface.diffuseTexcoord;
+        float damaged = step(1.5, uv.x);
+        float u = fract(uv.x);
+        float v = uv.y;
+        float hsh = fract(sin(dot(floor(float2(u * 3.0, v * 0.5)), float2(12.9898, 78.233))) * 43758.5453);
+        // parallel veins and a lighter midrib
+        float veins = 0.5 + 0.5 * cos(u * 6.2832 * 7.0);
+        float mid = 1.0 - smoothstep(0.0, 0.07, abs(u - 0.5));
+        float xv = 0.5 + 0.5 * cos(v * 6.2832 * 9.0 + u * 2.0);
+        float shade = 0.90 + 0.07 * veins + 0.03 * xv;
+        // soft mottling along the leaf
+        float m1 = sin(v * 3.1 + u * 1.7 + hsh * 6.0) * sin(v * 1.3 + 2.0);
+        float3 c = _surface.diffuse.rgb * shade * (1.0 + 0.10 * m1);
+        c = mix(c, c * float3(1.18, 1.16, 0.92) + 0.01, mid * 0.6 * aq_detail);
+        // damage: algae film (brown-green blotches) and pinholes
+        if (damaged > 0.5) {
+            float2 q = float2(u * 6.0, v * 2.2);
+            float2 qi = floor(q);
+            float r1 = fract(sin(dot(qi, float2(127.1, 311.7))) * 43758.5453);
+            float2 qc = qi + float2(fract(r1 * 7.13), fract(r1 * 3.71));
+            float hole = length(q - qc);
+            if (r1 > 0.72 && hole < 0.12 + 0.1 * fract(r1 * 13.0)) { discard_fragment(); }
+            float blot = smoothstep(0.65, 0.2, length(fract(float2(u * 2.0, v * 0.45)) - 0.5) + 0.25 * sin(v * 2.0 + u * 9.0));
+            c = mix(c, float3(0.20, 0.17, 0.07), blot * 0.55);
+        }
+        _surface.diffuse.rgb = c;
+        // wet: smooth on the blade, a little rougher on the veins and the film
+        _surface.roughness = clamp(_surface.roughness * (0.85 + 0.3 * veins) + damaged * 0.2, 0.18, 1.0);
+    }
+    """
+
+    static let fragment = AQShaders.mediumFunctions + "\n" + """
+
+    #pragma arguments
+    """ + "\n" + AQShaders.mediumArguments + "\n" + """
+    float3 aq_trans;
+
+    #pragma body
+    """ + "\n" + AQShaders.worldPos + "\n" + """
+    float3 vn = _surface.normal;
+    float3 vv = normalize(-_surface.position);
+    if (dot(vn, vv) < 0.0) { vn = -vn; }
+    float3 wn = normalize((scn_frame.inverseViewTransform * float4(vn, 0.0)).xyz);
+    float3 alb = _surface.diffuse.rgb;
+    float tr = aq_trans.x * max(0.0, -wn.y) + aq_trans.y * max(0.0, wn.z) + aq_trans.z;
+    // grazing views look through more leaf: a little more glow at the silhouette
+    tr *= 1.0 + 0.6 * pow(1.0 - abs(dot(vn, vv)), 2.0);
+    float depthK = 0.55 + 0.45 * smoothstep(5.0, aq_waterY, aq_wp.y);
+    float3 sat = alb * normalize(alb + 0.001);
+    float3 transCol = mix(sat, sat * float3(1.25, 1.15, 0.55), 0.35);
+    _output.color.rgb += transCol * 1.9 * tr * depthK;
+    _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
+    """
+}
