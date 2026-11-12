@@ -90,6 +90,7 @@ public final class AquariumPuffer: AquariumAnimals {
         var ghostDir = SIMD3<Float>(0, 1, 0)
         var crowdT: Float = 0
         var escapes = 0
+        var artT: Float = 0
         var commitT: Float = 0
         var patchT: Float = 0
         var plan: [SIMD3<Float>] = []
@@ -317,7 +318,13 @@ public final class AquariumPuffer: AquariumAnimals {
                             print(String(format: "pufferpin t=%.0f pinT %.1f probe %.2f hs %.2f", simTime, fish[i].pinT, pr.d, scene?.hardscape?.distance(to: fish[i].motor.pos) ?? -1))
                         }
                         // only when truly wedged (deep in contact); a plain stall gets a new goal from the brain
-                        if fish[i].pinT > 3, let fl = field,
+                        // pinned in front of (or under) a sleeve's art: it slips out sideways along it
+                        if fish[i].pinT > 2.5, let obs = scene?.movingObstacles,
+                           let ex = FishSociety.artExit(fish[i].motor.pos, radius: 0.45 * L, obstacles: obs) {
+                            fish[i].ghostDir = simd_normalize(ex.dir + SIMD3(0, 0, -0.15))
+                            fish[i].ghost = min(3, (ex.depth + 4) / (0.35 * L) + 0.3)
+                            fish[i].pinT = 0
+                        } else if fish[i].pinT > 3, let fl = field,
                            fl.probe(fish[i].motor.pos, obstacles: fl.moving(), normalWithin: 0, stemsToo: false).d < 0.3 * L {
                             fish[i].ghostDir = fl.escapeDirection(from: fish[i].motor.pos, reach: 0.5 * L)
                             fish[i].ghost = 1.6
@@ -425,9 +432,15 @@ public final class AquariumPuffer: AquariumAnimals {
             // the art and the sticker: look at the upper half of the cover, from in front and a little above
             let point = o.center + up * (o.half.y * 0.35) + face * o.half.z
             var dir = face; dir.y = max(dir.y, 0.15)
-            var stand = point + simd_normalize(dir) * (0.9 * spec.lengthCM + 6)
+            // round 3: it looks from the edge, never from in front of the art: a stand beside the sleeve's top corner
+            // on the side nearer the middle of the tank... (the album is the focus of the show)
+            let rightV = o.orientation.act(SIMD3(1, 0, 0))
+            let side: Float = o.center.x > 0 ? -1 : 1
+            let corner = o.center + up * (o.half.y * 0.75) + rightV * (side * (simd_dot(rightV, SIMD3(1, 0, 0)) >= 0 ? 1 : -1) * o.half.x)
+            var stand = corner + SIMD3(side * (0.6 * spec.lengthCM + 4), 2, 0) + face * 4
+            _ = dir
             stand.z = min(-6, max(-tank.depth + 9, stand.z))
-            pois.append(POI(point: point, stand: stand, low: point.y < 22, weight: 0, name: "sleeve"))
+            pois.append(POI(point: corner, stand: stand, low: point.y < 22, weight: 0, name: "sleeve"))
             pendingSleeveInspect = (now + Double(rng.range(2.5, 4.5)), pois.count - 1)
             if ProcessInfo.processInfo.environment["AQ_PUFFER_DEBUG"] != nil {
                 print(String(format: "puffer: new sleeve at rest t=%.2f centre (%.1f %.1f %.1f) stand (%.1f %.1f %.1f)", now, o.center.x, o.center.y, o.center.z, stand.x, stand.y, stand.z))
@@ -596,7 +609,9 @@ public final class AquariumPuffer: AquariumAnimals {
                 if d < 6 { cmd.faceYaw = yawTo }
                 if d < 1.6 || f.actLeft <= 0 {
                     let left = inspectCap - Float(now - f.inspectStart)
-                    f.act = .inspect(poi: pi, stage: 1); f.actLeft = max(2.5, min(rng.range(3.5, 7.5), left)); f.actTime = 0; f.station = m.pos
+                    var study = max(2.5, min(rng.range(3.5, 7.5), left))
+                    if pois[pi].name == "sleeve" { study = min(study, rng.range(2.5, 4)) }   // look, and move on
+                    f.act = .inspect(poi: pi, stage: 1); f.actLeft = study; f.actTime = 0; f.station = m.pos
                 }
             default:  // study it: face it, nose toward it, tiny repositioning, maybe a peck
                 cmd.faceYaw = yawTo
@@ -786,6 +801,13 @@ public final class AquariumPuffer: AquariumAnimals {
             f.act = .cruise(goal: freeGoal(g, L)); f.actLeft = 14; f.actTime = 0
             cmd.target = freeGoal(g, L)
         }
+        // round 3, the album rule: never a goal across the cover art, and out of it at once if it finds itself there
+        if !m.puffing, let obs = scene?.movingObstacles {
+            if var tg = cmd.target, let ex = FishSociety.artExit(tg, radius: 0.45 * L, obstacles: obs) {
+                tg += ex.dir * ex.depth * 1.05
+                cmd.target = clampStation(tg, L)
+            }
+        }
         // round 3: the detour may slide along an obstacle but never aims through the front glass or up out of its
         // water (a detour 1.2 L long had put goals 30 cm outside the glass: it lived pressed against it)
         if var tg = cmd.target, !m.puffing {
@@ -825,6 +847,27 @@ public final class AquariumPuffer: AquariumAnimals {
                 if let a = aim ?? f.plan.first { cmd.target = a; cmd.speed = max(cmd.speed, 0.4 * L); cmd.faceYaw = nil }
             } else { f.plan = [] }
         }
+        // round 3, the album rule, last word: in front of the cover art for more than a second, it leaves past the
+        // nearest edge, by a planned way if the straight one is shut (between the sleeve and a stone)
+        if !m.puffing, let obs = scene?.movingObstacles, let ex = FishSociety.artExit(m.pos, radius: 0.45 * L, obstacles: obs) {
+            f.artT += dt
+            if f.artT > 1.0 {
+                var out = m.pos + ex.dir * (ex.depth + 6)
+                out.z = min(out.z, -0.42 * L)
+                out = freeGoal(out, L, keepX: ex.dir.x != 0)
+                var aim = out
+                if let grid = pathGrid {
+                    let still = obs.filter { !$0.falling }
+                    if !grid.clear(m.pos, out, obstacles: still, clearance: 0.2 * L),
+                       let path = grid.path(from: m.pos, to: out, obstacles: still, clearance: 0.2 * L), let first = path.first(where: { simd_length($0 - m.pos) > 3 }) {
+                        aim = first
+                    }
+                }
+                cmd.target = aim
+                cmd.speed = max(cmd.speed, 0.6 * L)
+                cmd.faceYaw = nil
+            }
+        } else { f.artT = 0 }
         f.cmd = cmd
         fish[i] = f
     }

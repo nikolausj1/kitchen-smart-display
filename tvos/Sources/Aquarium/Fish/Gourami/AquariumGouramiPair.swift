@@ -230,6 +230,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
             g.z = min(-14, max(-tank.depth + 8, g.z))
             if attempt < 24, simd_length(g - near) > 60 { continue }
             if attempt < 26, field.probe(g, obstacles: field.moving(), stemsToo: false).d < 8 { continue }
+            if attempt < 28, FishSociety.artExit(g, radius: 0.5 * species.lengthCM, obstacles: field.moving(), margin: 6) != nil { continue }
             // not over a big fish on the TV
             if attempt < 28, let so = society {
                 if (so.angelfish + so.puffers).contains(where: { simd_length(FishSociety.screen($0.position) - FishSociety.screen(g)) < $0.radius + species.lengthCM * 0.5 + 10 }) { continue }
@@ -406,6 +407,14 @@ public final class AquariumGouramiPair: AquariumAnimals {
                     let d = simd_length(off)
                     if d < 0.9 * L && d > 1e-3 { push += off / d * (1 - d / (0.9 * L)) }
                 }
+            }
+            // round 3, the album rule
+            if f.act != .flee && f.act != .gulp, let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving()) {
+                it.direction = simd_normalize(it.direction * 0.3 + ex.dir)
+                it.speed = max(it.speed, 0.5 * L)
+                f.faceYaw = nil
+                if f.act == .touch { f.act = .hover; f.touchPoint = nil; f.actLeft = rng.range(2, 4) }
+                f.target = me.pos + ex.dir * (ex.depth + 6)
             }
             var want = it.direction * max(0.2, it.speed / max(L, 1e-3)) + push
             want = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: want, length: L,

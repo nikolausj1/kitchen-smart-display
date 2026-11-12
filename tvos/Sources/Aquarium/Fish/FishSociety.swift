@@ -68,6 +68,37 @@ public final class FishSociety {
     /// How far a point is into the pair's half of the picture (cm, negative: in the puffer's half).
     public static func intoAngelHalf(_ x: Float, at t: Double) -> Float { x * angelSide(at: t) }
 
+    /// Round 3, the album rule: the cover art is the focus of the show, so no large fish hovers across its face. If a
+    /// fish at p (body radius r on screen) is in front of a resting sleeve's art and its screen disc reaches into the
+    /// art's screen rectangle (the sleeve's real box, its eight corners projected, whatever its lean and yaw), this is
+    /// the way out (true cm in x and y, the shortest of left, right or over the top) plus the depth of the overlap; nil
+    /// when it is clear (or behind the sleeve, or the sleeve lies flat).
+    public static func artExit(_ p: SIMD3<Float>, radius r: Float, obstacles: [AquariumMovingObstacle], margin: Float = 3)
+        -> (dir: SIMD3<Float>, depth: Float)? {
+        let q = screen(p)
+        var best: (SIMD3<Float>, Float)?
+        for o in obstacles where !o.falling {
+            var n = o.orientation.act(SIMD3<Float>(0, 0, 1))
+            if n.z < 0 { n = -n }
+            guard n.z > 0.3 else { continue }                       // lying flat: no art to the room
+            guard simd_dot(p - o.center, n) > -2 else { continue }   // behind it: hidden, not in the way
+            var lo = SIMD2<Float>(repeating: 1e4), hi = SIMD2<Float>(repeating: -1e4)
+            for k in 0..<8 {
+                let c = SIMD3<Float>(k & 1 == 0 ? -1 : 1, k & 2 == 0 ? -1 : 1, k & 4 == 0 ? -1 : 1) * o.half
+                let sp = screen(o.center + o.orientation.act(c))
+                lo = simd_min(lo, sp); hi = simd_max(hi, sp)
+            }
+            let R = r + margin
+            guard q.x > lo.x - R && q.x < hi.x + R && q.y > lo.y - R && q.y < hi.y + R else { continue }
+            let left = q.x - (lo.x - R), right = (hi.x + R) - q.x, top = (hi.y + R) - q.y
+            var d = SIMD3<Float>(-1, 0, 0), m = left
+            if right < m { d = SIMD3(1, 0, 0); m = right }
+            if top < m { d = SIMD3(0, 1, 0); m = top }
+            if best == nil || m > best!.1 { best = (d, m) }
+        }
+        return best.map { (dir: $0.0, depth: $0.1) }
+    }
+
     /// Where a point lands on the TV, in centimetres of front glass (x right, y up from the middle): the fixed
     /// camera 350 cm back on the centre line, depth seen compressed to 0.75 (AquariumScene). Two fish whose
     /// screen discs overlap read as one blob however far apart they are in depth, so the big fish keep their

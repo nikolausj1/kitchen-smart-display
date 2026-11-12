@@ -160,7 +160,8 @@ public final class AquariumFishSchool: AquariumAnimals {
             var f = Fish(motor: m, node: n, geometry: g, masks: tp.uniformMasks, id: i, personal: 0.85 + 0.3 * rng.unit())
             f.dartWait = rng.range(2, 14)
             // boldness: a few bold fish get over a fright in seconds, the shy ones take most of a minute
-            f.fearTau = 3 + 15 * pow(rng.unit(), 1.6)
+            // (round 3: a wider spread, so two or three bold scouts peek out within 10 to 15 s, most are back by a minute)
+            f.fearTau = 2.2 + 16 * pow(rng.unit(), 2.0)
             f.side = rng.unit() < 0.5 ? 1 : -1
             f.peckWait = rng.range(6, 40)
             f.yawnWait = rng.range(40, 220)
@@ -313,7 +314,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         let n = fish.count
         field.refreshStems()
         // school level
-        alarm *= exp(-dt / 9)
+        alarm *= exp(-dt / 6)    // (round 3: 9 s kept the whole school away for 20 s and more at 1.8x)
         modeLeft -= dt
         goalAge += dt
         var cen = SIMD3<Float>.zero
@@ -327,7 +328,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         }
         var maxFear: Float = 0
         for i in 0..<n { fish[i].fear *= exp(-dt / fish[i].fearTau); maxFear = max(maxFear, fish[i].fear) }
-        if alarm > 0.3 {
+        if alarm > 0.45 {
             goal = refuge
         } else if let c = curiosity, alarm < 0.12 && maxFear < 0.15 {
             // everyone calm again: the school as a whole drifts over to look, then life goes on
@@ -390,10 +391,15 @@ public final class AquariumFishSchool: AquariumAnimals {
             }
             desire += simd_normalize(goal - me.pos + SIMD3(0, 0.001, 0)) * goalK * calm
             // a frightened fish holds back toward the refuge; once over it, it goes to look (scouts first)
-            if fear > 0.12 {
+            if fear > 0.2 {
                 desire += simd_normalize(refuge - me.pos + SIMD3(0, 0.001, 0)) * min(1.4, fear * 1.8)
-            } else if let c = curiosity, alarm < 0.6 {
-                desire += simd_normalize(c - me.pos + SIMD3(0, 0.001, 0)) * 0.55 * (1 - fear / 0.12)
+            } else if let c = curiosity, alarm < 0.7 {
+                // round 3: a fish over its fright goes to look on its own, even while the others still hide (a
+                // scout); it creeps, stops short of the thing, and its fear can flare up again (a start)
+                let toC = c - me.pos
+                let dC = simd_length(toC)
+                let pull: Float = dC > 14 * K ? 1.0 : 0.25
+                desire += simd_normalize(toC + SIMD3(0, 0.001, 0)) * pull * (1 - fear / 0.2)
             }
             // personal wander: smooth, mostly horizontal
             let seed = UInt32(fish[i].id * 37 + 11)
@@ -402,11 +408,12 @@ public final class AquariumFishSchool: AquariumAnimals {
             let wy = AQNoise.fbm(t * 0.13, 4.1, octaves: 2, seed: seed) - 0.5
             desire += SIMD3(wx, wy * 0.35, wz) * 2 * sp.wanderW * wanderK
             // flee the alarm point while frightened
-            let scare = max(fear, alarm * 0.6)
+            let scare = max(fear, alarm * 0.45)
             if scare > 0.15 {
                 var away = me.pos - alarmPoint; away.y *= 0.3
                 let dd = simd_length(away)
-                if dd < 70 * K { desire += simd_normalize(away + SIMD3(0, -0.001, 0)) * scare * 1.8 * (1 - dd / (70 * K)) }
+                // (round 3: 70 cm, not scaled with the fish; 70 * 1.8 is the whole tank)
+                if dd < 70 { desire += simd_normalize(away + SIMD3(0, -0.001, 0)) * scare * 1.8 * (1 - dd / 70) }
                 desire.y -= scare * 0.25   // tetras dive a little when alarmed
             }
             // the big fish: part round them; bolt from one that comes at the school fast

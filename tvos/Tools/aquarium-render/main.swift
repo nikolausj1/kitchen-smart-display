@@ -502,7 +502,8 @@ if let secs = opt.reactCheck {
     var stemHits = 0
     // the big fish on screen: seconds the puffer's and an angelfish's screen discs (half a body length) overlap,
     // and the longest the puffer stays within 20 cm of the newest resting sleeve's surface
-    var overlapFrames = 0, frames = 0, overlapRun = 0, overlapLongest = 0
+    var overlapFrames = 0, frames = 0, overlapRun = 0, overlapLongest = 0, artFrames = 0
+    var artBy = [Int](repeating: 0, count: 4)   // puffer, angel 0, angel 1, gouramis
     var nearRun = 0, nearLongest = 0, nearLongestAll: [Double] = []
     var lastRestCenter: SIMD3<Float>?
     func screen(_ p: SIMD3<Float>) -> (SIMD2<Float>, Float) {
@@ -528,6 +529,20 @@ if let secs = opt.reactCheck {
             }
         }
         frames += 1
+        // round 3, the album rule: frames a large fish sits in front of a resting sleeve's art on screen (beyond a
+        // quick pass: its disc at least 4 cm into the art rectangle)
+        do {
+            let obs = aq.movingObstacles
+            var big: [(SIMD3<Float>, Float)] = []
+            if let p = puffer { big += p.positions.map { ($0, 0.45 * p.spec.lengthCM) } }
+            if let a = angels { big += a.positions.map { ($0, 0.5 * FishSpecies.angelfish.scaled(by: opt.castScale).lengthCM) } }
+            if let g = show?.cast?.gouramis { big += g.positions.map { ($0, 0.5 * g.species.lengthCM) } }
+            var hitAny = false
+            for (k, b) in big.enumerated() where FishSociety.artExit(b.0, radius: b.1, obstacles: obs, margin: 0).map({ $0.depth > 4 }) ?? false {
+                hitAny = true; artBy[min(k, 3)] += 1
+            }
+            if hitAny { artFrames += 1 }
+        }
         if let pf = puffer?.positions.first, let ap = angels?.positions {
             let Lp = puffer!.spec.lengthCM, La = FishSpecies.angelfish.scaled(by: opt.castScale).lengthCM
             let (sp, kp) = screen(pf)
@@ -559,6 +574,8 @@ if let secs = opt.reactCheck {
     print(FishProfiler.report())
     if nearLongest > 0 { nearLongestAll.append(Double(nearLongest) / 30) }
     print(String(format: "big fish: puffer and an angelfish overlap on screen %.1f s per 60 s (longest %.1f s)", Double(overlapFrames) / Double(max(1, frames)) * 60, Double(overlapLongest) / 30))
+    print(String(format: "album: a large fish across the cover art %.1f s per 60 s (puffer %.1f, angelfish %.1f / %.1f, gouramis %.1f)", Double(artFrames) / Double(max(1, frames)) * 60,
+                 Double(artBy[0]) / Double(max(1, frames)) * 60, Double(artBy[1]) / Double(max(1, frames)) * 60, Double(artBy[2]) / Double(max(1, frames)) * 60, Double(artBy[3]) / Double(max(1, frames)) * 60))
     if !nearLongestAll.isEmpty { print("puffer: longest stay within 20 cm of each new resting sleeve: " + nearLongestAll.map { String(format: "%.1f s", $0) }.joined(separator: ", ")) }
     print(String(format: "closest any fish got: hardscape %.2f cm, sleeve %.2f cm, firm stem %.2f cm (centre of body; %d fish-frames within 0.5 cm of a stem)", worstHS, worstSleeve, worstStem, stemHits))
     exit(0)
