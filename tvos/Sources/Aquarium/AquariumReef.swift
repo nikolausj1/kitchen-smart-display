@@ -5,13 +5,12 @@ import simd
 /// The living decor: sea anemones, feather-duster tube worms and urchins on the rockwork, and a starfish
 /// creeping over the front glass. Not a freshwater tank any more, on purpose: they make it alive.
 ///
-/// - Anemones (bubble-tip style): a fleshy column, an oral disc and 40 to 70 tapered tentacles with a bulb
-///   and a pale tip, each swaying on its own in the flow at the anemone. A disturbance (the sleeve's splash,
-///   its landing) or a body close by makes them pull in partway within half a second, column squat and
-///   tentacles short and curled to the middle; they reopen over eight to twelve seconds.
+/// - Anemones (`AquariumAnemone.swift`): four procedural species with dense, glassy crowns that stream in the
+///   flow; a landing close by shuts them into a knobbly ball for a few seconds, then they reopen a few tentacles at
+///   a time over 10 to 20 s.
 /// - Feather dusters: a papery tube out of a crevice and a banded double fan of feathery radioles. They snap
 ///   shut into the tube in a tenth of a second, stay in for a few seconds and unfurl over about five.
-/// - Urchins: a dark test and long spines that wave slowly and turn toward a disturbance.
+/// - Urchins: a banded long-spine urchin whose spines sway one by one and turn toward a disturbance.
 /// - In some layouts a starfish, 8 to 10 cm, lying draped over a flattish stone face low down, an arm tip
 ///   lifting now and then.
 ///
@@ -21,16 +20,20 @@ import simd
 /// the rock surfaces, never in a landing spot's sleeve, in front of a cover or in the cave mouth.
 public final class AquariumReef {
     public let node = SCNNode()
-    public private(set) var triangleCount = 0
-    public private(set) var drawCalls = 0
+    public internal(set) var triangleCount = 0
+    public internal(set) var drawCalls = 0
     /// Fraction of the creatures to build (TV preset: fewer).
     public var density: Float = 1
     /// The generated starfish (round 3; the procedural attempts were cut).
     public static var starfishEnabled = true
+    /// Translucent shells over the anemone tentacles on the Mac preset (`AQ_REEF_SHELLS=0` turns them off).
+    public static var anemoneShells = ProcessInfo.processInfo.environment["AQ_REEF_SHELLS"] != "0"
+    /// Zoanthid colonies (round 3 experiment): off by default until they pass review (`AQ_REEF_ZOAS=1` turns them on).
+    public static var zoanthidsEnabled = ProcessInfo.processInfo.environment["AQ_REEF_ZOAS"] == "1"
     /// What the fish should steer round (anemones and urchins are firm, worms soft).
-    public private(set) var obstacles: [AquariumStemObstacle] = []
+    public internal(set) var obstacles: [AquariumStemObstacle] = []
 
-    enum Kind { case anemone, worm, urchin, starfish }
+    enum Kind { case anemone, worm, urchin, starfish, zoanthid }
 
     final class Creature {
         let kind: Kind
@@ -54,6 +57,9 @@ public final class AquariumReef {
         var creepT1 = SIMD3<Float>.zero, creepT2 = SIMD3<Float>.zero
         var creepA: Float = 0, creepW = SIMD2<Float>.zero
         var baseOrient = simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
+        /// More materials driven by the same uniforms (the anemone's translucent shell)
+        var extraMaterials: [SCNMaterial] = []
+        func set(_ v: Any, _ key: String) { material.setValue(v, forKey: key); for m in extraMaterials { m.setValue(v, forKey: key) } }
         init(kind: Kind, node: SCNNode, material: SCNMaterial, centre: SIMD3<Float>, up: SIMD3<Float>, size: Float, rng: inout AquariumRandom) {
             self.kind = kind; self.node = node; self.material = material; self.centre = centre; self.up = up; self.size = size
             latency = rng.range(0.03, 0.28)
@@ -64,14 +70,19 @@ public final class AquariumReef {
     }
 
     private(set) var creatures: [Creature] = []
-    private weak var scape: AquariumScape?
+    /// Where each anemone's crown is (true cm), for the render tool's `--zoom anemoneN,scale`.
+    public var anemoneCrowns: [SIMD3<Float>] { creatures.filter { $0.kind == .anemone }.map { $0.centre + $0.up * $0.size * 4 } }
+    /// Every creature's kind and centre (true cm), for `--zoom urchinN|wormN|starfishN,scale`.
+    public var creatureCentres: [(kind: String, centre: SIMD3<Float>)] { creatures.map { ("\($0.kind)", $0.centre + $0.up * $0.size * 1.5) } }
+    weak var scape: AquariumScape?
     private let comp: AquariumComposition
     private let tank: AquariumTankSpec
     private let flow: AquariumFilterFlow
-    private var rng: AquariumRandom
+    var rng: AquariumRandom
     private let sandHeight: (Float, Float) -> Float
     private var simTime: Double = -1
     private var stateAtZero: [(Float, Float, Float)] = []
+    private var lastPushers: [AquariumPlantPusher] = []
 
     init(scape: AquariumScape, composition: AquariumComposition, tank: AquariumTankSpec, flow: AquariumFilterFlow,
          random: AquariumRandom, sandHeight: @escaping (Float, Float) -> Float) {
@@ -131,7 +142,6 @@ public final class AquariumReef {
             }
         }
         // the showpiece anemones: 15 to 25 cm across, two to four per layout (by density)
-        let forceProcedural = ProcessInfo.processInfo.environment["AQ_REEF_ANEMONE"] == "procedural"
         let nAnem = max(density > 0.2 ? 2 : 0, min(4, Int((3 * density + rng.unit() * 0.9).rounded(.down))))
         var placed = 0
         // seats: low to mid height, facing up and forward, rock on two to seven sides of a ring (a crevice holds the
@@ -159,34 +169,72 @@ public final class AquariumReef {
                 if visible(a.p + up * 5 + (t1 * cos(ang) + t2 * sin(ang)) * 7) { seen += 1 }
             }
             guard seen >= 4 else { continue }
+            // the disc itself in view (else the closed ball hides behind the rock): preferred strongly, not required
+            let discSeen = [a.p + up * 2, a.p + up * 2.5 + t1 * 4, a.p + up * 2.5 - t1 * 4].filter { visible($0) }.count
             rej[4] += 1
             // prefer a crevice, the front half of the tank and a spot not too low behind the carpet
             // behind a resting cover it is hidden while a sleeve stands there: allowed, but the last choice
             let behind: Float = sc.inSleeveVolume(a.p, margin: 4) ? 5 : 0
-            let score = Float(min(e, 5)) + Float(seen) * 0.5 + (a.p.z + 50) * 0.12 + rng.unit() * 2 - behind
+            let score = Float(min(e, 5)) + Float(seen) * 0.5 + Float(discSeen) * 1.5 + (a.p.z + 50) * 0.12 + rng.unit() * 2 - behind
             seats.append((a.p, n, score))
             if seats.count > 400 { break }
         }
         seats.sort { $0.score > $1.score }
         if ProcessInfo.processInfo.environment["AQ_REEF_LOG"] != nil { print("reef: anchors \(anchors.count), anemone seat funnel \(rej)") }
         var rej2 = [0, 0, 0, 0]
-        var meshNames = ["bta_rose", "bta_green", "magnifica"]
+        var meshNames = ["bta_rose", "bta_green", "magnifica", "sebae"]
         for i in stride(from: meshNames.count - 1, to: 0, by: -1) { meshNames.swapAt(i, Int(rng.next() % UInt64(i + 1))) }
+        // AQ_REEF_SPECIES=bta_rose,sebae: force the species in seat order (look development)
+        if let f = ProcessInfo.processInfo.environment["AQ_REEF_SPECIES"] { meshNames = f.split(separator: ",").map(String.init) }
         // three passes: first only seats no resting sleeve can hide (outside every resolved spot's sleeve volume at
         // the scene's sleeve size) and at least 30 cm along the glass from an anemone already placed, so two or more
         // stay in view whatever stands at the spots and they do not bunch on one side; then unhidden ones closer
         // together; then the rest
-        for pass in 0..<3 { for st in seats where placed < nAnem {
+        // which lean spots' resting sleeves would hide a seat from the couch (one sleeve stands in the tank at a time)
+        func hidingSpots(_ p: SIMD3<Float>) -> Set<Int> {
+            var out = Set<Int>()
+            for (i, sp) in sc.landingSpots.enumerated() where sp.kind.leans {
+                let n0 = SIMD3<Float>(sin(sp.yaw), 0, cos(sp.yaw))
+                let r = simd_normalize(simd_cross(SIMD3(0, 1, 0), n0))
+                let u = -n0 * cos(sp.leanAngle) + SIMD3(0, 1, 0) * sin(sp.leanAngle)
+                let n = simd_normalize(simd_cross(r, u))
+                for q in [p + SIMD3(0, 1, 0), p + SIMD3(0, 5, 0)] {
+                    let d = camTrue - q, den = simd_dot(d, n)
+                    guard abs(den) > 1e-5 else { continue }
+                    let t = simd_dot(sp.base - q, n) / den
+                    guard t > 0, t < 1 else { continue }
+                    let hit = q + d * t - sp.base
+                    let x = simd_dot(hit, r), y = simd_dot(hit, u)
+                    if abs(x) < sc.sleeveSide / 2 + 3 && y > -3 && y < sc.sleeveSide + 3 { out.insert(i) }
+                }
+            }
+            return out
+        }
+        if ProcessInfo.processInfo.environment["AQ_REEF_LOG"] != nil {
+            var hist = [0, 0, 0, 0, 0], vol = 0
+            for st in seats { hist[min(4, hidingSpots(st.p).count)] += 1
+                if sc.inFrontOfSleeve(st.p + SIMD3(0, 6, 0), margin: 3) { vol += 1 } }
+            print("reef: seats hidden by 0/1/2/3/4+ spots \(hist), in a sleeve volume \(vol) of \(seats.count)")
+        }
+        var hiddenUsed = Set<Int>()
+        var passLog: [Int] = []
+        // pass 0: no sleeve can hide it, spread along the glass; 1: no sleeve can hide it; 2: no spot whose sleeve hides it
+        // hides another anemone (so with one sleeve in the tank at most one anemone is hidden); 3: the rest
+        for pass in 0..<4 { for st in seats where placed < nAnem {
             if taken.contains(where: { simd_distance($0.0, st.p) < 0.01 }) { continue }
-            if pass < 2 {
-                if sc.inSleeveVolume(st.p, margin: 6) || sc.inFrontOfSleeve(st.p + SIMD3(0, 6, 0), margin: 6) { continue }
-                // nor anywhere a resting sleeve stands between it and the couch (behind a cover, however far back)
-                if sc.hiddenBySleeve(st.p + SIMD3(0, 5, 0), camera: camTrue) || sc.hiddenBySleeve(st.p + SIMD3(0, 1, 0), camera: camTrue) { continue }
+            let hs = hidingSpots(st.p)
+            // the last resort only to reach two anemones: a third that shares a sleeve with another is left out
+            if pass == 3 && placed >= 2 { break }
+            if pass < 3 {
+                // the crown must not reach through a resting sleeve (behind its plane, on the support stone, is fine)
+                if sc.inFrontOfSleeve(st.p + SIMD3(0, 6, 0), margin: 3) { continue }
+                if pass < 2 && !hs.isEmpty { continue }
+                if pass == 2 && !hs.isDisjoint(with: hiddenUsed) { continue }
                 if pass == 0 && taken.contains(where: { abs($0.0.x - st.p.x) < 25 }) { continue }
             }
             let name = meshNames[placed % meshNames.count]
             // magnificent anemones are the big ones; bubble tips 17 to 22 cm
-            let D: Float = name == "magnifica" ? rng.range(22, 25) : rng.range(17, 22)
+            let D: Float = name == "magnifica" ? rng.range(21, 25) : rng.range(17, 22)
             guard free(st.p, D * 0.42 + 2) else { rej2[0] += 1; continue }
             guard usable(st.p, clear: D * 0.4) else { rej2[1] += 1; continue }
             guard abs(st.p.x) + D * 0.5 < 70 else { rej2[2] += 1; continue }
@@ -208,6 +256,8 @@ public final class AquariumReef {
                 if held >= 8 { sink = sv; break }
             }
             guard sink > 0 else { rej2[3] += 1; continue }
+            // on the sand the column goes down into it: only the disc rim lies on the grains (a band of column read as a pot)
+            if low { sink += 0.05 * D }
             // the open crown must clear the stone: a ring at the crown's edge, a few cm above the disc, out of rock on
             // eight of ten sides (a crown leaning into a face pushed tentacle tips through it)
             var clearSides = 0
@@ -217,14 +267,24 @@ public final class AquariumReef {
                 if sc.exactDistance(to: q) > 0.4 { clearSides += 1 }
             }
             guard clearSides >= 8 else { rej2[3] += 1; continue }
-            // bubble tips are hybrids (the generated column under procedural tentacles); the magnificent's generated column
-            // showed as a red plastic wedge wherever its seat let the flare out, so its column is procedural
-            let column = forceProcedural || name == "magnifica" ? nil : AQReefMeshLibrary.asset(name)
-            addAnemone(seat: st.p, up: up, diameter: D, sink: sink, species: name, column: column, medium: medium)
+            // and no rock knob may come up through the disc: the space just over the disc (centre and a ring at a
+            // fifth of D) must be open water
+            var knob = false
+            for hh in [Float(2.0), 4.0] {
+                if sc.exactDistance(to: st.p + up * hh) < 0.2 { knob = true }
+                for k in 0..<6 where hh > 3 {
+                    let ang = Float(k) / 6 * 2 * .pi
+                    if sc.exactDistance(to: st.p + up * hh + (t1 * cos(ang) + t2 * sin(ang)) * (D * 0.15)) < 0.2 { knob = true }
+                }
+            }
+            guard !knob else { rej2[3] += 1; continue }
+            addAnemone(seat: st.p, up: up, diameter: D, sink: sink, species: name, medium: medium)
+            hiddenUsed.formUnion(hs)
+            passLog.append(pass)
             taken.append((st.p, D * 0.42))
             placed += 1
         } }
-        if ProcessInfo.processInfo.environment["AQ_REEF_LOG"] != nil { print("reef: anemone seats rejected (near another, sleeve, wall, unsupported) \(rej2)") }
+        if ProcessInfo.processInfo.environment["AQ_REEF_LOG"] != nil { print("reef: anemone seats rejected (near another, sleeve, wall, unsupported) \(rej2), placed in passes \(passLog)") }
         // a starfish in about half the layouts: the generated chocolate chip star on a flattish stone face, low
         // down and in view, creeping a few centimetres over minutes
         let starRoll = rng.unit()
@@ -266,6 +326,18 @@ public final class AquariumReef {
             if let b = best {
                 addMeshStarfish(star, at: b.p, up: b.n, span: rng.range(11, 13), medium: medium)
                 taken.append((b.p, 7))
+            }
+        }
+        // zoanthids (experimental): one colony on a stone face turned to the room, in view
+        if AquariumReef.zoanthidsEnabled && density > 0.3 {
+            for a in anchors {
+                let n = simd_normalize(a.n)
+                let hgt = a.p.y - sandHeight(a.p.x, a.p.z)
+                guard n.z > 0.35, n.y > 0.1, hgt > 3, hgt < 26, a.p.z > -40, usable(a.p, clear: 6), free(a.p, 8),
+                      open(a.p, n, 3), visible(a.p + n * 1.5), !sc.inFrontOfSleeve(a.p, margin: 4) else { continue }
+                addZoanthids(at: a.p, normal: n, medium: medium)
+                taken.append((a.p, 7))
+                break
             }
         }
         // feather dusters: out of crevices low on the stones, facing out and up, in twos and threes
@@ -311,15 +383,18 @@ public final class AquariumReef {
         print(String(format: "Aquarium: reef built in %.2f s (%d anemones, %d worms, %d urchins, %d starfish; %d tris)",
                      Date().timeIntervalSince(t0), creatures.filter { $0.kind == .anemone }.count, creatures.filter { $0.kind == .worm }.count,
                      creatures.filter { $0.kind == .urchin }.count, creatures.filter { $0.kind == .starfish }.count, triangleCount))
+        if creatures.contains(where: { $0.kind == .zoanthid }) { print("Aquarium: reef includes a zoanthid colony (experimental)") }
     }
 
-    private func frame(_ up: SIMD3<Float>, spin: Float) -> simd_quatf {
+    func frame(_ up: SIMD3<Float>, spin: Float) -> simd_quatf {
         let q = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(up))
         return q * simd_quatf(angle: spin, axis: SIMD3(0, 1, 0))
     }
 
-    private func attach(_ m: AQMesh, kind: Kind, at p: SIMD3<Float>, up: SIMD3<Float>, size: Float, trans: SIMD3<Float>, rough: Float,
-                        feather: Float, glow: Float, medium: AquariumMedium, orientation: simd_quatf? = nil) -> Creature {
+    @discardableResult
+    func attach(_ m: AQMesh, kind: Kind, at p: SIMD3<Float>, up: SIMD3<Float>, size: Float, trans: SIMD3<Float>, rough: Float,
+                feather: Float, glow: Float, medium: AquariumMedium, orientation: simd_quatf? = nil,
+                fragment: String = AQPlantShaders.fragment, surface: String = AQReefShaders.surface) -> Creature {
         let g = m.geometry()
         let mat = SCNMaterial()
         mat.lightingModel = .physicallyBased
@@ -327,7 +402,7 @@ public final class AquariumReef {
         mat.diffuse.contents = AquariumPlantBed.whiteTexture ?? AQColor.white
         mat.roughness.contents = NSNumber(value: rough)
         mat.metalness.contents = NSNumber(value: 0)
-        medium.apply(to: mat, fragment: AQPlantShaders.fragment, extra: [.geometry: AQReefShaders.geometry, .surface: AQReefShaders.surface])
+        medium.apply(to: mat, fragment: fragment, extra: [.geometry: AQReefShaders.geometry, .surface: surface])
         mat.setValue(NSValue(scnVector3: SCNVector3(trans)), forKey: "aq_trans")
         mat.setValue(NSNumber(value: feather), forKey: "aq_feather")
         mat.setValue(NSNumber(value: glow), forKey: "aq_glow")
@@ -335,7 +410,10 @@ public final class AquariumReef {
         mat.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_flowL")
         mat.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 1)), forKey: "aq_mouth")
         mat.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_toward")
-        mat.setValue(NSNumber(value: Float(kind == .anemone ? 0 : (kind == .worm ? 1 : (kind == .urchin ? 2 : 3)))), forKey: "aq_kind")
+        mat.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_push")
+        mat.setValue(NSValue(scnVector3: SCNVector3(1, 1, 1)), forKey: "aq_wband")
+        mat.setValue(NSNumber(value: 6), forKey: "aq_wbandN")
+        mat.setValue(NSNumber(value: Float(kind == .anemone ? 0 : (kind == .worm ? 1 : (kind == .urchin ? 2 : (kind == .zoanthid ? 4 : 3))))), forKey: "aq_kind")
         g.materials = [mat]
         let n = SCNNode(geometry: g)
         n.name = "reef.\(kind)"
@@ -349,186 +427,6 @@ public final class AquariumReef {
         let c = Creature(kind: kind, node: n, material: mat, centre: p, up: up, size: size, rng: &rng)
         creatures.append(c)
         return c
-    }
-
-    // MARK: - Anemone
-
-    /// One look per species, read off the generated reference photographs (linear vertex colours; the water
-    /// mutes them). `bubble`: tentacles swell into a bulb below the tip (bubble tip); otherwise blunt fingers.
-    struct AnemoneStyle {
-        var base: SIMD3<Float>, bulb: SIMD3<Float>, tip: SIMD3<Float>, disc: SIMD3<Float>, mouth: SIMD3<Float>
-        var bubble: Bool, count: Float, length: ClosedRange<Float>, radius: Float, glow: Float
-        /// The procedural column's colour (the magnificent's is magenta red; the others match the disc).
-        var column: SIMD3<Float>? = nil
-        static func named(_ n: String) -> AnemoneStyle {
-            switch n {
-            case "bta_green":
-                return AnemoneStyle(base: SIMD3(0.20, 0.27, 0.07), bulb: SIMD3(0.30, 0.40, 0.10), tip: SIMD3(0.62, 0.16, 0.40),
-                                    disc: SIMD3(0.26, 0.26, 0.10), mouth: SIMD3(0.42, 0.14, 0.24), bubble: true, count: 135,
-                                    length: 0.17...0.26, radius: 0.018, glow: 0.35)
-            case "magnifica":
-                return AnemoneStyle(base: SIMD3(0.30, 0.30, 0.09), bulb: SIMD3(0.40, 0.40, 0.12), tip: SIMD3(0.66, 0.62, 0.36),
-                                    disc: SIMD3(0.28, 0.26, 0.09), mouth: SIMD3(0.55, 0.14, 0.20), bubble: false, count: 150,
-                                    length: 0.16...0.24, radius: 0.0125, glow: 0.12, column: SIMD3(0.42, 0.06, 0.12))
-            default:   // rose bubble tip
-                return AnemoneStyle(base: SIMD3(0.58, 0.20, 0.16), bulb: SIMD3(0.76, 0.30, 0.25), tip: SIMD3(0.90, 0.64, 0.58),
-                                    disc: SIMD3(0.50, 0.17, 0.15), mouth: SIMD3(0.30, 0.08, 0.08), bubble: true, count: 135,
-                                    length: 0.17...0.26, radius: 0.018, glow: 0.25)
-            }
-        }
-    }
-
-    /// A showpiece anemone, `D` cm across the open crown, seated so its oral disc lies on the rock face.
-    ///
-    /// Hybrid (the comparison is in the design doc): the column and disc rim are the generated mesh with its baked
-    /// skin (`column`, the Meshy model cut at the disc by `pack_reef_assets.py`); the oral disc, mouth and the 150 to
-    /// 190 tentacles are procedural, because the mesh's own tentacles read as faceted shards close up. Tentacles are
-    /// round 8-sided tubes with smooth normals, an S-curved droop (inner ones stand, outer ones arch out and the
-    /// tips turn back up), a bulb below a rounded tip on bubble tips, blunt rounded fingers on the magnificent.
-    /// Everything is one geometry and one material (the procedural parts sample a white strip of the baked
-    /// texture and carry their colour per vertex). Without `column` (missing asset, `AQ_REEF_ANEMONE=procedural`)
-    /// the column is procedural too.
-    ///
-    /// Attribute use (AQReefShaders): texcoord0 (uv; procedural parts: glow in the strip or (glow, along)),
-    /// texcoord1 (h along a tentacle, phase), texcoord2 (tentacle root x, z), texcoord3 (sway amplitude, root y).
-    /// Column and disc: h = 0, amp = 0, texcoord3.y = height fraction on the column (0 foot, 1 disc).
-    private func addAnemone(seat p: SIMD3<Float>, up: SIMD3<Float>, diameter D: Float, sink: Float, species: String, column: AQReefMeshAsset?,
-                            medium: AquariumMedium) {
-        var m = AQMesh(); m.withSway = true
-        let st = AnemoneStyle.named(species)
-        // the tentacles reach for the light: world up in the animal's frame (a disc on a steep face still opens upward)
-        let orient = frame(up, spin: rng.range(0, 6.28))
-        let lift = orient.inverse.act(SIMD3<Float>(0, 1, 0))
-        let hybrid = column != nil
-        func uvP(_ glow: Float, _ h: Float) -> SIMD2<Float> { hybrid ? SIMD2(0.95 + 0.04 * min(1, max(0, glow)), 0.5) : SIMD2(glow, h) }
-        let discY: Float, Rd: Float
-        if let a = column {
-            discY = a.disc * D; Rd = a.rim * D * 1.04
-            for (i, q) in a.positions.enumerated() {
-                let f = min(1, max(0, q.y / max(a.disc, 1e-3)))
-                // narrowed a fifth so the column always stays under the disc and its tentacles
-                m.add(SIMD3(q.x * 0.8, q.y, q.z * 0.8) * D, a.normals[i], a.uvs[i], SIMD4(1, 1, 1, 1), h: 0, phase: 0, root: SIMD3(0, f, 0), amp: 0)
-            }
-            m.idx += a.indices
-        } else {
-            discY = 0.05 * D; Rd = 0.32 * D
-            let Rc = 0.2 * D, segs = 20, rings = 4
-            var rows = [UInt32]()
-            for j in 0...rings {
-                let f = Float(j) / Float(rings)
-                let rad = Rc + (Rd * 0.85 - Rc) * pow(f, 2.5)   // the flare stays inside the disc
-                rows.append(UInt32(m.vertexCount))
-                for i in 0...segs {
-                    let a = Float(i) / Float(segs) * 2 * .pi
-                    let wob = 1 + 0.05 * sin(a * 5 + f * 3)
-                    let c = (st.column ?? st.disc) * (0.55 + 0.35 * f) * (0.92 + 0.08 * sin(a * 11 + f * 5))
-                    m.add(SIMD3(cos(a) * rad * wob, discY * f, sin(a) * rad * wob), simd_normalize(SIMD3(cos(a), 0.4, sin(a))),
-                          uvP(0, 0), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, f, 0), amp: 0)
-                }
-            }
-            for j in 0..<rings { for i in 0..<segs { let a = rows[j] + UInt32(i), b = rows[j + 1] + UInt32(i); m.quad(a, a + 1, b, b + 1) } }
-        }
-        // the oral disc: a low dome over the rim, darker toward a slightly raised mouth
-        do {
-            let nr = 5, ns = 28
-            var rows = [UInt32]()
-            for i in 0...nr {
-                let r = Float(i) / Float(nr)
-                rows.append(UInt32(m.vertexCount))
-                for j in 0..<ns {
-                    let a = Float(j) / Float(ns) * 2 * .pi
-                    let rr = Rd * (1.02 - 1.02 * r)
-                    let y = discY + 0.25 + D * 0.012 * sin(r * .pi * 0.5) + (r > 0.85 ? D * 0.006 : 0)
-                    let c = simd_mix(st.disc, st.mouth, SIMD3(repeating: aqSmoothstep(0.65, 0.95, r))) * (0.9 + 0.1 * sin(a * 7 + r * 9))
-                    m.add(SIMD3(cos(a) * rr, y, sin(a) * rr), simd_normalize(SIMD3(cos(a) * (1 - r) * 0.3, 1, sin(a) * (1 - r) * 0.3)),
-                          uvP(0, 0), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, 1, 0), amp: 0)
-                }
-            }
-            for i in 0..<nr { for j in 0..<ns {
-                let j1 = (j + 1) % ns
-                m.quad(rows[i] + UInt32(j), rows[i] + UInt32(j1), rows[i + 1] + UInt32(j), rows[i + 1] + UInt32(j1))
-            } }
-        }
-        // the tentacles
-        let nt = Int(st.count * max(0.6, min(1, density)))
-        let hs: [Float] = st.bubble ? [0, 0.25, 0.48, 0.64, 0.76, 0.87] : [0, 0.24, 0.46, 0.66, 0.82, 0.93]
-        let sides = 8
-        for t in 0..<nt {
-            let rn = sqrt(rng.range(0.02, 1))
-            let a = Float(t) * 2.39996 + rng.gauss() * 0.15
-            let out = SIMD3<Float>(cos(a), 0, sin(a))
-            let root = SIMD3<Float>(cos(a) * Rd * rn * 0.96, discY + 0.25 + D * 0.012 * (1 - rn), sin(a) * Rd * rn * 0.96)
-            let L = D * rng.range(st.length.lowerBound, st.length.upperBound) * (0.8 + 0.3 * rn)
-            // S-curve: inner ones stand up, outer ones arch out and over; the tips turn back up a little
-            let th0 = 0.04 + 0.5 * rn + rng.gauss() * 0.1
-            let droop = rng.range(0.35, 0.9) * (0.2 + 0.8 * rn)
-            let recurve = rng.range(0.2, 0.6) * rn
-            let side = simd_normalize(simd_cross(out, SIMD3(0, 1, 0)))
-            let wav = rng.range(0.0, 0.2), wp = rng.range(0, 6.28)
-            let ph = rng.unit()
-            let tint = SIMD3<Float>(rng.range(0.9, 1.08), rng.range(0.9, 1.08), rng.range(0.9, 1.08)) * rng.range(0.88, 1.08)
-            let bulbAt = rng.range(0.6, 0.72)
-            let r0 = D * st.radius * rng.range(0.85, 1.15)
-            var rows = [UInt32]()
-            var pos = root
-            var dir = SIMD3<Float>(0, 1, 0)
-            var sdT = simd_normalize(side + SIMD3(0.001, 0.002, 0))
-            var prevH: Float = 0
-            func ring(_ h: Float, _ rad: Float, _ col: SIMD3<Float>, _ glow: Float, tilt: Float = 0) {
-                sdT = simd_normalize(sdT - dir * simd_dot(sdT, dir))
-                let bn = simd_cross(dir, sdT)
-                rows.append(UInt32(m.vertexCount))
-                for k in 0..<sides {
-                    let ak = Float(k) / Float(sides) * 2 * .pi
-                    let nn = sdT * cos(ak) + bn * sin(ak)
-                    m.add(pos + nn * rad, simd_normalize(nn * (1 - tilt) + dir * tilt), uvP(glow, h), SIMD4(col * (0.95 + 0.05 * cos(ak * 2)), 1), h: max(0.001, h), phase: ph, root: root, amp: L * 0.35)
-                }
-            }
-            for h in hs {
-                let th = th0 + droop * pow(h, 1.3) - recurve * pow(h, 3)
-                dir = simd_normalize(out * sin(th) + SIMD3(0, cos(th), 0) + side * sin(h * 3 + wp) * wav + lift * (0.9 * h))
-                pos += dir * (L * (h - prevH))
-                prevH = h
-                var rad: Float, bulb: Float = 0
-                if st.bubble {
-                    bulb = exp(-pow((h - bulbAt) / 0.16, 2))
-                    rad = r0 * (1 - 0.2 * h + 0.75 * bulb) * (1 - 0.35 * aqSmoothstep(bulbAt + 0.08, bulbAt + 0.24, h))
-                } else {
-                    rad = r0 * (1.1 - 0.25 * h)
-                }
-                var col = simd_mix(st.base, st.bulb, SIMD3(repeating: st.bubble ? bulb : h))
-                col = simd_mix(col, st.tip, SIMD3(repeating: aqSmoothstep(st.bubble ? bulbAt + 0.06 : 0.75, 0.95, h)))
-                col *= tint * (0.7 + 0.3 * aqSmoothstep(0, 0.3, h))
-                ring(h, rad, col, aqSmoothstep(0.6, 1, h) * 0.9 + bulb * 0.15)
-            }
-            // a rounded tip: one more ring and a pole, on a hemisphere
-            let lastR = r0 * (st.bubble ? 0.55 : 0.85)
-            let capC = pos
-            let tipCol = st.tip * tint
-            let hEnd: Float = 1
-            pos = capC + dir * lastR * 0.55
-            ring(hEnd, lastR * 0.8, tipCol, 1, tilt: 0.6)
-            let pole = m.add(capC + dir * lastR, dir, uvP(1, 1), SIMD4(tipCol * 1.05, 1), h: 1, phase: ph, root: root, amp: L * 0.35)
-            for i in 0..<(rows.count - 1) { for k in 0..<sides {
-                let k1 = (k + 1) % sides
-                m.quad(rows[i] + UInt32(k), rows[i] + UInt32(k1), rows[i + 1] + UInt32(k), rows[i + 1] + UInt32(k1))
-            } }
-            let lr = rows[rows.count - 1]
-            for k in 0..<sides { m.tri(lr + UInt32(k), lr + UInt32((k + 1) % sides), pole) }
-        }
-        let c = attach(m, kind: .anemone, at: p - up * (discY + sink), up: up, size: D / 13, trans: SIMD3(0.40, 0.28, 0.14), rough: 0.35,
-                       feather: hybrid ? -1 : 0, glow: st.glow, medium: medium, orientation: orient)
-        c.node.name = "reef.anemone.\(species)"
-        c.mesh = true      // the stronger pull-in (closes to a knob) and the 8 to 12 s reopening
-        c.openK = rng.range(0.22, 0.3)
-        if let a = column {
-            c.material.diffuse.contents = a.albedo ?? AQColor.white
-            if let n = a.normal { c.material.normal.contents = n; c.material.normal.intensity = 0.8 }
-            if let r = a.rough { c.material.roughness.contents = r }
-        }
-        c.material.clearCoat.contents = NSNumber(value: 0.35)
-        c.material.clearCoatRoughness.contents = NSNumber(value: 0.2)
-        obstacles.append(AquariumStemObstacle(base: p, height: D * 0.35, radius: D * 0.45, softness: 0.2))
     }
 
     // MARK: - Generated creatures
@@ -560,7 +458,10 @@ public final class AquariumReef {
         // the drape is gentle: the baked normals stay smooth across the uv seams
         let g = SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(a.normals, .normal),
                                       AQGeometry.source(a.uvs)], elements: [AQGeometry.element(a.indices)])
-        let mat = meshMaterial(a, kind: 5, trans: SIMD3(0.04, 0.03, 0.01), glow: 0, coat: 0.25, tint: SIMD3(repeating: rng.range(0.92, 1.0)), medium: medium)
+        let tk = rng.range(0.8, 0.92)
+        // matte wet skin, warmer and a little darker than the bake (it read as a dry, glossy shell)
+        let mat = meshMaterial(a, kind: 5, trans: SIMD3(0.04, 0.03, 0.01), glow: 0, coat: 0.08, tint: SIMD3(tk, tk * 0.86, tk * 0.7), medium: medium)
+        mat.clearCoatRoughness.contents = NSNumber(value: 0.5)
         g.materials = [mat]
         let n = SCNNode(geometry: g)
         n.name = "reef.starfish"
@@ -594,7 +495,7 @@ public final class AquariumReef {
         ]
         let (c1, c2) = bands[palette % bands.count]
         // only a short collar of tube shows out of the crevice; the crown is much wider than it
-        let tubeL = s * rng.range(2.0, 3.6), tubeR = s * 0.42
+        let tubeL = s * rng.range(1.5, 3.0), tubeR = s * 0.33
         // tube: a slightly bent papery cylinder with growth rings
         let bendDir = simd_normalize(SIMD3(rng.gauss(), 0, rng.gauss()) + SIMD3(0.001, 0, 0))
         var tubeTop = SIMD3<Float>(0, tubeL, 0)
@@ -621,75 +522,138 @@ public final class AquariumReef {
         let bottom = m.add(.zero, SIMD3(0, -1, 0), SIMD2(0.5, 0), SIMD4(0.1, 0.08, 0.06, 1), h: 0, phase: 0, root: .zero, amp: 0)
         for k in 0..<sides { m.tri(rings[0] + UInt32(k + 1), rings[0] + UInt32(k), bottom) }
         // crown: two half fans of radioles, a funnel opening ~60 degrees, banded, feathery (cut in the surface shader)
-        let nRad = Int(rng.range(36, 48))
-        let Lr = s * rng.range(4.0, 5.4)
+        let nRad = Int(rng.range(60, 80) * max(0.7, density))
+        let Lr = s * rng.range(3.2, 4.4)
         let ph = rng.unit()
         for i in 0..<nRad {
             let half = i % 2
             let a = (Float(i / 2) / Float(nRad / 2)) * .pi * 0.92 + Float(half) * .pi + rng.gauss() * 0.04
             let out = SIMD3<Float>(cos(a), 0, sin(a))
-            let open = rng.range(0.55, 0.75)
+            let open = rng.range(0.48, 0.68)
             let root = tubeTop + out * tubeR * 0.7
             var rows = [UInt32]()
-            let n = 7
+            let n = density >= 0.9 ? 7 : 5
             for j in 0...n {
                 let h = Float(j) / Float(n)
-                let ang = open * (0.8 + 0.6 * h * h)        // a funnel, curling outward toward the tip
+                let ang = open * (0.7 + 1.1 * h * h * h)        // a funnel, curling outward toward the tip
                 let q = root + (out * sin(ang) + SIMD3(0, cos(ang), 0)) * (Lr * h)
                 let tdir = simd_normalize(out * sin(ang) + SIMD3(0, cos(ang), 0))
                 let side = simd_normalize(simd_cross(tdir, out))
-                let w = s * 0.46 * (1 - 0.45 * h)
-                let band = 0.5 + 0.5 * sin(h * 22 + Float(i) * 0.3)
-                let col = simd_mix(c1, c2, SIMD3(repeating: aqSmoothstep(0.35, 0.65, band))) * rng.range(0.9, 1.05)
+                let w = s * 0.30 * (1 - 0.5 * h)
+                let col = c2 * rng.range(0.9, 1.05) * (0.55 + 0.45 * aqSmoothstep(0, 0.3, h))   // bands: surface shader (aq_wband)
                 let nrm = simd_normalize(simd_cross(side, tdir))
-                rows.append(m.add(q - side * w * 0.5, nrm, SIMD2(0, h * 18), SIMD4(col, 1), h: max(0.001, h), phase: ph + Float(i) * 0.013, root: root, amp: Lr * 0.12))
-                m.add(q + side * w * 0.5, nrm, SIMD2(1, h * 18), SIMD4(col, 1), h: max(0.001, h), phase: ph + Float(i) * 0.013, root: root, amp: Lr * 0.12)
+                rows.append(m.add(q - side * w * 0.5, nrm, SIMD2(0, h * 30), SIMD4(col, 1), h: max(0.001, h), phase: ph + Float(i) * 0.013, root: root, amp: Lr * 0.12))
+                m.add(q + side * w * 0.5, nrm, SIMD2(1, h * 30), SIMD4(col, 1), h: max(0.001, h), phase: ph + Float(i) * 0.013, root: root, amp: Lr * 0.12)
             }
             for j in 0..<n { let a0 = rows[j], b0 = rows[j + 1]; m.quad(a0, a0 + 1, b0, b0 + 1) }
         }
         let c = attach(m, kind: .worm, at: p, up: up, size: s, trans: SIMD3(0.55, 0.42, 0.10), rough: 0.62, feather: 1, glow: 0, medium: medium)
         // the shader folds the crown into the tube mouth: hand it over (local)
         c.material.setValue(NSValue(scnVector4: SCNVector4(tubeTop.x, tubeTop.y, tubeTop.z, Lr)), forKey: "aq_mouth")
+        c.material.setValue(NSValue(scnVector3: SCNVector3(c1 / c2)), forKey: "aq_wband")
+        c.material.setValue(NSNumber(value: rng.range(5, 8)), forKey: "aq_wbandN")
         obstacles.append(AquariumStemObstacle(base: p, height: tubeL + Lr, radius: Lr * 0.8, softness: 0.3))
     }
 
     // MARK: - Urchin
 
+    /// A banded long-spine urchin (Echinothrix calamaris look): a flattened dark test with five paler ambulacral
+    /// rows and tubercles, 90 to 130 fine spines banded dark and pale, each 6 to 11 cm, short ones low down, and
+    /// translucent tube feet between them. Every spine sways on its own (its own rate and phase) and they all
+    /// lean toward a disturbance (`aq_toward`).
     private func addUrchin(at p: SIMD3<Float>, up: SIMD3<Float>, scale s: Float, medium: AquariumMedium) {
         var m = AQMesh(); m.withSway = true
-        let R = 2.3 * s
-        let ico = AquariumScape.icosphere(2)
+        let R = 2.4 * s
+        let ico = AquariumScape.icosphere(3)
         let base = UInt32(m.vertexCount)
+        let seed = UInt32(truncatingIfNeeded: rng.next())
+        func testPoint(_ v: SIMD3<Float>) -> SIMD3<Float> {
+            let bump = AQNoise3.value(v * 9, seed: seed) * 0.06 + aqSmoothstep(0.55, 0.8, AQNoise3.value(v * 16, seed: seed &+ 3)) * 0.05
+            return SIMD3<Float>(v.x * R, max(v.y, -0.6) * R * 0.62 + R * 0.38, v.z * R) * (1 + bump)
+        }
         for v in ico.v {
-            let q = SIMD3<Float>(v.x * R, max(v.y, -0.55) * R * 0.75 + R * 0.4, v.z * R)
-            m.add(q, v, SIMD2(0, 0), SIMD4(SIMD3<Float>(0.13, 0.05, 0.12) * (0.9 + 0.2 * v.y), 1), h: 0, phase: 0, root: SIMD3(0, 0.5, 0), amp: 0)
+            let ang = atan2(v.z, v.x)
+            let amb = aqSmoothstep(0.75, 0.95, cos(ang * 5))
+            let tub = aqSmoothstep(0.6, 0.85, AQNoise3.value(v * 14, seed: seed &+ 3))
+            var c = SIMD3<Float>(0.016, 0.010, 0.018) * (1 + 0.8 * tub)
+            c = simd_mix(c, SIMD3(0.06, 0.045, 0.04), SIMD3(repeating: amb * 0.5))
+            m.add(testPoint(v), v, SIMD2(0, 0), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, 0.5, 0), amp: 0)
         }
         for i in stride(from: 0, to: ico.f.count, by: 3) { m.tri(base + ico.f[i], base + ico.f[i + 1], base + ico.f[i + 2]) }
-        // spines from the upper body, long and fine, a few short ones
-        let ns = Int(130 * max(0.5, density))
+        let dark = SIMD3<Float>(0.035, 0.025, 0.03), pale = SIMD3<Float>(0.50, 0.44, 0.36)
+        let ns = Int(140 * max(0.7, density))
+        let sides = 5
         for i in 0..<ns {
-            // golden-spiral directions over the upper 80 percent
+            // spines over the upper body (golden spiral), denser and longer on the shoulders, short at the foot
             let f = (Float(i) + 0.5) / Float(ns)
-            let y = 1 - f * 1.35
+            let y = 1 - f * 1.4
             let rr = sqrt(max(0, 1 - y * y))
             let a = Float(i) * 2.39996
-            let d = simd_normalize(SIMD3(cos(a) * rr, y, sin(a) * rr))
-            let root = SIMD3<Float>(d.x * R * 0.95, max(d.y, -0.55) * R * 0.75 * 0.95 + R * 0.4, d.z * R * 0.95)
-            let L = s * rng.range(3.5, 6.5) * (rng.unit() < 0.2 ? 0.45 : 1)
-            let side = simd_normalize(simd_cross(d, SIMD3(0.2, 0.9, 0.3)))
+            let n0 = simd_normalize(SIMD3(cos(a) * rr, y, sin(a) * rr))
+            let d = simd_normalize(n0 + SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * 0.12 + SIMD3(0, 0.15, 0))
+            let root = testPoint(n0) * 0.97
+            let low = aqSmoothstep(0.1, -0.4, n0.y)
+            let L = s * rng.range(5.5, 10) * (1 - 0.65 * low) * (rng.unit() < 0.12 ? 0.5 : 1)
+            let w: Float = 0.085 * s * rng.range(0.85, 1.15)
+            let side = simd_normalize(simd_cross(d, abs(d.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0)))
             let bin = simd_cross(d, side)
-            let w: Float = 0.11 * s
             let ph = rng.unit()
-            let col = SIMD4<Float>(0.16, 0.07, 0.15, 1)
-            let i0 = m.add(root + side * w, side, SIMD2(0, 0), col, h: 0.001, phase: ph, root: root, amp: L * 0.5)
-            m.add(root + bin * w, bin, SIMD2(0, 0), col, h: 0.001, phase: ph, root: root, amp: L * 0.5)
-            m.add(root - side * w, -side, SIMD2(0, 0), col, h: 0.001, phase: ph, root: root, amp: L * 0.5)
-            m.add(root - bin * w, -bin, SIMD2(0, 0), col, h: 0.001, phase: ph, root: root, amp: L * 0.5)
-            let tip = m.add(root + d * L, d, SIMD2(0.2, 1), SIMD4(0.32, 0.18, 0.28, 1), h: 1, phase: ph, root: root, amp: L * 0.5)
-            for k in UInt32(0)..<4 { m.tri(i0 + k, i0 + (k + 1) % 4, tip) }
+            let nb = Int(rng.range(4, 7))
+            // rings: the root, a pair at every band edge (crisp bands), the tip
+            var hs: [(Float, SIMD3<Float>)] = [(0, dark)]
+            for b in 1..<nb {
+                let hb = Float(b) / Float(nb) * 0.92
+                let c0 = b % 2 == 1 ? dark : pale, c1 = b % 2 == 1 ? pale : dark
+                hs.append((hb - 0.012, c0)); hs.append((hb + 0.012, c1))
+            }
+            hs.append((0.96, nb % 2 == 1 ? dark : pale))
+            var rows = [UInt32]()
+            for (h, c) in hs {
+                rows.append(UInt32(m.vertexCount))
+                let rad = w * (1 - 0.8 * h)
+                for k in 0..<sides {
+                    let ak = Float(k) / Float(sides) * 2 * .pi
+                    let nn = side * cos(ak) + bin * sin(ak)
+                    m.add(root + d * (L * h) + nn * rad, nn, SIMD2(0, h), SIMD4(c * rng.range(0.9, 1.1), 1), h: max(0.001, h), phase: ph, root: root, amp: L * 0.5)
+                }
+            }
+            let tip = m.add(root + d * L, d, SIMD2(0, 1), SIMD4(dark, 1), h: 1, phase: ph, root: root, amp: L * 0.5)
+            for j in 0..<(rows.count - 1) { for k in 0..<sides {
+                let k1 = (k + 1) % sides
+                m.quad(rows[j] + UInt32(k), rows[j] + UInt32(k1), rows[j + 1] + UInt32(k), rows[j + 1] + UInt32(k1))
+            } }
+            let lr = rows[rows.count - 1]
+            for k in 0..<sides { m.tri(lr + UInt32(k), lr + UInt32((k + 1) % sides), tip) }
         }
-        _ = attach(m, kind: .urchin, at: p, up: up, size: s, trans: SIMD3(0.05, 0.02, 0.0), rough: 0.4, feather: 0, glow: 0, medium: medium)
-        obstacles.append(AquariumStemObstacle(base: p, height: R * 2 + 4 * s, radius: R + 4.5 * s, softness: 0))
+        // tube feet: short translucent threads with a darker sucker, waving (the shader treats them like spines)
+        for _ in 0..<Int(36 * max(0.6, density)) {
+            let a = rng.range(0, 6.28), y = rng.range(-0.5, 0.5)
+            let rr = sqrt(max(0, 1 - y * y))
+            let n0 = SIMD3<Float>(cos(a) * rr, y, sin(a) * rr)
+            let root = testPoint(n0)
+            let d = simd_normalize(n0 + SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * 0.3)
+            let L = s * rng.range(0.6, 1.4)
+            let side = simd_normalize(simd_cross(d, SIMD3(0.3, 0.9, 0.2))), bin = simd_cross(d, side)
+            let ph = rng.unit()
+            var rows = [UInt32]()
+            for (h, c) in [(Float(0), SIMD3<Float>(0.06, 0.04, 0.035)), (0.85, SIMD3<Float>(0.13, 0.09, 0.07)), (1, SIMD3<Float>(0.05, 0.03, 0.03))] {
+                rows.append(UInt32(m.vertexCount))
+                let rad = 0.025 * s * (h > 0.95 ? 1.8 : 1)
+                for k in 0..<4 {
+                    let ak = Float(k) / 4 * 2 * .pi
+                    let nn = side * cos(ak) + bin * sin(ak)
+                    m.add(root + d * (L * h) + nn * rad, nn, SIMD2(0, h), SIMD4(c, 1), h: max(0.001, h), phase: ph, root: root, amp: L * 1.2)
+                }
+            }
+            for j in 0..<2 { for k in 0..<4 {
+                let k1 = (k + 1) % 4
+                m.quad(rows[j] + UInt32(k), rows[j] + UInt32(k1), rows[j + 1] + UInt32(k), rows[j + 1] + UInt32(k1))
+            } }
+        }
+        let c = attach(m, kind: .urchin, at: p, up: up, size: s, trans: SIMD3(0.06, 0.04, 0.0), rough: 0.5, feather: 0, glow: 0, medium: medium)
+        c.material.clearCoat.contents = NSNumber(value: 0.2)
+        c.material.clearCoatRoughness.contents = NSNumber(value: 0.35)
+        obstacles.append(AquariumStemObstacle(base: p, height: R * 2 + 6 * s, radius: R + 7 * s, softness: 0))
     }
 
     // MARK: - Starfish (low on a stone)
@@ -795,6 +759,7 @@ public final class AquariumReef {
     /// local flow, the starfish's creep. Fixed 1/30 s steps; a backwards seek replays from t = 0.
     func update(context: AquariumContext, pushers: [AquariumPlantPusher]) {
         let time = context.time
+        lastPushers = pushers
         if simTime < 0 || time < simTime - 1e-6 {
             simTime = 0
             for (c, s0) in zip(creatures, stateAtZero) { c.r = s0.0; c.memory = s0.1; c.hold = s0.2; c.toward = .zero }
@@ -808,9 +773,9 @@ public final class AquariumReef {
         for c in creatures {
             let fl = flow.flow(at: c.centre + c.up * 4, time: time)
             let lf = c.node.simdOrientation.inverse.act(fl)
-            c.material.setValue(NSValue(scnVector4: SCNVector4(lf.x, lf.y, lf.z, 0)), forKey: "aq_flowL")
+            c.set(NSValue(scnVector4: SCNVector4(lf.x, lf.y, lf.z, 0)), "aq_flowL")
             let lt = c.node.simdOrientation.inverse.act(c.toward)
-            c.material.setValue(NSValue(scnVector4: SCNVector4(c.r, t, c.phase, c.breathe)), forKey: "aq_state")
+            c.set(NSValue(scnVector4: SCNVector4(c.r, t, c.phase, c.breathe)), "aq_state")
             if c.kind == .starfish && c.mesh, let sc = scape {
                 // the creep: a slow Lissajous wander over the stone face, turning a little with it, kept on the stone
                 let a = c.phase * 6.28
@@ -818,6 +783,19 @@ public final class AquariumReef {
                 pos -= c.up * (sc.distance(to: pos) - 0.15)
                 c.node.simdPosition = pos
                 c.node.simdOrientation = simd_quatf(angle: 0.18 * sin(c.creepW.x * 0.6 * t + a), axis: c.up) * c.baseOrient
+            }
+            if c.kind == .anemone {
+                // the nearest body within reach, in the animal's frame, bends the tentacles away (radius 0: none)
+                var best: (SIMD3<Float>, Float)? = nil
+                var bd: Float = .greatestFiniteMagnitude
+                for p in lastPushers {
+                    let d = simd_distance(p.position, c.centre) - p.radius
+                    if d < 14 * c.size && d < bd { bd = d; best = (p.position, p.radius) }
+                }
+                if let (pp, pr) = best {
+                    let lp = c.node.simdOrientation.inverse.act(pp - c.node.simdPosition)
+                    c.set(NSValue(scnVector4: SCNVector4(lp.x, lp.y, lp.z, max(1, pr))), "aq_push")
+                } else { c.set(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), "aq_push") }
             }
             if c.kind == .urchin { c.material.setValue(NSValue(scnVector4: SCNVector4(lt.x, lt.y, lt.z, 0)), forKey: "aq_toward") }
         }
@@ -853,10 +831,14 @@ public final class AquariumReef {
             }
             switch c.kind {
             case .anemone:
+                // a hard stimulus (a landing close by) shuts it and holds it shut a few seconds; a light one is a flinch.
+                // Closing takes about a second (the tentacles' own thresholds stagger it), reopening 10 to 20 s.
                 c.memory = max(c.memory * exp(-h / 1.6), stim)
-                let target = c.mesh ? min(1, c.memory * 1.9) + 0.025 * (1 + sin(Float(time) * 0.21 + c.phase * 6))
-                                    : min(0.92, c.memory * 1.5) + 0.04 * (1 + sin(Float(time) * 0.21 + c.phase * 6))
-                let k: Float = target > c.r ? 5.5 : c.openK
+                if stim > 0.45 { c.hold = max(c.hold, c.holdDur * 0.8) }
+                c.hold = max(0, c.hold - h)
+                var target = min(1, c.memory * 1.9) + 0.02 * (1 + sin(Float(time) * 0.21 + c.phase * 6))
+                if c.hold > 0 { target = 1 }
+                let k: Float = target > c.r ? 2.2 : c.openK
                 c.r += (target - c.r) * min(1, k * h)
             case .worm:
                 // a strong stimulus snaps the crown into the tube and holds it there; a light one is a partial
@@ -875,6 +857,13 @@ public final class AquariumReef {
                 if simd_length(dirSum) > 0.05 { c.toward = simd_normalize(dirSum) * min(1, simd_length(dirSum) * 2) }
                 c.toward *= exp(-h / 9)
                 c.r = simd_length(c.toward)
+            case .zoanthid:
+                // shut fast on a close stimulus, hold, reopen slowly (each polyp's own threshold is in the shader)
+                c.memory = max(c.memory * exp(-h / 1.2), stim)
+                if stim > 0.4 { c.hold = max(c.hold, c.holdDur) }
+                c.hold = max(0, c.hold - h)
+                let target: Float = c.hold > 0 ? 1 : min(1, c.memory * 2)
+                c.r += (target - c.r) * min(1, (target > c.r ? 4 : c.openK) * h)
             case .starfish: break
             }
         }
@@ -892,6 +881,7 @@ enum AQReefShaders {
     float aq_kind;
     float4 aq_mouth;
     float4 aq_toward;
+    float4 aq_push;
 
     #pragma body
     float2 sw = _geometry.texcoords[1];
@@ -904,31 +894,74 @@ enum AQReefShaders {
     float ph = sw.y;
     float3 F = aq_flowL.xyz;
     if (aq_kind < 0.5) {
-        // anemone. Closing (r -> 1): the tentacles shorten to stubs and fold over toward the mouth, their roots
-        // gather in, the column squats and narrows: a closed knob at about half the open height and width.
-        // Breathing: a slow swell of the disc and a lift of the crown (aq_state.w is the rate).
+        // anemone (AquariumAnemone.swift). uv0.x = tentacle id + around; sw = (h, local radius); am = (length, root y).
+        float2 uv0 = _geometry.texcoords[0];
+        float tid = floor(uv0.x);
+        float tph = fract(tid * 0.618034 + aq_state.z);
         float rr = r * r * (3.0 - 2.0 * r);
-        float br = 0.5 + 0.5 * sin(t * aq_state.w + ph * 6.2832);
-        float squat = 1.0 - 0.3 * rr;
+        float br = 0.5 + 0.5 * sin(t * aq_state.w + aq_state.z * 6.2832);
+        // closing: everything moves onto a knobbly ball over the seat (aq_mouth: disc radius, disc top y)
+        float Rd = max(aq_mouth.x, 0.5);
+        float ang = atan2(P.z, P.x);
+        float Rk = 0.6 * Rd;
+        float3 bc = float3(0.0, aq_mouth.y + 0.15 * Rk, 0.0);
         if (am.x <= 0.0) {
+            // column and disc
             float f = am.y;
-            P.xz *= (1.0 - 0.38 * rr * f) * (1.0 + 0.03 * br * f);
-            P.y *= squat;
+            float th = (uv0.y < 0.0 && uv0.y > -1.5) ? (-uv0.y) * 1.75 : 1.75 + (1.0 - min(f, 1.0)) * 1.3;
+            float wgt = (uv0.y < 0.0 && uv0.y > -1.5) ? 1.0 : smoothstep(0.45, 1.0, f);
+            float knob = 1.0 + 0.07 * sin(ang * 5.0 + th * 4.0 + aq_state.z * 20.0) + 0.05 * sin(ang * 9.0 - th * 7.0 + aq_state.z * 7.0);
+            float3 bp = bc + Rk * knob * float3(sin(th) * cos(ang), cos(th), sin(th) * sin(ang));
+            P = mix(P, bp, rr * wgt);
+            _geometry.normal = normalize(mix(_geometry.normal, normalize(bp - bc), rr * wgt));
+            P.xz *= 1.0 + 0.02 * br * min(f, 1.0);
         } else {
+            float L = am.x;
             float3 root = float3(rt.x, am.y, rt.y);
+            // each tentacle has its own threshold: they go in unevenly and come out a few at a time, highest first
+            float ai = 0.42 * fract(tph * 7.31 + 0.17);
+            float ri = smoothstep(ai, ai + 0.55, r);
             float3 rel = P - root;
-            float gather = 1.0 - 0.45 * rr;
-            float3 root2 = float3(root.x * gather * (1.0 + 0.03 * br), root.y * squat, root.z * gather * (1.0 + 0.03 * br));
-            float shrink = (1.0 - 0.68 * rr) * (1.0 + 0.04 * br);
-            float2 inward = -normalize(root.xz + 0.0001);
-            float3 curl = float3(inward.x, 0.25, inward.y) * (h * h * rr * am.x * 1.8);
-            float w1 = 0.9 + 0.8 * fract(ph * 7.3), w2 = 0.7 + 0.6 * fract(ph * 3.1);
-            // soft bodies: the wave runs from base to tip with a lag (phase falls behind along h), the tip moving
-            // most; the local flow leans the whole crown downstream, more at the tips
-            float3 wave = float3(sin(t * w1 + ph * 6.2832 - h * 3.6), 0.3 * sin(t * 1.3 + ph * 9.0 - h * 2.5), cos(t * w2 + ph * 4.0 - h * 3.2));
-            float3 sway = (F * (0.16 + 0.05 * sin(t * 0.4 + ph * 5.0 - h * 2.0)) + wave * (0.5 + 0.06 * min(length(F), 8.0)))
-                          * am.x * pow(h, 1.8) * (1.0 - 0.85 * rr);
-            P = root2 + rel * shrink + curl + sway;
+            float2 rxz = root.xz;
+            float rth = min(1.0, length(rxz) / Rd) * 1.75;
+            float rang = atan2(rxz.y, rxz.x);
+            float3 bn = float3(sin(rth) * cos(rang), cos(rth), sin(rth) * sin(rang));
+            float3 bp = bc + Rk * bn;
+            float3 root2 = mix(root, bp, rr);
+            // closed: a short, slightly deflated nub standing out of the ball along its surface normal, so the shut
+            // anemone is a knobbly ball studded with tentacle tips; open: breathing
+            float3 closedRel = bn * (h * L * (0.1 + 0.06 * fract(tph * 3.3))) + _geometry.normal * sw.y * 0.5;
+            rel = mix(rel * (1.0 + 0.03 * br), closedRel, ri);
+            float3 fold = float3(0.0);
+            // the crown streams as one mass: a downstream lean, waves running through the crown along the flow,
+            // each tentacle lagging root to tip with a beat of its own, the tip hooking now and then
+            float fl = length(F);
+            float3 fd = fl > 0.05 ? F / fl : float3(0.8, 0.0, 0.6);
+            fd = normalize(float3(fd.x, 0.2 * fd.y, fd.z) + 0.0001);
+            float3 pd = normalize(cross(fd, float3(0.0, 1.0, 0.0)) + 0.0001);
+            float s = dot(rxz, fd.xz), q = dot(rxz, pd.xz);
+            float spd = 1.0 + 0.06 * min(fl, 10.0);
+            float w1 = sin(0.5 * s - t * 1.5 * spd + h * 2.2 + 0.7 * sin(q * 0.35 + t * 0.27));
+            float w2 = sin(0.42 * q - t * 1.1 + h * 1.8 + tph * 1.5);
+            float o1 = sin(t * (1.0 + 0.8 * fract(tph * 3.7)) + tph * 6.2832 - h * 3.0);
+            float o2 = cos(t * (0.8 + 0.6 * fract(tph * 5.3)) + tph * 4.0 - h * 2.6);
+            float lean = min(0.05 * fl, 0.35);
+            float3 disp = fd * (lean * (0.85 + 0.15 * w1) + 0.12 * w1) + pd * (0.08 * w2) + (pd * o1 + fd * o2) * 0.07;
+            float hook = smoothstep(0.55, 1.0, h) * (0.5 + 0.5 * sin(t * 0.45 + tph * 12.0));
+            disp *= L * pow(h, 1.7);
+            disp += (float3(0.0, -0.5, 0.0) + fd * 0.4) * hook * L * 0.07;
+            // a body close by bends them away (aq_push: local position, radius)
+            if (aq_push.w > 0.0) {
+                float3 dv = root2 + rel - aq_push.xyz;
+                float d = length(dv);
+                float k = smoothstep(aq_push.w + L, aq_push.w * 0.5, d);
+                disp += dv / max(d, 0.5) * k * L * 0.45 * h * h;
+            }
+            disp *= 1.0 - 0.92 * rr;
+            // keep the length: pull back along the tentacle as it bends
+            float rl = max(length(rel), 0.3);
+            disp -= rel / rl * (dot(disp, disp) / (2.0 * rl));
+            P = root2 + rel + fold + disp;
         }
         } else if (aq_kind < 1.5) {
         // feather duster: the radioles fold to the axis and the crown pulls down into the tube
@@ -948,9 +981,30 @@ enum AQReefShaders {
         // urchin: spines wave slowly, lean toward a disturbance
         if (am.x > 0.0) {
             float3 root = float3(rt.x, am.y, rt.y);
-            float3 wob = float3(sin(t * 0.7 + ph * 6.2832), 0.0, cos(t * 0.53 + ph * 4.1)) * 0.12;
+            float wr = 0.35 + 0.6 * fract(ph * 7.7);
+            float3 wob = float3(sin(t * wr + ph * 6.2832), 0.3 * sin(t * wr * 0.7 + ph * 3.0), cos(t * wr * 0.8 + ph * 4.1)) * 0.11;
             P += (wob + aq_toward.xyz * 0.45) * am.x * h;
         }
+    } else if (aq_kind > 3.5) {
+        // zoanthids (AquariumReefZoanthids.swift): each polyp pinches shut into a nub at its own threshold
+        float role = _geometry.texcoords[0].y;
+        float3 ax = aq_toward.xyz;
+        float3 base = float3(rt.x, am.y, rt.y);
+        float H = am.x;
+        float th0 = 0.3 * fract(ph * 5.3);
+        float ri = smoothstep(th0, th0 + 0.6, r);
+        float3 rel = P - base;
+        float along = dot(rel, ax);
+        float3 rad = rel - ax * along;
+        if (role < 0.5) {
+            along *= 1.0 - 0.45 * ri * clamp(along / max(H, 0.1), 0.0, 1.0);
+            rad *= 1.0 - 0.4 * ri * clamp(along / max(H, 0.1), 0.0, 1.0);
+        } else {
+            rad *= 1.0 - 0.85 * ri;
+            along = mix(along, H * 0.6, ri);
+        }
+        float3 zs = (F * 0.015 + float3(sin(t * 0.9 + ph * 6.2832), 0.0, cos(t * 0.7 + ph * 4.0)) * 0.035) * h * H * (1.0 - ri);
+        P = base + ax * along + rad + zs;
     } else {
         // starfish: an arm tip lifts a few millimetres now and then, each in its own time
         float lift = pow(h, 3.0) * 0.35 * max(0.0, sin(t * 0.21 + ph * 31.4159));
@@ -964,6 +1018,8 @@ enum AQReefShaders {
     #pragma arguments
     float aq_feather;
     float aq_glow;
+    float3 aq_wband;
+    float aq_wbandN;
 
     #pragma body
     float2 uv = _surface.diffuseTexcoord;
@@ -971,8 +1027,11 @@ enum AQReefShaders {
         // a radiole: a thin rachis and fine pinnules slanting out along it, thinning to the edge
         float side = abs(uv.x - 0.5) * 2.0;
         float pin = fract(uv.y * 2.4 - side * 0.9);
-        float keep = side < 0.14 ? 1.0 : step(pin, 0.24 * (1.15 - side));
+        float keep = side < 0.12 ? 1.0 : step(pin, 0.3 * (1.15 - side));
         if (keep < 0.5) { discard_fragment(); }
+        // rings of colour across the crown (uv.y runs 0 to 30 along each radiole); dark at the base
+        float wb = 0.5 + 0.5 * sin(uv.y / 30.0 * aq_wbandN * 6.2832);
+        _surface.diffuse.rgb *= mix(aq_wband, float3(1.0), smoothstep(0.35, 0.65, wb));
     }
     // glow amount: uv.x on procedural creatures; on hybrid anemones (aq_feather < 0) only the procedural parts glow,
     // their uv.x runs 0.95 ... 0.99 in the white strip of the baked texture

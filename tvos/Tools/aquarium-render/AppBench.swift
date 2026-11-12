@@ -64,6 +64,7 @@ func benchQuality(_ name: String) -> AquariumScene.Quality {
         case "ao": q.ambientOcclusion = b
         case "dof": q.depthOfField = b
         case "bloom": q.bloom = b
+        case "reefDensity": q.reefDensity = Float(p[1]) ?? q.reefDensity
         default: print("AQ_Q: unknown \(p[0])")
         }
     }

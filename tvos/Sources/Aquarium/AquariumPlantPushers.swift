@@ -84,7 +84,7 @@ final class AquariumPlantPushers {
             s.pos = p.position
             s.radius = p.radius
             var dv = p.velocity * 0.12
-            let l = simd_length(dv), lim = p.radius * 0.9
+            let l = simd_length(dv), lim = min(p.radius * 0.9, 5)   // the drag stays a few cm for big fish too
             if l > lim { dv *= lim / l }
             s.targetDrag = dv
             slots[best] = s
