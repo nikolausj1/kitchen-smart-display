@@ -26,10 +26,12 @@ public final class AquariumReef {
     public var density: Float = 1
     /// The generated starfish (round 3; the procedural attempts were cut).
     public static var starfishEnabled = true
+    /// Zoanthid colonies (round 3 experiment): off by default until they pass review (`AQ_REEF_ZOAS=1` turns them on).
+    public static var zoanthidsEnabled = ProcessInfo.processInfo.environment["AQ_REEF_ZOAS"] == "1"
     /// What the fish should steer round (anemones and urchins are firm, worms soft).
     public internal(set) var obstacles: [AquariumStemObstacle] = []
 
-    enum Kind { case anemone, worm, urchin, starfish }
+    enum Kind { case anemone, worm, urchin, starfish, zoanthid }
 
     final class Creature {
         let kind: Kind
@@ -67,7 +69,7 @@ public final class AquariumReef {
     public var anemoneCrowns: [SIMD3<Float>] { creatures.filter { $0.kind == .anemone }.map { $0.centre + $0.up * $0.size * 4 } }
     /// Every creature's kind and centre (true cm), for `--zoom urchinN|wormN|starfishN,scale`.
     public var creatureCentres: [(kind: String, centre: SIMD3<Float>)] { creatures.map { ("\($0.kind)", $0.centre + $0.up * $0.size * 1.5) } }
-    private weak var scape: AquariumScape?
+    weak var scape: AquariumScape?
     private let comp: AquariumComposition
     private let tank: AquariumTankSpec
     private let flow: AquariumFilterFlow
@@ -310,6 +312,18 @@ public final class AquariumReef {
                 taken.append((b.p, 7))
             }
         }
+        // zoanthids (experimental): one colony on a stone face turned to the room, in view
+        if AquariumReef.zoanthidsEnabled && density > 0.3 {
+            for a in anchors {
+                let n = simd_normalize(a.n)
+                let hgt = a.p.y - sandHeight(a.p.x, a.p.z)
+                guard n.z > 0.35, n.y > 0.1, hgt > 3, hgt < 26, a.p.z > -40, usable(a.p, clear: 6), free(a.p, 8),
+                      open(a.p, n, 3), visible(a.p + n * 1.5), !sc.inFrontOfSleeve(a.p, margin: 4) else { continue }
+                addZoanthids(at: a.p, normal: n, medium: medium)
+                taken.append((a.p, 7))
+                break
+            }
+        }
         // feather dusters: out of crevices low on the stones, facing out and up, in twos and threes
         let nWormSites = max(0, Int((3 * density).rounded()))
         var sites = 0
@@ -353,6 +367,7 @@ public final class AquariumReef {
         print(String(format: "Aquarium: reef built in %.2f s (%d anemones, %d worms, %d urchins, %d starfish; %d tris)",
                      Date().timeIntervalSince(t0), creatures.filter { $0.kind == .anemone }.count, creatures.filter { $0.kind == .worm }.count,
                      creatures.filter { $0.kind == .urchin }.count, creatures.filter { $0.kind == .starfish }.count, triangleCount))
+        if creatures.contains(where: { $0.kind == .zoanthid }) { print("Aquarium: reef includes a zoanthid colony (experimental)") }
     }
 
     func frame(_ up: SIMD3<Float>, spin: Float) -> simd_quatf {
@@ -382,7 +397,7 @@ public final class AquariumReef {
         mat.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_push")
         mat.setValue(NSValue(scnVector3: SCNVector3(1, 1, 1)), forKey: "aq_wband")
         mat.setValue(NSNumber(value: 6), forKey: "aq_wbandN")
-        mat.setValue(NSNumber(value: Float(kind == .anemone ? 0 : (kind == .worm ? 1 : (kind == .urchin ? 2 : 3)))), forKey: "aq_kind")
+        mat.setValue(NSNumber(value: Float(kind == .anemone ? 0 : (kind == .worm ? 1 : (kind == .urchin ? 2 : (kind == .zoanthid ? 4 : 3))))), forKey: "aq_kind")
         g.materials = [mat]
         let n = SCNNode(geometry: g)
         n.name = "reef.\(kind)"
@@ -826,6 +841,13 @@ public final class AquariumReef {
                 if simd_length(dirSum) > 0.05 { c.toward = simd_normalize(dirSum) * min(1, simd_length(dirSum) * 2) }
                 c.toward *= exp(-h / 9)
                 c.r = simd_length(c.toward)
+            case .zoanthid:
+                // shut fast on a close stimulus, hold, reopen slowly (each polyp's own threshold is in the shader)
+                c.memory = max(c.memory * exp(-h / 1.2), stim)
+                if stim > 0.4 { c.hold = max(c.hold, c.holdDur) }
+                c.hold = max(0, c.hold - h)
+                let target: Float = c.hold > 0 ? 1 : min(1, c.memory * 2)
+                c.r += (target - c.r) * min(1, (target > c.r ? 4 : c.openK) * h)
             case .starfish: break
             }
         }
@@ -947,6 +969,26 @@ enum AQReefShaders {
             float3 wob = float3(sin(t * wr + ph * 6.2832), 0.3 * sin(t * wr * 0.7 + ph * 3.0), cos(t * wr * 0.8 + ph * 4.1)) * 0.11;
             P += (wob + aq_toward.xyz * 0.45) * am.x * h;
         }
+    } else if (aq_kind > 3.5) {
+        // zoanthids (AquariumReefZoanthids.swift): each polyp pinches shut into a nub at its own threshold
+        float role = _geometry.texcoords[0].y;
+        float3 ax = aq_toward.xyz;
+        float3 base = float3(rt.x, am.y, rt.y);
+        float H = am.x;
+        float th0 = 0.3 * fract(ph * 5.3);
+        float ri = smoothstep(th0, th0 + 0.6, r);
+        float3 rel = P - base;
+        float along = dot(rel, ax);
+        float3 rad = rel - ax * along;
+        if (role < 0.5) {
+            along *= 1.0 - 0.45 * ri * clamp(along / max(H, 0.1), 0.0, 1.0);
+            rad *= 1.0 - 0.4 * ri * clamp(along / max(H, 0.1), 0.0, 1.0);
+        } else {
+            rad *= 1.0 - 0.85 * ri;
+            along = mix(along, H * 0.6, ri);
+        }
+        float3 zs = (F * 0.015 + float3(sin(t * 0.9 + ph * 6.2832), 0.0, cos(t * 0.7 + ph * 4.0)) * 0.035) * h * H * (1.0 - ri);
+        P = base + ax * along + rad + zs;
     } else {
         // starfish: an arm tip lifts a few millimetres now and then, each in its own time
         float lift = pow(h, 3.0) * 0.35 * max(0.0, sin(t * 0.21 + ph * 31.4159));

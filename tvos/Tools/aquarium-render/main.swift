@@ -157,7 +157,7 @@ func parse() -> Options {
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
-            else if let k = ["anemone", "urchin", "worm", "starfish"].first(where: { p[0].hasPrefix($0) }) {
+            else if let k = ["anemone", "urchin", "worm", "starfish", "zoanthid"].first(where: { p[0].hasPrefix($0) }) {
                 // the reef: a crop centred on that creature (AQ_OFF=dof for sharp close-ups)
                 o.zoom = (0.5, 0.5, Double(p[1]) ?? 6, true); o.followReef = (k, Int(p[0].dropFirst(k.count)) ?? 0)
             }
