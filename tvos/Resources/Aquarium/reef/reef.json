@@ -15,14 +15,6 @@
     "top": 0.4916,
     "triangles": 992
   },
-  "magnifica": {
-    "column": 0.2884,
-    "disc": 0.0835,
-    "kind": "anemone",
-    "rim": 0.3204,
-    "top": 0.4416,
-    "triangles": 1300
-  },
   "starfish": {
     "kind": "starfish",
     "top": 0.2301,

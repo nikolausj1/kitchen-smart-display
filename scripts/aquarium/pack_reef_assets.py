@@ -36,6 +36,9 @@ if not SRC.exists():   # a worktree: the gitignored sources live in the main che
 DST = ROOT / "tvos" / "Resources" / "Aquarium" / "reef"
 
 KIND = {"bta_rose": "anemone", "bta_green": "anemone", "magnifica": "anemone", "starfish": "starfish"}
+# what ships: the magnificent anemone's generated column read as a red plastic wedge, so the app builds it
+# procedurally and its pack is not shipped (pack it by name to compare)
+SHIP = ["bta_rose", "bta_green", "starfish"]
 COLUMN_SQUASH = {"bta_rose": 0.12, "bta_green": 0.1, "magnifica": 0.14}
 TEX = 1024
 
@@ -115,7 +118,6 @@ def pack(name):
             prof.append(np.percentile(srad[m], 95) if m.sum() > 20 else 0)
         prof = np.array(prof)
         col_r = np.median(prof[2:bins // 3])
-        print(name, 'profile', np.round(prof / prof.max(), 2).tolist())
         disc_bin = next(b for b in range(bins // 4, bins) if prof[b] > col_r * 1.25)
         disc = H * disc_bin / bins
         k = COLUMN_SQUASH[name]
@@ -170,7 +172,7 @@ def pack(name):
 
 
 def main():
-    names = sys.argv[1:] or [n for n in KIND if (SRC / n / "mesh" / "lod" / "reef_lod.obj").exists()]
+    names = sys.argv[1:] or [n for n in SHIP if (SRC / n / "mesh" / "lod" / "reef_lod.obj").exists()]
     meta_path = DST / "reef.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     for n in names:
