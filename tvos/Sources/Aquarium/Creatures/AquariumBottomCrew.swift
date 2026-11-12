@@ -65,10 +65,22 @@ public final class AquariumBottomCrew {
             if let p = cast?.puffer { p.interestSources.append { [weak c] in c.map { [($0.position + SIMD3(0, 3, 0), 0.25)] } ?? [] } }
             cray = c
         }
+        // cost measurement only: AQ_CRAY_COPIES=N adds N - 1 more crayfish (the bench divides the difference)
+        if let n = Int(ProcessInfo.processInfo.environment["AQ_CRAY_COPIES"] ?? ""), n > 1, m.contains(.crayfish) {
+            for i in 1..<n {
+                if let c = AquariumCrayfish(scene: scene, scale: scale, seed: seed &+ 11 &+ UInt64(i) * 101,
+                                            startAt: SIMD3(Float(i % 5) * 22 - 44, 0, -12 - Float(i / 5) * 14)) {
+                    c.society = cast?.society; c.siltNode = silt
+                    scene.addAnimals(wrap?(c) ?? c)
+                }
+            }
+        }
         var snail: AquariumSnail?
         if m.contains(.snail) {
             let s = AquariumSnail(scene: scene, scale: scale, seed: seed &+ 23)
             scene.addAnimals(wrap?(s) ?? s)
+            // on the front glass: no shadow worth drawing, nothing a side pane would show; one pass instead of five
+            s.node.enumerateHierarchy { n, _ in n.categoryBitMask = 1; n.castsShadow = false }
             snail = s
         }
         let crew = AquariumBottomCrew(crayfish: cray, snail: snail, silt: silt, scale: scale)
