@@ -55,7 +55,9 @@ public final class AquariumCrayfish: AquariumAnimals {
         var pitch: Float = 0, roll: Float = 0
         var vel = SIMD3<Float>.zero           // world
         var vf: Float = 0                     // forward speed (cm/s), negative backwards
+        var vs: Float = 0                     // sideways (cm/s, toward its left when positive turn)
         var yawRate: Float = 0
+        var sideV: Float = 0
         var gait: Float = 0
         var legs = [Leg](repeating: Leg(), count: 8)
         var mode: Mode = .forage
@@ -549,8 +551,11 @@ public final class AquariumCrayfish: AquariumAnimals {
         if simd_length(want) < 1e-4 { want = forward }
         let wy = atan2(-want.z, want.x)
         let ang = angleDiff(wy, s.yaw)
-        s.yawRate = max(-0.9, min(0.9, ang * 1.6))
-        s.vf = speed * max(0.0, cos(min(abs(ang), 1.5))) * min(1, dist / 6 + 0.3)
+        // an animal steps round in an arc (it keeps walking a little while it turns) and sidles a step toward the
+        // side it turns to, rather than pivoting on the spot like a tank
+        s.yawRate = max(-0.7, min(0.7, ang * 1.4))
+        s.vf = speed * max(0.3, cos(min(abs(ang), 1.5))) * min(1, dist / 6 + 0.3)
+        s.vs = speed * 0.35 * max(-1, min(1, ang)) * min(1, dist / 6)
     }
 
     // MARK: Walking
@@ -564,10 +569,13 @@ public final class AquariumCrayfish: AquariumAnimals {
         // speed with a little hesitation: a walking crayfish surges with its power strokes
         let surge: Float = 0.8 + 0.2 * sin(s.gait * 4 * .pi)
         let vfE = s.vf * surge
-        let curV = simd_length(SIMD2(s.vel.x, s.vel.z)) * (simd_dot(s.vel, forward) < 0 ? -1 : 1)
+        let curV = simd_dot(SIMD3(s.vel.x, 0, s.vel.z), forward)
         let accel: Float = 10 * k
         let v = curV + max(-accel * h, min(accel * h, vfE - curV))
-        s.vel = forward * v
+        s.sideV += max(-accel * h, min(accel * h, s.vs - s.sideV))
+        s.vs *= 0.96
+        // positive yaw turns left (toward -right): sidle that way
+        s.vel = forward * v - right * s.sideV
         s.yaw += s.yawRate * h
         var np = s.pos + s.vel * h
         // never into stone or wood: slide out along the surface
@@ -586,7 +594,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         np.z = min(-6.5 * k, max(-tank.depth + 9 * k, np.z))
         s.pos.x = np.x; s.pos.z = np.z
         // legs
-        let speed = abs(v) + abs(s.yawRate) * 4.5 * k
+        let speed = abs(v) + abs(s.sideV) + abs(s.yawRate) * 4.5 * k
         let stride: Float = 2.7 * k
         var rate = speed / stride * (1 - duty) * 2.2
         var maxErr: Float = 0

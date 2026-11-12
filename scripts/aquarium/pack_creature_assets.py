@@ -274,6 +274,14 @@ def main():
     rig["meanColor"] = cols[body].mean(0).tolist() if body.any() else cols.mean(0).tolist()
     rig["darkColor"] = np.percentile(cols[body] if body.any() else cols, 15, axis=0).tolist()
     rig["triangles"] = int(len(F))
+    if a.name == "snail":
+        # the aperture: the pale, unstriped cream surface (the lip and shelf), as a direction from the centre
+        lum = cols.mean(1); sat = cols.max(1) - cols.min(1)
+        cream = (lum > np.percentile(lum, 80)) & (sat < 0.35)
+        d = P[cream].mean(0) - P.mean(0)
+        rig["apertureDir"] = (d / max(np.linalg.norm(d), 1e-6)).tolist()
+        rig["apertureCentre"] = P[cream].mean(0).tolist()
+        print("snail: aperture direction", np.round(rig["apertureDir"], 2), "cream verts", int(cream.sum()))
     out = DST / a.name
     out.mkdir(parents=True, exist_ok=True)
     with open(out / "mesh.bin", "wb") as f:

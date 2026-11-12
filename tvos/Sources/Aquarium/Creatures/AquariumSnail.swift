@@ -63,7 +63,7 @@ public final class AquariumSnail: AquariumAnimals {
     public var cruise: Float = 0.35
     public var topSpeed: Float = 1.6
     let regrow: Double = 25
-    var filmGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] ?? "1") ?? 1
+    var filmGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] ?? "1.5") ?? 1.5
 
     public init(scene: AquariumScene, scale: Float, seed: UInt64) {
         self.scene = scene
@@ -214,7 +214,8 @@ public final class AquariumSnail: AquariumAnimals {
         node.simdPosition = position
         node.simdEulerAngles = SIMD3(0, 0, heading)
         // the foot's waves run with the crawl; the head and tentacles live
-        footMat.setValue(NSValue(scnVector4: SCNVector4(wavePhase, speed, withdraw, Float(simTime))), forKey: "sn_wave")
+        let wv = NSValue(scnVector4: SCNVector4(wavePhase, speed, withdraw, Float(simTime)))
+        footMat.setValue(wv, forKey: "sn_wave"); footMat.setValue(wv, forKey: "sn_shape")
         let t = Float(simTime)
         let w = withdraw
         body.simdScale = SIMD3(1 - 0.18 * w, 1 - 0.1 * w, 1)
@@ -274,9 +275,9 @@ public final class AquariumSnail: AquariumAnimals {
         filmBlotch = [Float](repeating: 0, count: W * H)
         for y in 0..<H { for x in 0..<W {
             let gx = Float(x) * 0.5, gy = Float(y) * 0.5
-            let b = AQNoise.fbm(gx / 3.5, gy / 3.5, octaves: 4, seed: 77)
-            let sp = AQNoise.value(gx * 1.3, gy * 1.3, seed: 78)
-            filmBlotch[y * W + x] = 0.35 + 0.9 * max(0, (b - 0.35) * 2) + (sp > 0.85 ? 0.4 : 0)
+            let b = AQNoise.fbm(gx / 2.5, gy / 2.5, octaves: 3, seed: 77)
+            let sp = AQNoise.value(gx * 1.6, gy * 1.6, seed: 78)
+            filmBlotch[y * W + x] = 0.7 + 0.6 * (b - 0.5) + (sp > 0.82 ? 0.25 : 0)
         } }
     }
 
@@ -287,12 +288,12 @@ public final class AquariumSnail: AquariumAnimals {
         if !force && abs(clean.a - la) < 0.25 && abs(clean.b - lb) < 0.25 && (!regrowing || simTime - lt < 0.4) { return }
         lastFilmBuild = (simTime, clean.a, clean.b, 0)
         let tankW = scene?.tank.width ?? 144
-        let band: Float = 1.6 * k
+        let band: Float = 1.9 * k
         let W = AquariumSnail.filmW, H = AquariumSnail.filmH
         let oldA = old?.a ?? 0, oldB = old?.b ?? 0
         let oldLevel: Float = old.map { Float(min(1, (simTime - $0.since) / regrow)) } ?? 1
         var px = [UInt8](repeating: 0, count: W * H * 4)
-        let tint = SIMD3<Float>(0.24, 0.32, 0.12)
+        let tint = SIMD3<Float>(0.30, 0.34, 0.15)
         for x in 0..<W {
             let xx = -tankW / 2 + (Float(x) + 0.5) / Float(W) * tankW
             let py = pathAt(xx)
@@ -309,13 +310,15 @@ public final class AquariumSnail: AquariumAnimals {
                 var a: Float = hgt < 1 ? max(0, (hgt + 0.6) / 1.6) : max(0, 1 - (hgt - 1) / 8)
                 a *= filmBlotch[y * W + x]
                 let inBand = smooth(band + 0.25 + scallop, band - 0.1 + scallop, abs(o))
-                a *= 1 - 0.93 * grazed * inBand
-                a = min(1, a * 0.55 * filmGain)
+                a *= 1 - 0.95 * grazed * inBand
+                a = min(0.8, a * 0.3 * filmGain)
                 let i = (y * W + x) * 4
+                a = a.squareRoot()   // SceneKit applies the coverage twice on this path (measured): store its square root
                 px[i] = UInt8(tint.x * a * 255); px[i + 1] = UInt8(tint.y * a * 255); px[i + 2] = UInt8(tint.z * a * 255); px[i + 3] = UInt8(a * 255)
             }
         }
-        filmMat.diffuse.contents = AQBitmap.image(width: W, height: H, rgba: px)
+        let fimg = AQBitmap.image(width: W, height: H, rgba: px)
+        filmMat.diffuse.contents = fimg
     }
 
     static func AQWater_white() -> CGImage? { AQBitmap.image(width: 1, height: 1, rgba: [255, 255, 255, 255]) }
@@ -342,49 +345,91 @@ public final class AquariumSnail: AquariumAnimals {
     static func buildBody(scene: AquariumScene, k: Float) -> (footNode: SCNNode, foot: SCNMaterial, shell: SCNNode, headNode: SCNNode,
                                                               mouthNode: SCNNode, tentacles: [SCNNode]) {
         // the foot: a flat sole on the glass, 3.6 x 2.1 cm (at 1.8x), a little domed toward the shell
-        let fl: Float = 3.6 * k, fw: Float = 2.1 * k
-        let foot = disc(rx: fl / 2, ry: fw / 2, segs: 36, rings: 8, dome: 0, z0: 0)
+        let fl: Float = 3.9 * k, fw: Float = 2.5 * k
+        let foot = disc(rx: fl / 2, ry: fw / 2, segs: 48, rings: 8, dome: 0, z0: 0)
         let fm = SCNMaterial()
         fm.lightingModel = .physicallyBased
         fm.diffuse.contents = footTexture()
         fm.roughness.contents = NSNumber(value: 0.45)
-        fm.emission.contents = AQColor(red: 0.16, green: 0.15, blue: 0.13, alpha: 1)   // light through the glass from the room
+        fm.emission.contents = AQColor(red: 0.07, green: 0.065, blue: 0.055, alpha: 1)   // light through the glass from the room
         fm.clearCoat.contents = NSNumber(value: 0.4)
         fm.clearCoatRoughness.contents = NSNumber(value: 0.3)
         // pedal waves: bands of contraction running forward (+u) over the sole, lighter where stretched, darker
         // where bunched, the normal tilting with them; the rim stays darker (the mantle edge)
-        fm.shaderModifiers = [.surface: """
+        // the outline is soft and never still: the rim swells and draws in with slow lobes that travel round it,
+        // stretched along the crawl when it moves, squashed wider against the glass when it clamps (sn_wave.z)
+        fm.shaderModifiers = [.geometry: """
+        #pragma arguments
+        float4 sn_shape;
+        #pragma body
+        float4 sw = sn_shape;
+        float2 pg = _geometry.position.xy;
+        float rg = length(pg);
+        float ag = atan2(pg.y, pg.x);
+        float lobes = 0.06 * sin(ag * 3.0 + sw.w * 0.9) + 0.04 * sin(ag * 5.0 - sw.w * 1.3) + 0.03 * sin(ag * 7.0 + sw.x * 2.0);
+        float edge = smoothstep(0.3, 1.0, rg / 1.6);
+        pg *= 1.0 + lobes * edge;
+        pg.x *= 1.0 + 0.12 * clamp(sw.y * 2.0, 0.0, 1.0) * (1.0 - sw.z);
+        pg *= 1.0 + 0.08 * sw.z;
+        _geometry.position.xy = pg;
+        """, .surface: """
         #pragma arguments
         float4 sn_wave;
         #pragma body
         float2 uvS = _surface.diffuseTexcoord;
         float bands = sin((uvS.x * 7.0 - sn_wave.x) * 6.2831);
         float act = clamp(0.35 + sn_wave.y * 1.4, 0.0, 1.0) * (1.0 - sn_wave.z);
-        float rim = smoothstep(0.30, 0.48, length(uvS - float2(0.5, 0.5)));
-        _surface.diffuse.rgb *= (1.0 + 0.14 * bands * act * (1.0 - rim)) * (1.0 - 0.2 * rim);
+        float rim = smoothstep(0.32, 0.5, length(uvS - float2(0.5, 0.5)));
+        // a paler, thinner rim the light comes through; the middle of the sole denser and a touch darker
+        _surface.diffuse.rgb *= (1.0 + 0.14 * bands * act * (1.0 - rim)) * (0.62 + 0.22 * rim) * float3(1.0, 0.95, 0.86);
+        _surface.diffuse.a = 1.0 - 0.55 * rim;
+        """, .fragment: """
+        _output.color.rgb *= _surface.diffuse.a;
+        _output.color.a = _surface.diffuse.a;
         """]
+        fm.blendMode = .alpha
+        fm.transparencyMode = .aOne
         fm.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "sn_wave")
         foot.materials = [fm]
         let footNode = SCNNode(geometry: foot)
         footNode.name = "snail.foot"
         // the shell behind: a low dome, aperture to the glass, zebra striped, a little larger than the foot
-        let sh = disc(rx: 2.55 * k, ry: 2.2 * k, segs: 40, rings: 10, dome: -2.5 * k, z0: -0.35 * k)
+        let asset = ProcessInfo.processInfo.environment["AQ_SNAIL_PROCEDURAL"] != nil ? nil : CreatureAsset.load("snail")
+        var sh = disc(rx: 2.55 * k, ry: 2.2 * k, segs: 40, rings: 10, dome: -2.5 * k, z0: -0.35 * k)
+        var shellRot = simd_quatf(angle: 0, axis: SIMD3(0, 0, 1))
+        var shellPos = SIMD3<Float>(-0.55 * k, 0.05 * k, 0)
+        if let a = asset {
+            // the generated zebra nerite shell, its aperture turned to the glass, the lip wrapping the foot
+            let vs = SCNGeometrySource(vertices: a.pos.map { SCNVector3($0 * k) })
+            let ns = SCNGeometrySource(normals: a.nrm.map { SCNVector3($0) })
+            let ts = SCNGeometrySource(textureCoordinates: a.uv.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) })
+            sh = SCNGeometry(sources: [vs, ns, ts], elements: [SCNGeometryElement(indices: a.idx, primitiveType: .triangles)])
+            let ad = simd_normalize(a.vec(a.rig["apertureDir"]) ?? SIMD3(0, 0, 1))
+            let toGlass = simd_quatf(from: ad, to: SIMD3(0, 0, 1))
+            let spin = Float(Double(ProcessInfo.processInfo.environment["AQ_SNAIL_SPIN"] ?? "") ?? 2.4)
+            shellRot = simd_quatf(angle: spin, axis: SIMD3(0, 0, 1)) * toGlass
+            let ac = (a.vec(a.rig["apertureCentre"]) ?? .zero) * k
+            let acR = shellRot.act(ac)
+            // the aperture's centre a little behind the sole, and behind the middle of the foot
+            shellPos = SIMD3(-0.45 * k, 0.0, -0.45 * k) - acR
+        }
         let smat = SCNMaterial()
         smat.lightingModel = .physicallyBased
-        smat.diffuse.contents = shellTexture()
+        smat.diffuse.contents = asset?.albedo ?? shellTexture()
         smat.roughness.contents = NSNumber(value: 0.35)
         smat.clearCoat.contents = NSNumber(value: 0.5)
         smat.isDoubleSided = true
         scene.applyWater(to: smat)
         sh.materials = [smat]
         let shell = SCNNode(geometry: sh)
-        shell.simdPosition = SIMD3(-0.55 * k, 0.05 * k, 0)
+        shell.simdPosition = shellPos
+        shell.simdOrientation = shellRot
         shell.name = "snail.shell"
         // the head: a rounded lobe, the snout pressed on the glass
-        let hd = disc(rx: 0.62 * k, ry: 0.72 * k, segs: 20, rings: 4, dome: 0.3 * k, z0: -0.34 * k)
+        let hd = disc(rx: 0.8 * k, ry: 0.95 * k, segs: 24, rings: 5, dome: 0.3 * k, z0: -0.3 * k)
         let hm = SCNMaterial()
         hm.lightingModel = .physicallyBased
-        hm.diffuse.contents = AQColor(red: 0.42, green: 0.40, blue: 0.36, alpha: 1)
+        hm.diffuse.contents = AQColor(red: 0.62, green: 0.58, blue: 0.52, alpha: 1)
         hm.roughness.contents = NSNumber(value: 0.4)
         hd.materials = [hm]
         let headNode = SCNNode(geometry: hd)
@@ -402,7 +447,8 @@ public final class AquariumSnail: AquariumAnimals {
             t.simdPosition = SIMD3(0.1 * k, sg * 0.45 * k, -0.15 * k)
             let tm = SCNMaterial()
             tm.lightingModel = .physicallyBased
-            tm.diffuse.contents = AQColor(red: 0.55, green: 0.52, blue: 0.47, alpha: 1)
+            tm.diffuse.contents = AQColor(red: 0.66, green: 0.62, blue: 0.56, alpha: 1)
+            tm.transparency = 0.85
             tm.roughness.contents = NSNumber(value: 0.5)
             func seg(_ r0: Float, _ r1: Float, _ len: Float) -> SCNNode {
                 let cone = SCNCone(topRadius: CGFloat(r1 * k), bottomRadius: CGFloat(r0 * k), height: CGFloat(len * k))
@@ -414,8 +460,8 @@ public final class AquariumSnail: AquariumAnimals {
                 let holder = SCNNode(); holder.addChildNode(cn)
                 return holder
             }
-            let a = seg(0.075, 0.045, 0.85), b = seg(0.045, 0.015, 0.85)
-            b.simdPosition = SIMD3(0.78 * k, 0, 0)
+            let a = seg(0.1, 0.06, 1.0), b = seg(0.06, 0.012, 1.15)
+            b.simdPosition = SIMD3(0.98 * k, 0, 0)
             a.addChildNode(b)
             t.addChildNode(a)
             tents.append(t)
