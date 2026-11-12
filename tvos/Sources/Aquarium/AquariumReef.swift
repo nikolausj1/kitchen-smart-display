@@ -180,7 +180,9 @@ public final class AquariumReef {
             guard usable(st.p, clear: D * 0.4) else { rej2[1] += 1; continue }
             guard abs(st.p.x) + D * 0.5 < 70 else { rej2[2] += 1; continue }
             // the disc follows the face it is stuck to (half way to upright): a real one tilts with its stone
-            let up = simd_normalize(st.n * 0.45 + SIMD3(0, 0.75, 0.08))
+            // (low down by the sand it stands up: half buried and leaning it read as a wedge)
+            let low = st.p.y - sandHeight(st.p.x, st.p.z) < 6
+            let up = simd_normalize(st.n * (low ? 0.15 : 0.45) + SIMD3(0, 0.75, 0.08))
             // carried: settle it into its seat until rock (or sand) closes round the column (radius 0.3 D) on at least
             // eight of ten sides, so nothing hangs in open water; a seat that needs more than 3.6 cm is no seat
             let t1 = simd_normalize(simd_cross(up, SIMD3(0, 0, 1))), t2 = simd_cross(up, t1)
@@ -336,19 +338,21 @@ public final class AquariumReef {
     struct AnemoneStyle {
         var base: SIMD3<Float>, bulb: SIMD3<Float>, tip: SIMD3<Float>, disc: SIMD3<Float>, mouth: SIMD3<Float>
         var bubble: Bool, count: Float, length: ClosedRange<Float>, radius: Float, glow: Float
+        /// The procedural column's colour (the magnificent's is magenta red; the others match the disc).
+        var column: SIMD3<Float>? = nil
         static func named(_ n: String) -> AnemoneStyle {
             switch n {
             case "bta_green":
                 return AnemoneStyle(base: SIMD3(0.20, 0.27, 0.07), bulb: SIMD3(0.30, 0.40, 0.10), tip: SIMD3(0.62, 0.16, 0.40),
-                                    disc: SIMD3(0.26, 0.26, 0.10), mouth: SIMD3(0.42, 0.14, 0.24), bubble: true, count: 150,
+                                    disc: SIMD3(0.26, 0.26, 0.10), mouth: SIMD3(0.42, 0.14, 0.24), bubble: true, count: 135,
                                     length: 0.17...0.26, radius: 0.018, glow: 0.35)
             case "magnifica":
                 return AnemoneStyle(base: SIMD3(0.30, 0.30, 0.09), bulb: SIMD3(0.40, 0.40, 0.12), tip: SIMD3(0.66, 0.62, 0.36),
-                                    disc: SIMD3(0.52, 0.10, 0.16), mouth: SIMD3(0.60, 0.12, 0.20), bubble: false, count: 190,
-                                    length: 0.16...0.24, radius: 0.0125, glow: 0.12)
+                                    disc: SIMD3(0.28, 0.26, 0.09), mouth: SIMD3(0.55, 0.14, 0.20), bubble: false, count: 150,
+                                    length: 0.16...0.24, radius: 0.0125, glow: 0.12, column: SIMD3(0.42, 0.06, 0.12))
             default:   // rose bubble tip
                 return AnemoneStyle(base: SIMD3(0.58, 0.20, 0.16), bulb: SIMD3(0.76, 0.30, 0.25), tip: SIMD3(0.90, 0.64, 0.58),
-                                    disc: SIMD3(0.50, 0.17, 0.15), mouth: SIMD3(0.30, 0.08, 0.08), bubble: true, count: 150,
+                                    disc: SIMD3(0.50, 0.17, 0.15), mouth: SIMD3(0.30, 0.08, 0.08), bubble: true, count: 135,
                                     length: 0.17...0.26, radius: 0.018, glow: 0.25)
             }
         }
@@ -392,12 +396,12 @@ public final class AquariumReef {
             var rows = [UInt32]()
             for j in 0...rings {
                 let f = Float(j) / Float(rings)
-                let rad = Rc + (Rd - Rc) * pow(f, 2.5)
+                let rad = Rc + (Rd * 0.85 - Rc) * pow(f, 2.5)   // the flare stays inside the disc
                 rows.append(UInt32(m.vertexCount))
                 for i in 0...segs {
                     let a = Float(i) / Float(segs) * 2 * .pi
                     let wob = 1 + 0.05 * sin(a * 5 + f * 3)
-                    let c = st.disc * (0.55 + 0.35 * f) * (0.92 + 0.08 * sin(a * 11 + f * 5))
+                    let c = (st.column ?? st.disc) * (0.55 + 0.35 * f) * (0.92 + 0.08 * sin(a * 11 + f * 5))
                     m.add(SIMD3(cos(a) * rad * wob, discY * f, sin(a) * rad * wob), simd_normalize(SIMD3(cos(a), 0.4, sin(a))),
                           uvP(0, 0), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, f, 0), amp: 0)
                 }
@@ -427,7 +431,7 @@ public final class AquariumReef {
         }
         // the tentacles
         let nt = Int(st.count * max(0.6, min(1, density)))
-        let hs: [Float] = st.bubble ? [0, 0.22, 0.42, 0.58, 0.70, 0.80, 0.88] : [0, 0.2, 0.4, 0.58, 0.74, 0.86, 0.93]
+        let hs: [Float] = st.bubble ? [0, 0.25, 0.48, 0.64, 0.76, 0.87] : [0, 0.24, 0.46, 0.66, 0.82, 0.93]
         let sides = 8
         for t in 0..<nt {
             let rn = sqrt(rng.range(0.02, 1))
@@ -872,7 +876,7 @@ enum AQReefShaders {
         // Breathing: a slow swell of the disc and a lift of the crown (aq_state.w is the rate).
         float rr = r * r * (3.0 - 2.0 * r);
         float br = 0.5 + 0.5 * sin(t * aq_state.w + ph * 6.2832);
-        float squat = 1.0 - 0.45 * rr;
+        float squat = 1.0 - 0.3 * rr;
         if (am.x <= 0.0) {
             float f = am.y;
             P.xz *= (1.0 - 0.38 * rr * f) * (1.0 + 0.03 * br * f);
@@ -882,9 +886,9 @@ enum AQReefShaders {
             float3 rel = P - root;
             float gather = 1.0 - 0.45 * rr;
             float3 root2 = float3(root.x * gather * (1.0 + 0.03 * br), root.y * squat, root.z * gather * (1.0 + 0.03 * br));
-            float shrink = (1.0 - 0.8 * rr) * (1.0 + 0.04 * br);
+            float shrink = (1.0 - 0.68 * rr) * (1.0 + 0.04 * br);
             float2 inward = -normalize(root.xz + 0.0001);
-            float3 curl = float3(inward.x, 0.15, inward.y) * (h * h * rr * am.x * 1.6);
+            float3 curl = float3(inward.x, 0.25, inward.y) * (h * h * rr * am.x * 1.8);
             float w1 = 0.9 + 0.8 * fract(ph * 7.3), w2 = 0.7 + 0.6 * fract(ph * 3.1);
             // soft bodies: the wave runs from base to tip with a lag (phase falls behind along h), the tip moving
             // most; the local flow leans the whole crown downstream, more at the tips

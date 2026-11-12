@@ -125,14 +125,7 @@ extension AquariumReef {
         mat.metalness.contents = NSNumber(value: 0)
         mat.clearCoat.contents = NSNumber(value: coat)
         mat.clearCoatRoughness.contents = NSNumber(value: 0.22)
-        let dbg = ProcessInfo.processInfo.environment["AQ_REEF_DBG"] ?? ""
-        if dbg.contains("nocoat") { mat.clearCoat.contents = NSNumber(value: 0) }
-        if dbg.contains("nomul") { mat.multiply.contents = AQColor.white }
-        if dbg.contains("nonorm") { mat.normal.contents = nil }
-        var extra: [SCNShaderModifierEntryPoint: String] = [:]
-        if !dbg.contains("nogeo") { extra[.geometry] = AQReefMeshShaders.geometry }
-        if !dbg.contains("nosurf") { extra[.surface] = AQReefMeshShaders.surface }
-        medium.apply(to: mat, fragment: dbg.contains("nofrag") ? AQShaders.mediumFragment : AQPlantShaders.fragment, extra: extra)
+        medium.apply(to: mat, fragment: AQPlantShaders.fragment, extra: [.geometry: AQReefMeshShaders.geometry, .surface: AQReefMeshShaders.surface])
         mat.setValue(NSValue(scnVector3: SCNVector3(trans)), forKey: "aq_trans")
         mat.setValue(NSNumber(value: glow), forKey: "aq_glow")
         mat.setValue(NSNumber(value: kind), forKey: "aq_kind")

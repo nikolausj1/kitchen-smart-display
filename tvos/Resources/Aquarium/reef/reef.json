@@ -1,11 +1,11 @@
 {
   "bta_green": {
-    "column": 0.2582,
-    "disc": 0.0657,
+    "column": 0.2564,
+    "disc": 0.0665,
     "kind": "anemone",
-    "rim": 0.2882,
-    "top": 0.5035,
-    "triangles": 6470
+    "rim": 0.2941,
+    "top": 0.51,
+    "triangles": 1978
   },
   "bta_rose": {
     "column": 0.2715,
