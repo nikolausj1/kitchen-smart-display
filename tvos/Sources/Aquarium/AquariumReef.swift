@@ -72,6 +72,18 @@ public final class AquariumReef {
     private(set) var creatures: [Creature] = []
     /// Where each anemone's crown is (true cm), for the render tool's `--zoom anemoneN,scale`.
     public var anemoneCrowns: [SIMD3<Float>] { creatures.filter { $0.kind == .anemone }.map { $0.centre + $0.up * $0.size * 4 } }
+    /// Integration (round 3): discs the bottom crew keep out of (the corydoras walk round them, no shrimp perches in
+    /// them): every anemone and urchin, and the feather dusters' tubes (true cm, horizontal radius).
+    public var keepOut: [(centre: SIMD3<Float>, radius: Float)] {
+        creatures.compactMap { c in
+            switch c.kind {
+            case .anemone: return (c.centre, 8)
+            case .urchin: return (c.centre, 7)
+            case .worm: return (c.centre, 3)
+            default: return nil
+            }
+        }
+    }
     /// Every creature's kind and centre (true cm), for `--zoom urchinN|wormN|starfishN,scale`.
     public var creatureCentres: [(kind: String, centre: SIMD3<Float>)] { creatures.map { ("\($0.kind)", $0.centre + $0.up * $0.size * 1.5) } }
     weak var scape: AquariumScape?

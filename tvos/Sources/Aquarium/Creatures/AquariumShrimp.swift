@@ -99,7 +99,10 @@ public final class AquariumShrimp: AquariumAnimals {
             }
             x += 4
         }
-        perches = out.map { (p: $0.0, n: $0.1) }
+        // not on an anemone, an urchin or a feather duster (integration, round 3)
+        let keep = scene?.plantBed?.reef?.keepOut ?? []
+        perches = out.filter { o in !keep.contains { simd_length(SIMD2(o.0.x - $0.centre.x, o.0.z - $0.centre.z)) < $0.radius + 1.5 && abs(o.0.y - $0.centre.y) < $0.radius + 4 } }
+            .map { (p: $0.0, n: $0.1) }
         if log { print("shrimp: \(perches.count) perches") }
     }
 

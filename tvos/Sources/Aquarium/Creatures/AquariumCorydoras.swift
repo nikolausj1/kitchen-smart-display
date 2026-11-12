@@ -18,6 +18,8 @@ public final class AquariumCorydoras: AquariumAnimals {
     let L: Float
     let kk: Float
     var silt: CrayfishSilt?
+    /// The reef's keep-out discs, read once (the reef does not move).
+    lazy var keepOut: [(centre: SIMD3<Float>, radius: Float)] = scene?.plantBed?.reef?.keepOut ?? []
 
     struct Cory {
         let node: SCNNode
@@ -283,6 +285,16 @@ public final class AquariumCorydoras: AquariumAnimals {
                 if d < 0.35 * L, let sc = hs as? AquariumScape {
                     var nn = sc.normal(at: probe); nn.y = 0
                     if simd_length(nn) > 1e-3 { nn = simd_normalize(nn); np += nn * (0.35 * L - d) * 0.6; let vn = simd_dot(nv, nn); if vn < 0 { nv -= nn * vn } }
+                }
+            }
+            // round the anemones, urchins and feather dusters on the sand (integration, round 3)
+            for ko in keepOut {
+                var off = np - ko.centre; off.y = 0
+                let d = simd_length(off), need = ko.radius + 0.3 * L
+                if d < need && d > 1e-3 && abs(np.y - ko.centre.y) < ko.radius + 4 {
+                    let nn = off / d
+                    np += nn * (need - d)
+                    let vn = simd_dot(nv, nn); if vn < 0 { nv -= nn * vn }
                 }
             }
             for o in scene?.movingObstacles ?? [] {
