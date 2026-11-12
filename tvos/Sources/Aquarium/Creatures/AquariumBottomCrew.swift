@@ -20,7 +20,7 @@ public final class AquariumBottomCrew {
         public static let snail = Members(rawValue: 2)
         public static let corydoras = Members(rawValue: 4)
         /// What the app installs.
-        public static let standard: Members = [.crayfish, .snail]
+        public static let standard: Members = [.crayfish, .snail, .corydoras]
     }
     /// The default members (look development can change it before the stage is assembled).
     /// Look development and the bench: `AQ_CREW=none|crayfish,snail,cory` overrides it.

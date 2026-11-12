@@ -57,6 +57,8 @@ public final class AquariumCorydoras: AquariumAnimals {
     public var centroid: SIMD3<Float> { fish.reduce(SIMD3<Float>.zero) { $0 + $1.pos } / Float(max(1, fish.count)) }
     public private(set) var triangleCount = 0
     public var log = ProcessInfo.processInfo.environment["AQ_CORY_LOG"] != nil
+    var asset: CreatureAsset?
+    var meshMat: SCNMaterial?
 
     public init(scene: AquariumScene, scale: Float, count: Int = 5, seed: UInt64) {
         self.scene = scene
@@ -66,8 +68,18 @@ public final class AquariumCorydoras: AquariumAnimals {
         rng = scene.random.fork("cory.\(seed)")
         node.name = "corydoras"
         let mats = AquariumCorydoras.materials(scene: scene)
+        let asset = ProcessInfo.processInfo.environment["AQ_CORY_PROCEDURAL"] != nil ? nil : CreatureAsset.load("cory")
+        if let a = asset {
+            let m = mats.0.copy() as! SCNMaterial
+            m.diffuse.contents = a.albedo
+            m.diffuse.wrapS = .clamp; m.diffuse.wrapT = .clamp
+            m.metalness.contents = NSNumber(value: 0.05)
+            m.roughness.contents = NSNumber(value: 0.38)
+            meshMat = m
+        }
+        self.asset = asset
         for i in 0..<count {
-            let b = AquariumCorydoras.buildFish(seed: UInt32(i) &+ 41, bodyMat: mats.0, finMat: mats.1)
+            let b = AquariumCorydoras.buildFish(seed: UInt32(i) &+ 41, bodyMat: meshMat ?? mats.0, finMat: mats.1, asset: asset)
             b.node.simdScale = SIMD3(repeating: kk)
             node.addChildNode(b.node)
             fish.append(Cory(node: b.node, bones: b.bones))
@@ -377,12 +389,28 @@ public final class AquariumCorydoras: AquariumAnimals {
         return (m, fm)
     }
 
-    static func buildFish(seed: UInt32, bodyMat: SCNMaterial, finMat: SCNMaterial) -> (node: SCNNode, bones: [SCNNode], tris: Int) {
+    static func buildFish(seed: UInt32, bodyMat: SCNMaterial, finMat: SCNMaterial, asset: CreatureAsset? = nil) -> (node: SCNNode, bones: [SCNNode], tris: Int) {
         var m = CreatureMesh()
         let piv: [SIMD3<Float>] = [SIMD3(0.8, 0, 0), SIMD3(-0.6, 0, 0), SIMD3(-1.9, 0, 0), SIMD3(-2.85, 0, 0)]
         let b0 = m.bone("front", piv[0]), b1 = m.bone("mid", piv[1]), b2 = m.bone("rear", piv[2]), b3 = m.bone("tail", piv[3])
         let pr = m.bone("pecR", SIMD3(2.6, -0.9, 0.9)), pl = m.bone("pecL", SIMD3(2.6, -0.9, -0.9))
         let bd = m.bone("dorsal", SIMD3(1.2, 2.0, 0))
+        if var a = asset {
+            // the generated fish (fins and barbels included), bent by the same four spine bones; its belly where the
+            // procedural one was
+            let yr = a.rig["yRange"] as? [Double] ?? [-1.5, 2]
+            let dy = Float(-1.45 - yr[0])
+            a.pos = a.pos.map { $0 + SIMD3(0, dy, 0) }
+            let map = [b0, b1, b2, b3]
+            m.addImported(a) { map[min(3, $0)] }
+            _ = (pr, pl, bd)
+            let tris = m.triangleCount
+            let built = m.build(material: bodyMat, name: "cory")
+            let root = SCNNode()
+            root.addChildNode(built.skeleton)
+            built.skeleton.addChildNode(built.node)
+            return (root, built.bones, tris)
+        }
         func lerpT(_ x: Float, _ t: [(Float, Float)]) -> Float {
             if x >= t[0].0 { return t[0].1 }
             for k in 1..<t.count where x >= t[k].0 {
