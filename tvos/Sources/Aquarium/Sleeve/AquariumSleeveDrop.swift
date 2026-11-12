@@ -91,6 +91,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     public var log = false
     /// Print the falling sleeves' state ten times a second (tuning).
     public var trace = ProcessInfo.processInfo.environment["AQ_SLEEVE_TRACE"] != nil
+    /// AQ_SLEEVE_PROF=1: CPU time spent in the solver, bubbles and grains, silt, and deposits (ms, summed).
+    let prof = ProcessInfo.processInfo.environment["AQ_SLEEVE_PROF"] != nil
+    public private(set) var profTimes = [Double](repeating: 0, count: 5)
     var debugHidden = ProcessInfo.processInfo.environment["AQ_SLEEVE_HIDDEN"] != nil
     var predictTrace = ProcessInfo.processInfo.environment["AQ_SLEEVE_PTRACE"] != nil
 
@@ -109,6 +112,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private var simTime: Float = 0
     private var particleClock: Float = 0
     private var nextID = 0
+    private var siltCopies: [SCNNode] = []
 
     final class Sleeve {
         let id: Int
@@ -173,6 +177,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         node.name = "sleeveDrop"
         node.addChildNode(particles.node)
         node.addChildNode(silt.node)
+        let copies = Int(ProcessInfo.processInfo.environment["AQ_SILT_X"] ?? "1") ?? 1
+        for _ in 1..<max(1, copies) {
+            let c = SCNNode(); c.renderingOrder = silt.node.renderingOrder; c.castsShadow = false
+            siltCopies.append(c); node.addChildNode(c)
+        }
         // the effects are not reflected (cost); the sleeves are (AquariumScene.attach marks them)
         let sand = scene.sand
         sand.heightOffset = { [dents] x, z in dents.offset(x: x, z: z) }
@@ -231,19 +240,28 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 begin(first.sleeve)
             }
             let live = sleeves.filter { $0.state != .buried }
+            let pt0 = prof ? DispatchTime.now().uptimeNanoseconds : 0
             if live.contains(where: { !$0.body.asleep }) {
                 let steers: [AquariumSleeveSteer?] = live.map { s in { [unowned self] b, time in self.steer(s, b, time) } }
                 solver.step(live.map(\.body), world: world, time: simTime, steer: steers)
             }
+            if prof { profTimes[0] += Double(DispatchTime.now().uptimeNanoseconds - pt0) * 1e-6 }
             for s in live { postStep(s, world: world) }
             particleClock += dt
             let pdt: Float = 1.0 / 120
             if particleClock >= pdt {
                 particleClock -= pdt
                 let hosts: [AquariumSleeveBody?] = sleeves.map { $0.state == .buried ? nil : $0.body }
+                let p1 = prof ? DispatchTime.now().uptimeNanoseconds : 0
                 particles.step(dt: pdt, flow: world.flow, sand: world.sand, hosts: hosts, half: physics.half, halfThick: physics.thickness / 2)
+                let p2 = prof ? DispatchTime.now().uptimeNanoseconds : 0
                 silt.step(dt: pdt, time: simTime, flow: world.flow, sand: world.sand) { [dents] x, z, m, r in dents.deposit(x: x, z: z, amount: m * 0.05, radius: r) }
+                let p3 = prof ? DispatchTime.now().uptimeNanoseconds : 0
                 depositOnSleeves(dt: pdt)
+                if prof {
+                    let p4 = DispatchTime.now().uptimeNanoseconds
+                    profTimes[1] += Double(p2 - p1) * 1e-6; profTimes[2] += Double(p3 - p2) * 1e-6; profTimes[3] += Double(p4 - p3) * 1e-6
+                }
             }
         }
         // obstacles for the fish: every sleeve in the water
@@ -290,9 +308,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             }
         }
         if buildVisuals {
+            let g0 = prof ? DispatchTime.now().uptimeNanoseconds : 0
             particles.updateGeometry()
             silt.updateGeometry(sand: world.sand)
+            // AQ_SILT_X=N (cost checks only): draw the silt N times, so its GPU cost stands out of the noise
+            for c in siltCopies { c.geometry = silt.node.geometry }
             dents.upload()
+            if prof { profTimes[4] += Double(DispatchTime.now().uptimeNanoseconds - g0) * 1e-6 }
         }
         fx.uniforms.key.w = t
         if let c = scene?.caustics { c.ripples.removeAll { t - $0.t0 > 8 } }
@@ -639,6 +661,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     // MARK: the drop
 
     private func begin(_ s: Sleeve) {
+        let beginT0 = Date()
+        defer { if log { print(String(format: "  planned the drop in %.0f ms", Date().timeIntervalSince(beginT0) * 1000)) } }
         if s.spot != -2 { s.arrival = chooseArrival(s) }
         s.spot = -1
         let standing = visible.filter { $0.state == .resting && $0.spot >= 0 }
@@ -1001,6 +1025,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             }
         }
         if b.touchedSand && b.touchedSupport && s.bracedTime < 0 && s.state == .falling { s.bracedTime = simTime }
+        // braced, slow and in the planned pose: it has come to rest (static friction holds it from here)
+        if s.state == .falling, s.bracedTime >= 0, simTime - s.bracedTime > 1.0, let tg = s.target, !b.asleep,
+           simd_length(b.v) < 2.5, simd_length(b.w) < 0.12, simd_length(b.x - tg.center) < 6,
+           simd_length(AquariumSleeveDrop.rotationError(tg.q, b.q)) < 5 * .pi / 180 {
+            b.asleep = true; b.v = .zero; b.w = .zero
+        }
         if b.touchedSand && s.landTime < 0 && (s.state == .falling || s.state == .knocked) {
             s.landTime = simTime
             let (pt, sp) = b.sandHits.max(by: { $0.1 < $1.1 }) ?? (b.x, 0)
@@ -1231,6 +1261,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     /// One-line summary of each sleeve, for checks: state, fall time, lean, where it rests.
     public func summary() -> [String] {
+        (prof ? [String(format: "prof: solver %.0f ms, bubbles+grains %.0f ms, silt %.0f ms (peak %d particles), deposits %.0f ms, geometry %.0f ms", profTimes[0], profTimes[1], profTimes[2], silt.peak, profTimes[3], profTimes[4])] : []) +
         sleeves.map { s in
             let b = s.body
             let spotName = s.spot >= 0 && s.spot < spots.count ? spots[s.spot].name : "-"

@@ -387,12 +387,12 @@ final class AquariumSilt {
     }
 
     private func coarse(at p: SIMD3<Float>, jet: SIMD3<Float>, k: Float) -> Particle {
-        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.30, 0.65), r0: rng.range(0.30, 0.75), r: 0, a0: rng.range(0.22, 0.45) * min(1.2, 0.6 + 0.4 * k),
+        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.30, 0.65), r0: rng.range(0.40, 0.95), r: 0, a0: rng.range(0.14, 0.30) * min(1.2, 0.6 + 0.4 * k),
                  life: rng.range(2.5, 4), settle: rng.range(2.5, 6.5), coarse: true, seed: rng.range(0, 64), mass: 0.6)
     }
 
     private func fine(at p: SIMD3<Float>, jet: SIMD3<Float>, k: Float) -> Particle {
-        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.55, 1.1), r0: rng.range(0.9, 2.0), r: 0, a0: rng.range(0.07, 0.16) * min(1.2, 0.6 + 0.4 * k),
+        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.55, 1.1), r0: rng.range(0.9, 2.0), r: 0, a0: rng.range(0.05, 0.12) * min(1.2, 0.6 + 0.4 * k),
                  life: rng.range(8, 14), settle: rng.range(0.06, 0.28), coarse: false, seed: rng.range(0, 64), mass: 1)
     }
 
@@ -400,7 +400,7 @@ final class AquariumSilt {
     /// out along the bed on one side (`out`) or both (`twoSided`), `k` the impact strength (about 0.5 to 1.6).
     func impact(from p0: SIMD3<Float>, to p1: SIMD3<Float>, out: SIMD3<Float>, twoSided: Bool, strength k: Float, sand: (Float, Float) -> Float) {
         let along = simd_length(p1 - p0) > 1e-3 ? simd_normalize(p1 - p0) : SIMD3<Float>(1, 0, 0)
-        let nC = Int(520 * k), nF = Int(240 * k)
+        let nC = Int(440 * k), nF = Int(180 * k)
         for i in 0..<(nC + nF) {
             let isC = i < nC
             let t = rng.unit()
@@ -418,7 +418,9 @@ final class AquariumSilt {
                 add(coarse(at: p, jet: jet, k: k))
             } else {
                 // the fine part rides higher and a moment later (the jet lifts off as it slows: the billow)
-                let jet = dir * speed * rng.range(0.6, 1.0) + SIMD3(0, rng.range(1.0, 6.5) * k, 0)
+                // a few lift well clear of the bed: the cloud's top is ragged, not a level band
+                let lift = rng.unit() < 0.2 ? rng.range(5, 11) : rng.range(1.0, 5.0)
+                let jet = dir * speed * rng.range(0.6, 1.0) + SIMD3(0, lift * k, 0)
                 add(fine(at: p, jet: jet, k: k), delay: rng.unit() < 0.4 ? rng.range(0.1, 0.5) : 0)
             }
         }
@@ -475,8 +477,9 @@ final class AquariumSilt {
             let height = q.p.y - bed
             // eddies: strong while the impact's energy lasts, a gentle stir after; vertical motion damped
             // near the bed (the cloud rolls along it)
-            let energy = 2.6 * exp(-q.age / 2.5) + 0.7
-            var turb = AquariumSilt.curl(q.p, t, k: 0.16, phase: 0) * energy + AquariumSilt.curl(q.p, t * 1.7, k: 0.45, phase: 2.1) * energy * 0.45
+            let energy = 3.4 * exp(-q.age / 2.5) + 0.8
+            var turb = AquariumSilt.curl(q.p, t, k: 0.16, phase: 0) * energy + AquariumSilt.curl(q.p, t * 1.7, k: 0.45, phase: 2.1) * energy * 0.5
+                + AquariumSilt.curl(q.p, t * 2.6, k: 1.1, phase: 4.3) * energy * 0.3
             turb.y *= aqSmoothstep(0, 5, height)
             // laden water is a touch denser: young fine haze sinks back and hugs the bed
             let sink = q.coarse ? q.settle : q.settle + 0.9 * exp(-q.age / 1.5)
@@ -485,7 +488,17 @@ final class AquariumSilt {
             q.v += (target - q.v) * min(1, h / tau)
             q.p += q.v * h
             // the glass
-            if q.p.z > -0.4 { q.p.z = -0.4; if q.v.z > 0 { q.v.z = 0; q.parcel.z = 0 } }
+            // the glass: the jet that reaches it turns and spreads along it (it is not simply stopped)
+            if q.p.z > -0.4 {
+                q.p.z = -0.4
+                if q.parcel.z > 0 {
+                    let side: Float = abs(q.parcel.x) > 2 ? (q.parcel.x > 0 ? 1 : -1) : (Int(q.seed * 7) % 2 == 0 ? 1 : -1)
+                    q.parcel.x += side * q.parcel.z * 0.75
+                    q.parcel.y += q.parcel.z * 0.15
+                    q.parcel.z = 0
+                }
+                if q.v.z > 0 { q.v.z = 0 }
+            }
             // fine haze diffuses: each sprite grows and thins; the end of its life fades it out
             if q.coarse {
                 q.r = q.r0 * (1 + 0.3 * min(1, q.age))

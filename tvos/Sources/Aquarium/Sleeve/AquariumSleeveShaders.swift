@@ -220,7 +220,10 @@ enum AQSleeveShaders {
         float fall = max(0.0, exp(-d2 * 3.0) - 0.05) / 0.95;
         float3 np = float3(in.corner * (kind > 0.5 ? 0.42 : 0.6) + in.prm.w * 0.37, in.prm.w * 0.11 + age * 0.035);
         float n = sl_noise.sample(ns, np).g;
-        float shape = fall * saturate(0.25 + 1.5 * (n - 0.5) + fall * 0.55);
+        // coarse sand: a grainier, more broken sprite (many of them make a turbid, speckled skirt)
+        float n2 = kind > 0.5 ? n : sl_noise.sample(ns, np * 3.1 + 0.37).r;
+        float shape = kind > 0.5 ? fall * saturate(0.25 + 1.5 * (n - 0.5) + fall * 0.55)
+                                 : fall * saturate(0.1 + 1.8 * (n - 0.5) + 1.2 * (n2 - 0.45));
         float a = shape * in.prm.y;
         if (a < 0.002) discard_fragment();
         float3 cam = (scn_node.inverseModelViewTransform * float4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -231,8 +234,8 @@ enum AQSleeveShaders {
         float3 sun = sl_u.key.xyz * (0.30 + 0.70 * caus) * mix(0.62, 1.0, top) * mix(0.8, 1.0, smoothstep(0.0, 6.0, hgt));
         float3 amb = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, 0.45 + 0.4 * top);
         // coarse sand is the bed's own colour; the fine silt a touch greyer and paler
-        float3 alb = kind > 0.5 ? sl_u.silt.xyz * float3(0.98, 0.98, 1.02) : float3(0.66, 0.58, 0.45);
-        float3 col = alb * (sun * sl_u.silt.w + amb) * a;
+        float3 alb = kind > 0.5 ? float3(0.74, 0.66, 0.52) : float3(0.82, 0.72, 0.55);
+        float3 col = alb * (sun * sl_u.silt.w * 1.25 + amb * 1.1) * a;
         col = sl_medium(col, a, in.world, cam, sl_u);
         return float4(col, a);
     }
