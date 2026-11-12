@@ -210,7 +210,7 @@ public final class AquariumSnail: AquariumAnimals {
         let y = pathAt(x)
         let slope = (pathAt(x + 1) - pathAt(x - 1)) / 2
         let heading = atan2(slope * moveDir, moveDir)
-        position = SIMD3(x, y, -0.06)
+        position = SIMD3(x, y, -0.035)
         node.simdPosition = position
         node.simdEulerAngles = SIMD3(0, 0, heading)
         // the foot's waves run with the crawl; the head and tentacles live
@@ -255,7 +255,7 @@ public final class AquariumSnail: AquariumAnimals {
             for r in 0...rows {
                 let f = Float(r) / Float(rows)
                 let o = AquariumSnail.filmOffMin + (AquariumSnail.filmOffMax - AquariumSnail.filmOffMin) * f
-                v.append(SCNVector3(xx, py + o, -0.03))
+                v.append(SCNVector3(xx, py + o, -0.09))
                 tc.append(CGPoint(x: CGFloat(Float(ci) / Float(cols)), y: CGFloat(1 - f)))
             }
         }
@@ -362,7 +362,6 @@ public final class AquariumSnail: AquariumAnimals {
         float act = clamp(0.35 + sn_wave.y * 1.4, 0.0, 1.0) * (1.0 - sn_wave.z);
         float rim = smoothstep(0.30, 0.48, length(uvS - float2(0.5, 0.5)));
         _surface.diffuse.rgb *= (1.0 + 0.14 * bands * act * (1.0 - rim)) * (1.0 - 0.2 * rim);
-        _surface.normal = normalize(_surface.normal + _surface.tangent * (0.25 * act * cos((uvS.x * 7.0 - sn_wave.x) * 6.2831)));
         """]
         fm.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "sn_wave")
         foot.materials = [fm]
@@ -415,7 +414,7 @@ public final class AquariumSnail: AquariumAnimals {
                 let holder = SCNNode(); holder.addChildNode(cn)
                 return holder
             }
-            let a = seg(0.09, 0.055, 0.8), b = seg(0.055, 0.02, 0.8)
+            let a = seg(0.075, 0.045, 0.85), b = seg(0.045, 0.015, 0.85)
             b.simdPosition = SIMD3(0.78 * k, 0, 0)
             a.addChildNode(b)
             t.addChildNode(a)
@@ -474,20 +473,31 @@ public final class AquariumSnail: AquariumAnimals {
 
     /// Zebra nerite: olive-gold with dark zigzag bands radiating from the apex.
     static func shellTexture() -> CGImage? {
+        // seen from the glass: the cream lip and columellar shelf round the foot, then the outer whorl's zebra
+        // bands curving away from the viewer (darker toward the rim, where it turns away from the light)
         let n = 256
         var px = [UInt8](repeating: 255, count: n * n * 4)
         for y in 0..<n { for x in 0..<n {
             let u = Float(x) / Float(n) - 0.5, v = Float(y) / Float(n) - 0.5
             let r = simd_length(SIMD2(u, v)) * 2
             let a = atan2(v, u)
-            let zig = sin(a * 9 + r * 14 + sin(r * 30) * 0.6)
-            let band = zig > 0.35 ? 0.18 : 1
             let g = AQNoise.fbm(Float(x) / 20, Float(y) / 20, octaves: 3, seed: 95)
-            let base = SIMD3<Float>(0.62, 0.52, 0.22) * (0.8 + 0.3 * g)
-            let c = base * Float(band) + SIMD3<Float>(0.05, 0.04, 0.02)
+            var c: SIMD3<Float>
+            let lipR: Float = 0.58 + 0.06 * sin(a * 2 + 0.7)
+            if r < lipR {
+                c = SIMD3<Float>(0.80, 0.74, 0.58) * (0.85 + 0.25 * g)
+            } else {
+                let w = (r - lipR) / (1 - lipR)
+                let zig = sin(a * 8 + w * 9 + sin(w * 22 + a * 3) * 0.7)
+                let band: Float = zig > 0.25 ? 0.16 : 1
+                c = SIMD3<Float>(0.66, 0.56, 0.22) * (0.8 + 0.3 * g) * band + SIMD3<Float>(0.04, 0.035, 0.02)
+                c *= max(0.3, 1 - 0.55 * w * w)
+                if r - lipR < 0.04 { c = c * 0.5 + SIMD3<Float>(0.3, 0.27, 0.2) }   // the aperture's edge
+            }
             let o = (y * n + x) * 4
-            px[o] = UInt8(min(255, c.x * 255)); px[o + 1] = UInt8(min(255, c.y * 255)); px[o + 2] = UInt8(min(255, c.z * 255))
+            px[o] = UInt8(max(0, min(255, c.x * 255))); px[o + 1] = UInt8(max(0, min(255, c.y * 255))); px[o + 2] = UInt8(max(0, min(255, c.z * 255)))
         } }
         return AQBitmap.image(width: n, height: n, rgba: px)
     }
+
 }
