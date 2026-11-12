@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.2
+version: 1.3
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -247,3 +247,32 @@ Cost (M1 Pro, 4K, 4x MSAA, real tank layout A): the silt at its peak now adds ab
 march steps, one noise fetch deep inside; the sleeve branch measured about 25 ms with 66 puffs and 10 steps); the
 drop physics is a fixed 600 Hz step, about 0.3 ms per sub-step while in contact; the release planner runs about 0.5
 to 1 s of prediction at the moment of the drop (do it when the next track is known, before it starts).
+
+## In the app
+
+Backdrop `FramedBackdrop.aquarium` (raw value 10; 9 is reserved for Music Videos) with the music mat on Framed:
+the remote's centre button cycles to it, the Settings row and the hub dashboard list it. Code outside this folder
+lives in `tvos/Sources/AquariumApp/` (app only); the one shared piece is `App/AquariumStage.swift`.
+
+| Piece | What it does |
+|------|--------------|
+| `App/AquariumStage.swift` | `AquariumStage.assemble(device:config:)`: THE scene assembly (layout, black background, cast at 1.5x, sleeve component), with TODOs for the three round 2 hooks (seeded open-sand layouts, `AquariumCast.install`, sleeve scale). The seed is `daySeed()` (20261111): same tank all day. Timing wrappers for the bench |
+| `AquariumApp/AquariumView.swift` | `AquariumView` (SwiftUI), `AquariumHost` (owns the `SCNView`, builds once off the main thread, warms the first update there, `prepare`s, then fades in from black), `AquariumDirector` (the SCNView delegate: applies queued commands and calls `update(time:)` on the render thread from a monotonic clock, each step capped at 0.1 s), the HUD |
+| `AquariumApp/AquariumModel.swift` | `AquariumModel`: SonosState to commands. New track: art prefetched (1024 px, cap 2 s), skips settle 0.8 s, one drop. Playing: pump on; paused or stopped: pump off; stopped: no drops. First appearance places the current sleeve resting. Commands that queued while the scene built collapse into one `place`. `progress(at:)` is the snail hook. `AquariumDemoSequence`: fake tracks from `Resources/Aquarium/demo` |
+
+Switches (UserDefaults, so `-key value` launch arguments work too): `debug.aquariumHUD YES` (fps, ms per frame,
+update ms, render CPU ms, drawable, build report, memory), `debug.aquariumDemo YES` (no Sonos needed;
+`debug.aquariumDemoInterval` seconds per track), `debug.aquariumQuality mac`, `debug.aquariumScale 0.5`,
+`debug.aquariumFPS 60`, `debug.aquariumAA 2`.
+
+`Quality.appleTV` (round 2): drawable 2560 x 1440 (`renderScale` 2/3; the TV upscales), 30 fps, no MSAA, no SSAO or
+depth of field, 8 shaft sheets, 240 motes, mirrors 1280 wide refreshed every other frame, 512 caustics, half the
+plants, key shadow 2048 with 8 taps. `antialiasing`, `renderScale` and `framesPerSecond` are hints the host view
+reads. The old preset is `Quality.appleTVRound1` (`--quality tv1` in the bench).
+
+Bench: `aquarium-render --app-bench --quality appletv|tv1|mac --size 2560x1440 [--aa N] [--drop 9] [--still x.jpg
+--upscale 3840x2160]` builds exactly what the app builds and prints GPU ms (main pass command buffer), update ms
+with its split, SceneKit encode ms, build time and footprint. `AQ_REPEAT=4` keeps the GPU clocked up;
+`AQ_AB=1` measures paired main-pass costs of every effect on the live scene; `AQ_STATS=1` adds triangles by
+component. The GPU numbers are only meaningful on an otherwise idle Mac (check `ioreg -r -d 1 -c IOAccelerator`
+for "Device Utilization").
