@@ -245,13 +245,23 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             // sharp ridges and roughly horizontal weathered strata
             rr += 0.05 * (rid - 0.5)
             let strata = sin(q0.y * 21 + AQNoise3.fbm(q0 * 2.2, octaves: 2, seed: s &+ 7) * 7)
-            rr -= 0.022 * aqSmoothstep(0.6, 1, strata)
-            cav = 0.6 * aqSmoothstep(0.6, 1, strata)
+            rr -= 0.034 * aqSmoothstep(0.55, 1, strata)
+            cav = 0.8 * aqSmoothstep(0.55, 1, strata)
+            // chips: small broken scallops off the edges
+            let chip = AQNoise3.value(q0 * 9 + so, seed: s &+ 8)
+            rr -= 0.03 * aqSmoothstep(0.7, 0.9, chip)
+            cav += 0.3 * aqSmoothstep(0.7, 0.9, chip)
         }
         var q = q0 * rr
         for (n, d) in planes {
             let h = simd_dot(q, n)
-            if h > d { q -= n * (h - d) * 0.9; cav -= 0.2 }
+            if h > d {
+                // a broken face is never a plane: keep a little of the bulge and roughen it, with a step or two
+                let rough = (AQNoise3.fbm(q0 * 6 + so, octaves: 3, seed: s &+ 9) - 0.5) * 0.05
+                let step = comp.stone == .seiryu ? 0.018 * floor(AQNoise3.value(q0 * 2.5 + so, seed: s &+ 10) * 3) : 0
+                q -= n * ((h - d) * 0.78 - rough - step)
+                cav -= 0.2
+            }
         }
         q.y = max(q.y, -0.55)
         return (q, cav)
@@ -304,6 +314,9 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
                 let up = aqSmoothstep(0.35, 0.95, nrmGuess.y)
                 let crev = max(0, min(1, b.cav[i]))
                 var col = SIMD3<Float>(1, 1, 1) * (1 - 0.5 * crev) * (1 - 0.35 * buried)
+                // moss and green algae in the creases and strata lines, thicker low down
+                let creaseAlg = crev * aqSmoothstep(0.3, 0.7, AQNoise3.fbm(wp * 0.4, octaves: 2, seed: b.spec.seed &+ 12)) * (0.6 + 0.4 * buried)
+                col = simd_mix(col, SIMD3(0.42, 0.55, 0.26), SIMD3(repeating: creaseAlg * 0.6))
                 // algae film and fine sediment on the tops
                 let alg = up * aqSmoothstep(0.4, 0.75, AQNoise3.fbm(wp * 0.25, octaves: 3, seed: b.spec.seed &+ 11))
                 col = simd_mix(col, col * SIMD3(0.72, 0.86, 0.52), SIMD3(repeating: alg * 0.7))

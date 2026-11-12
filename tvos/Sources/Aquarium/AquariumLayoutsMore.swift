@@ -28,7 +28,13 @@ extension AquariumComposition {
             AQRockSpec(x: 22, z: -47, radii: P(5, 6.5, 4.5), yaw: 2.0),
             AQRockSpec(x: -28, z: -38, radii: P(4.5, 5, 4), yaw: 0.3, sink: 0.3),
             AQRockSpec(x: 28, z: -36, radii: P(4, 4.5, 3.6), yaw: 1.7, sink: 0.3),
-            AQRockSpec(x: -66, z: -20, radii: P(3.4, 2.6, 3), yaw: 0.9, sink: 0.35)
+            AQRockSpec(x: -66, z: -20, radii: P(3.4, 2.6, 3), yaw: 0.9, sink: 0.35),
+            // companions tucked behind the big stones (a real iwagumi has a family, not three monoliths)
+            AQRockSpec(x: -31, z: -38, radii: P(4.5, 5.5, 4), yaw: 0.4, tiltZ: 0.2, sink: 0.3),
+            AQRockSpec(x: -55, z: -37, radii: P(4, 4.5, 3.5), yaw: 1.9, tiltZ: -0.15, sink: 0.3),
+            AQRockSpec(x: 56, z: -38, radii: P(4.5, 5, 3.8), yaw: 2.6, tiltZ: 0.18, sink: 0.3),
+            AQRockSpec(x: 15, z: -46, radii: P(3.5, 4, 3), yaw: 0.2, sink: 0.3),
+            AQRockSpec(x: -8, z: -48, radii: P(3, 3.2, 2.6), yaw: 1.2, sink: 0.35)
         ]
         mounds = [SIMD4(-44, -36, 20, 2.6), SIMD4(44, -36, 18, 2.2), SIMD4(3, -48, 16, 2.4)]
         openSand = SIMD4(-28, 28, -24, 0)

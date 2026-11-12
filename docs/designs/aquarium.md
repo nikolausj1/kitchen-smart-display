@@ -2,7 +2,7 @@
 title: "Aquarium - A Living Tank Now Playing"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.5
+version: 1.6
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
 ---
@@ -110,9 +110,13 @@ Apple TV only for now. Branch `feature/aquarium` (worktree
   biggest and fastest among the plants) held in damped-spring slots; leaves and stems bend away and are dragged
   along, then swing back past rest once and settle; a fast pass flicks them. Tested with synthetic pushers
   (`--pusher`); the fish and sleeve sides plug in at integration.
-- **Living decor (round 2):** bubble-tip anemones on the stones (fleshy column, 46 to 70 tapered tentacles with a
-  bulb and a glowing tip, each swaying in the local flow), feather-duster worms in twos and threes out of low
-  crevices, a long-spined urchin, and a starfish creeping over the front glass high in a corner. A disturbance (a
+- **Living decor (round 2, second pass after review):** bubble-tip anemones seated in crevices (the foot sunk out of
+  sight, the column under the tentacles): a dense mop of 200 to 280 slender, soft tentacles with a swelling below a
+  pale, rounded tip, muted olive, rust or dusty rose with pinkish or green tips, faint stripes, subsurface glow and a
+  wet sheen; the sway runs from base to tip with a lag. Feather-duster worms in twos and threes out of low crevices
+  (dark papery tubes, banded crowns of fine translucent pinnules) and a long-spined urchin. The starfish is cut (on
+  the glass it read as a bath toy, draped on a stone as a crumpled flake); `AquariumReef.starfishEnabled` keeps the
+  code for another try. A disturbance (a
   splash, a landing; it arrives at about 2 m/s plus each animal's latency) or a body close by makes the anemones
   pull in partway within half a second and reopen over eight to twelve seconds; the worms snap into their tubes in
   a tenth of a second, stay in three to five seconds and unfurl over about five; urchin spines lean toward it.
@@ -122,9 +126,10 @@ Apple TV only for now. Branch `feature/aquarium` (worktree
 - Generated surface textures (OpenAI Images, surface only): wood, dragon stone, seiryu, moss, sword,
   anubias and crypt leaf scans. Sources in `art-src/aquarium/textures/`, shipped in
   `tvos/Resources/Aquarium/textures/`, script `scripts/aquarium/gen_textures.py`.
-- Still reads as CG after round 2: the starfish (smooth, a pinwheel at its centre), anemone tentacles (even tubes,
-  no slime sheen), worm crowns (combs, not feathers), seiryu faces (flat clipped planes), ribbons up close (kinks
-  where they twist), the surface mirror showing the ribbons as straight bars, the carpet's patch edges. Sleeves of
+- Seiryu faces are broken up (rough, stepped breaks instead of planes, deeper strata, chips, algae in the creases) and
+  layout C has companion stones behind the three big ones.
+- Still reads as CG after round 2: anemone tentacles up close (too regular, the tips a little pointed, no slime or
+  fine texture), the urchin, ribbons up close (kinks where they twist), the surface mirror showing the ribbons as straight bars, the carpet's patch edges. Sleeves of
   31.4 cm end a few degrees flatter than the spot (about one in four under 60 degrees); 41 cm is the best fit.
 - Review renders: `_review/aquarium/phase0/scape/`, round 2 `_review/aquarium/round2/scape/`. Details in
   `tvos/Sources/Aquarium/README.md`.

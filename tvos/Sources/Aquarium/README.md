@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.3
+version: 1.4
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -64,7 +64,7 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumPlantBed.swift` | `AquariumPlantBed`: every species as one merged mesh, cover points, stem obstacles, drifting floaters; owns the reef |
 | `AquariumPlantShaders.swift` | Plant sway (length-tuned, travelling gusts) with the pushers, procedural leaf detail, backlit translucency |
 | `AquariumPlantPushers.swift` | The pusher springs (`AquariumPlantInteraction.setPushers`): slots, damped springs, plant-top map |
-| `AquariumReef.swift` | `AquariumReef`: anemones, feather-duster worms, urchins, the starfish on the glass, their reactions and shaders |
+| `AquariumReef.swift` | `AquariumReef`: anemones, feather-duster worms, urchins (a starfish, off), their reactions and shaders |
 | `AquariumFlow.swift` | `AquariumFilterFlow`: outflow jet, circulation cell, intake, gusts, turbulence (Swift and Metal) |
 | `AquariumEquipment.swift` | Lily pipe, intake, heater, airstone and bubble column (`airPumpOn`), thermometer |
 | `AquariumShaders.swift` | All shader modifiers and the compute kernel source (compiled at runtime) |
@@ -221,11 +221,14 @@ plants out of the mirror passes.
   dark pinhole spots). Only the scanned leaves keep a discard (alpha cut): a discard switches off early depth
   rejection for the whole mesh.
 - **The reef** (`AquariumReef`, owned by the plant bed, `Quality.reefDensity` 1 mac, 0.75 TV): one node and draw call
-  per animal (about 10 to 13 per layout), placed from `AquariumScape.rockAnchors`, never in front of a resting
-  sleeve (`inFrontOfSleeve`) or in the cave mouth. Reactions integrate at 30 Hz from `AquariumContext.disturbances`
-  (arriving at 2 m/s plus a per-animal latency of 0.03 to 0.28 s) and the pushers; a backwards seek replays from
-  t = 0. Geometry shader uniforms: `aq_state` (retraction, time, phase), `aq_flowL` (local flow), `aq_mouth`
-  (worms), `aq_toward` (urchins).
+  per animal (about 7 to 10 per layout), placed from `AquariumScape.rockAnchors`, never in front of a resting
+  sleeve (`inFrontOfSleeve`) or in the cave mouth. Anemones take the most enclosed seats (rock on two to seven sides
+  of a ring just above the spot) with the foot sunk 1.2 cm in; 200 to 280 tentacles each (scaled by
+  `reefDensity`), 12 rings of 6 sides with a rounded cap, parallel-transported so they never pinch. Reactions
+  integrate at 30 Hz from `AquariumContext.disturbances` (arriving at 2 m/s plus a per-animal latency of 0.03 to
+  0.28 s) and the pushers; a backwards seek replays from t = 0. Geometry shader uniforms: `aq_state` (retraction,
+  time, phase), `aq_flowL` (local flow), `aq_mouth` (worms), `aq_toward` (urchins). The starfish is off
+  (`AquariumReef.starfishEnabled`). `AQ_REEF_LOG=1` prints each animal and where it sits on the frame (for `--zoom`).
 
 ## Known limits
 
