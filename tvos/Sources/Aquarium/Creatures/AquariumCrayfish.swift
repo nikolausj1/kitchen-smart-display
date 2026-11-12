@@ -638,7 +638,9 @@ public final class AquariumCrayfish: AquariumAnimals {
         targetY += 0.06 * k * sin(s.gait * 4 * .pi)
         if s.mode == .den && den.cave { targetY = min(targetY, centreG + 1.55 * k) }
         s.pos.y += (targetY - s.pos.y) * min(1, h * 8)
-        let pitchT = atan2(fy[0] - fy[1], 2.6 * k) * 0.8 - (s.mode == .pick ? 0.08 : 0) + s.clawRaise * 0.06
+        if s.mode != .haul { haulEffort = 0 }
+        // heaving on the sleeve: the body leans back and the tail braces with each tug
+        let pitchT = atan2(fy[0] - fy[1], 2.6 * k) * 0.8 - (s.mode == .pick ? 0.08 : 0) + s.clawRaise * 0.06 + haulEffort * 0.1
         let rollT = atan2(ly - ry, 8 * k) * 0.8
         s.pitch += (pitchT - s.pitch) * min(1, h * 6)
         s.roll += (rollT - s.roll) * min(1, h * 6)
@@ -649,7 +651,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         let base: [Float] = [0.04, 0.05, 0.05, 0.06, 0.07, 0.09, 0.06]
         for j in 0..<7 {
             let br = 0.015 * sin(s.breath * 1.3 + Float(j) * 0.5)
-            s.flex[j] += (base[j] + br - s.flex[j]) * min(1, h * 5)
+            s.flex[j] += (base[j] + br + haulEffort * 0.07 - s.flex[j]) * min(1, h * 5)
         }
     }
 
@@ -1055,6 +1057,7 @@ public final class AquariumCrayfish: AquariumAnimals {
     var overSleeves = false
     var denHere = false
     var threatCalmUntil: Double = 0
+    var haulEffort: Float = 0
     var approachingDen = false
 
     func clearPath(_ a: SIMD3<Float>, _ b: SIMD3<Float>, minRoom: Float) -> Bool {
@@ -1136,6 +1139,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             let cyc = s.haulTug.truncatingRemainder(dividingBy: 1.6 + 0.4 * sin(s.haulTug * 0.7))
             let pulling = cyc < 0.7
             s.vf = pulling ? -4.2 * k.squareRoot() * sin(cyc / 0.7 * .pi) : 0
+            haulEffort = pulling ? sin(cyc / 0.7 * .pi) : 0
             // steer the tail toward the destination
             var toD = s.haulDest - s.pos; toD.y = 0
             if simd_length(toD) > 1e-3 {
