@@ -160,8 +160,8 @@ extension AquariumReef {
             switch form {
             case .bubble:
                 let inflate = rng.range(0.7, 1.0) * rng.range(0.85, 1.15)
-                let rTop = r0 * rng.range(1.05, 1.3)
-                let Rb = max(rTop * 1.12, r0 * rng.range(1.3, 1.75) * inflate)
+                let rTop = r0 * rng.range(0.95, 1.15)
+                let Rb = max(rTop * 1.3, r0 * rng.range(1.4, 1.9) * inflate)
                 let nip = r0 * rng.range(0.22, 0.32)
                 let nipLen = r0 * rng.range(0.15, 0.5)
                 L = max(L, Rb * 3.2 + nipLen)
@@ -170,7 +170,7 @@ extension AquariumReef {
                 let phi0 = asin(min(0.98, rTop / Rb))
                 let stalkTop = hb - wb * cos(phi0)
                 rad = { h in
-                    if h <= stalkTop { return r0 * 0.95 + (rTop - r0 * 0.95) * aqSmoothstep(0.15, stalkTop, h) }
+                    if h <= stalkTop { return r0 * 0.85 + (rTop - r0 * 0.85) * aqSmoothstep(0.15, stalkTop, h) }
                     let x = (h - hb) / wb
                     var r: Float = abs(x) < 1 ? Rb * sqrt(1 - x * x) : 0
                     if h >= hb { r = max(r, nip) }

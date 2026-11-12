@@ -38,7 +38,8 @@ DST = ROOT / "tvos" / "Resources" / "Aquarium" / "reef"
 KIND = {"bta_rose": "anemone", "bta_green": "anemone", "magnifica": "anemone", "starfish": "starfish"}
 # what ships: the magnificent anemone's generated column read as a red plastic wedge, so the app builds it
 # procedurally and its pack is not shipped (pack it by name to compare)
-SHIP = ["bta_rose", "bta_green", "starfish"]
+# round 3: the anemones are fully procedural (AquariumAnemone.swift); only the starfish ships
+SHIP = ["starfish"]
 COLUMN_SQUASH = {"bta_rose": 0.12, "bta_green": 0.1, "magnifica": 0.14}
 TEX = 1024
 

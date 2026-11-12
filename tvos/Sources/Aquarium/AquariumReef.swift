@@ -388,7 +388,10 @@ public final class AquariumReef {
         // the drape is gentle: the baked normals stay smooth across the uv seams
         let g = SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(a.normals, .normal),
                                       AQGeometry.source(a.uvs)], elements: [AQGeometry.element(a.indices)])
-        let mat = meshMaterial(a, kind: 5, trans: SIMD3(0.04, 0.03, 0.01), glow: 0, coat: 0.25, tint: SIMD3(repeating: rng.range(0.92, 1.0)), medium: medium)
+        let tk = rng.range(0.8, 0.92)
+        // matte wet skin, warmer and a little darker than the bake (it read as a dry, glossy shell)
+        let mat = meshMaterial(a, kind: 5, trans: SIMD3(0.04, 0.03, 0.01), glow: 0, coat: 0.08, tint: SIMD3(tk, tk * 0.86, tk * 0.7), medium: medium)
+        mat.clearCoatRoughness.contents = NSNumber(value: 0.5)
         g.materials = [mat]
         let n = SCNNode(geometry: g)
         n.name = "reef.starfish"
@@ -422,7 +425,7 @@ public final class AquariumReef {
         ]
         let (c1, c2) = bands[palette % bands.count]
         // only a short collar of tube shows out of the crevice; the crown is much wider than it
-        let tubeL = s * rng.range(2.0, 3.6), tubeR = s * 0.42
+        let tubeL = s * rng.range(1.5, 3.0), tubeR = s * 0.33
         // tube: a slightly bent papery cylinder with growth rings
         let bendDir = simd_normalize(SIMD3(rng.gauss(), 0, rng.gauss()) + SIMD3(0.001, 0, 0))
         var tubeTop = SIMD3<Float>(0, tubeL, 0)
@@ -449,29 +452,29 @@ public final class AquariumReef {
         let bottom = m.add(.zero, SIMD3(0, -1, 0), SIMD2(0.5, 0), SIMD4(0.1, 0.08, 0.06, 1), h: 0, phase: 0, root: .zero, amp: 0)
         for k in 0..<sides { m.tri(rings[0] + UInt32(k + 1), rings[0] + UInt32(k), bottom) }
         // crown: two half fans of radioles, a funnel opening ~60 degrees, banded, feathery (cut in the surface shader)
-        let nRad = Int(rng.range(36, 48))
-        let Lr = s * rng.range(4.0, 5.4)
+        let nRad = Int(rng.range(60, 80) * max(0.7, density))
+        let Lr = s * rng.range(3.2, 4.4)
         let ph = rng.unit()
         for i in 0..<nRad {
             let half = i % 2
             let a = (Float(i / 2) / Float(nRad / 2)) * .pi * 0.92 + Float(half) * .pi + rng.gauss() * 0.04
             let out = SIMD3<Float>(cos(a), 0, sin(a))
-            let open = rng.range(0.55, 0.75)
+            let open = rng.range(0.38, 0.6)
             let root = tubeTop + out * tubeR * 0.7
             var rows = [UInt32]()
-            let n = 7
+            let n = density >= 0.9 ? 7 : 5
             for j in 0...n {
                 let h = Float(j) / Float(n)
-                let ang = open * (0.8 + 0.6 * h * h)        // a funnel, curling outward toward the tip
+                let ang = open * (0.7 + 1.1 * h * h * h)        // a funnel, curling outward toward the tip
                 let q = root + (out * sin(ang) + SIMD3(0, cos(ang), 0)) * (Lr * h)
                 let tdir = simd_normalize(out * sin(ang) + SIMD3(0, cos(ang), 0))
                 let side = simd_normalize(simd_cross(tdir, out))
-                let w = s * 0.46 * (1 - 0.45 * h)
-                let band = 0.5 + 0.5 * sin(h * 22 + Float(i) * 0.3)
-                let col = simd_mix(c1, c2, SIMD3(repeating: aqSmoothstep(0.35, 0.65, band))) * rng.range(0.9, 1.05)
+                let w = s * 0.30 * (1 - 0.5 * h)
+                let band = 0.5 + 0.5 * sin(h * 38 + Float(half) * 0.4)
+                let col = simd_mix(c1, c2, SIMD3(repeating: aqSmoothstep(0.42, 0.58, band))) * rng.range(0.9, 1.05) * (0.55 + 0.45 * aqSmoothstep(0, 0.3, h))
                 let nrm = simd_normalize(simd_cross(side, tdir))
-                rows.append(m.add(q - side * w * 0.5, nrm, SIMD2(0, h * 18), SIMD4(col, 1), h: max(0.001, h), phase: ph + Float(i) * 0.013, root: root, amp: Lr * 0.12))
-                m.add(q + side * w * 0.5, nrm, SIMD2(1, h * 18), SIMD4(col, 1), h: max(0.001, h), phase: ph + Float(i) * 0.013, root: root, amp: Lr * 0.12)
+                rows.append(m.add(q - side * w * 0.5, nrm, SIMD2(0, h * 30), SIMD4(col, 1), h: max(0.001, h), phase: ph + Float(i) * 0.013, root: root, amp: Lr * 0.12))
+                m.add(q + side * w * 0.5, nrm, SIMD2(1, h * 30), SIMD4(col, 1), h: max(0.001, h), phase: ph + Float(i) * 0.013, root: root, amp: Lr * 0.12)
             }
             for j in 0..<n { let a0 = rows[j], b0 = rows[j + 1]; m.quad(a0, a0 + 1, b0, b0 + 1) }
         }
@@ -923,7 +926,7 @@ enum AQReefShaders {
         // a radiole: a thin rachis and fine pinnules slanting out along it, thinning to the edge
         float side = abs(uv.x - 0.5) * 2.0;
         float pin = fract(uv.y * 2.4 - side * 0.9);
-        float keep = side < 0.14 ? 1.0 : step(pin, 0.24 * (1.15 - side));
+        float keep = side < 0.12 ? 1.0 : step(pin, 0.3 * (1.15 - side));
         if (keep < 0.5) { discard_fragment(); }
     }
     // glow amount: uv.x on procedural creatures; on hybrid anemones (aq_feather < 0) only the procedural parts glow,
