@@ -63,6 +63,11 @@ struct Options {
     var pufferStart: SIMD3<Float>?
     var pufferApproach: SIMD3<Float>?
     var followPuffer = false
+    /// round 3: --zoom pleco,s / gourami,s follow those; --pleco-glass x,y pins the pleco there; --pleco-move t lets go
+    var followOther: String?
+    var plecoGlass: SIMD2<Float>?
+    var plecoMoves: [Double] = []
+    var noPleco = false
     var fishAssets: String?
     var lineup = false
     var zoom: (cx: Double, cy: Double, scale: Double, follow: Bool)?
@@ -148,12 +153,18 @@ func parse() -> Options {
             let p = next().split(separator: ",").compactMap { Float($0) }
             if p.count == 3 { o.pufferApproach = SIMD3(p[0], p[1], p[2]) }
         case "--fish-assets": o.fishAssets = next()
+        case "--pleco-glass":
+            let p = next().split(separator: ",").compactMap { Float($0) }
+            if p.count == 2 { o.plecoGlass = SIMD2(p[0], p[1]) }
+        case "--pleco-move": o.plecoMoves.append(Double(next()) ?? 0)
+        case "--no-pleco": o.noPleco = true
         case "--lineup": o.lineup = true
         case "--zoom":
             let p = next().split(separator: ",").map(String.init)
             guard p.count == 3 || p.count == 2 else { usage() }
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
+            else if p[0] == "pleco" || p[0].hasPrefix("gourami") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0] }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
             else if p[0].hasPrefix("tetra") || p[0].hasPrefix("angel") {
                 let kind = p[0].hasPrefix("tetra") ? "tetra" : "angel"
@@ -358,6 +369,12 @@ for spec in opt.fish {
         guard let cast = show?.cast else { print("fish: could not build the cast from \(fishAssetsPath)"); exit(1) }
         school = cast.tetras; angels = cast.angelfish; puffer = cast.puffer
         if let p = cast.puffer { p.forcedPuffs = opt.puffs }
+        if let pl = cast.pleco {
+            if opt.noPleco { pl.node.isHidden = true }
+            pl.pinGlass = opt.plecoGlass
+            pl.forcedMoves = opt.plecoMoves
+            print("fish: pleco \(pl.triangleCount) tris, \(String(format: "%.1f", pl.lengthCM)) cm")
+        }
         if opt.puffInterval != nil { print("fish: --puff-interval applies to --fish puffer only (the cast keeps its own spacing)") }
         fishCentroid = { let ps = cast.positions; return ps.reduce(SIMD3<Float>.zero, +) / Float(max(1, ps.count)) }
         fishPositions = { cast.positions }
@@ -524,9 +541,16 @@ if let secs = opt.reactCheck {
         if t >= next - 1e-6 {
             let c = aq.movingObstacles.last.map { $0.center }
             let falling = aq.movingObstacles.last?.falling ?? false
-            let pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
+            var pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
+            if let pl = show?.cast?.pleco { pf += String(format: " | pleco (%.0f,%.0f,%.1f) %@", pl.position.x, pl.position.y, pl.position.z, pl.debugMode) }
             print(String(format: "t=%5.1f sleeve %@ | tetras %@ | angels %@%@", t, c == nil ? "none   " : (falling ? "falling" : "rest   "),
                          stats(school?.positions ?? [], c), stats(angels?.positions ?? [], c), pf))
+            // AQ_REACT_POS=1: where the big fish are (true cm) and their acts
+            if ProcessInfo.processInfo.environment["AQ_REACT_POS"] != nil {
+                func f3(_ p: SIMD3<Float>) -> String { String(format: "(%.0f,%.0f,%.0f)", p.x, p.y, p.z) }
+                print("    pos puffer " + (puffer?.positions.map(f3).joined() ?? "-") + " " + (puffer?.debugAct(0) ?? "")
+                      + " | angels " + (angels?.positions.map(f3).joined(separator: " ") ?? "-") + " " + (angels?.debugActs ?? ""))
+            }
             next += 1
         }
         t += 1.0 / 30
@@ -574,6 +598,7 @@ func applyZoom() {
     var target = SIMD2(z.cx, z.cy)
     var followC: SIMD3<Float>?
     if z.follow, opt.followPuffer, let p = puffer { followC = p.centroid }
+    else if z.follow, opt.followOther == "pleco", let p = show?.cast?.pleco { followC = p.position }
     else if z.follow, let cen = fishCentroid, let pos = fishPositions {
         followC = cen()
         if let fi = opt.followFish, pos().indices.contains(fi) { followC = pos()[fi] }

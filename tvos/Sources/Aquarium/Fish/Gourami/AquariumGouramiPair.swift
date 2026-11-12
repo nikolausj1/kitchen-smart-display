@@ -1,0 +1,434 @@
+import Foundation
+import SceneKit
+import simd
+
+// A pair of pearl gouramis (round 3): slow, graceful fish of the upper water and the plants.
+//
+// - They drift between the tops of the plants and the open water under the surface in slow glides, hover sculling
+//   with the pectorals, the long ventral feelers swinging and reaching ahead.
+// - They touch things with the feelers: a leaf, the wood, each other (the fish slows in front of it, the feelers
+//   swing forward onto it, it hovers there a moment, then turns away).
+// - Labyrinth fish breathe air: now and then one rises to the surface, nose up, takes a gulp (the mouth opens at the
+//   meniscus, a small ring on the water), and dives back down with a few tail beats.
+// - A sleeve drop: they dart into the plants away from it, hide, and come back slowly, the last of the midwater fish.
+// - They keep out of the angelfish's and the puffer's screen discs (FishSociety.screenPush): smaller fish give way.
+//
+// The body is the generated mesh through FishTemplate (the scull gait, FishScull.swift). Deterministic: fixed
+// 1/120 s steps from t = 0, forks of the scene's generator.
+
+public final class AquariumGouramiPair: AquariumAnimals {
+    public let node = SCNNode()
+    public let species: FishSpecies
+    public var society: FishSociety?
+    public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
+    public private(set) var centroid = SIMD3<Float>(0, 60, -30)
+
+    enum Act: Int { case hover, glide, touch, gulp, flee, hide, creep }
+
+    private struct Fish {
+        var motor: FishMotor
+        let node: SCNNode
+        let geometry: SCNGeometry
+        let masks: [FishUniformMask]
+        var flow = SIMD3<Float>.zero
+        var act: Act = .hover
+        var actLeft: Float = 3
+        var actTime: Float = 0
+        var target = SIMD3<Float>(0, 60, -30)
+        var touchPoint: SIMD3<Float>?
+        var faceYaw: Float?
+        var gulpWait: Float = 60
+        var gulpStage = 0
+        var fear: Float = 0
+        var home = SIMD3<Float>.zero
+        var cover = SIMD3<Float>.zero
+        var pendingFlee: (time: Double, cover: SIMD3<Float>, strength: Float)?
+        var feelerSeed: UInt32 = 0
+        var intent = FishIntent()
+    }
+
+    private let templates: [FishTemplate]
+    private let tank: AquariumTankSpec
+    private let baseRandom: AquariumRandom
+    private var rng: AquariumRandom
+    private let count: Int
+    private var fish: [Fish] = []
+    private var simTime: Double = 0
+    private var stepIndex = 0
+    private var seen = Set<String>()
+    private var external: [AquariumDisturbance] = []
+    private var sandHeight: ((Float, Float) -> Float)?
+    private var flowField: AquariumFlowField?
+    private let field: FishObstacleField
+    private weak var scene: AquariumScene?
+    private var cover: [(position: SIMD3<Float>, radius: Float)] = []
+    private var leaves: [SIMD3<Float>] = []
+    private var woodPoints: [SIMD3<Float>] = []
+    public static let step: Double = 1.0 / 120.0
+
+    public init?(scene: AquariumScene, species: FishSpecies, methods: [FishMethod], count: Int = 2, label: String = "fish.gourami") {
+        self.species = species
+        tank = scene.tank
+        self.scene = scene
+        self.count = count
+        baseRandom = scene.random.fork(label)
+        rng = baseRandom
+        var t = [FishTemplate]()
+        for m in methods { guard let tp = FishTemplate.make(species, method: m, scene: scene) else { return nil }; t.append(tp) }
+        templates = t
+        field = FishObstacleField(scene: scene)
+        let cps = scene.plants?.coverPoints ?? []
+        cover = cps.filter { $0.position.y >= 15 }
+        if cover.isEmpty { cover = cps }
+        leaves = cps.filter { $0.position.y >= 20 }.map { $0.position }
+        if let sc = scene.scape {
+            for b in sc.comp.wood { for p in b.points where p.y > 30 && p.z < -12 { woodPoints.append(p) } }
+        }
+        node.name = label
+        reset()
+    }
+
+    private func reset() {
+        for f in fish { f.node.removeFromParentNode() }
+        fish.removeAll()
+        rng = baseRandom
+        simTime = 0; stepIndex = 0
+        seen.removeAll(); external.removeAll()
+        let side: Float = -FishSociety.angelSide(at: 0)
+        for i in 0..<count {
+            let tp = templates[i % templates.count]
+            let L = species.lengthCM * max(0.85, 1 + species.lengthSpread * rng.gauss())
+            let p = SIMD3<Float>(side * (40 + Float(i) * 14), 62 + rng.gauss() * 2, -26 - Float(i) * 6)
+            let (n, g) = tp.instance(lengthCM: L)
+            node.addChildNode(n)
+            let m = FishMotor(species: species, length: L, position: p, yaw: side > 0 ? Float.pi : 0, rng: rng.fork("gourami\(i)"))
+            var f = Fish(motor: m, node: n, geometry: g, masks: tp.uniformMasks)
+            f.target = p
+            f.actLeft = rng.range(2, 6)
+            f.gulpWait = rng.range(25, 70) + Float(i) * 30
+            f.feelerSeed = UInt32(211 + i * 31)
+            fish.append(f)
+        }
+        let mask = node.categoryBitMask
+        for f in fish { f.node.categoryBitMask = mask }
+    }
+
+    // MARK: disturbances
+
+    private func react(to d: AquariumDisturbance) {
+        let reach = (45 + 60 * d.strength) * sqrt(species.sizeScale)
+        for i in fish.indices {
+            let m = fish[i].motor
+            let r = simd_length(m.pos - d.position)
+            if r > reach { continue }
+            let lat = Double(0.07 + 0.1 * rng.unit() + r / 300)
+            fish[i].pendingFlee = (d.time + lat, coverAway(from: d.position, me: m.pos, salt: i), max(0.4, min(1, d.strength * (1.2 - r / reach))))
+        }
+    }
+
+    private func coverAway(from danger: SIMD3<Float>, me: SIMD3<Float>, salt: Int) -> SIMD3<Float> {
+        var best = me + SIMD3(me.x > danger.x ? 30 : -30, 4, -10), bestScore = -Float.infinity
+        for (k, c) in cover.enumerated() {
+            let p = SIMD3(c.position.x, max(species.depthBand.lowerBound - 6, min(c.position.y + 10, 64)), min(-12, c.position.z + 2))
+            let toward = simd_dot(simd_normalize(p - me + SIMD3(0, 1e-3, 0)), simd_normalize(danger - me + SIMD3(0, 1e-3, 0)))
+            let score = min(simd_length(p - danger), 70) - simd_length(p - me) * 0.5 - max(0, toward) * 30 + Float((k * 5 + salt * 11) % 5)
+            if score > bestScore { bestScore = score; best = p }
+        }
+        best.x = max(-tank.width / 2 + 10, min(tank.width / 2 - 10, best.x))
+        return best
+    }
+
+    // MARK: update
+
+    public func update(context: AquariumContext) {
+        sandHeight = context.sandHeight
+        flowField = context.flow
+        if context.time + 1e-6 < simTime { reset() }
+        for d in context.disturbances {
+            let key = String(format: "%.4f:%.2f:%.2f:%.2f", d.time, d.position.x, d.position.y, d.position.z)
+            if !seen.contains(key) { seen.insert(key); external.append(d) }
+        }
+        let h = Float(Self.step)
+        while simTime + Self.step <= context.time + 1e-7 {
+            if !external.isEmpty {
+                external.sort { $0.time < $1.time }
+                while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
+            }
+            if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
+            for i in fish.indices {
+                if let p = fish[i].pendingFlee, p.time <= simTime {
+                    fish[i].pendingFlee = nil
+                    if fish[i].act != .flee && fish[i].act != .hide { fish[i].home = fish[i].motor.pos }
+                    fish[i].cover = p.cover
+                    fish[i].act = .flee; fish[i].actLeft = 2.5; fish[i].actTime = 0
+                    fish[i].fear = min(1, fish[i].fear + p.strength)
+                    fish[i].faceYaw = nil; fish[i].touchPoint = nil
+                    fish[i].motor.scull.dartRequest = p.strength
+                    fish[i].motor.scull.gape = 0
+                    var it = FishIntent()
+                    it.direction = simd_normalize(p.cover - fish[i].motor.pos + SIMD3(0, 1e-3, 0))
+                    it.speed = 2.6 * fish[i].motor.L; it.urgency = 1; it.gait = .scull
+                    fish[i].intent = it
+                }
+                fish[i].motor.scull.faceYaw = fish[i].faceYaw
+                fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
+                constrain(&fish[i].motor, gulping: fish[i].act == .gulp)
+                var mp = fish[i].motor.pos, mv = fish[i].motor.vel
+                field.resolve(position: &mp, velocity: &mv, radius: fish[i].motor.L * 0.3)
+                fish[i].motor.pos = mp; fish[i].motor.vel = mv
+            }
+            simTime += Self.step
+            stepIndex += 1
+        }
+        var c = SIMD3<Float>.zero
+        var bodies: [FishBody] = []
+        for f in fish {
+            let m = f.motor
+            c += m.pos
+            f.node.simdPosition = m.pos
+            f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
+                * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
+            let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
+            m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
+            bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0))
+            scene?.pushPlants(at: m.pos, radius: m.L * 0.6, velocity: m.vel)
+        }
+        society?.gouramis = bodies
+        centroid = c / Float(max(1, fish.count))
+    }
+
+    private func constrain(_ m: inout FishMotor, gulping: Bool) {
+        let half = m.L * 0.55
+        let xMax = tank.width / 2 - half
+        let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L
+        // the mouth may reach the meniscus for a gulp; otherwise a body's height under it
+        let top = tank.waterline - (gulping ? m.L * 0.12 : m.L * 0.45)
+        if m.pos.x < -xMax { m.pos.x = -xMax; m.vel.x = max(0, m.vel.x) }
+        if m.pos.x > xMax { m.pos.x = xMax; m.vel.x = min(0, m.vel.x) }
+        if m.pos.z < -tank.depth + half { m.pos.z = -tank.depth + half; m.vel.z = max(0, m.vel.z) }
+        if m.pos.z > -m.L * 0.6 { m.pos.z = -m.L * 0.6; m.vel.z = min(0, m.vel.z) }
+        if m.pos.y < floor { m.pos.y = floor; m.vel.y = max(0, m.vel.y) }
+        if m.pos.y > top { m.pos.y = top; m.vel.y = min(0, m.vel.y) }
+    }
+
+    // MARK: brain
+
+    private func pickSpot(near: SIMD3<Float>) -> SIMD3<Float> {
+        let band = species.depthBand
+        for attempt in 0..<30 {
+            var g: SIMD3<Float>
+            if !leaves.isEmpty && rng.unit() < 0.55 {
+                // over and among the plant tops
+                let l = leaves[Int(rng.unit() * Float(leaves.count)) % leaves.count]
+                g = SIMD3(l.x + rng.range(-8, 8), max(band.lowerBound, min(band.upperBound - 6, l.y + rng.range(10, 28))), l.z + rng.range(4, 14))
+            } else {
+                g = SIMD3(rng.range(-tank.width / 2 + 18, tank.width / 2 - 18), rng.range(band.lowerBound, band.upperBound - 6), rng.range(-46, -18))
+            }
+            g.z = min(-14, max(-tank.depth + 8, g.z))
+            if attempt < 24, simd_length(g - near) > 60 { continue }
+            if attempt < 26, field.probe(g, obstacles: field.moving(), stemsToo: false).d < 8 { continue }
+            // not over a big fish on the TV
+            if attempt < 28, let so = society {
+                if (so.angelfish + so.puffers).contains(where: { simd_length(FishSociety.screen($0.position) - FishSociety.screen(g)) < $0.radius + species.lengthCM * 0.5 + 10 }) { continue }
+            }
+            return g
+        }
+        return near
+    }
+
+    /// Something to touch with the feelers near p: a leaf, the wood, or the partner.
+    private func touchable(near p: SIMD3<Float>, partner: SIMD3<Float>?) -> SIMD3<Float>? {
+        var cands: [SIMD3<Float>] = []
+        for l in leaves where simd_length(l + SIMD3(0, 14, 6) - p) < 40 { cands.append(l + SIMD3(0, 14, 6)) }
+        for w in woodPoints where simd_length(w - p) < 40 { cands.append(w) }
+        if let q = partner, rng.unit() < 0.35 { return q }
+        guard !cands.isEmpty else { return partner }
+        return cands[Int(rng.unit() * Float(cands.count)) % cands.count]
+    }
+
+    private func think(_ dt: Float) {
+        field.refreshStems()
+        let t = Float(simTime)
+        for i in fish.indices {
+            var f = fish[i]
+            let me = f.motor
+            let L = me.L
+            if let ff = flowField { f.flow = ff.flow(at: me.pos, time: simTime) }
+            let partner = fish.count > 1 ? fish[(i + 1) % fish.count].motor : nil
+            f.actLeft -= dt
+            f.actTime += dt
+            f.fear *= exp(-dt / 16)
+            f.gulpWait -= dt
+            var it = FishIntent()
+            it.gait = .scull
+            // the feelers explore on their own: a slow wandering swing and spread
+            let fn = AQNoise.fbm(t * 0.35, 2.3, octaves: 2, seed: f.feelerSeed) - 0.5
+            let fs = AQNoise.fbm(t * 0.27, 7.1, octaves: 2, seed: f.feelerSeed &+ 5) - 0.5
+            f.motor.scull.ventReach = -0.25 + fn * 0.9
+            f.motor.scull.ventSide = fs * 0.5
+            f.motor.scull.pitchBias = 0.08 * (AQNoise.fbm(t * 0.08, 4.4, octaves: 2, seed: f.feelerSeed &+ 9) - 0.5) * 2
+            f.motor.scull.gape = 0
+            switch f.act {
+            case .flee:
+                let to = f.cover - me.pos
+                it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
+                it.speed = min(2.2 * L, simd_length(to) * 0.8 + 0.3 * L); it.urgency = 0.8
+                f.motor.scull.ventReach = 0.5          // feelers swept back
+                if simd_length(to) < 6 || f.actLeft <= 0 { f.act = .hide; f.actLeft = rng.range(12, 20) * (0.6 + 0.5 * f.fear) }
+            case .hide:
+                let to = f.cover - me.pos
+                it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
+                it.speed = min(0.2 * L, simd_length(to) * 0.3)
+                f.faceYaw = me.pos.x > 0 ? Float.pi * 0.85 : Float.pi * 0.15
+                if f.actLeft <= 0 {
+                    f.act = .creep; f.actLeft = rng.range(4, 7)
+                    let step = f.home - me.pos
+                    f.target = me.pos + step * min(1, 18 / max(1, simd_length(step)))
+                    f.faceYaw = nil
+                }
+            case .creep:
+                let to = f.target - me.pos
+                it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
+                it.speed = min(0.35 * L, simd_length(to) * 0.3)
+                f.motor.scull.ventReach = -0.45    // feeling the way
+                if simd_length(to) < 3 || f.actLeft <= 0 {
+                    if simd_length(f.home - me.pos) < 15 || f.fear < 0.2 { f.act = .hover; f.actLeft = rng.range(3, 6); f.target = me.pos }
+                    else {
+                        f.act = rng.unit() < 0.2 ? .hide : .creep
+                        f.actLeft = f.act == .hide ? rng.range(3, 5) : rng.range(4, 7)
+                        let step = f.home - me.pos
+                        f.target = me.pos + step * min(1, 18 / max(1, simd_length(step)))
+                    }
+                }
+            case .gulp:
+                // up to the surface, nose up; a gulp at the meniscus; back down with a few tail beats
+                let surfaceY = tank.waterline - L * 0.12
+                switch f.gulpStage {
+                case 0:
+                    f.target = SIMD3(me.pos.x + me.forward.x * 3, surfaceY, min(-14, me.pos.z))
+                    let to = f.target - me.pos
+                    it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
+                    it.speed = min(0.9 * L, simd_length(to) * 0.6 + 0.2 * L)
+                    f.motor.scull.pitchBias += 0.45
+                    if me.pos.y > surfaceY - 1.2 || f.actLeft <= 0 { f.gulpStage = 1; f.actTime = 0 }
+                case 1:
+                    f.motor.scull.pitchBias += 0.5
+                    f.motor.scull.gape = f.actTime < 0.3 ? 1 : 0
+                    it.direction = SIMD3(me.forward.x, 0.4, me.forward.z)
+                    it.speed = 0.1 * L
+                    if f.actTime > 0.45 {
+                        f.gulpStage = 2; f.actTime = 0
+                        f.motor.scull.dartRequest = 0.4
+                        f.target = SIMD3(me.pos.x + me.forward.x * 20, species.depthBand.lowerBound + rng.range(4, 10), me.pos.z - 4)
+                        if let c = scene?.caustics {
+                            c.ripples.removeAll { Float(simTime) - $0.t0 > 8 }
+                            c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(me.pos.x + me.forward.x * L * 0.45, me.pos.z), t0: Float(simTime),
+                                                                     amp: 0.012, k: 3.2, speed: 16, decay: 1.4, width: 1.2))
+                        }
+                    }
+                default:
+                    let to = f.target - me.pos
+                    it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
+                    it.speed = min(1.2 * L, simd_length(to) * 0.6)
+                    f.motor.scull.pitchBias -= 0.25
+                    if simd_length(to) < 5 || f.actTime > 3 { f.act = .hover; f.actLeft = rng.range(3, 6); f.target = me.pos; f.gulpWait = rng.range(70, 180) }
+                }
+            case .touch:
+                guard let tp = f.touchPoint else { f.act = .hover; break }
+                let tip = me.pos + me.forward * (0.3 * L) + SIMD3(0, -0.2 * L, 0)
+                let to = tp - tip
+                let d = simd_length(to)
+                f.faceYaw = atan2(-to.z, to.x)
+                it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
+                // ease in until the feelers can reach, then hold and reach out
+                it.speed = d > 0.6 * L ? min(0.45 * L, d * 0.35) : 0
+                if d < 0.9 * L {
+                    let reach = 1 - max(0, (d - 0.3 * L) / (0.6 * L))
+                    f.motor.scull.ventReach = -0.25 - 0.45 * reach + 0.12 * sin(t * 3.1)
+                    f.motor.scull.ventSide = 0.15 * sin(t * 1.7 + Float(i))
+                }
+                if f.actLeft <= 0 { f.act = .hover; f.actLeft = rng.range(3, 6); f.target = me.pos; f.touchPoint = nil; f.faceYaw = nil }
+            case .hover, .glide:
+                if f.actLeft <= 0 {
+                    let r = rng.unit()
+                    if f.gulpWait <= 0 && f.fear < 0.1 {
+                        f.act = .gulp; f.gulpStage = 0; f.actLeft = 8; f.actTime = 0
+                    } else if r < 0.35, let tp = touchable(near: me.pos, partner: partner?.pos) {
+                        f.act = .touch; f.touchPoint = tp; f.actLeft = rng.range(4, 7); f.actTime = 0
+                    } else if r < 0.75 {
+                        f.act = .glide; f.actLeft = rng.range(8, 14)
+                        f.target = pickSpot(near: i == 0 ? me.pos : (partner?.pos ?? me.pos))
+                        f.faceYaw = nil
+                    } else {
+                        f.act = .hover; f.actLeft = rng.range(3, 7); f.target = me.pos
+                    }
+                }
+                let to = f.target - me.pos
+                let dist = simd_length(to)
+                it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
+                if f.act == .glide {
+                    it.speed = min(species.cruiseBL * L * (0.8 + 0.4 * AQNoise.fbm(t * 0.2, 9.9, octaves: 1, seed: f.feelerSeed)), dist * 0.25)
+                    if dist < 4 { f.actLeft = min(f.actLeft, 0.01) }
+                } else {
+                    it.speed = min(0.12 * L, dist * 0.2)
+                    let drift = (AQNoise.fbm(t * 0.06, 3.7, octaves: 2, seed: f.feelerSeed &+ 3) - 0.5) * 2
+                    f.faceYaw = aqWrap((f.faceYaw ?? me.yaw) + drift * 0.3 * dt)
+                }
+                // the partner: loosely in reach, not on top of it
+                if let p = partner {
+                    let off = p.pos - me.pos
+                    let d = simd_length(off)
+                    if d > 5 * L { it.direction = simd_normalize(it.direction + simd_normalize(off) * 0.6); it.speed = max(it.speed, 0.3 * L) }
+                }
+            }
+            // keep clear of the bigger fish, on the TV and in the tank
+            var push = avoidWalls(me)
+            if let so = society {
+                for b in so.angelfish + so.puffers {
+                    let off = me.pos - b.position
+                    let d = simd_length(off)
+                    let R = b.radius + 0.8 * L
+                    if d < R && d > 1e-3 { push += off / d * (1 - d / R) * 1.5 }
+                    if f.act != .gulp { push += FishSociety.screenPush(me.pos, 0.5 * L, from: b.position, b.radius, margin: 6) * 1.5 }
+                }
+                for (k, b) in so.gouramis.enumerated() where k != i {
+                    let off = me.pos - b.position
+                    let d = simd_length(off)
+                    if d < 0.9 * L && d > 1e-3 { push += off / d * (1 - d / (0.9 * L)) }
+                }
+            }
+            var want = it.direction * max(0.2, it.speed / max(L, 1e-3)) + push
+            want = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: want, length: L,
+                               radius: L * 0.3, range: 0.6 * L, side: i % 2 == 0 ? 1 : -1, fallingRange: 30)
+            let bent = simd_length(want - it.direction * max(0.2, it.speed / max(L, 1e-3)))
+            if bent > 1e-4 {
+                it.direction = simd_normalize(want + SIMD3(0, 1e-5, 0))
+                if it.speed < 0.25 * L { it.speed = max(it.speed, 0.25 * L * min(1, bent)) }
+            }
+            if f.act != .gulp && f.act != .flee && f.act != .hide {
+                if me.pos.y < species.depthBand.lowerBound { it.direction.y += 0.3 }
+                if me.pos.y > species.depthBand.upperBound { it.direction.y -= 0.3 }
+            }
+            if f.motor.scull.dart > 0 { it.urgency = max(it.urgency, 0.6) }
+            if simd_length(it.direction) < 1e-4 { it.direction = me.forward }
+            it.direction = simd_normalize(it.direction)
+            f.intent = it
+            fish[i] = f
+        }
+    }
+
+    private func avoidWalls(_ m: FishMotor) -> SIMD3<Float> {
+        let ahead = m.pos + m.forward * (0.8 * m.L + max(0, simd_dot(m.vel, m.forward)) * 0.8)
+        var push = SIMD3<Float>.zero
+        let mx: Float = 10, mf: Float = max(6, 0.9 * m.L), mb: Float = 8
+        let hx = tank.width / 2
+        if ahead.x > hx - mx { push.x -= pow((ahead.x - (hx - mx)) / mx, 2) * 3 }
+        if ahead.x < -hx + mx { push.x += pow(((-hx + mx) - ahead.x) / mx, 2) * 3 }
+        if ahead.z > -mf { push.z -= pow((ahead.z + mf) / mf, 2) * 3 }
+        if ahead.z < -tank.depth + mb { push.z += pow(((-tank.depth + mb) - ahead.z) / mb, 2) * 3 }
+        return push
+    }
+
+    /// Look development: each fish's act.
+    public var debugActs: String { fish.map { String(describing: $0.act) }.joined(separator: ",") }
+}

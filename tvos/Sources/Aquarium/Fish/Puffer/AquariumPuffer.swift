@@ -82,6 +82,12 @@ public final class AquariumPuffer: AquariumAnimals {
         var peckLeft: Float = 0
         var lastPOI = -1
         var glassYaw: Float = -Float.pi / 2
+        var stuck: Float = 0
+        // round 3: wedged (pinned between a sleeve and a stone): it slips out along the roomiest way
+        var anchor = SIMD3<Float>.zero
+        var pinT: Float = 0
+        var ghost: Float = 0
+        var ghostDir = SIMD3<Float>(0, 1, 0)
         var yawnWait: Float = 90
         /// When the current inspection began (s): one look at a thing lasts at most `inspectCap`.
         var inspectStart: Double = -1
@@ -223,6 +229,8 @@ public final class AquariumPuffer: AquariumAnimals {
             let p = SIMD3<Float>(x, 36, -0.3)
             pois.append(POI(point: p, stand: SIMD3(x, 36, -7.5 * (0.5 + 0.5 * sk)), low: false, weight: 0.6, name: "glass"))
         }
+        // round 3: stands in or just above its own water (the pair owns the upper water)
+        for i in pois.indices { pois[i].stand.y = min(pois[i].stand.y, spec.heightBand.upperBound + 2) }
         // keep stands out of the hardscape
         if let hs = scene.hardscape {
             for i in pois.indices {
@@ -270,10 +278,36 @@ public final class AquariumPuffer: AquariumAnimals {
             defer { FishProfiler.add(.pufferMotor, since: tm) }
             for i in fish.indices {
                 let flow = context.flow.flow(at: fish[i].motor.pos, time: simTime)
+                if Self.flowDebug && stepIndex % 120 == 0 {
+                    let m = fish[i].motor
+                    print(String(format: "pufferdbg t=%.0f pos %.0f %.0f %.0f flow %.1f %.1f %.1f vel %.1f %.1f %.1f tgt %@", simTime, m.pos.x, m.pos.y, m.pos.z, flow.x, flow.y, flow.z, m.vel.x, m.vel.y, m.vel.z, fish[i].cmd.target.map { String(format: "%.0f %.0f %.0f", $0.x, $0.y, $0.z) } ?? "-"))
+                }
                 fish[i].motor.step(h, cmd: fish[i].cmd, flow: lineup == nil ? flow : .zero,
                                    eyeSH: fish[i].template.eyeSH, eyeZ: fish[i].template.eyeZ)
                 if let lu = lineup, i < lu.count { fish[i].motor.pos = lu[i]; fish[i].motor.vel = .zero }
-                constrain(&fish[i].motor)
+                if fish[i].ghost > 0 {
+                    fish[i].ghost -= h
+                    fish[i].motor.pos += fish[i].ghostDir * (0.35 * fish[i].motor.L * h)
+                    fish[i].motor.vel = fish[i].ghostDir * (0.35 * fish[i].motor.L)
+                    let L = fish[i].motor.L
+                    fish[i].motor.pos.x = max(-tank.width / 2 + 0.5 * L, min(tank.width / 2 - 0.5 * L, fish[i].motor.pos.x))
+                    fish[i].motor.pos.z = max(-tank.depth + 0.5 * L, min(-0.3 * L, fish[i].motor.pos.z))
+                    fish[i].motor.pos.y = max(6, min(tank.waterline - 0.3 * L, fish[i].motor.pos.y))
+                } else {
+                    constrain(&fish[i].motor)
+                    let L = fish[i].motor.L
+                    let wantsToMove = fish[i].cmd.target.map { simd_length($0 - fish[i].motor.pos) > 0.3 * L } ?? false
+                    if simd_length(fish[i].motor.pos - fish[i].anchor) > 0.6 || !wantsToMove || fish[i].motor.puffing {
+                        fish[i].anchor = fish[i].motor.pos; fish[i].pinT = 0
+                    } else {
+                        fish[i].pinT += h
+                        if fish[i].pinT > 3, let fl = field {
+                            fish[i].ghostDir = fl.escapeDirection(from: fish[i].motor.pos, reach: 0.5 * L)
+                            fish[i].ghost = 1.6
+                            fish[i].pinT = 0
+                        }
+                    }
+                }
             }
             simTime += Self.step
             stepIndex += 1
@@ -307,6 +341,8 @@ public final class AquariumPuffer: AquariumAnimals {
         let m = fish[i].motor
         return [simd_length(m.vel), m.yawRate, m.inflate, m.pos.x, m.pos.y, m.pos.z, m.pecAmpR, m.medAmp]
     }
+
+    static let flowDebug = ProcessInfo.processInfo.environment["AQ_PUFFER_FLOW"] != nil
 
     public func debugAct(_ i: Int) -> String {
         guard fish.indices.contains(i) else { return "" }
@@ -558,7 +594,7 @@ public final class AquariumPuffer: AquariumAnimals {
                 cmd.speed = 0.5 * L
                 if f.actLeft <= 0 {
                     f.focus = poi.point
-                    f.act = .back(goal: clampStation(m.pos - m.forward * rng.range(3, 6) + SIMD3(0, 1.5, 0), L), yaw: m.yaw)
+                    f.act = .back(goal: clampStation(m.pos - m.forward * rng.range(3, 6), L), yaw: m.yaw)
                     f.actLeft = 2.5; f.actTime = 0
                     // it has seen enough: it goes elsewhere for a while (a sleeve becomes an ordinary, rarely
                     // chosen point it may come back to later)
@@ -605,6 +641,18 @@ public final class AquariumPuffer: AquariumAnimals {
                 f.crowded = max(0, f.crowded - dt)
             }
         }
+        // round 3: its own water. Every goal stays in the low band (an inspection may rise a little above it), so
+        // the big fish's screen discs stay apart vertically; stations it holds (look, pivot, back) drift back down.
+        if var tg = cmd.target, !m.puffing {
+            var hi = spec.heightBand.upperBound
+            if case .inspect = f.act { hi += 8 }
+            if case .startled = f.act { hi += 6 }
+            var atGlass = false
+            if case .faceGlass = f.act { atGlass = true }
+            tg.y = min(tg.y, hi)
+            tg.z = min(tg.z, spec.frontBand.upperBound + (atGlass ? 4 : 0))
+            cmd.target = tg
+        }
         // route the goal around wood, rock and sleeves (and out of a falling sleeve's way)
         if let fl = field, let tgt = cmd.target {
             let to = tgt - m.pos
@@ -613,9 +661,71 @@ public final class AquariumPuffer: AquariumAnimals {
                 let want = fl.steer(position: m.pos, velocity: m.vel, forward: m.forward, desire: to / d, length: L,
                                     radius: L * 0.3, range: 0.5 * L, side: i % 2 == 0 ? 1 : -1, fallingRange: 28)
                 if simd_length(want - to / d) > 0.05 {
-                    cmd.target = m.pos + simd_normalize(want + SIMD3(0, 1e-5, 0)) * min(d, 1.2 * L)
+                    cmd.target = m.pos + simd_normalize(want + SIMD3(0, 1e-5, 0)) * min(d, 0.6 * L)
                 }
             }
+        }
+        if var tg = cmd.target, !m.puffing {
+            var free = false
+            switch f.act { case .startled, .puffing: free = true; case .inspect(let pi, _): free = pois[pi].name == "sleeve"; default: break }
+            if !free && FishSociety.intoAngelHalf(tg.x, at: simTime) > -0.3 * L {
+                tg.x = ownHalf(tg.x, L); cmd.target = tg
+            }
+        }
+        // round 3, give way: the puffer also moves out of an angelfish's screen disc (down or aside: its water is
+        // below theirs), unless it is puffed, startled or inspecting a new sleeve
+        if !m.puffing, let so = society {
+            var busy = false
+            switch f.act { case .startled: busy = true; case .inspect(let pi, _): busy = pois[pi].name == "sleeve"; default: break }
+            if !busy {
+                for a in so.angelfish {
+                    if let out = FishSociety.giveWay(m.pos, 0.5 * L, from: a.position, a.radius * 0.95, margin: 2, prefer: -0.6,
+                                                     halfWidth: tank.width / 2) {
+                        var o = out
+                        // its way out is down or aside, never up into the pair's water
+                        o.y = min(o.y, max(m.pos.y - 2, spec.heightBand.lowerBound))
+                        o.y = max(o.y, (sandHeight?(o.x, o.z) ?? 3) + 0.4 * L)
+                        cmd.target = clampStation(o, L)
+                        cmd.speed = max(cmd.speed, 0.5 * L)
+                        cmd.faceYaw = nil
+                        break
+                    }
+                }
+            }
+        }
+        // round 3: stuck (pressed on a stone or a sleeve, its goal on the far side): after 4 s without getting
+        // anywhere, a fresh goal in open water toward the middle of the tank
+        if !m.puffing, let tg = cmd.target, simd_length(tg - m.pos) > 0.3 * L, simd_length(m.vel) < 0.08 * L {
+            f.stuck += dt
+        } else { f.stuck = max(0, f.stuck - dt * 2) }
+        if f.stuck > 4 {
+            f.stuck = 0
+            let x = ownHalf(m.pos.x * 0.35 + rng.range(-20, 20), L)
+            let g = SIMD3<Float>(x, rng.range(spec.heightBand.lowerBound + 4, spec.heightBand.upperBound),
+                                 rng.range(spec.frontBand.lowerBound - 6, spec.frontBand.upperBound - 4))
+            f.act = .cruise(goal: clampStation(g, L)); f.actLeft = 14; f.actTime = 0
+            cmd.target = clampStation(g, L)
+        }
+        // round 3: the detour may slide along an obstacle but never aims through the front glass or up out of its
+        // water (a detour 1.2 L long had put goals 30 cm outside the glass: it lived pressed against it)
+        if var tg = cmd.target, !m.puffing {
+            tg.z = min(tg.z, -0.42 * L)
+            var sleeveLook = false
+            if case .inspect(let pi, _) = f.act { sleeveLook = pois[pi].name == "sleeve" }
+            tg.y = min(tg.y, spec.heightBand.upperBound + (sleeveLook ? 10 : 2))
+            // not into a stone: out along the surface normal
+            if let hs = scene?.hardscape {
+                for _ in 0..<8 {
+                    let d = hs.distance(to: tg)
+                    if d >= 0.26 * L { break }
+                    let e: Float = 0.8
+                    var g = SIMD3(hs.distance(to: tg + SIMD3(e, 0, 0)) - d, hs.distance(to: tg + SIMD3(0, e, 0)) - d,
+                                  hs.distance(to: tg + SIMD3(0, 0, e)) - d)
+                    g = simd_length(g) > 1e-5 ? simd_normalize(g) : SIMD3(0, 1, 0)
+                    tg += g * (0.26 * L - d + 0.5)
+                }
+            }
+            cmd.target = tg
         }
         f.cmd = cmd
         fish[i] = f
@@ -648,6 +758,16 @@ public final class AquariumPuffer: AquariumAnimals {
         let toB = b.0 - m.pos
         let onRight = simd_dot(toB, m.right) > 0
         if onRight { cmd.lookRight = b.0 } else { cmd.lookLeft = b.0 }
+    }
+
+    /// Round 3: an x in the puffer's half of the picture (FishSociety.angelSide), at least a third of a body
+    /// length past the middle.
+    private func ownHalf(_ x: Float, _ L: Float) -> Float {
+        let side = -FishSociety.angelSide(at: simTime)
+        let lim = tank.width / 2 - 0.6 * L
+        var v = x * side
+        if v < 0.35 * L { v = 0.35 * L + abs(v) * 0.6 }
+        return min(lim, v) * side
     }
 
     private func clampStation(_ p: SIMD3<Float>, _ L: Float) -> SIMD3<Float> {
@@ -685,14 +805,14 @@ public final class AquariumPuffer: AquariumAnimals {
         if let b = f.boredOf, case .back = prev, simTime < b.until {
             let away: Float = m.pos.x > 0 ? -1 : 1
             let L2 = tank.width / 2 - 1.2 * L
-            let x = max(-L2, min(L2, m.pos.x + away * rng.range(35, 60)))
+            let x = ownHalf(max(-L2, min(L2, m.pos.x + away * rng.range(35, 60))), L)
             let y = rng.range(spec.heightBand.lowerBound, spec.heightBand.upperBound)
             let z = rng.range(spec.frontBand.lowerBound, spec.frontBand.upperBound)
             f.act = .cruise(goal: clampStation(SIMD3(x, y, z), L)); f.actLeft = 14
             return
         }
         // a strong interest nearby: follow it
-        let ints = dynamicInterests()
+        let ints = dynamicInterests().filter { $0.2 != 101 && FishSociety.intoAngelHalf($0.0.x, at: simTime) < 0 }   // a glance at the angelfish, never a shadow; its own half
         if let it = ints.max(by: { $0.1 / (1 + simd_length($0.0 - m.pos) / 25) < $1.1 / (1 + simd_length($1.0 - m.pos) / 25) }),
            it.1 / (1 + simd_length(it.0 - m.pos) / 25) > 0.25, rng.unit() < 0.5 {
             f.act = .follow(source: it.2, index: it.3); f.actLeft = rng.range(4, 10)
@@ -703,7 +823,8 @@ public final class AquariumPuffer: AquariumAnimals {
             // cruise along the front glass, turning back near the ends
             let L2 = tank.width / 2 - 1.2 * L
             if m.pos.x > L2 - 15 { f.cruiseDir = -1 } else if m.pos.x < -L2 + 15 { f.cruiseDir = 1 } else if rng.unit() < 0.25 { f.cruiseDir *= -1 }
-            let x = max(-L2, min(L2, m.pos.x + f.cruiseDir * rng.range(18, 55)))
+            var x = max(-L2, min(L2, m.pos.x + f.cruiseDir * rng.range(18, 55)))
+            x = ownHalf(x, L)
             let y = max(spec.heightBand.lowerBound, min(spec.heightBand.upperBound, m.pos.y + rng.range(-10, 10)))
             let z = rng.range(spec.frontBand.lowerBound, spec.frontBand.upperBound)
             f.act = .cruise(goal: clampStation(SIMD3(x, y, z), L)); f.actLeft = 20
@@ -718,6 +839,7 @@ public final class AquariumPuffer: AquariumAnimals {
             for (k, p) in pois.enumerated() {
                 let d = simd_length(p.stand - m.pos)
                 var w = k == f.lastPOI ? 0 : p.weight / (1 + d / 35)
+                if FishSociety.intoAngelHalf(p.stand.x, at: simTime) > -6 && p.name != "sleeve" { w *= 0.08 }   // round 3: its own half
                 if let b = f.boredOf, simTime < b.until, simd_length(p.point - b.p) < 25 { w = 0 }
                 ws.append(w); wsum += w
             }
@@ -727,7 +849,7 @@ public final class AquariumPuffer: AquariumAnimals {
             f.lastPOI = k
             f.act = .inspect(poi: k, stage: 0); f.actLeft = 8; f.inspectStart = simTime
         } else {
-            let g = SIMD3<Float>(rng.range(-tank.width / 2 + 25, tank.width / 2 - 25), rng.range(22, 52), rng.range(-34, -18))
+            let g = SIMD3<Float>(ownHalf(rng.range(-tank.width / 2 + 25, tank.width / 2 - 25), L), rng.range(spec.heightBand.lowerBound, spec.heightBand.upperBound), rng.range(-34, -18))
             f.act = .cruise(goal: clampStation(g, L)); f.actLeft = 18
         }
     }

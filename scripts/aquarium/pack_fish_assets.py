@@ -40,8 +40,8 @@ DST = ROOT / "tvos" / "Resources" / "Aquarium" / "fish"
 
 # Longest side of the shipped photo plates, per species (a 3.5 cm tetra is under 100 px
 # long on the 4K frame; the 20 cm puffer is over 500 px).
-PLATE_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048}
-MESH_TEX_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048}
+PLATE_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048, "gourami": 1024}
+MESH_TEX_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048, "gourami": 1024}
 STATIONS_OUT = 48
 
 # Per-species fixes to the measured outline (body-length units, t = 0 nose ... 1 tail base).
@@ -58,7 +58,7 @@ OUTLINE_OVERRIDE = {
 # The top plate's half widths are divided by the top view's own body length. Where the top view
 # was generated too long and thin (angelfish), rescale them to the side view's body length
 # (both plates were generated at the same pixel scale).
-TOP_HALF_TO_SIDE = {"angelfish": True}
+TOP_HALF_TO_SIDE = {"angelfish": True, "gourami": True}
 
 
 # ----------------------------------------------------------------------------
@@ -232,11 +232,34 @@ def build_mesh(obj_path, outline, body_frac, species=""):
         vent_v = (s > 0.15) & (s < 0.70) & (y < -0.06) & (az > 0.011) & ~pec_v & (y < -lw * 0.92)
         # no median fin ahead of the dorsal and anal origins (the head ridge stays opaque)
         fin_v = fin_v & ~vent_v & (s > 0.27)
+    if species == "gourami":
+        # round 3: the pearl gourami's ventral feelers: two long threads from under the throat, hanging down and
+        # forward below the head (a fourth group, like the angelfish's filaments, so they can reach and sway)
+        # the body's underside per station from the mesh itself (the generated plate's outline does not match the
+        # mesh's lower edge here): the lowest flank vertex (|z| > 0.03) in each s bin; the threads hang below it
+        bins = np.clip((s / 0.02).astype(int), 0, 60)
+        under = np.full(61, -1.0)
+        for b in range(61):
+            m = (bins == b) & (az > 0.03)
+            if m.any():
+                under[b] = np.percentile(y[m], 2)
+        vent_v = (s < 0.34) & (y < under[bins] - 0.012) & (az < 0.06)
+        over = np.full(61, 1.0)
+        for b in range(61):
+            m = (bins == b) & (az > 0.03)
+            if m.any():
+                over[b] = np.percentile(y[m], 98)
+        # median fins likewise from the mesh: beyond the flanks' top and bottom edge, or behind the tail base
+        fin_v = (y > over[bins] + 0.01) | (y < under[bins] - 0.01) | (s > body_frac + 0.012)
+        print("  gourami: lower outline at s 0.1/0.2/0.3:", np.interp([0.1, 0.2, 0.3], s[np.argsort(s)], lw[np.argsort(s)]).round(3),
+              "feeler vertices", int(vent_v.sum()), "y range", y.min().round(3), y.max().round(3))
+        pec_v = pec_v & ~vent_v
+        fin_v = fin_v & ~vent_v
     tri_pec = pec_v[tris].sum(1) >= 2
     tri_vent = (vent_v[tris].sum(1) >= 2) & ~tri_pec
     tri_fin = (fin_v[tris].sum(1) >= 2) & ~tri_pec & ~tri_vent
     groups = [tris[~tri_pec & ~tri_fin & ~tri_vent], tris[tri_fin], tris[tri_pec]]
-    if species == "angelfish":
+    if species in ("angelfish", "gourami"):
         groups.append(tris[tri_vent])
     hinge = None
     if tri_pec.any():
