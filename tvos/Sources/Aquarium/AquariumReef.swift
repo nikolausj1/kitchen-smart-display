@@ -184,12 +184,44 @@ public final class AquariumReef {
         // the scene's sleeve size) and at least 30 cm along the glass from an anemone already placed, so two or more
         // stay in view whatever stands at the spots and they do not bunch on one side; then unhidden ones closer
         // together; then the rest
-        for pass in 0..<3 { for st in seats where placed < nAnem {
+        // which lean spots' resting sleeves would hide a seat from the couch (one sleeve stands in the tank at a time)
+        func hidingSpots(_ p: SIMD3<Float>) -> Set<Int> {
+            var out = Set<Int>()
+            for (i, sp) in sc.landingSpots.enumerated() where sp.kind.leans {
+                let n0 = SIMD3<Float>(sin(sp.yaw), 0, cos(sp.yaw))
+                let r = simd_normalize(simd_cross(SIMD3(0, 1, 0), n0))
+                let u = -n0 * cos(sp.leanAngle) + SIMD3(0, 1, 0) * sin(sp.leanAngle)
+                let n = simd_normalize(simd_cross(r, u))
+                for q in [p + SIMD3(0, 1, 0), p + SIMD3(0, 5, 0)] {
+                    let d = camTrue - q, den = simd_dot(d, n)
+                    guard abs(den) > 1e-5 else { continue }
+                    let t = simd_dot(sp.base - q, n) / den
+                    guard t > 0, t < 1 else { continue }
+                    let hit = q + d * t - sp.base
+                    let x = simd_dot(hit, r), y = simd_dot(hit, u)
+                    if abs(x) < sc.sleeveSide / 2 + 3 && y > -3 && y < sc.sleeveSide + 3 { out.insert(i) }
+                }
+            }
+            return out
+        }
+        if ProcessInfo.processInfo.environment["AQ_REEF_LOG"] != nil {
+            var hist = [0, 0, 0, 0, 0], vol = 0
+            for st in seats { hist[min(4, hidingSpots(st.p).count)] += 1
+                if sc.inFrontOfSleeve(st.p + SIMD3(0, 6, 0), margin: 3) { vol += 1 } }
+            print("reef: seats hidden by 0/1/2/3/4+ spots \(hist), in a sleeve volume \(vol) of \(seats.count)")
+        }
+        var hiddenUsed = Set<Int>()
+        var passLog: [Int] = []
+        // pass 0: no sleeve can hide it, spread along the glass; 1: no sleeve can hide it; 2: no spot whose sleeve hides it
+        // hides another anemone (so with one sleeve in the tank at most one anemone is hidden); 3: the rest
+        for pass in 0..<4 { for st in seats where placed < nAnem {
             if taken.contains(where: { simd_distance($0.0, st.p) < 0.01 }) { continue }
-            if pass < 2 {
-                if sc.inSleeveVolume(st.p, margin: 6) || sc.inFrontOfSleeve(st.p + SIMD3(0, 6, 0), margin: 6) { continue }
-                // nor anywhere a resting sleeve stands between it and the couch (behind a cover, however far back)
-                if sc.hiddenBySleeve(st.p + SIMD3(0, 5, 0), camera: camTrue) || sc.hiddenBySleeve(st.p + SIMD3(0, 1, 0), camera: camTrue) { continue }
+            let hs = hidingSpots(st.p)
+            if pass < 3 {
+                // the crown must not reach through a resting sleeve (behind its plane, on the support stone, is fine)
+                if sc.inFrontOfSleeve(st.p + SIMD3(0, 6, 0), margin: 3) { continue }
+                if pass < 2 && !hs.isEmpty { continue }
+                if pass == 2 && !hs.isDisjoint(with: hiddenUsed) { continue }
                 if pass == 0 && taken.contains(where: { abs($0.0.x - st.p.x) < 25 }) { continue }
             }
             let name = meshNames[placed % meshNames.count]
@@ -226,10 +258,12 @@ public final class AquariumReef {
             }
             guard clearSides >= 8 else { rej2[3] += 1; continue }
             addAnemone(seat: st.p, up: up, diameter: D, sink: sink, species: name, medium: medium)
+            hiddenUsed.formUnion(hs)
+            passLog.append(pass)
             taken.append((st.p, D * 0.42))
             placed += 1
         } }
-        if ProcessInfo.processInfo.environment["AQ_REEF_LOG"] != nil { print("reef: anemone seats rejected (near another, sleeve, wall, unsupported) \(rej2)") }
+        if ProcessInfo.processInfo.environment["AQ_REEF_LOG"] != nil { print("reef: anemone seats rejected (near another, sleeve, wall, unsupported) \(rej2), placed in passes \(passLog)") }
         // a starfish in about half the layouts: the generated chocolate chip star on a flattish stone face, low
         // down and in view, creeping a few centimetres over minutes
         let starRoll = rng.unit()
