@@ -54,7 +54,7 @@ extension AquariumReef {
                 // long blunt fingers, yellow green with pale tips, the magenta column showing under the rim (07, 08)
                 return AnemoneLook(stalk: SIMD3(0.20, 0.18, 0.07), body: SIMD3(0.42, 0.46, 0.14), band: SIMD3(0.60, 0.62, 0.28),
                                    tip: SIMD3(0.72, 0.80, 0.42), disc: SIMD3(0.24, 0.24, 0.08), mouth: SIMD3(0.50, 0.14, 0.22),
-                                   column: SIMD3(0.36, 0.03, 0.12), form: .finger, count: 340, length: 0.17...0.26, radius: 0.0125,
+                                   column: SIMD3(0.22, 0.03, 0.12), form: .finger, count: 340, length: 0.17...0.26, radius: 0.0125,
                                    glow: 0.14, trans: SIMD3(0.50, 0.36, 0.14))
             case "sebae":
                 // Heteractis crispa: cream translucent tapering tentacles with violet tips, orange column (10)
@@ -101,7 +101,7 @@ extension AquariumReef {
                     let n3 = AQNoise3.value(SIMD3(cos(a) * 2.2, f * 3.1, sin(a) * 2.2), seed: seed)
                     let wob = 1 + 0.12 * (n3 - 0.5) * 2 * (1 - 0.6 * f)
                     let c = st.column * (0.35 + 0.45 * f) * (0.85 + 0.3 * n3)
-                    m.add(SIMD3(cos(a) * rad * wob, y + fold(a, 1) * pow(f, 3), sin(a) * rad * wob), simd_normalize(SIMD3(cos(a), 0.35 + 0.6 * f, sin(a))),
+                    m.add(SIMD3(cos(a) * rad * wob, y + min(0, fold(a, 1)) * pow(f, 3), sin(a) * rad * wob), simd_normalize(SIMD3(cos(a), 0.35 + 0.6 * f, sin(a))),
                           SIMD2(Float(i) / Float(segs) * 0.999, -2 - f), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, f, 0), amp: 0)
                 }
             }
@@ -336,8 +336,10 @@ enum AQAnemoneShaders {
         float2 anG = float2(anA * 40.0, anF * 12.0);
         float anHs = fract(sin(dot(floor(anG), float2(12.9898, 78.233))) * 43758.5453);
         float anV = step(0.6, anHs) * smoothstep(0.42, 0.2, length(fract(anG) - 0.5));
-        anC = mix(anC, anC * 1.4 + 0.01, anV * 0.35);
-        anC *= 0.7;
+        anC = mix(anC, anC * 2.2 + 0.04, anV * 0.45);
+        // vertical folds of the column wall
+        float anW = an_vn(float2(anA * 36.0, anF * 2.0));
+        anC *= 0.45 + 0.5 * anW;
         _surface.roughness = 0.45;
     }
     _surface.diffuse.rgb = anC;
