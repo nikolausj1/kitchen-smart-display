@@ -2,7 +2,7 @@
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
 modified: 2026-11-11
-version: 9.12
+version: 9.13
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -967,6 +967,18 @@ Append-only, newest first. Locked product decisions also live in
 `PRD - Smart Displays.md` ("Decisions Made") and `docs/Apple-TV-Display-PRD.md`; this log
 captures decisions made during working sessions.
 
+- **2026-11-11 - Aquarium picks after the round 2 review (round 3 starts).** One album
+  in view at a time: when a new sleeve arrives the old one falls flat, face down, and
+  is buried by the new one's silt (sometimes the crayfish drags it away); stack and
+  knock arrivals are retired. The bigger sizes: fish 1.8x, sleeve 1.5x (47 cm), "for
+  now". Sleeve arrivals must look real (lean by the reef and dive are the best so
+  far); anemones must look real; keep building the cast. Lead choices for the cast
+  this round: electric blue crayfish, a snail on the front glass as the progress bar
+  (its grazed track through a faint algae film is the fill), corydoras, shrimp, a
+  pleco on the front glass, a gourami pair, an eel in the cave; discus left out
+  because the tank is full at 1.8x. `main` (with Music Videos) merged into
+  `feature/aquarium` the same evening: backdrops 9 (Music Videos) and 10 (Aquarium)
+  both present, 664 hub tests pass.
 - **2026-11-11 - Two streams, one TV: Music Videos lands on `main` first, Aquarium
   pulls `main` in.** The TV only gets builds from `main` or from a branch that
   already contains `main`, so no install takes a feature away. Aquarium is the long

@@ -2,7 +2,7 @@
 title: "STATUS - Smart Display"
 created: 2026-07-24
 modified: 2026-11-11
-version: 5.32
+version: 5.33
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags:
 ---
@@ -65,10 +65,8 @@ The other remaining risk is unchanged: the full-permission `immich-go-import` AP
 
 ## Waiting on Me
 
-- [ ] **Review Aquarium round 2 and make three choices** - open `_review/aquarium/round2/index.html`: sleeve size 1.3x or 1.5x, fish size 1.5x or 1.8x, and how many sleeves stand at once (three hide the anemones; two is the suggestion). The page has a "Copy decisions" button (~15 min)
-      - unblocks: the next Aquarium round (the rest of the cast, the snail progress bar)
-- [ ] **Say when Music Videos is on `main`** - Aquarium then merges `main`, so an Aquarium build on the TV keeps Music Videos (~1 min)
-      - unblocks: the first Aquarium run on the Apple TV, where frame rate gets measured for real
+- [ ] **Review Aquarium round 3 when it lands** - built overnight 2026-11-11 to 12 after your round 2 notes (one album in view, bigger fish and sleeve, real-looking arrivals and anemones, more cast); the review page will be `_review/aquarium/round3/index.html` (~15 min)
+      - unblocks: the first Aquarium run on the Apple TV (`main` with Music Videos is already merged in), where frame rate gets measured for real
 - [ ] **Give the Family Room Playbar a DHCP reservation on the router** - MAC `94:9F:3E:61:11:84`, currently 192.168.4.64. On 2026-10-23 it moved from .67 and the Sonos service on the NUC kept the old address for six days, so the kitchen could not change its volume or group it (~5 min)
       - unblocks: the Family Room staying controllable across reboots and lease renewals without a service restart.
 - [ ] **Replace the kitchen Pi's power supply (urgent)** - it runs off a USB-A port built into a wall outlet (~12W, no USB-C PD negotiation); a Pi 5 needs the official 27W USB-C PD supply in a real AC socket, and the panel should keep the outlet's USB port. The new heartbeat shows it is not only at boot: 201 undervoltage dips this boot by 08:42 on 2026-09-25, about 2 s each, and still dipping: 262 by 13:14 on 2026-09-26, 312 by 13:04 on 2026-09-27, the latest at about 10:49 (~10 min)
@@ -104,7 +102,7 @@ The other remaining risk is unchanged: the full-permission `immich-go-import` AP
 
 ## Next Up
 
-0a. Aquarium round 2 is built on `feature/aquarium` (2026-11-11, local only): four open-sand layouts, reacting plants, a reef with anemones, mesh fish at 1.5x, 41 cm sleeves with new arrivals, and the mode wired into the tvOS app as music backdrop 10 (simulator only). Justin reviews `_review/aquarium/round2/index.html` and chooses sleeve size, fish size and how many sleeves stand at once (see Waiting on Me). Then the first run on the Apple TV, after Music Videos is on `main`, then the rest of the cast. Design: `docs/designs/aquarium.md`. The Mixtape polish round merged to `main` 2026-11-11 (not pushed).
+0a. Aquarium round 3 is being built on `feature/aquarium` (started 2026-11-11 evening, local only) from Justin's round 2 notes: one album in view at a time, fish 1.8x and sleeve 1.5x, sleeve arrivals and anemones to a realism bar, and more cast (crayfish, snail progress bar, corydoras, shrimp, pleco on the glass, gouramis, eel). `main` with Music Videos is merged in, so the branch can go on the Apple TV without taking Music Videos away. Next: Justin reviews round 3, then the first run on the TV with the frame rate HUD. Design: `docs/designs/aquarium.md`.
 
 0. Music Videos: one tap on each Echo after the 17:03 hub deploy on 2026-11-11; a `./deploy.sh pi` outside a school morning brings the kitchen level; Justin sets the morning instrumental station to No on the dashboard and tries a real long press; tell the Aquarium session `main` is ready to merge in. Then phase 2, the nostalgic TV skin: Justin runs the ChatGPT prompt (design doc appendix), picks a direction, and it is built as a view over the phase 1 states.
 
