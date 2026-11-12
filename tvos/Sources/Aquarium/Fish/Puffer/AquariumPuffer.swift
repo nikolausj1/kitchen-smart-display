@@ -378,6 +378,8 @@ public final class AquariumPuffer: AquariumAnimals {
             fl.resolve(position: &p, velocity: &v, radius: m.L * 0.22 + rB * 0.5)
             m.pos = p; m.vel = v
         }
+        // round 3: nor through the pleco
+        if let so = society { var p = m.pos, v = m.vel; so.resolveSolids(&p, &v, radius: m.L * 0.2 + rB * 0.5); m.pos = p; m.vel = v }
         // never inside the hardscape: slide out along the gradient
         if let hs = scene?.hardscape {
             let d = hs.distance(to: m.pos)

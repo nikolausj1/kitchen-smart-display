@@ -141,6 +141,10 @@ public final class PufferTemplate {
                 cp.inflateBias = 0.03
                 let pm = skinMaterial(patch.texture, nil, cp, medium: medium, normalIntensity: 0)
                 pm.name = "patch"
+                // round 3: at 1.8x the patch read as a pale, glossy rectangle on the flank (no relief map, so one
+                // even highlight across it): rougher and a touch darker, so it sits in the skin round it
+                pm.roughness.contents = NSNumber(value: 0.68)
+                pm.multiply.contents = AQColor.aq(0.9, 0.9, 0.88)
                 mats["patch"] = pm
             }
             if md.groups.count > 1 && method == .mesh { b.parts.append((.medianFin, "fins", md.groups[1])) }

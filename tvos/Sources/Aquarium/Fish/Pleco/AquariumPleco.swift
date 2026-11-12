@@ -114,6 +114,7 @@ public final class AquariumPleco: AquariumAnimals {
         geo.materials = [m]
         body = SCNNode(geometry: geo)
         body.castsShadow = true
+        node.name = "fish.pleco"
         node.addChildNode(body)
         surface = Surface(point: SIMD3(-52, 24, -0.12), normal: SIMD3(0, 0, -1), glass: true)
         startSurface = surface
@@ -506,6 +507,9 @@ public final class AquariumPleco: AquariumAnimals {
                         breath: sin(breathPhase), scull: finScull * sin(wavePhase * 0.5), bend: bend, time: Float(simTime))
         let speed = simd_length(vel)
         society?.plecos = [FishBody(position: pos + u * (0.15 * L), velocity: vel, forward: fwd, radius: 0.45 * L, threat: 0)]
+        // its body as a solid for the other fish (a capsule along the spine, a little proud of the back)
+        let mid = pos + u * (0.11 * L)
+        society?.solids = [(mid - fwd * (0.36 * L), mid + fwd * (0.36 * L), 0.15 * L)]
         if speed > 0.3 * L { scene?.pushPlants(at: pos + u * (0.15 * L), radius: 0.45 * L, velocity: vel) }
     }
 

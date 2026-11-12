@@ -247,6 +247,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 // a tall, thin disc: keep a body's half height off wood, rock and sleeves
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 field.resolve(position: &mp, velocity: &mv, radius: L * 0.42)
+                society?.resolveSolids(&mp, &mv, radius: L * 0.3)
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
                 let wants = fish[i].intent.speed > 0.2 * L && fish[i].act != .hide
                 if simd_length(mp - fish[i].anchor) > 0.6 || !wants {

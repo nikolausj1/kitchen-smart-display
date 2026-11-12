@@ -175,6 +175,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 constrain(&fish[i].motor, gulping: fish[i].act == .gulp)
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 field.resolve(position: &mp, velocity: &mv, radius: fish[i].motor.L * 0.3)
+                society?.resolveSolids(&mp, &mv, radius: fish[i].motor.L * 0.25)
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
             }
             simTime += Self.step
@@ -202,13 +203,15 @@ public final class AquariumGouramiPair: AquariumAnimals {
         let xMax = tank.width / 2 - half
         let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L
         // the mouth may reach the meniscus for a gulp; otherwise a body's height under it
-        let top = tank.waterline - (gulping ? m.L * 0.12 : m.L * 0.45)
+        // (nose up for a gulp, the mouth is half a length ahead of the centre: keep it at the meniscus, never through)
+        let top = tank.waterline - (gulping ? max(0.32 * m.L * cos(m.pitch), 0.5 * m.L * sin(max(0, m.pitch))) + 0.3 : m.L * 0.45)
         if m.pos.x < -xMax { m.pos.x = -xMax; m.vel.x = max(0, m.vel.x) }
         if m.pos.x > xMax { m.pos.x = xMax; m.vel.x = min(0, m.vel.x) }
         if m.pos.z < -tank.depth + half { m.pos.z = -tank.depth + half; m.vel.z = max(0, m.vel.z) }
         if m.pos.z > -m.L * 0.6 { m.pos.z = -m.L * 0.6; m.vel.z = min(0, m.vel.z) }
         if m.pos.y < floor { m.pos.y = floor; m.vel.y = max(0, m.vel.y) }
         if m.pos.y > top { m.pos.y = top; m.vel.y = min(0, m.vel.y) }
+        if m.pitch > 0.75 { m.pitch = 0.75; m.pitchRate = min(0, m.pitchRate) }
     }
 
     // MARK: brain
@@ -302,24 +305,29 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 }
             case .gulp:
                 // up to the surface, nose up; a gulp at the meniscus; back down with a few tail beats
-                let surfaceY = tank.waterline - L * 0.12
+                let surfaceY = tank.waterline - max(0.32 * L * cos(me.pitch), 0.5 * L * sin(max(0, me.pitch))) - 0.3
                 switch f.gulpStage {
                 case 0:
-                    f.target = SIMD3(me.pos.x + me.forward.x * 3, surfaceY, min(-14, me.pos.z))
+                    if f.actTime < 0.05 { f.target = SIMD3(me.pos.x + me.forward.x * 4, surfaceY, min(-14, me.pos.z)) }
+                    f.target.y = surfaceY
                     let to = f.target - me.pos
                     it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
-                    it.speed = min(0.9 * L, simd_length(to) * 0.6 + 0.2 * L)
-                    f.motor.scull.pitchBias += 0.45
-                    if me.pos.y > surfaceY - 1.2 || f.actLeft <= 0 { f.gulpStage = 1; f.actTime = 0 }
+                    // the rise is quick and purposeful (a few tail beats, nose up), as in the reference clips
+                    it.speed = min(1.6 * L, simd_length(to) * 0.9 + 0.4 * L)
+                    it.urgency = 0.7
+                    if f.actTime < 0.05 { f.motor.scull.dartRequest = 0.25 }
+                    f.motor.scull.pitchBias += 0.35
+                    if me.pos.y > surfaceY - 1.2 { f.gulpStage = 1; f.actTime = 0 }
+                    else if f.actLeft <= 0 { f.act = .hover; f.actLeft = rng.range(3, 6); f.target = me.pos; f.gulpWait = rng.range(8, 20) }   // try again soon
                 case 1:
-                    f.motor.scull.pitchBias += 0.5
+                    f.motor.scull.pitchBias += 0.3
                     f.motor.scull.gape = f.actTime < 0.3 ? 1 : 0
                     it.direction = SIMD3(me.forward.x, 0.4, me.forward.z)
                     it.speed = 0.1 * L
                     if f.actTime > 0.45 {
                         f.gulpStage = 2; f.actTime = 0
-                        f.motor.scull.dartRequest = 0.4
-                        f.target = SIMD3(me.pos.x + me.forward.x * 20, species.depthBand.lowerBound + rng.range(4, 10), me.pos.z - 4)
+                        f.motor.scull.dartRequest = 0.25
+                        f.target = SIMD3(me.pos.x + me.forward.x * 12, species.depthBand.lowerBound + rng.range(4, 10), me.pos.z - 4)
                         if let c = scene?.caustics {
                             c.ripples.removeAll { Float(simTime) - $0.t0 > 8 }
                             c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(me.pos.x + me.forward.x * L * 0.45, me.pos.z), t0: Float(simTime),
@@ -327,10 +335,12 @@ public final class AquariumGouramiPair: AquariumAnimals {
                         }
                     }
                 default:
+                    // back down at once, nose first
                     let to = f.target - me.pos
-                    it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
-                    it.speed = min(1.2 * L, simd_length(to) * 0.6)
-                    f.motor.scull.pitchBias -= 0.25
+                    it.direction = simd_normalize(simd_normalize(to + SIMD3(0, 1e-3, 0)) + SIMD3(0, f.actTime < 1.2 ? -0.8 : 0, 0))
+                    it.speed = min(1.4 * L, simd_length(to) * 0.8 + 0.3 * L)
+                    it.urgency = 0.8
+                    f.motor.scull.pitchBias -= 0.4
                     if simd_length(to) < 5 || f.actTime > 3 { f.act = .hover; f.actLeft = rng.range(3, 6); f.target = me.pos; f.gulpWait = rng.range(70, 180) }
                 }
             case .touch:
@@ -352,7 +362,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 if f.actLeft <= 0 {
                     let r = rng.unit()
                     if f.gulpWait <= 0 && f.fear < 0.1 {
-                        f.act = .gulp; f.gulpStage = 0; f.actLeft = 8; f.actTime = 0
+                        f.act = .gulp; f.gulpStage = 0; f.actLeft = 3.5; f.actTime = 0
                     } else if r < 0.35, let tp = touchable(near: me.pos, partner: partner?.pos) {
                         f.act = .touch; f.touchPoint = tp; f.actLeft = rng.range(4, 7); f.actTime = 0
                     } else if r < 0.75 {

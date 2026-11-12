@@ -253,6 +253,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                 constrain(&fish[i].motor)
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 field.resolve(position: &mp, velocity: &mv, radius: fish[i].motor.L * 0.28)
+                society?.resolveSolids(&mp, &mv, radius: fish[i].motor.L * 0.25)
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
             }
             FishProfiler.add(.tetraMotor, since: tm)

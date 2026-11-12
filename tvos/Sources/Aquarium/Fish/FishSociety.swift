@@ -32,7 +32,27 @@ public final class FishSociety {
     /// Round 3: the bristlenose pleco (on the glass, a stone or swimming between them) and the pearl gouramis.
     public var plecos: [FishBody] = []
     public var gouramis: [FishBody] = []
+    /// Round 3: bodies other fish must never swim through, as capsules (the pleco on the glass: a tetra slipping
+    /// between it and the glass was drawn over its belly).
+    public var solids: [(a: SIMD3<Float>, b: SIMD3<Float>, r: Float)] = []
     public init() {}
+
+    /// Put a fish of body radius `radius` that got inside a solid back out; its velocity into it is removed.
+    func resolveSolids(_ p: inout SIMD3<Float>, _ v: inout SIMD3<Float>, radius: Float) {
+        for s in solids {
+            let ab = s.b - s.a
+            let t = max(0, min(1, simd_dot(p - s.a, ab) / max(simd_dot(ab, ab), 1e-6)))
+            let c = s.a + ab * t
+            let d = p - c
+            let l = simd_length(d)
+            let need = s.r + radius
+            guard l < need else { continue }
+            let n = l > 1e-4 ? d / l : SIMD3<Float>(0, 0, -1)
+            p = c + n * need
+            let vn = simd_dot(v, n)
+            if vn < 0 { v -= n * vn }
+        }
+    }
 
     /// The big fish others give room to.
     var big: [FishBody] { angelfish + puffers + plecos + gouramis }
