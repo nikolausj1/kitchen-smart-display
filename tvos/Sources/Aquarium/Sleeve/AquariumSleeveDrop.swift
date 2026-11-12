@@ -356,7 +356,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let t = Float(context.time)
         let flowField = context.flow
         if t < simTime - 1e-4 { return }   // no rewinding: the drop is integrated state
-        if let pm = primerModel, t > 3 { pm.node.removeFromParentNode(); primerModel = nil }
+        // (round 3: the primer stays, shrunk to a few millimetres under the sand: with no sleeve in the mirror
+        // passes SceneKit drops their compiled sleeve pipelines, and the next sleeve to appear stalled them for
+        // 0.3 to 0.8 s at its entry; one tiny buried draw keeps them warm)
+        if let pm = primerModel, t > 3, pm.node.simdScale.x > 0.5 { pm.node.simdScale = SIMD3(repeating: 0.02) }
         // the silt stays out of the mirror passes (cost; attaching the component marked it reflected)
         if silt.node.categoryBitMask != 1 { silt.node.categoryBitMask = 1; siltCopies.forEach { $0.categoryBitMask = 1 } }
         let dt = physics.substep
@@ -470,7 +473,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let crossing = s.body.immersion < 0.999 && s.state == .falling && !s.fullyIn
             if crossing, let sc = scene {
                 let air = m.makeAirCopy()
-                if air.parent == nil { sc.airRoot.addChildNode(air); sc.markSleeve(air); m.setWaterClip(true) }
+                if air.parent == nil { sc.airRoot.addChildNode(air); AquariumSleeveDrop.markAir(air); m.setWaterClip(true) }
                 air.simdPosition = s.body.x
                 air.simdOrientation = s.body.q
             } else if let air = m.airCopy, air.parent != nil {
@@ -513,6 +516,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         }
         rows.sort { $0.0 < $1.0 }
         print("flat scan (hard samples of 49, x, z, yaw): " + rows.prefix(12).map { String(format: "%d @ (%.0f, %.0f, %.1f)", $0.0, $0.1, $0.2, $0.3) }.joined(separator: "; "))
+    }
+
+    /// The copy above the water (a fraction of a second, while it crosses the surface): lit like a sleeve but
+    /// left out of the mirror passes (round 3: it made them compile a new variant at the moment of entry).
+    static func markAir(_ node: SCNNode) {
+        node.enumerateHierarchy { n, _ in n.categoryBitMask = AquariumScene.sleeveCategory | 1 }
     }
 
     /// Silt puffs right now (for cost reports).
@@ -651,7 +660,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         s.model = m
         s.body.warp = m.warp
         // live: shaders and textures ready before it enters (this runs on the preparation queue)
-        if asynchronous { sc.markSleeve(m.node); sc.prepare(m.node) }
+        if asynchronous {
+            sc.markSleeve(m.node); sc.prepare(m.node)
+            // round 3: the copy drawn above the water while it crosses the surface has its own shader variant
+            // (no water medium); built and compiled here too, it was a 0.3 s stall at the moment of entry
+            let air = m.makeAirCopy()
+            AquariumSleeveDrop.markAir(air); sc.prepare(air)
+        }
     }
 
     /// Offline: plan and let go in this update.
@@ -1753,6 +1768,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                     let yaw = atan2(right.x, right.z) - .pi / 2 + yawJ
                     var sol: (center: SIMD3<Float>, q: simd_quatf, base: SIMD3<Float>)?
                     var lean: Float = 0
+                    var flatPenalty: Float = 0
                     for deg: Float in [8, 14, 20, 27, 34, 42] {
                         lean = deg * .pi / 180
                         if let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: 6, physics: physics, sand: sand, support: support, exact: exact) { sol = r; break }
@@ -1763,6 +1779,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                         let q = AquariumSleevePose.leaning(lean: lean, yaw: yaw)
                         var c = base + q.act(SIMD3(0, physics.half, 0))
                         c.y = sand(c.x, c.z) + hh + 0.2
+                        // only where the bed is clear (no stone or wood under it)
+                        var hard = 0
+                        for j in 0...4 { for i in 0...4 {
+                            let l = SIMD3<Float>((Float(i) / 4 - 0.5) * physics.side * 0.92, (Float(j) / 4 - 0.5) * physics.side * 0.92, 0)
+                            let p = c + q.act(l)
+                            if groundDistance(SIMD3(p.x, sand(p.x, p.z) + hh + 0.3, p.z)) < 0.6 { hard += 1 }
+                        } }
+                        flatPenalty = Float(hard) * 4
                         sol = (c, q, base)
                     }
                     guard let r = sol else { continue }
@@ -1791,7 +1815,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                         } }
                     }
                     let travel = simd_length(cf - b.x)
-                    let score = cut * 0.25 + lean * 180 / .pi * 0.15 + travel * 0.05 + abs(yawJ) * 2
+                    let score = cut * 0.25 + lean * 180 / .pi * 0.15 + travel * 0.05 + abs(yawJ) * 2 + flatPenalty
                     if best == nil || score < best!.score { best = (score, cf, qf, side, 4) }
                 }
             }

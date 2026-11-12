@@ -207,6 +207,7 @@ func runAppBench() {
     // AQ_BENCH_WORST=N: the N slowest updates in the window, with their scene time (where a hitch comes from)
     if let nw = Int(ProcessInfo.processInfo.environment["AQ_BENCH_WORST"] ?? "") {
         let worstFrames = upd.enumerated().sorted { $0.element > $1.element }.prefix(nw)
+        if aq.profiling { print("stats (window): " + aq.worstReport()) }
         print("worst updates: " + worstFrames.map { String(format: "%.1f ms at t=%.2f", $0.element, t + Double($0.offset) / 30) }.joined(separator: ", "))
     }
     // The caustic compute alone (it runs inside update and waits for the GPU).
