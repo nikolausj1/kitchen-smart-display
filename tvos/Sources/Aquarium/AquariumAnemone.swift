@@ -162,8 +162,8 @@ extension AquariumReef {
                 let inflate = rng.range(0.7, 1.0) * rng.range(0.85, 1.15)
                 let rTop = r0 * rng.range(0.95, 1.15)
                 let Rb = max(rTop * 1.3, r0 * rng.range(1.4, 1.9) * inflate)
-                let nip = r0 * rng.range(0.22, 0.32)
-                let nipLen = r0 * rng.range(0.15, 0.5)
+                let nip = r0 * rng.range(0.18, 0.28)
+                let nipLen = r0 * rng.range(0.08, 0.35)
                 L = max(L, Rb * 3.2 + nipLen)
                 let wb = Rb / L, hb = 1 - wb * 0.92 - nipLen / L
                 // the stalk widens into the bulb where the sphere's radius meets it (no neck under the bulb)
@@ -202,7 +202,7 @@ extension AquariumReef {
                     let r = rad(h) / r0
                     c = simd_mix(st.stalk, st.body, SIMD3(repeating: aqSmoothstep(0.15, 0.6, h) * 0.6 + aqSmoothstep(1.0, 1.6, r) * 0.4))
                     c = simd_mix(c, st.band, SIMD3(repeating: aqSmoothstep(0.84, 0.95, h) * 0.6))
-                    c = simd_mix(c, st.tip, SIMD3(repeating: aqSmoothstep(0.96, 0.99, h)))
+                    c = simd_mix(c, st.tip, SIMD3(repeating: aqSmoothstep(0.94, 0.995, h) * 0.75))
                 case .finger:
                     c = simd_mix(st.stalk, st.body, SIMD3(repeating: aqSmoothstep(0.0, 0.55, h)))
                     c = simd_mix(c, st.form == .bubble ? st.band : st.tip, SIMD3(repeating: aqSmoothstep(st.form == .bubble ? 0.9 : 0.78, 1.0, h)))
@@ -282,6 +282,13 @@ enum AQAnemoneShaders {
     /// column; fluorescent glow toward the tips. Locals prefixed `an` (the surface and fragment bodies share one
     /// function).
     static let surface = """
+    float an_h21(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+    float an_vn(float2 p) {
+        float2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(an_h21(i), an_h21(i + float2(1.0, 0.0)), f.x), mix(an_h21(i + float2(0.0, 1.0)), an_h21(i + float2(1.0, 1.0)), f.x), f.y);
+    }
+
     #pragma arguments
     float aq_glow;
 
@@ -297,6 +304,11 @@ enum AQAnemoneShaders {
         // faint stripes along the tentacle, stronger up the tentacle
         float anSt = 0.5 + 0.5 * cos(anA * 6.2832 * (4.0 + floor(anR * 3.0)) + anR * 20.0);
         anC *= 0.9 + 0.16 * anSt * smoothstep(0.05, 0.5, anH);
+        // tissue is never even: soft mottling along and round the tentacle, milky patches on the swollen tips
+        float anM = an_vn(float2(anA * 4.0 + anId * 1.7, anH * 5.0 + anId * 0.37));
+        anC *= 0.86 + 0.28 * anM;
+        float anMk = smoothstep(0.6, 0.85, an_vn(float2(anA * 7.0 + anId * 3.1, anH * 14.0))) * smoothstep(0.5, 0.8, anH);
+        anC = mix(anC, float3(0.85, 0.85, 0.8) * max(anC.r, max(anC.g, anC.b)) * 1.3 + 0.03, anMk * 0.3);
         // white flecks (nematocyst clusters), a few per tentacle
         float2 anG = float2(anA * 18.0, anH * 60.0);
         float2 anCell = floor(anG);
