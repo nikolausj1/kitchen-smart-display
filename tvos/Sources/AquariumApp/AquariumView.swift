@@ -89,6 +89,10 @@ final class AquariumHost: ObservableObject {
         v.isJitteringEnabled = false
         v.preferredFramesPerSecond = q.framesPerSecond
         v.antialiasingMode = q.antialiasing >= 4 ? .multisampling4X : (q.antialiasing >= 2 ? .multisampling2X : .none)
+        // the TV preset: no MSAA, a cheap FXAA post pass instead (AquariumFXAA; `-debug.aquariumFXAA NO` turns it off)
+        if q.fxaa && q.antialiasing <= 1 && (UserDefaults.standard.object(forKey: "debug.aquariumFXAA") as? Bool ?? true) {
+            v.technique = AquariumFXAA.technique(device: v.device)
+        }
         // The drawable: a fraction of the panel's 3840 pixels across; the TV upscales the rest.
         let screen = UIScreen.main
         let pointsWide = max(1, screen.bounds.width)

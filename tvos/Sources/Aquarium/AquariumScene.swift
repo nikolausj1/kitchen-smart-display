@@ -163,6 +163,9 @@ public final class AquariumScene {
         public var antialiasing = 4
         public var renderScale: Float = 1
         public var framesPerSecond = 60
+        /// Host hint: put the FXAA post pass (`AquariumFXAA.technique`) on the view. The TV preset (no MSAA) uses
+        /// it: +0.4 ms at 1080p on the M1 Pro against +1.1 ms for MSAA 2x, and the thin blades lose their steps.
+        public var fxaa = false
         public init() {}
         public static let mac = Quality()
         /// Apple TV 4K (A15), round 2 frame budget (tvos/Sources/Aquarium/README.md, "In the app"): 30 fps at 1080p
@@ -178,6 +181,7 @@ public final class AquariumScene {
             q.particles = 240
             q.shadowMapSize = 2048; q.shadowSamples = 8
             q.antialiasing = 1; q.renderScale = 0.5; q.framesPerSecond = 30
+            q.fxaa = true
             q.plantPushers = 4; q.reefDensity = 0.75
             return q
         }

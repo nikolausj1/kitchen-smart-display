@@ -163,6 +163,8 @@ func runAppBench() {
     renderer.scene = aq.scene
     renderer.pointOfView = aq.cameraNode
     renderer.isJitteringEnabled = false
+    // AQ_FXAA=1: the post-process anti-aliasing pass (AquariumFXAA) on the main pass
+    if ProcessInfo.processInfo.environment["AQ_FXAA"] == "1" { renderer.technique = AquariumFXAA.technique(device: device); print("fxaa: \(renderer.technique != nil ? "on" : "failed")") }
     let viewport = CGRect(x: 0, y: 0, width: w, height: h)
     let benchRepeat = Int(ProcessInfo.processInfo.environment["AQ_REPEAT"] ?? "1") ?? 1
     func frame(_ t: Double) -> (gpu: Double, update: Double, encode: Double) {
