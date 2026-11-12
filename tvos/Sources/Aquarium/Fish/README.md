@@ -34,6 +34,7 @@ KSK BAITS Bass Aquarium by kskbaits (`docs/designs/aquarium-ksk-notes.md` sectio
 | `AngelfishPair.swift` | `AquariumAngelfishPair` (an `AquariumAnimals` component): the pair's brain, startle to cover and the cautious return, posturing, chasing a loitering tetra |
 | `AquariumCast.swift` | `AquariumCast.install(in:scale:seed:)`: the standard cast (25 tetras, the angelfish pair, the puffer) at 1.5x, default builds, wired together (round 2) |
 | `FishSociety.swift` | `FishSociety`, `FishBody`: how the species see each other; `AquariumScene.pushPlants` (round 2) |
+| `FishPathGrid.swift` | A 5 cm free-water grid and a breadth-first path round wood, rock and sleeves, for the puffer when its straight way is shut (round 3) |
 | `FishProfiler.swift` | Per-section CPU cost of the cast (brain, motor, apply per species), on with `AQ_STATS=1` or `--react-check` (round 2) |
 | `Pleco/AquariumPleco.swift` | The bristlenose pleco on the front glass (round 3): cling, creep, let go, swim to glass or stone, startle, a solid for the other fish |
 | `Pleco/PlecoShader.swift` | Its geometry modifier: body wave and bend, fin sculling, the oral disc's rasp, gill openings and throat, the CLING clamp onto the belly plane |
@@ -471,8 +472,8 @@ up and onto the front glass, and parked there.
   front glass, and a goal inside a stone parked it on top of the stone; goals are now clamped to its water and chosen in
   open water (`freeGoal`). (4) The angelfish partner's "beside the leader" spot was out through the glass whenever the
   leader faced along it.
-- **Territories.** `FishSociety.angelSide(at:)`: the pair owns one half of the picture and the upper water (band 40 to
-  64 cm, the top 3 cm and the front 0.85 L out of bounds), the puffer the other half and the lower water (13 to 31 cm, off
+- **Territories.** `FishSociety.angelSide(at:)`: the pair owns one half of the picture and the upper water (band 44 to
+  64 cm, the top 3 cm and the front 0.85 L out of bounds), the puffer the other half and the lower water (12 to 27 cm, off
   the glass: front band -32 to -14 cm at 1.8x). The halves swap every 330 s (the puffer passes along the bottom while the
   pair cross above). Hiding places are scored against the puffer's screen position too.
 - **Give way** (`FishSociety.giveWay`): an angelfish whose screen disc meets the puffer's swims out of it at once (up or
@@ -489,15 +490,17 @@ up and onto the front glass, and parked there.
 
   | Layout | Before (1.8x) | After |
   |---|---|---|
-  | A | 16.5 / 44.0 / 10.8 (23.8) | 3.5 / 6.8 / 33.7 (14.7) |
-  | C | 14.6 / 29.6 / 29.3 (24.5) | 10.8 / 12.0 / 28.5 (17.1) |
-  | D | 39.5 / 33.4 / 18.5 (30.5) | 8.4 / 0.8 / 36.2 (15.1) |
-  | E | 24.7 / 20.8 / 38.8 (28.1) | 0.2 / 5.9 / 2.4 (2.8) |
+  | A | 16.5 / 44.0 / 10.8 (23.8) | 6.3 / 4.9 / 2.9 (4.7) |
+  | C | 14.6 / 29.6 / 29.3 (24.5) | 8.7 / 17.5 / 3.5 (9.9) |
+  | D | 39.5 / 33.4 / 18.5 (30.5) | 24.4 / 12.2 / 3.1 (13.2) |
+  | E | 24.7 / 20.8 / 38.8 (28.1) | 2.5 / 6.6 / 11.9 (7.0) |
 
-  Single runs are chaotic (a small change elsewhere moves one 30 to 80 s episode in or out of a run, so a figure can
-  double between builds); the bad runs left are a puffer perched on a stone with its goals on the far side of it (A's
-  centre stone, D's arch: the local steering cannot see round a concave piece of scape) while an angelfish hangs low near
-  it. Under 8 s on every layout and seed is NOT reached.
+  Single runs are chaotic (a small change elsewhere moves one 20 to 50 s episode in or out of a run, so a figure can
+  double between builds); the bad runs left are mostly layout D: after a puff (a puffed puffer floats up, as a real one
+  does) it is caught under the wood arch in the middle of the picture while the pair hovers above it. The puffer now plans
+  a way round shut paths (`FishPathGrid`, a breadth-first search on a 5 cm free-water grid, used only when the straight
+  way is blocked; 0.014 ms a frame) and lives lower (12 to 27 cm), the pair higher (44 to 61 cm).
+  Under 8 s on every layout and seed is NOT reached (A and E are under it on average, C and D are not).
 
 ### The bristlenose pleco (`Pleco/`)
 
