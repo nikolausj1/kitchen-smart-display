@@ -140,7 +140,7 @@ extension AquariumReef {
         for t in 0..<nt {
             let id = Float(t + 1)
             // roots over the disc from just outside the mouth to the rim; more toward the rim (it has more room)
-            let rn = 0.22 + 0.78 * sqrt(rng.unit())
+            let rn = (st.form == .bubble ? 0.1 : 0.22) + (st.form == .bubble ? 0.9 : 0.78) * sqrt(rng.unit())
             let a = Float(t) * 2.39996 + rng.gauss() * 0.12
             let out = SIMD3<Float>(cos(a), 0, sin(a))
             let root = SIMD3<Float>(cos(a) * Rd * rn * 0.97, discY + 0.2 + D * 0.03 * (1 - rn * rn) + fold(a, rn * 0.97), sin(a) * Rd * rn * 0.97)
@@ -153,7 +153,7 @@ extension AquariumReef {
             let dirOut = SIMD3<Float>(cos(azi), 0, sin(azi))
             // bubble tips are a mop: tentacles radiate from the centre in every direction, many toward the viewer
             let mop = st.form == .bubble
-            let th0 = mop ? min(1.3, 0.45 + 0.95 * pow(rn, 1.1) + rng.gauss() * 0.22) : 0.08 + 0.75 * pow(rn, 1.5) + rng.gauss() * 0.12
+            let th0 = mop ? min(1.3, max(0.0, 0.12 + 1.15 * pow(rn, 1.4) + rng.gauss() * 0.2)) : 0.08 + 0.75 * pow(rn, 1.5) + rng.gauss() * 0.12
             let droop = mop ? rng.range(0.05, 0.3) * rn : rng.range(0.3, 1.0) * (0.15 + 0.85 * rn) * (form == .bubble ? 0.6 : 1)
             let recurve = rng.range(0.1, form == .taper ? 1.1 : (mop ? 0.25 : 0.6)) * rn
             let side = simd_normalize(simd_cross(dirOut, SIMD3(0, 1, 0)))
