@@ -1,0 +1,31 @@
+{
+  "bta_green": {
+    "column": 0.2582,
+    "disc": 0.0657,
+    "kind": "anemone",
+    "rim": 0.2882,
+    "top": 0.5035,
+    "triangles": 6470
+  },
+  "bta_rose": {
+    "column": 0.2715,
+    "disc": 0.0527,
+    "kind": "anemone",
+    "rim": 0.3462,
+    "top": 0.4916,
+    "triangles": 992
+  },
+  "magnifica": {
+    "column": 0.2884,
+    "disc": 0.0835,
+    "kind": "anemone",
+    "rim": 0.3204,
+    "top": 0.4416,
+    "triangles": 1300
+  },
+  "starfish": {
+    "kind": "starfish",
+    "top": 0.2301,
+    "triangles": 5000
+  }
+}
