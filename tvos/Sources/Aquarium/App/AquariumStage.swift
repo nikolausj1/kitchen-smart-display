@@ -39,6 +39,10 @@ public struct AquariumStageConfig {
     public var sleeveSeed: UInt64?
     public var sleevePhysics: AquariumSleevePhysics?
     public var sleeveVisuals = true
+    /// The live app: the sleeve's art and plans are made off the render thread, and with
+    /// `scene.liveCommandQueue` set the GPU work in the update never waits (`AquariumScene.live`). Off for
+    /// the render tool (synchronous, deterministic).
+    public var live = false
 
     /// The product options for this config: the seeded open-sand layout, the background, the sleeve size.
     public var resolvedOptions: AquariumOptions {
@@ -95,6 +99,7 @@ public final class AquariumStage {
         let t0 = Date()
         let options = config.resolvedOptions
         let aq = AquariumScene(device: device, seed: config.seed, tank: tank, quality: config.quality, options: options)
+        aq.live = config.live
         let profile = config.profile ? AquariumUpdateProfile() : nil
         var cast: AquariumCast?
         if config.fish && config.castScale > 0 {

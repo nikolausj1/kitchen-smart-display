@@ -110,6 +110,7 @@ final class AquariumHost: ObservableObject {
         var cfg = AquariumStageConfig()
         cfg.quality = quality
         cfg.seed = AquariumStageConfig.daySeed()
+        cfg.live = true
         let log = AquariumModel.log
         Task.detached(priority: .userInitiated) { [weak self] in
             let m0 = AquariumMemory.footprintMB()
@@ -207,6 +208,11 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         lastTime = time
         clock += dt
         for c in coalesce(cmds, firstFrame: dt == 0) { apply(c, stage) }
+        // the caustics and the mirror passes go on SceneKit's own queue, ahead of this frame, without waiting
+        if stage.scene.liveCommandQueue == nil {
+            stage.scene.liveCommandQueue = renderer.commandQueue
+            stage.scene.prepareForView = { [weak renderer] node in _ = renderer?.prepare(node, shouldAbortBlock: nil) }
+        }
         let t0 = DispatchTime.now().uptimeNanoseconds
         stage.scene.update(time: clock)
         let t1 = DispatchTime.now().uptimeNanoseconds

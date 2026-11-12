@@ -32,6 +32,9 @@ final class AquariumSurfaceMirror {
     /// View-projection of the mirror camera, for the surface shader's lookup.
     private(set) var viewProjection = matrix_identity_float4x4
     var refreshInterval = 1
+    /// Which frame of the interval this mirror refreshes on: the scene staggers them, so the side panes and
+    /// the surface never all re-render in the same update (a 3x spike every other frame otherwise).
+    var refreshPhase = 1
     private var frame = 0
 
     /// `width` is the resolution of the full frame the band is cut from (16:9).
@@ -75,7 +78,8 @@ final class AquariumSurfaceMirror {
     }
 
     /// Place the mirror camera for the main camera, then render.
-    func update(time: TimeInterval, main: SCNNode) {
+    /// `liveQueue`: see `AquariumCaustics.update(time:on:)` (live: queued ahead of the frame, no wait).
+    func update(time: TimeInterval, main: SCNNode, liveQueue: MTLCommandQueue? = nil) {
         guard let mc = main.camera, let cam = cameraNode.camera else { return }
         let p = main.simdWorldPosition
         // The main camera looks straight down -z with +y up; its reflection in the plane keeps the
@@ -108,11 +112,11 @@ final class AquariumSurfaceMirror {
         viewProjection = proj * view
 
         frame += 1
-        if refreshInterval > 1 && frame % refreshInterval != 1 && frame > 1 { return }
-        guard let cb = queue.makeCommandBuffer() else { return }
+        if refreshInterval > 1 && frame % refreshInterval != refreshPhase % refreshInterval && frame > 1 { return }
+        guard let cb = (liveQueue ?? queue).makeCommandBuffer() else { return }
         renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: colorTexture.width, height: colorTexture.height),
                         commandBuffer: cb, passDescriptor: pass)
         cb.commit()
-        cb.waitUntilCompleted()
+        if liveQueue == nil { cb.waitUntilCompleted() }
     }
 }

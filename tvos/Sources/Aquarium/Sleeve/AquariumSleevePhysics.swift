@@ -139,7 +139,10 @@ final class AquariumSleeveBody {
     /// Sand contacts this step moving into the bed: point and speed (cm/s). The owner clears it.
     var sandHits: [(SIMD3<Float>, Float)] = []
     /// Gentle bend of the plate (cm out of plane at local x, y): the same function the mesh uses.
-    var warp: (Float, Float) -> Float = { _, _ in 0 }
+    var warp: (Float, Float) -> Float = { _, _ in 0 } { didSet { sampleCache = nil } }
+    /// The contact samples in the body frame with the warp applied (the warp is fixed per sleeve: computed
+    /// once, not 161 closure calls per 600 Hz step).
+    var sampleCache: [SIMD3<Float>]?
 
     init(x: SIMD3<Float>, v: SIMD3<Float>, q: simd_quatf, w: SIMD3<Float>) {
         self.x = x; self.v = v; self.q = q; self.w = w
@@ -357,8 +360,8 @@ final class AquariumSleeveSolver {
 
         let k = p.contactStiffness, c = p.contactDamping
         let R = b.rotation
-        for s in samples {
-            let l = SIMD3<Float>(s.x, s.y, b.warp(s.x, s.y))
+        if b.sampleCache == nil { b.sampleCache = samples.map { SIMD3<Float>($0.x, $0.y, b.warp($0.x, $0.y)) } }
+        for l in b.sampleCache! {
             let r = R * l
             let pt = b.x + r
             let vp = b.v + simd_cross(b.w, r)

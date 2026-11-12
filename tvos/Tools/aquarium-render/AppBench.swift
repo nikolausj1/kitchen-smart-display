@@ -103,10 +103,14 @@ func runAppBench() {
     cfg.seed = seed
     cfg.fish = fish
     cfg.profile = true
+    // live like the app (the sleeve prepares and plans off this thread, GPU work queued without waits);
+    // AQ_LIVE=0 runs it the offline way (everything inside update, as the render tool does)
+    cfg.live = ProcessInfo.processInfo.environment["AQ_LIVE"] != "0"
     let m0 = footprintMB()
     let stage = AquariumStage.assemble(device: device, config: cfg)
     let m1 = footprintMB()
     let aq = stage.scene
+    if cfg.live { aq.liveCommandQueue = queue }
     print(String(format: "build: %.2f s, footprint %.0f -> %.0f MB (+%.0f)", stage.buildSeconds, m0, m1, m1 - m0))
 
     if let t = drop, !off.contains("sleeve") {
@@ -120,15 +124,18 @@ func runAppBench() {
     // Warm up to the bench window at 30 Hz, no main-pass rendering (the mirrors still render inside update).
     let start = max(0, at - Double(frames) / 30)
     var t = 0.0
-    var worst = (0.0, 0.0)
+    var worst = (0.0, 0.0), worstDrop = (0.0, 0.0)
     while t < start {
         let s = DispatchTime.now().uptimeNanoseconds
         aq.update(time: t)
         let ms = Double(DispatchTime.now().uptimeNanoseconds - s) / 1e6
-        if ms > worst.0 { worst = (ms, t) }
+        if ms > worst.0 && t > 1 { worst = (ms, t) }
+        // the drop: from its time until the sleeve has landed and rests
+        if let d = drop, t >= d - 0.05, t < d + 12, ms > worstDrop.0 { worstDrop = (ms, t) }
         t += 1.0 / 30
     }
-    if start > 0 { print(String(format: "warm-up: worst update %.1f ms at t=%.2f", worst.0, worst.1)) }
+    if aq.profiling { print("stats: " + aq.worstReport()) }
+    if start > 0 { print(String(format: "warm-up (%@): worst update after the first second %.1f ms at t=%.2f; during the drop (its time to 12 s on) %.1f ms at t=%.2f", cfg.live ? "live" : "offline", worst.0, worst.1, worstDrop.0, worstDrop.1)) }
 
     // Targets: MSAA colour + depth, resolved into a single-sample texture we can read back.
     func tex(_ fmt: MTLPixelFormat, samples: Int, usage: MTLTextureUsage, shared: Bool = false) -> MTLTexture {

@@ -123,11 +123,33 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private var particleClock: Float = 0
     private var nextID = 0
     private var siltCopies: [SCNNode] = []
+    private let seed: UInt64
+    /// Live rendering (the app, `AquariumScene.live`): the art, mesh and sticker of a new sleeve are built and
+    /// its drop planned on a background queue, and the sleeve is handed to the update when ready, so the
+    /// update never blocks on them (the drop starts a fraction of a second to a second after its time).
+    /// Offline (the render tool, default) all of it runs in the update, synchronously and deterministically.
+    public var asynchronous = false
+    private let prepQueue = DispatchQueue(label: "aquarium.sleeve.prep", qos: .userInitiated)
+    private let prepLock = NSLock()
+    /// Live: a sleeve lying under the sand for the first seconds, so the sleeve's materials are compiled when
+    /// the scene is prepared and warmed (by the view and by each mirror pass), not when the first song drops.
+    private var primerModel: AquariumSleeveModel?
+
+    /// What a plan reads of the running drop: the sleeves (the live ones, or copies for a plan made off the
+    /// render thread), its own random stream, the spots banned while it plans.
+    final class PlanContext {
+        let sleeves: [Sleeve]
+        var rng: AquariumRandom
+        var banned = Set<Int>()
+        init(sleeves: [Sleeve], rng: AquariumRandom) { self.sleeves = sleeves; self.rng = rng }
+        var visible: [Sleeve] { sleeves.filter { $0.state != .buried } }
+        func occupants(_ spot: Int) -> [Sleeve] { visible.filter { $0.spot == spot && ($0.state == .resting || $0.state == .falling) } }
+    }
 
     final class Sleeve {
         let id: Int
         let track: Track
-        let model: AquariumSleeveModel?
+        var model: AquariumSleeveModel?
         let body: AquariumSleeveBody
         var arrival: Arrival = .lean
         enum State { case falling, resting, knocked, propped, flat, buried }
@@ -172,6 +194,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         /// Knocked: where it is going (propped low beside its old spot, or flat to be buried).
         enum KnockGoal { case propped, flat }
         var knockGoal = KnockGoal.flat
+        /// Live (asynchronous) preparation: the art is built and the plan made off the render thread.
+        enum Prep { case none, building, built, planning, planned, failed }
+        var prep = Prep.none
+        var planRequested = false
+        var placeOnly = false
         init(id: Int, track: Track, model: AquariumSleeveModel?, body: AquariumSleeveBody, samples: Int) {
             self.id = id; self.track = track; self.model = model; self.body = body
             hitCooldown = [Float](repeating: 0, count: samples)
@@ -189,6 +216,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         self.tank = scene.tank
         self.physics = physics
         self.buildVisuals = buildVisuals
+        self.seed = seed
+        asynchronous = scene.live
         rng = AquariumRandom(seed: seed).fork("sleeve.drop")
         solver = AquariumSleeveSolver(physics: physics)
         fx = AquariumSleeveFX(scene: scene)
@@ -210,6 +239,16 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         dents.install(on: sand)
         let k = scene.lighting.key.intensity / 1000
         fx.uniforms.key = SIMD4(1.0 * Float(k), 0.975 * Float(k), 0.94 * Float(k), 0)
+        // the one-time scan for extra lean spots runs here, at scene build, not at the first drop
+        _ = spots
+        if asynchronous && buildVisuals {
+            let m = AquariumSleeveModel(cover: nil, title: "Aquarium", artist: "", physics: physics, seed: 1, scene: scene)
+            m.node.simdPosition = SIMD3(0, scene.sandHeight(x: 0, z: -30) - 2, -30)
+            m.node.simdOrientation = AquariumSleevePose.flat(yaw: 0)
+            node.addChildNode(m.node)
+            scene.markSleeve(m.node)
+            primerModel = m
+        }
     }
 
     // MARK: public API
@@ -224,15 +263,32 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         pending.sort { $0.time < $1.time }
     }
 
-    /// Place `track` already resting (first appearance: no drop).
+    /// Place `track` already resting (first appearance: no drop). Live, it appears once its art is built.
     public func place(_ track: Track) {
         let s = makeSleeve(track)
-        var plan = planLean(for: s, preferFree: true)
-        if plan == nil, let sp = visible.filter({ $0.state == .resting && $0.spot >= 0 }).map(\.spot).first,
-           let pose = planStack(for: s, spot: sp) { plan = (sp, pose) }
-        guard let (spot, pose) = plan else { return }
+        if asynchronous {
+            s.placeOnly = true
+            pending.insert((simTime, s), at: 0)
+            return
+        }
+        let ctx = PlanContext(sleeves: sleeves, rng: rng)
+        let ok = planPlace(s, ctx: ctx)
+        rng = ctx.rng
+        if ok { launchPlaced(s) }
+    }
+
+    private func planPlace(_ s: Sleeve, ctx: PlanContext) -> Bool {
+        var plan = planLean(ctx: ctx, for: s, preferFree: true)
+        if plan == nil, let sp = ctx.visible.filter({ $0.state == .resting && $0.spot >= 0 }).map(\.spot).first,
+           let pose = planStack(ctx: ctx, for: s, spot: sp) { plan = (sp, pose) }
+        guard let (spot, pose) = plan else { return false }
         s.spot = spot
         s.target = pose
+        return true
+    }
+
+    private func launchPlaced(_ s: Sleeve) {
+        guard let pose = s.target else { return }
         s.body.x = pose.center; s.body.q = pose.q
         s.body.v = .zero; s.body.w = .zero
         s.body.asleep = ProcessInfo.processInfo.environment["AQ_PLACE_AWAKE"] == nil
@@ -247,6 +303,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let t = Float(context.time)
         let flowField = context.flow
         if t < simTime - 1e-4 { return }   // no rewinding: the drop is integrated state
+        if let pm = primerModel, t > 3 { pm.node.removeFromParentNode(); primerModel = nil }
+        // the silt stays out of the mirror passes (cost; attaching the component marked it reflected)
+        if silt.node.categoryBitMask != 1 { silt.node.categoryBitMask = 1; siltCopies.forEach { $0.categoryBitMask = 1 } }
         let dt = physics.substep
         var world = AquariumSleeveWorld(
             tank: tank,
@@ -257,9 +316,24 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if ProcessInfo.processInfo.environment["AQ_NOWALLS"] != nil { world.walls = false }
         while simTime + dt <= t + 1e-6 {
             simTime += dt
-            while let first = pending.first, first.time <= simTime {
-                pending.removeFirst()
-                begin(first.sleeve)
+            entering: while let first = pending.first, first.time <= simTime {
+                let s = first.sleeve
+                if !asynchronous {
+                    pending.removeFirst()
+                    begin(s)
+                    continue
+                }
+                prepLock.lock(); let st = s.prep; prepLock.unlock()
+                switch st {
+                case .planned:
+                    pending.removeFirst()
+                    if s.placeOnly { launchPlaced(s) } else { launch(s) }
+                case .failed:
+                    pending.removeFirst()
+                default:
+                    if !s.planRequested { requestPlan(s) }
+                    break entering
+                }
             }
             let live = sleeves.filter { $0.state != .buried }
             let pt0 = prof ? DispatchTime.now().uptimeNanoseconds : 0
@@ -383,8 +457,6 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         return all
     }
     private var spotCache: [AquariumLandingSpot]?
-    /// Spots whose predicted way down hit the hardscape, for the drop being planned (`begin`).
-    private var bannedSpots = Set<Int>()
 
     /// Lean spots found by scanning the front of the hardscape: a sleeve stood on the sand at bases across
     /// the tank (three facings each) and tipped back until it touches; kept where it rests between 64 and 80
@@ -454,12 +526,58 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     private func makeSleeve(_ track: Track) -> Sleeve {
         nextID += 1
-        let seed = UInt32(truncatingIfNeeded: AquariumSleeveSticker.hash(track.key) &+ UInt64(nextID) &* 7919)
-        let model: AquariumSleeveModel? = buildVisuals ? AquariumSleeveModel(cover: track.cover, title: track.title, artist: track.artist,
-                                                                            physics: physics, seed: seed, scene: scene!) : nil
         let body = AquariumSleeveBody(x: SIMD3(0, 200, -20), v: .zero, q: simd_quatf(angle: 0, axis: SIMD3(0, 1, 0)), w: .zero)
-        if let m = model { body.warp = m.warp }
-        return Sleeve(id: nextID, track: track, model: model, body: body, samples: solver.samples.count)
+        let s = Sleeve(id: nextID, track: track, model: nil, body: body, samples: solver.samples.count)
+        if asynchronous {
+            s.prep = .building
+            prepQueue.async { [self] in
+                buildModel(s)
+                prepLock.lock(); s.prep = .built; prepLock.unlock()
+            }
+        } else {
+            buildModel(s)
+        }
+        return s
+    }
+
+    /// The art, mesh, sticker and materials (the costly part: a few hundred ms). The board's warp feeds the
+    /// physics, so the plan waits for it.
+    private func buildModel(_ s: Sleeve) {
+        guard buildVisuals, let sc = scene else { return }
+        let seed = UInt32(truncatingIfNeeded: AquariumSleeveSticker.hash(s.track.key) &+ UInt64(s.id) &* 7919)
+        let m = AquariumSleeveModel(cover: s.track.cover, title: s.track.title, artist: s.track.artist, physics: physics, seed: seed, scene: sc)
+        s.model = m
+        s.body.warp = m.warp
+        // live: shaders and textures ready before it enters (this runs on the preparation queue)
+        if asynchronous { sc.markSleeve(m.node); sc.prepare(m.node) }
+    }
+
+    /// Offline: plan and let go in this update.
+    private func begin(_ s: Sleeve) {
+        let ctx = PlanContext(sleeves: sleeves, rng: rng)
+        let ok = plan(s, ctx: ctx)
+        rng = ctx.rng
+        if ok { launch(s) }
+    }
+
+    /// Live: plan on the background queue (after the art, which the same serial queue builds first) against a
+    /// copy of the sleeves as they are now, with the sleeve's own random stream.
+    private func requestPlan(_ s: Sleeve) {
+        s.planRequested = true
+        let snapshot: [Sleeve] = sleeves.map { o in
+            let b = AquariumSleeveBody(x: o.body.x, v: o.body.v, q: o.body.q, w: o.body.w)
+            b.asleep = o.body.asleep; b.warp = o.body.warp
+            let g = Sleeve(id: o.id, track: o.track, model: nil, body: b, samples: 0)
+            g.state = o.state; g.spot = o.spot
+            return g
+        }
+        let ctx = PlanContext(sleeves: snapshot, rng: AquariumRandom(seed: seed).fork("sleeve.plan.\(s.id)"))
+        prepQueue.async { [self] in
+            let t0 = Date()
+            let ok = s.placeOnly ? planPlace(s, ctx: ctx) : plan(s, ctx: ctx)
+            prepLock.lock(); s.prep = ok ? .planned : .failed; prepLock.unlock()
+            if log { print(String(format: "  planned off the render thread in %.0f ms", Date().timeIntervalSince(t0) * 1000)) }
+        }
     }
 
     private func activate(_ s: Sleeve) {
@@ -481,15 +599,15 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// leans, yaws and bases each) is solved and scored, and the best is taken: readable (nothing in front of
     /// the art, 60 degrees or steeper), a clear fall corridor above it (no branch to catch on the way down),
     /// clear of the other sleeves, near 70 degrees; a small random term keeps drops varied.
-    private func planLean(for s: Sleeve, preferFree: Bool, only: Int? = nil, kinds: Set<AquariumLandingKind>? = nil, ignore: [Sleeve] = []) -> (Int, (center: SIMD3<Float>, q: simd_quatf))? {
+    private func planLean(ctx: PlanContext, for s: Sleeve, preferFree: Bool, only: Int? = nil, kinds: Set<AquariumLandingKind>? = nil, ignore: [Sleeve] = []) -> (Int, (center: SIMD3<Float>, q: simd_quatf))? {
         let allowed = kinds ?? [.leanOnRock, .leanOnWood]
         var cands = spots.enumerated().filter { $0.element.kind.leans && allowed.contains($0.element.kind) }.map(\.offset)
         if let o = only { cands = [o] }
         // a lean at a spot that already has a sleeve would go through it: that is a stack, not a lean
-        if preferFree && only == nil { cands = cands.filter { occupants($0).isEmpty } }
-        if only == nil { cands = cands.filter { !bannedSpots.contains($0) } }
+        if preferFree && only == nil { cands = cands.filter { ctx.occupants($0).isEmpty } }
+        if only == nil { cands = cands.filter { !ctx.banned.contains($0) } }
         var best: (score: Float, spot: Int, center: SIMD3<Float>, q: simd_quatf, strict: Bool)?
-        let others = visible.filter { o in o !== s && o.state != .flat && !ignore.contains { $0 === o } }.map(\.body)
+        let others = ctx.visible.filter { o in o !== s && o.state != .flat && !ignore.contains { $0 === o } }.map(\.body)
         for i in cands {
             let sp = spots[i]
             let right = SIMD3<Float>(cos(sp.yaw), 0, -sin(sp.yaw))
@@ -500,9 +618,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             defer { if log { print("  spot '\(sp.name)': \(nSolved) poses, \(nReadable) readable, \(nClear) with a clear corridor") } }
             for attempt in 0..<14 {
                 let wide: Float = attempt < 7 ? 1 : 0.4
-                let lean = rng.range(lo, hi)
-                let yaw = sp.yaw + rng.range(-0.10, 0.10) * wide
-                let base = sp.base + right * rng.range(-5, 5) * wide
+                let lean = ctx.rng.range(lo, hi)
+                let yaw = sp.yaw + ctx.rng.range(-0.10, 0.10) * wide
+                let base = sp.base + right * ctx.rng.range(-5, 5) * wide
                 guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: max(sp.reach, 16), physics: physics,
                                                            sand: { [baseSand] x, z in baseSand.height(x, z) },
                                                            support: { [weak self] p in self?.groundDistance(p) ?? 1e3 },
@@ -512,7 +630,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let readable = !coverHidden(center: r.center, q: r.q)
                 let corridor = corridorClearance(center: r.center, q: r.q)
                 nSolved += 1; nReadable += readable ? 1 : 0; nClear += corridor >= 1.5 ? 1 : 0
-                var score = abs(lean * 180 / .pi - 73) * 0.12 + rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
+                var score = abs(lean * 180 / .pi - 73) * 0.12 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
                 if corridor < 1.5 { score += 6 + (1.5 - corridor) * 2 }
                 if !readable { score += 50 }
                 if best == nil || score < best!.score { best = (score, i, r.center, r.q, readable) }
@@ -610,14 +728,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     /// The pose in front of the front-most sleeve at `spot`, leaning on it (records in a crate): shifted
     /// sideways a little and turned a touch, so the ones behind still show an edge.
-    private func planStack(for s: Sleeve, spot: Int) -> (center: SIMD3<Float>, q: simd_quatf)? {
-        guard let front = occupants(spot).last else { return nil }
+    private func planStack(ctx: PlanContext, for s: Sleeve, spot: Int) -> (center: SIMD3<Float>, q: simd_quatf)? {
+        guard let front = ctx.occupants(spot).last else { return nil }
         let sp = spots[spot]
         let right = SIMD3<Float>(cos(sp.yaw), 0, -sin(sp.yaw))
         let facing = SIMD3<Float>(sin(sp.yaw), 0, cos(sp.yaw))
         let frontBase = front.body.x - front.body.up * (physics.half - physics.thickness / 2)
-        let others = occupants(spot).map(\.body)
-        let elsewhere = visible.filter { o in o !== s && o.state != .flat && !others.contains { $0 === o.body } }.map(\.body)
+        let others = ctx.occupants(spot).map(\.body)
+        let elsewhere = ctx.visible.filter { o in o !== s && o.state != .flat && !others.contains { $0 === o.body } }.map(\.body)
         let support: (SIMD3<Float>) -> Float = { [weak self] p in
             var d = self?.groundDistance(p) ?? 1e3
             for o in others { d = min(d, o.distance(to: p, half: self!.physics.half, halfThick: self!.physics.thickness / 2)) }
@@ -629,13 +747,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             return d
         }
         var fallback: (center: SIMD3<Float>, q: simd_quatf)?
-        let alt: Float = occupants(spot).count % 2 == 0 ? 1 : -1
+        let alt: Float = ctx.occupants(spot).count % 2 == 0 ? 1 : -1
         for attempt in 0..<10 {
             // shifted sideways a little (alternating), so the ones behind still show an edge
-            let side = (attempt < 5 ? alt : -alt) * rng.range(4, 8) * physics.scale
-            let yaw = sp.yaw + rng.range(-0.10, 0.10)
+            let side = (attempt < 5 ? alt : -alt) * ctx.rng.range(4, 8) * physics.scale
+            let yaw = sp.yaw + ctx.rng.range(-0.10, 0.10)
             let base = frontBase + right * side + facing * 4
-            let lean = rng.range(67, 79) * Float.pi / 180
+            let lean = ctx.rng.range(67, 79) * Float.pi / 180
             guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: 14, physics: physics,
                                                        sand: { [baseSand] x, z in baseSand.height(x, z) }, support: support, exact: exact),
                   insideTank(r.center, r.q), !elsewhere.contains(where: { platesOverlap(r.center, r.q, $0) }) else { continue }
@@ -650,23 +768,23 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// propped low (24 to 40 degrees) against the hardscape, cover up and tilted to the viewer, clear of the
     /// newcomer's pose and the other sleeves, with nothing in front of its art. Nil if there is no such pose
     /// (then there is no knock).
-    private func planPropped(_ o: Sleeve, clearOf newPose: (center: SIMD3<Float>, q: simd_quatf), newcomer: Sleeve) -> (center: SIMD3<Float>, q: simd_quatf)? {
+    private func planPropped(ctx: PlanContext, _ o: Sleeve, clearOf newPose: (center: SIMD3<Float>, q: simd_quatf), newcomer: Sleeve) -> (center: SIMD3<Float>, q: simd_quatf)? {
         guard o.spot >= 0 else { return nil }
         let sp = spots[o.spot]
         let right = SIMD3<Float>(cos(sp.yaw), 0, -sin(sp.yaw))
         let facing = SIMD3<Float>(sin(sp.yaw), 0, cos(sp.yaw))
         let oldBase = o.body.x - o.body.up * (physics.half - physics.thickness / 2)
         let ghost = AquariumSleeveBody(x: newPose.center, v: .zero, q: newPose.q, w: .zero)
-        let others = visible.filter { $0 !== o && $0 !== newcomer && $0.state != .flat }.map(\.body) + [ghost]
+        let others = ctx.visible.filter { $0 !== o && $0 !== newcomer && $0.state != .flat }.map(\.body) + [ghost]
         var best: (score: Float, c: SIMD3<Float>, q: simd_quatf)?
         for side: Float in [1, -1] {
             for shift: Float in [0.9, 1.05, 1.2, 1.4, 1.6] {
                 for leanDeg: Float in [40, 34, 28, 23] {
                     let lean = leanDeg * .pi / 180
                     // turned toward whatever it slides against, but the cover still to the room
-                    let yaw = sp.yaw + side * rng.range(0.05, 0.55)
+                    let yaw = sp.yaw + side * ctx.rng.range(0.05, 0.55)
                     // the foot comes forward as the top slides down
-                    var base = oldBase + right * side * shift * physics.side + facing * physics.side * rng.range(0.1, 0.45)
+                    var base = oldBase + right * side * shift * physics.side + facing * physics.side * ctx.rng.range(0.1, 0.45)
                     base.y = 0
                     guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: physics.half * 1.4, physics: physics,
                                                                sand: { [baseSand] x, z in baseSand.height(x, z) },
@@ -676,7 +794,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                     if others.contains(where: { platesOverlap(r.center, r.q, $0) }) { continue }
                     if coverHidden(center: r.center, q: r.q) { continue }
                     // steeper reads better; a short slide looks more natural
-                    let score = -leanDeg * 0.1 + shift * 2 + rng.unit() * 0.5
+                    let score = -leanDeg * 0.1 + shift * 2 + ctx.rng.unit() * 0.5
                     if best == nil || score < best!.score { best = (score, r.center, r.q) }
                 }
             }
@@ -688,10 +806,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Pick the arrival for a new sleeve from the track hash and what is already in the tank: a weighted draw
     /// over the styles that are possible right now, weighted toward the ones that read best (lean, stack),
     /// then the livelier ones. The plan in `begin` still falls back if the chosen style finds no readable pose.
-    private func chooseArrival(_ s: Sleeve) -> Arrival {
-        let standing = visible.filter { $0.state == .resting && $0.spot >= 0 }
-        let freeSpot = spots.enumerated().contains { $0.element.kind.leans && $0.element.kind != .woodFork && occupants($0.offset).isEmpty }
-        let hasFork = spots.contains { $0.kind == .woodFork } && visible.allSatisfy { $0.spot < 0 || spots[$0.spot].kind != .woodFork }
+    private func chooseArrival(ctx: PlanContext, _ s: Sleeve) -> Arrival {
+        let standing = ctx.visible.filter { $0.state == .resting && $0.spot >= 0 }
+        let freeSpot = spots.enumerated().contains { $0.element.kind.leans && $0.element.kind != .woodFork && ctx.occupants($0.offset).isEmpty }
+        let hasFork = spots.contains { $0.kind == .woodFork } && ctx.visible.allSatisfy { $0.spot < 0 || spots[$0.spot].kind != .woodFork }
         var w: [(Arrival, Float)] = []
         if freeSpot { w += [(.lean, 3), (.glide, 2), (.tumble, 2), (.dive, 1)] }
         // (knock is forced only for now: the struck sleeve's guided slide to its propped pose fails on most
@@ -708,43 +826,43 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     // MARK: the drop
 
-    private func begin(_ s: Sleeve) {
+    /// Plan a drop: the arrival, the resting pose and the release (no state of the running drop is touched:
+    /// the other sleeves are read from `ctx`, which may be a snapshot). Returns false if there is no plan.
+    private func plan(_ s: Sleeve, ctx: PlanContext) -> Bool {
         let beginT0 = Date()
         defer { if log { print(String(format: "  planned the drop in %.0f ms", Date().timeIntervalSince(beginT0) * 1000)) } }
-        if s.spot != -2 { s.arrival = chooseArrival(s) }
+        if s.spot != -2 { s.arrival = chooseArrival(ctx: ctx, s) }
         s.spot = -1
         let asked = s.arrival
         var chosen: (pick: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float, clearance: Float, att: Float), tgt: (center: SIMD3<Float>, q: simd_quatf), st: FallStyle, spot: Int, arrival: Arrival, fallback: Bool, sway: SIMD3<Float>, roll: Float)?
-        bannedSpots = []
         // plan, then check the predicted way down against the hardscape: a release whose path still comes within
         // a centimetre of wood or stone (a branch over the spot, a stone top it would skid over) bans that spot
         // and plans again, twice at most
         for attempt in 0..<3 {
             s.spot = -1; s.target = nil; s.fallback = false; s.knockVictim = nil; s.propTarget = nil
-            solver.knockable.remove(ObjectIdentifier(s.body))
-            let standing = visible.filter { $0.state == .resting && $0.spot >= 0 }
+            let standing = ctx.visible.filter { $0.state == .resting && $0.spot >= 0 }
             var arrival = asked
             if log { print("  begin: asked \(arrival.rawValue), standing \(standing.count), sleeves \(sleeves.map { "\($0.state)" })") }
             if (arrival == .stack || arrival == .knock) && standing.isEmpty { arrival = .lean }
 
             func planStackAny() -> Bool {
                 // the spot with the most sleeves that still has room
-                let sps = Set(standing.map(\.spot)).sorted { occupants($0).count > occupants($1).count }
-                for sp in sps where occupants(sp).count < 3 {
-                    if bannedSpots.contains(sp) { continue }
-                if let pose = planStack(for: s, spot: sp) { s.spot = sp; s.target = pose; return true }
+                let sps = Set(standing.map(\.spot)).sorted { ctx.occupants($0).count > ctx.occupants($1).count }
+                for sp in sps where ctx.occupants(sp).count < 3 {
+                    if ctx.banned.contains(sp) { continue }
+                if let pose = planStack(ctx: ctx, for: s, spot: sp) { s.spot = sp; s.target = pose; return true }
                 }
                 return false
             }
             func planLeanAny() -> Bool {
-                if let (i, pose) = planLean(for: s, preferFree: true) { s.spot = i; s.target = pose; return true }
+                if let (i, pose) = planLean(ctx: ctx, for: s, preferFree: true) { s.spot = i; s.target = pose; return true }
                 return false
             }
             switch arrival {
             case .lean, .dive, .glide, .tumble:
                 if !planLeanAny() { if planStackAny() { arrival = .stack } }
             case .fork:
-                if let (i, pose) = planLean(for: s, preferFree: true, kinds: [.woodFork]), !s.fallback { s.spot = i; s.target = pose }
+                if let (i, pose) = planLean(ctx: ctx, for: s, preferFree: true, kinds: [.woodFork]), !s.fallback { s.spot = i; s.target = pose }
                 else { s.fallback = false; if planLeanAny() { arrival = .lean } else if planStackAny() { arrival = .stack } }
             case .stack:
                 if !planStackAny() { if planLeanAny() { arrival = .lean } }
@@ -752,13 +870,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // strike the front-most standing sleeve: it slides aside and down, propped low; the newcomer
                 // takes its place. Only if both poses are good; otherwise stack or lean instead.
                 var done = false
-                if let victim = standing.last, let (i, pose) = planLean(for: s, preferFree: false, only: victim.spot, ignore: [victim]), !s.fallback,
-                   let prop = planPropped(victim, clearOf: pose, newcomer: s) {
+                if let victim = standing.last, let (i, pose) = planLean(ctx: ctx, for: s, preferFree: false, only: victim.spot, ignore: [victim]), !s.fallback,
+                   let prop = planPropped(ctx: ctx, victim, clearOf: pose, newcomer: s) {
                     s.spot = i; s.target = pose
                     s.knockVictim = victim
                     s.propTarget = prop
-                    solver.knockable.insert(ObjectIdentifier(s.body))
-                    done = true
+                        done = true
                 }
                 if !done {
                     s.fallback = false
@@ -773,11 +890,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 else { s.fallback = true; (s.spot, s.target, arrival) = keep }
             }
             // three in view already: the oldest one lies down when this one lands, and is buried
-            let inView = visible.filter { $0.state == .resting || $0.state == .propped }.filter { $0 !== s.knockVictim }
+            let inView = ctx.visible.filter { $0.state == .resting || $0.state == .propped }.filter { $0 !== s.knockVictim }
             if inView.count >= 3 {
                 // never one that another sleeve leans on (the stack in front would collapse): the front-most of
                 // its spot, oldest first
-                let free = inView.filter { o in o.spot < 0 || occupants(o.spot).last === o }
+                let free = inView.filter { o in o.spot < 0 || ctx.occupants(o.spot).last === o }
                 s.retire = free.first(where: { $0.state == .propped }) ?? free.first
             }
             if arrival != s.arrival { s.fallback = true }
@@ -799,23 +916,23 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // candidate whose natural attitude on arrival is closest to the resting pose wins.
             let st = FallStyle.of(arrival)
             s.style = st
-            s.sway = SIMD3(rng.range(st.swayAmp.lowerBound, st.swayAmp.upperBound), rng.range(st.swayPeriod.lowerBound, st.swayPeriod.upperBound), rng.range(0, 2 * Float.pi))
-            s.cornerRoll = st.cornerRoll * (rng.unit() < 0.5 ? 1 : -1)
+            s.sway = SIMD3(ctx.rng.range(st.swayAmp.lowerBound, st.swayAmp.upperBound), ctx.rng.range(st.swayPeriod.lowerBound, st.swayPeriod.upperBound), ctx.rng.range(0, 2 * Float.pi))
+            s.cornerRoll = st.cornerRoll * (ctx.rng.unit() < 0.5 ? 1 : -1)
             // a glide comes in from the side with more open water (toward the middle of the tank)
             let glideSide: Float = tgt.center.x > 0 ? -1 : 1
             let aim0 = AquariumSleeveDrop.diveAim(tgt, cornerRoll: s.cornerRoll, half: physics.half)
             var best: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float, clearance: Float, att: Float)?
             for _ in 0..<16 {
-                let pitch = rng.range(st.pitch.lowerBound, st.pitch.upperBound)   // the plate's lean from the horizontal on release
+                let pitch = ctx.rng.range(st.pitch.lowerBound, st.pitch.upperBound)   // the plate's lean from the horizontal on release
                 // a dive is too quick to turn much on the way down: it is let go already facing the room
                 let tn = tgt.q.act(SIMD3<Float>(0, 0, 1))
-                let yaw = st.minGlide > 1 ? atan2(tn.x, tn.z) + rng.range(-0.12, 0.12) : rng.range(-0.7, 0.7)
-                let roll = rng.range(st.roll.lowerBound, st.roll.upperBound) + s.cornerRoll
+                let yaw = st.minGlide > 1 ? atan2(tn.x, tn.z) + ctx.rng.range(-0.12, 0.12) : ctx.rng.range(-0.7, 0.7)
+                let roll = ctx.rng.range(st.roll.lowerBound, st.roll.upperBound) + s.cornerRoll
                 var q = AquariumSleevePose.leaning(lean: pitch, yaw: yaw) * simd_quatf(angle: roll, axis: SIMD3(0, 0, 1))
-                if rng.unit() < st.flipChance { q = q * simd_quatf(angle: Float.pi, axis: SIMD3(0, 1, 0)) }   // cover-down: it turns over on the way
-                var v = SIMD3<Float>(rng.range(-8, 8), -rng.range(25, 55), rng.range(-6, 6))
-                if st.sideOffset > 0 { v.x = -glideSide * rng.range(6, 14) }
-                let w = SIMD3<Float>(rng.gauss(), rng.gauss(), rng.gauss()) * 0.5
+                if ctx.rng.unit() < st.flipChance { q = q * simd_quatf(angle: Float.pi, axis: SIMD3(0, 1, 0)) }   // cover-down: it turns over on the way
+                var v = SIMD3<Float>(ctx.rng.range(-8, 8), -ctx.rng.range(25, 55), ctx.rng.range(-6, 6))
+                if st.sideOffset > 0 { v.x = -glideSide * ctx.rng.range(6, 14) }
+                let w = SIMD3<Float>(ctx.rng.gauss(), ctx.rng.gauss(), ctx.rng.gauss()) * 0.5
                 var x = SIMD3<Float>(aim0.x + glideSide * st.sideOffset, tank.waterline + 7 + physics.half * sin(pitch) + 1, aim0.z)
                 // refine the release by the measured miss (the prediction is the real fall up to touchdown)
                 for _ in 0..<4 {
@@ -843,9 +960,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             chosen = (pk, tgt, st, s.spot, s.arrival, s.fallback, s.sway, s.cornerRoll)
             if (pk.clearance >= 1.0 && pk.att < 0.55) || attempt == 2 || s.spot < 0 { break }
             if log { print(String(format: "  the way down to '%@' comes within %.1f cm of the hardscape, %.0f deg off on arrival: planning again without it", spots[s.spot].name, pk.clearance, pk.att * 180 / .pi)) }
-            bannedSpots.insert(s.spot)
+            ctx.banned.insert(s.spot)
         }
-        guard let c = chosen else { return }
+        guard let c = chosen else { return false }
         let (pick, tgt, st) = (c.pick, c.tgt, c.st)
         // (a later attempt that found no pose at all keeps the earlier plan)
         s.spot = c.spot; s.target = tgt; s.arrival = c.arrival; s.fallback = c.fallback
@@ -861,6 +978,15 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             predictTrace = false
         }
         if log { print(String(format: "  release (%.1f, %.1f, %.1f), predicted fall %.2f s, score %.2f, path clearance %.1f cm, attitude off %.0f deg on arrival", pick.x.x, pick.x.y, pick.x.z, pick.time, pick.score, pick.clearance, pick.att * 180 / .pi)) }
+        return true
+    }
+
+    /// Let a planned sleeve go (render thread): the other sleeves a snapshot plan named are mapped back to
+    /// the live ones.
+    private func launch(_ s: Sleeve) {
+        if let r = s.retire, !sleeves.contains(where: { $0 === r }) { s.retire = sleeves.first { $0.id == r.id } }
+        if let v = s.knockVictim, !sleeves.contains(where: { $0 === v }) { s.knockVictim = sleeves.first { $0.id == v.id } }
+        if s.knockVictim != nil { solver.knockable.insert(ObjectIdentifier(s.body)) }
         s.body.asleep = false
         s.body.immersion = 0
         s.state = .falling
@@ -1149,6 +1275,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if s.state == .falling, s.bracedTime >= 0, simTime - s.bracedTime > 1.0, let tg = s.target, !b.asleep,
            simd_length(b.v) < 2.5, simd_length(b.w) < 0.12, simd_length(b.x - tg.center) < 6,
            simd_length(AquariumSleeveDrop.rotationError(tg.q, b.q)) < 5 * .pi / 180 {
+            b.asleep = true; b.v = .zero; b.w = .zero
+        }
+        // or braced, nearly still and already standing readable (63 degrees or steeper, facing the room): let
+        // it rest where it is rather than hold it for seconds more at 600 Hz while the hand straightens it
+        // toward the plan (that slow righting read as a hand, and cost 2 to 6 ms a frame)
+        if s.state == .falling, s.bracedTime >= 0, simTime - s.bracedTime > 0.7, !b.asleep,
+           simd_length(b.v) < 1.5, simd_length(b.w) < 0.06, leanDegrees(b) >= 63, b.normal.z > 0.5 {
             b.asleep = true; b.v = .zero; b.w = .zero
         }
         if b.touchedSand && s.landTime < 0 && (s.state == .falling || s.state == .knocked) {

@@ -172,9 +172,11 @@ public final class AquariumCaustics {
 
     /// Recompute both textures for `time` (seconds). Deterministic. Blocks until the GPU is done so a
     /// render that follows sees the new textures (about a millisecond).
-    public func update(time: TimeInterval) {
+    /// `on`: live rendering passes the view's own command queue: the work is queued ahead of the frame that
+    /// samples it (same queue, in order) and nothing waits. Offline (nil) it blocks until done (deterministic).
+    public func update(time: TimeInterval, on liveQueue: MTLCommandQueue? = nil) {
         let t = Float(time.truncatingRemainder(dividingBy: 100_000))
-        guard let cb = queue.makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder() else { return }
+        guard let cb = (liveQueue ?? queue).makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder() else { return }
         if rippleBuffer == nil { rippleBuffer = device.makeBuffer(length: MemoryLayout<Ripple>.stride * AquariumCaustics.maxRipples, options: .storageModeShared) }
         let live = Array(ripples.suffix(AquariumCaustics.maxRipples))
         if let rb = rippleBuffer, !live.isEmpty { _ = live.withUnsafeBytes { memcpy(rb.contents(), $0.baseAddress!, $0.count) } }
@@ -196,7 +198,7 @@ public final class AquariumCaustics {
         enc.endEncoding()
         if let blit = cb.makeBlitCommandEncoder() { blit.generateMipmaps(for: causticTexture); blit.endEncoding() }
         cb.commit()
-        cb.waitUntilCompleted()
+        if liveQueue == nil { cb.waitUntilCompleted() }
     }
 
     /// The current caustic texture as an 8-bit grey image (intensity / 3), for look development.

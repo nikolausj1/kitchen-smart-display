@@ -69,17 +69,50 @@ public final class AquariumScene {
     let sideMirrors: [AquariumSurfaceMirror]
     private var lastTime: TimeInterval?
 
+    /// Live rendering (the app): set before the components are built (`AquariumStage` does). The sleeve
+    /// prepares its art and plans its drops off the render thread, and with `liveCommandQueue` the caustics
+    /// and mirror passes are queued on the view's own queue instead of waiting for the GPU. Offline (the
+    /// render tool, the default) everything is synchronous and deterministic.
+    public var live = false
+    /// The SCNView's (or SCNRenderer's) `commandQueue`, live only: GPU work in `update` goes there, ahead of
+    /// the frame that samples it, and the update never blocks on the GPU.
+    public var liveCommandQueue: MTLCommandQueue?
+    /// Live: compiles a node's materials and uploads its textures for the main view (the app sets it to the
+    /// SCNView's `prepare`). Called off the render thread with a new sleeve before it enters.
+    public var prepareForView: ((SCNNode) -> Void)?
+
+    /// Compile and upload `node` for every renderer that will draw it (the mirror passes, and the view through
+    /// `prepareForView`). Blocking; call it off the render thread.
+    public func prepare(_ node: SCNNode) {
+        for m in sideMirrors + [surfaceMirror].compactMap({ $0 }) { _ = m.renderer.prepare(node, shouldAbortBlock: nil) }
+        prepareForView?(node)
+    }
+
     /// AQ_STATS: CPU time per part of `update(time:)` (ms, summed over `profileFrames` frames).
     public var profiling = ProcessInfo.processInfo.environment["AQ_STATS"] != nil
     public private(set) var profile: [(String, Double)] = []
     public private(set) var profileFrames = 0
     private var profT: UInt64 = 0
+    private var frameParts: [(String, Double)] = []
+    /// The slowest single update since the last report, part by part (time, ms per part).
+    public private(set) var worstFrame: (time: Double, parts: [(String, Double)]) = (0, [])
     @inline(__always) private func mark(_ name: String) {
         guard profiling else { return }
         let now = DispatchTime.now().uptimeNanoseconds
         let dt = Double(now - profT) * 1e-6
         profT = now
         if let i = profile.firstIndex(where: { $0.0 == name }) { profile[i].1 += dt } else { profile.append((name, dt)) }
+        frameParts.append((name, dt))
+    }
+    private func endFrame(_ time: Double) {
+        guard profiling else { return }
+        if time > 1, frameParts.reduce(0, { $0 + $1.1 }) > worstFrame.parts.reduce(0, { $0 + $1.1 }) { worstFrame = (time, frameParts) }
+        frameParts.removeAll(keepingCapacity: true)
+    }
+    public func worstReport() -> String {
+        let total = worstFrame.parts.reduce(0) { $0 + $1.1 }
+        defer { worstFrame = (0, []) }
+        return String(format: "worst update %.2f ms at t=%.2f: ", total, worstFrame.time) + worstFrame.parts.map { String(format: "%@ %.2f", $0.0, $0.1) }.joined(separator: ", ")
     }
     /// One line per part: mean ms per frame since the last reset.
     public func profileReport(reset: Bool = true) -> String {
@@ -229,6 +262,7 @@ public final class AquariumScene {
                                                   bandCenter: (front + back) / 2, bandHalf: (front - back) / 2 + 0.035,
                                                   categoryMask: AquariumScene.reflectedCategory)
             surfaceMirror?.refreshInterval = quality.mirrorRefreshInterval
+            surfaceMirror?.refreshPhase = 0   // the side panes refresh on the other frames
         } else {
             surfaceMirror = nil
         }
@@ -352,7 +386,7 @@ public final class AquariumScene {
         if profiling { profT = DispatchTime.now().uptimeNanoseconds; profileFrames += 1 }
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
-        caustics?.update(time: time)
+        caustics?.update(time: time, on: live ? liveCommandQueue : nil)
         mark("caustics")
         water.update(time: time)
         mark("water")
@@ -375,12 +409,13 @@ public final class AquariumScene {
         SCNTransaction.commit()
         mark("commit")
         if let m = surfaceMirror {
-            m.update(time: time, main: cameraNode)
+            m.update(time: time, main: cameraNode, liveQueue: live ? liveCommandQueue : nil)
             water.updateSurface(mirror: m)
         }
-        for m in sideMirrors { m.update(time: time, main: cameraNode) }
+        for m in sideMirrors { m.update(time: time, main: cameraNode, liveQueue: live ? liveCommandQueue : nil) }
         tankGlass.updateMirrors()
         mark("mirrors")
+        endFrame(time)
     }
 
     private func attach(_ c: AquariumComponent?, replacing old: AquariumComponent?) {

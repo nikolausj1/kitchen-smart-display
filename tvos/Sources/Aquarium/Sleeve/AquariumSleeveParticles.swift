@@ -305,8 +305,20 @@ final class AquariumSleeveParticles {
         grains = gOut
     }
 
+    /// One invisible sprite (zero opacity, inside the bed, in view) while there is nothing to draw: the program is compiled when the
+    /// scene is prepared, not at the first splash (a 0.5 s stall live), and an idle frame allocates nothing.
+    private lazy var primer: SCNGeometry? = {
+        let g = AquariumSleeveFX.quads(count: 1) { _ in (SIMD3(0, 1, -40), SIMD3(1, 0, 0), SIMD4(0.01, 0, 0, 0), .zero) }
+        g?.materials = [material]
+        return g
+    }()
+
     func updateGeometry() {
         let nb = bubbles.count, ng = grains.count
+        if nb + ng == 0 {
+            if node.geometry !== primer { node.geometry = primer; node.boundingBox = (min: SCNVector3(SIMD3<Float>(-80, -5, -60)), max: SCNVector3(SIMD3<Float>(80, 90, 5))) }
+            return
+        }
         let geo = AquariumSleeveFX.quads(count: nb + ng) { i in
             if i < nb {
                 let b = self.bubbles[i]
@@ -556,8 +568,19 @@ final class AquariumSilt {
     private var pos: [Float] = [], nrm: [Float] = [], col: [Float] = [], uv0: [Float] = [], uv1: [Float] = []
     private var indexData = Data()
 
+    /// See `AquariumSleeveParticles.primer`.
+    private lazy var primer: SCNGeometry? = {
+        let g = AquariumSleeveFX.quads(count: 1) { _ in (SIMD3(0, 1, -40), SIMD3(1, 0, 0), SIMD4(0.01, 0, 0, 0), SIMD2(0, 0)) }
+        g?.materials = [material]
+        return g
+    }()
+
     func updateGeometry(sand: (Float, Float) -> Float) {
-        guard enabled, !particles.isEmpty else { node.geometry = nil; return }
+        guard enabled, !particles.isEmpty else {
+            let want = enabled ? primer : nil
+            if node.geometry !== want { node.geometry = want; node.boundingBox = (min: SCNVector3(SIMD3<Float>(-80, -5, -60)), max: SCNVector3(SIMD3<Float>(80, 90, 5))) }
+            return
+        }
         let n = particles.count
         if pos.count < n * 12 {
             let cap = max(n, 256) * 2
