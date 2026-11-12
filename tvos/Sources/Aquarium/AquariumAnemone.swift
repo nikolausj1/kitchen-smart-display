@@ -58,9 +58,9 @@ extension AquariumReef {
                                    glow: 0.38, trans: SIMD3(0.50, 0.36, 0.14))
             case "sebae":
                 // Heteractis crispa: cream translucent tapering tentacles with violet tips, orange column (10)
-                return AnemoneLook(stalk: SIMD3(0.42, 0.36, 0.30), body: SIMD3(0.72, 0.66, 0.58), band: SIMD3(0.78, 0.72, 0.70),
+                return AnemoneLook(stalk: SIMD3(0.55, 0.36, 0.20), body: SIMD3(0.80, 0.64, 0.46), band: SIMD3(0.84, 0.74, 0.66),
                                    tip: SIMD3(0.50, 0.28, 0.66), disc: SIMD3(0.40, 0.30, 0.22), mouth: SIMD3(0.55, 0.20, 0.10),
-                                   column: SIMD3(0.75, 0.30, 0.07), form: .taper, count: 170, length: 0.26...0.38, radius: 0.019,
+                                   column: SIMD3(0.75, 0.30, 0.07), form: .taper, count: 160, length: 0.26...0.36, radius: 0.024,
                                    glow: 0.36, trans: SIMD3(0.70, 0.50, 0.20))
             default:
                 // rose bubble tip: red rose, paler bulbs, a pale band under a whitish tip (02, 03, 05)
@@ -195,10 +195,10 @@ extension AquariumReef {
                 for i in 0..<n { hs.append(0.97 * Float(i) / Float(n - 1)) }
                 capR = r0 * 0.9 * (1 + swell * 0.5)
             case .taper:
-                rad = { h in r0 * (0.24 + 0.86 * (1 - pow(h, 1.7))) }
+                rad = { h in r0 * (0.36 + 0.72 * (1 - pow(h, 2.0))) }
                 let n = rich ? 12 : 8
                 for i in 0..<n { hs.append(0.985 * Float(i) / Float(n - 1)) }
-                capR = r0 * 0.24
+                capR = r0 * 0.36
             }
             // colours along h: dark at the roots (crowded, shaded), stalk to body, a band, the tip
             func colour(_ h: Float) -> SIMD3<Float> {
