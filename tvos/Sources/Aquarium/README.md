@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.1
+version: 2.2
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -335,6 +335,67 @@ Update cost on the M1 Pro (quiet machine):
 
 GPU main pass, TV preset: 5.3 ms at 1080p (5.5 during a drop), 7.3 ms at 1440p (7.6); SceneKit encode 5.2 to 6.4 ms.
 The tetras are 108k triangles and 75 of the 157 draw calls (three elements per fish); fish CPU is 0.75 ms.
+
+## Round 3 integration (one tank, the frame governor)
+
+- **Sleeves versus animals.** `AquariumMovingObstacle.animal` marks an animal's box (the crayfish, through
+  `AquariumScene.animalObstacles`). `AquariumScene.sleeveObstacles` is `movingObstacles` without them, refreshed right
+  after the sleeve's update. Everything that means "the album" reads it: the puffer (inspection, territories, album
+  rule, path grid), the pleco (cover outlines, stations), the crayfish's own sleeve tests, the render tool's checks.
+  Plain steering (`FishAvoidance`, the corydoras) still reads `movingObstacles`, so fish swim round the crayfish.
+- **`FishSociety.bottom`**: the crayfish publishes its body each update, so it counts among the big bodies the tetras
+  give room to, and its threat display also faces the gouramis.
+- **The haul against the real sleeve.** The render tool hands the crayfish the real `AquariumSleeveDrop` hauling (the
+  mock only with `--mock-retired-sleeve`). Integration rules: the destination is never toward the album on show (the
+  newest sleeve that is not the retired one: never closer to it, never across it), else the crayfish leaves the board
+  to bury. While it drags, eight points round the towed board are checked against the hardscape; a rim point that was
+  clear when it took hold and runs into stone makes it let go (the dragged board does not collide). A drag to a tank end
+  passes `outOfView: false` (a 47 cm board at the end glass is still in view; it buries there). With one album in view
+  the haul is rare: in 26 seeded runs over A, C, D, E (sleeve seeds 1 to 8) none passed the rule (the end away from the album is too close to
+  stand in, or a stone is in the way). `AQ_HAUL_ANY_WAY=1` skips the rule, for filming the haul only.
+- **Flee on E.** Two wedges on the way home and the crayfish hides where it is (the slope to E's ledge den held it,
+  backing off every 2 s for up to 22 s).
+- **The snail** crawls 2.4 cm above the sand line (was 3.6), so less of a resting cover's lower edge is behind it.
+- **`--app-bench --layout A..E`** benches one layout instead of the seeded pick.
+
+### The frame governor (`AquariumFrameGovernor.swift`)
+
+The Apple TV's real speed is unknown, so the live app adapts. The director feeds it every delivered frame interval
+(the render loop's own clock) and the CPU's frame work. Over a rolling 4 s window: under 27 fps (at the 30 fps cap)
+for 4 s steps one tier down and judges the new tier on its own frames; a step back up needs 120 s since the last change,
+no slow window for 60 s and the CPU's frame work under 45 percent of the budget, and an undone step up blocks the next
+for 10 minutes (then 20, 40 ...). Tiers, cheapest loss first:
+
+| Tier | Change | Saves (M1 Pro, TV preset, 1080p) |
+|---|---|---|
+| 0 | the preset | |
+| 1 | mirrors every 3rd frame (from every 2nd) | update about 1.0 ms mean |
+| 2 | half the shaft sheets (the rest twice as bright), shadow maps half size | GPU |
+| 3 | mirrors every 4th frame, shrimp and corydoras out of the mirrors | update |
+| 4 | 900p drawable | GPU, about 30 percent of the pixels |
+| 5 | 720p drawable | GPU |
+
+`AquariumScene.applyPerformanceTier` applies 0 to 3 on the render thread between updates (reversible); 4 and 5 are
+the SCNView's `contentScaleFactor` (`AquariumHost.setRenderScale`, main thread). The HUD shows the tier and the 4 s
+p95; every 10 s one line goes to the Logger and to stdout (`xcrun devicectl device process launch --console`):
+`aquarium perf: fps, frame p95, update, cpu, tier`. `debug.aquariumTier N` pins a tier, `debug.aquariumSlowMs N` sleeps
+in every update. On the Mac: `AQ_GOVERNOR=80 AQ_GPU_X=4 aquarium-render --app-bench --layout A --at 1 --frames 1` runs
+it on the live path at wall clock with a 30 Hz vsync emulated and the main pass drawn 4 times (a slower GPU); it stepped
+down one tier every 4 to 5 s and held 29.1 to 29.3 fps at tier 4. SceneKit does not expose the main pass's command
+buffer, so the app's HUD has no GPU time (the bench has).
+
+Cost on the M1 Pro, `--app-bench`, TV preset 1080p, live, full cast and crew, a lean drop at 20.5 s inside the 6 s
+window (180 frames, `AQ_REPEAT=3`):
+
+| Layout | GPU mean / p95 | update mean / p95 / worst | footprint |
+|---|---|---|---|
+| A | 6.35 / 7.12 ms | 7.60 / 9.10 / 9.73 ms | 1249 MB |
+| C | 5.71 / 6.49 ms | 7.47 / 9.59 / 10.72 ms | 1207 MB |
+| D | 5.61 / 6.22 ms | 7.35 / 9.45 / 10.37 ms | 1134 MB |
+| E | 5.47 / 6.02 ms | 7.92 / 9.62 / 10.50 ms | 1150 MB |
+
+The worst updates are the frames where a side mirror encodes while the sleeve lands (mirrors 3.7 to 5.9 ms, sleeve
+1.8 to 3.1 ms). Mac preset at 4K: GPU 26.3 ms mean, update 12.9 ms.
 
 ## Known limits
 

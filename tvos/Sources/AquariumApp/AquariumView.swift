@@ -33,7 +33,8 @@ struct AquariumView: View {
     @StateObject private var host = AquariumHost()
     @StateObject private var model = AquariumModel()
     @StateObject private var demo = AquariumDemoSequence()
-    private let showHUD = UserDefaults.standard.bool(forKey: "debug.aquariumHUD")
+    /// The Settings screen's "Aquarium Stats" row (local only) or `-debug.aquariumHUD YES`.
+    @AppStorage("debug.aquariumHUD") private var showHUD = false
     private let demoOn = AquariumDemoSequence.enabled
 
     private var input: SonosState { demoOn ? demo.state : state }

@@ -320,6 +320,8 @@ struct RootView: View {
         case .artDisplay: tvSettings.stepArtDisplay(1, wrap: true)
         case .artFacts:  tvSettings.artFacts.toggle()
         case .autoDim:   tvSettings.autoDim.toggle()
+        case .aquariumHUD:   // local only, never synced (not in TVSettings)
+            UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "debug.aquariumHUD"), forKey: "debug.aquariumHUD")
         default: break
         }
     }
@@ -342,6 +344,7 @@ struct RootView: View {
             // Manual level only matters with Auto Dim off; the row reads
             // "Auto" otherwise and stepping is a no-op.
             if !tvSettings.autoDim { tvSettings.stepBrightness(dir) }
+        case .aquariumHUD:   UserDefaults.standard.set(dir > 0, forKey: "debug.aquariumHUD")   // local only
         }
     }
 

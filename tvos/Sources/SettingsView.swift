@@ -13,6 +13,9 @@ enum SettingsRow: Int, CaseIterable {
     case artFacts
     case autoDim
     case brightness
+    /// The Aquarium's frame-time HUD. Local to this TV only: stored straight in UserDefaults under
+    /// `debug.aquariumHUD`, NOT in TVSettings, so the hub sync never sees it.
+    case aquariumHUD
 }
 
 // Selection state for the settings list, owned by the shell so its remote
@@ -52,6 +55,8 @@ final class SettingsNav: ObservableObject {
 // highlighted value (left/right); this view just renders TVSettings + the
 // current selection. Dark aesthetic matching the other views.
 struct SettingsView: View {
+    /// Local only (see SettingsRow.aquariumHUD).
+    @AppStorage("debug.aquariumHUD") private var aquariumHUD = false
     @EnvironmentObject var tvSettings: TVSettings
     @EnvironmentObject var model: AppModel
     @ObservedObject var nav: SettingsNav
@@ -102,6 +107,9 @@ struct SettingsView: View {
 
                         row(.brightness, label: "Brightness", W: W,
                             value: brightnessValue)
+
+                        row(.aquariumHUD, label: "Aquarium Stats", W: W,
+                            value: aquariumHUD ? "On" : "Off")
 
                         Text(hint)
                             .font(.system(size: W * 0.016, weight: .regular))
