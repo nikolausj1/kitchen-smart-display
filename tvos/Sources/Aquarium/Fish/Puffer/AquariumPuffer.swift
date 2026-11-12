@@ -92,6 +92,9 @@ public final class AquariumPuffer: AquariumAnimals {
         var escapes = 0
         var commitT: Float = 0
         var patchT: Float = 0
+        var plan: [SIMD3<Float>] = []
+        var planGoal = SIMD3<Float>(repeating: 1e4)
+        var planAge: Float = 99
         var patchAnchor = SIMD3<Float>.zero
         var commitGoal = SIMD3<Float>.zero
         var yawnWait: Float = 90
@@ -126,6 +129,7 @@ public final class AquariumPuffer: AquariumAnimals {
     public static let step: Double = 1.0 / 120.0
     /// Wood, rock and the sleeves (resting or falling): steering and the hard limit (Fish/FishAvoidance.swift).
     private var field: FishObstacleField?
+    private var pathGrid: FishPathGrid?
     /// Sleeves it has already gone to look at (resting centres), and the inspection it has queued.
     private var inspectedSleeves: [SIMD3<Float>] = []
     private var pendingSleeveInspect: (time: Double, poi: Int)?
@@ -147,6 +151,7 @@ public final class AquariumPuffer: AquariumAnimals {
         buildPOIs(scene)
         basePOICount = pois.count
         field = FishObstacleField(scene: scene)
+        pathGrid = FishPathGrid(scene: scene, clearance: spec.lengthCM * 0.24)
         reset()
     }
 
@@ -801,6 +806,24 @@ public final class AquariumPuffer: AquariumAnimals {
                 }
             }
             cmd.target = tg
+        }
+        // round 3: a way round when the straight way to the goal is shut (a stone it sits on, the arch of layout D):
+        // a breadth-first path through a 5 cm free-water grid, then the farthest waypoint it can see
+        f.planAge += dt
+        if let grid = pathGrid, let tg = cmd.target, !m.puffing, simd_length(tg - m.pos) > 0.5 * L {
+            let obs = scene?.movingObstacles.filter { !$0.falling } ?? []
+            let clr = 0.22 * L
+            if !grid.clear(m.pos, tg, obstacles: obs, clearance: clr) {
+                if simd_length(tg - f.planGoal) > 6 || f.planAge > 2 || f.plan.isEmpty {
+                    f.plan = grid.path(from: m.pos, to: tg, obstacles: obs, clearance: clr) ?? []
+                    f.planGoal = tg; f.planAge = 0
+                }
+                // drop the waypoints already reached; aim at the farthest one in sight (up to six ahead)
+                while f.plan.count > 1 && simd_length(f.plan[0] - m.pos) < 4 { f.plan.removeFirst() }
+                var aim: SIMD3<Float>? = nil
+                for w in f.plan.prefix(6) { if grid.clear(m.pos, w, obstacles: obs, clearance: clr * 0.8) { aim = w } }
+                if let a = aim ?? f.plan.first { cmd.target = a; cmd.speed = max(cmd.speed, 0.4 * L); cmd.faceYaw = nil }
+            } else { f.plan = [] }
         }
         f.cmd = cmd
         fish[i] = f
