@@ -2,7 +2,7 @@
 title: "STATUS - Smart Display"
 created: 2026-07-24
 modified: 2026-11-11
-version: 5.19
+version: 5.20
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags:
 ---
@@ -51,6 +51,10 @@ The other remaining risk is unchanged: the full-permission `immich-go-import` AP
 
 ## Waiting on Me
 
+- [ ] **Review Aquarium round 2 and make three choices** - open `_review/aquarium/round2/index.html`: sleeve size 1.3x or 1.5x, fish size 1.5x or 1.8x, and how many sleeves stand at once (three hide the anemones; two is the suggestion). The page has a "Copy decisions" button (~15 min)
+      - unblocks: the next Aquarium round (the rest of the cast, the snail progress bar)
+- [ ] **Say when Music Videos is on `main`** - Aquarium then merges `main`, so an Aquarium build on the TV keeps Music Videos (~1 min)
+      - unblocks: the first Aquarium run on the Apple TV, where frame rate gets measured for real
 - [ ] **Replace the kitchen Pi's power supply (urgent)** - it runs off a USB-A port built into a wall outlet (~12W, no USB-C PD negotiation); a Pi 5 needs the official 27W USB-C PD supply in a real AC socket, and the panel should keep the outlet's USB port. The new heartbeat shows it is not only at boot: 201 undervoltage dips this boot by 08:42 on 2026-09-25, about 2 s each, and still dipping: 262 by 13:14 on 2026-09-26, 312 by 13:04 on 2026-09-27, the latest at about 10:49 (~10 min)
       - unblocks: the kitchen display staying up unattended. This is the likely cause of the 2026-09-22 outage, which also took music and the morning countdown off the Apple TV until the Pi was reset. The dashboard's Power line turns green once the dips stop.
 - [ ] **Turn on Advertise as Player in the Plex app on the Apple TV, then watch the family-room Echo follow** - the setting is in the Plex app's own settings on the Living Room Apple TV. Then play something: the family-room Echo should switch to the Plex view after about 10 s, with play, pause, skip and captions buttons, and go back about 30 s after you stop (~5 min)
@@ -83,7 +87,7 @@ The other remaining risk is unchanged: the full-permission `immich-go-import` AP
 
 ## Next Up
 
-0. Aquarium Phase 0 (look development) is built on `feature/aquarium` (2026-11-11, local only): the planted tank, three fish each made three ways, sleeve drops, fish that scatter and return. Justin reviewed and picked on 2026-11-11: open sand with several random layouts, black background, fish at least 1.5x, bigger sleeves, mesh fish. Round 2 is running: the less-fake pass and the Apple TV wiring. Then the full cast and the first run on the Apple TV. Design: `docs/designs/aquarium.md`. The Mixtape polish round merged to `main` 2026-11-11 (not pushed).
+0. Aquarium round 2 is built on `feature/aquarium` (2026-11-11, local only): four open-sand layouts, reacting plants, a reef with anemones, mesh fish at 1.5x, 41 cm sleeves with new arrivals, and the mode wired into the tvOS app as music backdrop 10 (simulator only). Justin reviews `_review/aquarium/round2/index.html` and chooses sleeve size, fish size and how many sleeves stand at once (see Waiting on Me). Then the first run on the Apple TV, after Music Videos is on `main`, then the rest of the cast. Design: `docs/designs/aquarium.md`. The Mixtape polish round merged to `main` 2026-11-11 (not pushed).
 
 1. Justin: the 27 W supply for the kitchen Pi (urgent: 312 dips this boot by 13:04 on 2026-09-27), one tap on each Echo after the 10:42 deploy, then Advertise as Player on the Apple TV (see Waiting on Me).
 2. With Justin: confirm the two seeded Home Assistant choices, then the first real action, then the dashboard PIN and the actions switch, which is what brings the Home Assistant buttons and picker built on 2026-09-27 to life (they draw disabled until then).
@@ -134,7 +138,7 @@ Wrong captions get long-press-flagged on the kitchen display and queue up on the
 
 Topics we are actively talking through. Each gets its detail captured per-topic (inline here, or spun out to `docs/designs/<topic>.md` if it grows). Summary + decision live here once settled.
 
-**Aquarium: a living tank Now Playing** (opened and decided 2026-11-11; look development). The 65 inch Frame as a life-size planted tropical tank, native SceneKit, fixed camera through the front glass. Each new song drops the album sleeve into the water; fish scatter and return by boldness. Cast includes a puffer and an electric blue crayfish. Hype sticker for song and artist, a snail as the progress bar, the air pump as play state. Adapted with permission from the KSK BAITS Bass Aquarium. Design: `docs/designs/aquarium.md`. Phase 0 built 2026-11-11: tank, three fish (tetra, angelfish, a puffer that puffs), sleeve drops and fish reactions, rendered on the Mac only; about 81 ms a 4K frame on an M1 Pro, so frame rate on the Apple TV is the open risk.
+**Aquarium: a living tank Now Playing** (opened and decided 2026-11-11; look development). The 65 inch Frame as a life-size planted tropical tank, native SceneKit, fixed camera through the front glass. Each new song drops the album sleeve into the water; fish scatter and return by boldness. Cast includes a puffer and an electric blue crayfish. Hype sticker for song and artist, a snail as the progress bar, the air pump as play state. Adapted with permission from the KSK BAITS Bass Aquarium. Design: `docs/designs/aquarium.md`. Phase 0 built 2026-11-11: tank, three fish (tetra, angelfish, a puffer that puffs), sleeve drops and fish reactions, rendered on the Mac only; about 81 ms a 4K frame on an M1 Pro, so frame rate on the Apple TV is the open risk. Round 2 built 2026-11-11: the less-fake pass (layouts, plants, reef, mesh fish at 1.5x, 41 cm sleeves) and the tvOS wiring; a 1080p Apple TV preset measures 5.5 ms GPU and about 5 ms update on the M1 Pro, inside the budget for 30 fps on the TV if its GPU is three to four times slower. Still unmeasured on the TV.
 
 **Mixtape: cassette deck Now Playing** (opened, designed, built and installed on the TV between 2026-09-23 and 24; reviewed on the TV 2026-09-24 as "overall great"; a label-layout round is open). A photoreal cassette deck from Justin's ChatGPT reference, camera-projected onto 3D proxies so the photo's pixels move with the eject, door and keys; 14 generated tapes with per-tape measured geometry; live reels double as a progress bar; per-song eject and insert. On `feature/mixtape`, not merged. Design and build log: `docs/designs/mixtape.md`.
 
@@ -277,6 +281,8 @@ Newest first.
 
 ## Lessons
 
+- **Give a generated mesh the job it is good at (2026-11-11).** Image-to-3D meshes (Meshy) made convincing fish and a starfish, compact bodies with skin detail, once decimated and re-baked in Blender. They failed on an anemone: at an affordable triangle count every thin tentacle became a faceted shard. Thin, repeated, moving parts are better built procedurally (round tubes, smooth normals) and animated in a shader; keep generated meshes for solid bodies.
+- **Anything that plans or builds at an event must not run on the render thread (2026-11-11).** A sleeve drop built its texture and mesh and planned its fall inside the frame update, freezing the scene for about a second at each song change. Offscreen renders hid it because they do not run in real time. Prepare on a background queue against a snapshot and hand over a finished object; pre-compile its pipelines with a hidden instance at start.
 - **Look development for a native 3D scene runs faster offscreen on the Mac than in the simulator (2026-11-11).** Keep the SceneKit scene code platform-neutral in a SwiftPM library, drive it from a small command-line tool with `SCNRenderer` on Metal and a deterministic `update(time:)` with a seeded random source, and pipe raw frames straight to ffmpeg. Stills and clips are repeatable, several workers can render at once without fighting over one simulator, and nothing writes frame sequences to disk (a 4K sequence fills a nearly full disk in minutes).
 - **Build time fixtures that cannot land on a clock change (2026-09-27).** Two weather tests built 48 hours with local `new Date(y, m, d, h)` from 1 pm on 2026-09-26, which in Pacific/Auckland crosses New Zealand's clock change at 2 am on 2026-09-27: the stamps skip an hour and repeat one, and the tests fail there while passing in the house's zone. Build fixtures from a fixed offset (or dates with no clock change anywhere tested), and run date-bound suites under a few `TZ` values (`TZ=Pacific/Auckland node --test ...`) before calling them green.
 - **One swipe path for finger and mouse: pointer events, `touch-action: pan-y`, and swallow the swipe's click (2026-09-27).** With `touch-action: pan-y` the browser keeps vertical scrolling and hands sideways drags to the page as pointer events, so touch (Silk, Chromium) and a laptop's mouse share one code path; lock the axis once either passes a small slop (a tie to vertical), never start on a control or inside a sideways scroller, and swallow the click that follows a committed swipe for a moment, or a mouse drag ends in a click that opens whatever a tap opens.

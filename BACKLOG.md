@@ -2,7 +2,7 @@
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
 modified: 2026-11-11
-version: 8.12
+version: 8.13
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -108,13 +108,22 @@ fish that scatter and return. Review page: `_review/aquarium/phase0/index.html`.
 Results, the honest list of what still looks fake, and frame cost are in the
 design doc under "Phase 0 results".
 
-Justin picked on 2026-11-11 (see the Decisions Log). Now: **round 2**, the less-fake
-pass (silt, plants, more open-sand layouts, bigger sleeves and fish, mesh fish,
-new arrivals) and the Apple TV wiring. Then the full
-cast, and the first run on the Apple TV, where frame rate is the open risk (about
-81 ms a 4K frame on an M1 Pro today). Open look items: silt reads as cotton blobs,
-fish pass through plant stems, the knock arrival is weak, plants look
-computer-made up close.
+**Round 2 is built (2026-11-11)**: the less-fake pass and the Apple TV wiring. Four
+open-sand layouts picked by seed, plants that bend for fish and sleeves, a reef
+(anemones that close when a sleeve lands, tube worms, a starfish), mesh fish at
+1.5x with idle life and reactions between species, 41 cm sleeves with sand-coloured
+silt and new arrivals (glide, tumble, dive), and Aquarium as music backdrop 10 in
+the tvOS app with a 1080p preset that meets the frame budget on the Mac. Review
+page: `_review/aquarium/round2/index.html`. Numbers and the open list are in the
+design doc under "Round 2 results".
+
+Next: **Justin chooses** sleeve size (1.3x or 1.5x), fish size (1.5x or 1.8x), and
+how many sleeves stand at once (three hide the reef). Then the **first run on the
+Apple TV**, which needs Music Videos on `main` first so the TV build keeps it (see
+the two-stream plan in the Decisions Log). Then the rest of the cast: the crayfish
+that drags old sleeves away, the snail progress bar, discus, gouramis, corydoras,
+pleco, shrimp. Open look items: stack and dive landings, the knock arrival, the
+puffer and angelfish crowding in layout E, anemones up close.
 
 ### Panels and controls (all five chunks BUILT 2026-09-26/27; the first real Home Assistant action waits on Justin)
 
@@ -859,6 +868,11 @@ Append-only, newest first. Locked product decisions also live in
 `PRD - Smart Displays.md` ("Decisions Made") and `docs/Apple-TV-Display-PRD.md`; this log
 captures decisions made during working sessions.
 
+- **2026-11-11 - Two streams, one TV: Music Videos lands on `main` first, Aquarium
+  pulls `main` in.** The TV only gets builds from `main` or from a branch that
+  already contains `main`, so no install takes a feature away. Aquarium is the long
+  stream and merges `main` whenever something lands; each stream edits only its own
+  section of BACKLOG and STATUS. Aquarium stays off the TV until then.
 - **2026-11-11 - Aquarium picks after the Phase 0 review.** Open sand in front, with
   several open-sand layouts chosen at random; black background by default, frosted
   kept as an option; fish at least 1.5x life size and bigger sleeves (revisit on

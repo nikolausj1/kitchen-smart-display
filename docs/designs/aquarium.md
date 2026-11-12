@@ -2,7 +2,7 @@
 title: "Aquarium - A Living Tank Now Playing"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.7
+version: 1.8
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
 ---
@@ -386,6 +386,83 @@ in this order: ambient occlusion (15 ms), shafts (7), mirrors (4 to 6), plant de
 then rendering below 4K. Frame rate on the device is the biggest open risk.
 
 **Spend**: OpenAI about $8 (fish photos and textures), Meshy 90 credits.
+
+## Round 2 results (2026-11-11)
+
+Round 2 answered Justin's picks and "do all the things that make it look less fake".
+Five packages ran in parallel worktrees (sleeve, aquascape, fish, reef, Apple TV wiring)
+and were merged by an integration pass. Review page: `_review/aquarium/round2/index.html`.
+
+**Built**
+
+- **Layouts**: three new open-sand layouts beside A: C (three seiryu stones in a carpet),
+  D (wood arch), E (slope and ledge with the cave). A seeded pick over the pool; the app
+  passes the day as the seed. Black is the default background.
+- **Plants**: folded ribbons, age and colour variation, backlit translucency, sway by
+  length. They bend away from fish and sleeves (`AquariumPlantInteraction`).
+- **Reef** (Justin: "some cool sea anemones and things like that"): bubble-tip and
+  magnificent anemones, 17 to 25 cm, seated in the rock, that close to a knob when a
+  sleeve lands near and reopen in about ten seconds; feather duster worms that snap
+  shut; an urchin; a generated-mesh starfish in about a third of layouts. Generated
+  meshes failed for anemones (tentacles turn into facets), so those are procedural.
+- **Fish**: generated mesh for every species at 1.5x, with speeds and timings scaled so
+  big fish move like big fish. Stem weaving, reactions between species, idle life
+  (pecking, yawning, holding station), staggered return after a drop, a staged puff.
+- **Sleeve**: 1.3x (41 cm) by default, one size driving the landing spots. Particle
+  silt in sand colour that is gone in about ten seconds. A scored landing planner.
+  New arrivals: glide, tumble, dive. The oldest sleeve now sinks under the sand
+  continuously instead of popping.
+- **In the app**: `FramedBackdrop.aquarium = 10`, `AquariumView`, `AquariumModel`
+  (Sonos to scene: drop on a new track with the real art, air pump as play state,
+  resting sleeve when entering mid-song), one scene assembly (`AquariumStage.assemble`)
+  shared by the app, the bench and the render tool, a demo mode and a frame-time HUD.
+  Runs in the simulator. Not deployed to the TV.
+
+**Landing reliability** (41 cm sleeve, readable resting poses out of 10 seeds)
+
+| Style | A | C | D | E |
+|---|---|---|---|---|
+| Lean | 10 | 10 | 10 | 10 |
+| Stack | 8 | 6 | 7 | 8 |
+| Glide | 7 | 10 | 10 | 10 |
+| Tumble | 9 | 10 | 8 | 10 |
+| Dive | 3 | 4 | 10 | 7 |
+
+A style under 9 of 10 on a layout is left out of that layout's random mix. Stack is
+still used when no lean spot is free. Knock is out of the mix: unsolved.
+
+**Apple TV budget** (measured on the M1 Pro; the A15 is assumed three to four times
+slower on the GPU, so the targets here are 9 ms GPU and 8 ms update for 30 fps there)
+
+| Apple TV preset | GPU main pass | Update mean | Worst update |
+|---|---|---|---|
+| 1080p, idle | 5.3 ms | 4.6 ms | 6 to 14 ms |
+| 1080p, during a drop | 5.5 ms | 5.1 to 5.4 ms | 11 to 15 ms |
+| 1440p, idle | 7.3 ms | 5.0 ms | |
+| 1440p, during a drop | 7.6 ms | 5.7 ms | 15 ms |
+
+The preset renders 1080p for the TV to upscale, 30 fps, FXAA instead of MSAA, no SSAO
+or depth of field, fewer shafts, smaller mirrors, half plant density. Sleeve
+preparation and planning moved off the render thread: the freeze at a track change
+went from about 1.2 s to a worst frame of 11 to 15 ms. Nothing is measured on the TV.
+
+**Open after round 2**
+
+- Three 41 cm sleeves standing fill the front and hide the reef. Options: two in view,
+  smaller sleeves, or anemones seated higher. Justin to choose.
+- Stack does not reach 9 of 10 anywhere (the front sleeve slides flatter); dive is
+  unreliable on three layouts; knock is unsolved.
+- In layout E the puffer and the angelfish still overlap on screen about 25 s a minute.
+- The worst landing frame misses the 8 ms update target (contact physics plus a mirror).
+- Anemone tentacles read as clean soft plastic up close; the urchin is untouched.
+- Bushy stem plants barely part; a few blades show in front of a cover's lower corner.
+- Silt over a very dark cover is a pale haze for about a second.
+- In the live app the first sleeve pops in at rest when its art arrives.
+- Not done yet: the rest of the cast (crayfish that drags sleeves away, discus,
+  gouramis, corydoras, pleco, shrimp), the snail as the progress bar, the first run on
+  the TV.
+
+**Spend so far**: OpenAI about $10, Meshy 210 credits, against a stated cap of about $25.
 
 ## Phases
 
