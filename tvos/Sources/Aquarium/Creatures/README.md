@@ -2,15 +2,30 @@
 title: "Aquarium bottom crew: the crayfish, the progress snail, the corydoras"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.0
+version: 1.1
 author: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, animation, skinning]
 ---
 
 # The bottom crew
 
-The animals that live on the bottom and on the glass (round 3). Everything here is procedural: no shipped
-assets, no generated meshes. One installer, modelled on `AquariumCast.install`:
+The animals that live on the bottom and on the glass (round 3). Since the second pass (r3b) each animal is a hybrid:
+a generated mesh (Meshy image-to-3D from a generated reference) for the masses, on the procedural skeleton and
+controller. `AQ_CRAY_PROCEDURAL`, `AQ_CORY_PROCEDURAL`, `AQ_SNAIL_PROCEDURAL` build the all-procedural versions.
+
+## Generated meshes (r3b)
+
+`scripts/aquarium/gen_creature_assets.py gen|mesh <crayfish|cory|snail>` (reference image, then Meshy image-to-3D;
+keys from the environment), `decimate_creature_mesh.py` (headless Blender: weld, decimate, fresh unwrap, bake the
+albedo at 1024), `pack_creature_assets.py` (orientation into rig space, part labels, `mesh.bin` + `albedo.jpg` +
+`rig.json` into `Resources/Aquarium/creatures/<name>/`; `CreatureAsset.swift` loads it). Crayfish: the generated legs
+and antennae are cut away (faces outside the body's width profile, except the two largest forward components, the
+claws); the carapace binds to the body bone, the abdomen in six bands blended across each joint to the six abdominal
+bones, the fan to the telson and uropods, each claw rigid to one arm bone with its outer prong on a finger bone
+(fitted axis, base, pivot in rig.json). The procedural legs (1.15x longer, 1.35x thicker, hips moved out with the
+measured carapace width), antennae, antennules and maxillipeds stay, coloured from the shell's sampled colour.
+Cory: the whole generated fish on the four spine bones. Snail: the generated shell, its aperture (the pale cream
+surface, found in the bake) turned to the glass. One installer, modelled on `AquariumCast.install`:
 
 ```swift
 let crew = AquariumBottomCrew.install(in: aq, scale: 1.8, seed: 0, cast: cast)   // AquariumStage does this
@@ -21,7 +36,7 @@ crew.snail?.setPlayback(progress: 0.42, playing: true, rate: 1 / 213, song: 7, a
 |---|---|---|
 | `crayfish` | yes | Electric blue crayfish (Procambarus alleni), 18 cm at 1.8x: articulated, walks, forages, threatens, tail-flips, dens, hauls the retired sleeve |
 | `snail` | yes | Zebra nerite on the inside of the front glass, about 5 cm: the song's progress bar, grazing a track through a faint algae film |
-| `corydoras` | no (flag) | Five panda corys, 10 cm: shuffle and dig, rest in a row, dash up for air, scatter. Reads at couch distance, toy-like up close |
+| `corydoras` | yes (r3b) | Five panda corys on a generated mesh, 10 cm: shuffle and dig, rest in a row, dash up for air, scatter |
 
 `AquariumBottomCrew.defaultMembers` (or `AQ_CREW=none|crayfish,snail,cory` in the environment) picks the members.
 
@@ -106,15 +121,15 @@ and the zebra whorl curving away. It draws in the main pass only (no shadow, no 
 In the app: `AquariumModel.ingest` sends `.playback(progress, playing, rate, songSerial)` on every poll;
 `AquariumDirector` applies the last one per frame on the render thread to `stage.bottomCrew?.snail`.
 
-## The corydoras (behind the flag)
+## The corydoras
 
 Five skinned fish (body plus a translucent fin element each: ten draw calls), four spine bones with a travelling
 wave, pectorals that spread when stopped, a dorsal that lays back in a dash. Gang: a patch that drifts every 25 to
 45 s, each fish with its own offset and separation; hops of 3 to 8 cm with tail beats then 0.8 to 2.6 s nose down in
 the sand with small puffs; every 110 to 200 s the gang rests in a row for 16 to 28 s; each fish dashes to the
 surface every 60 to 150 s (a second follows a third of the time); a disturbance scatters them low and fast, they
-hide 2 to 12 s and come back first. Not default: the procedural body is smooth and toy-like at a close crop (no
-generated mesh this round), the pectorals read as paper, the fins are one flat transparency.
+hide 2 to 12 s and come back first. The generated body replaced the procedural one in r3b (the procedural build stays behind
+`AQ_CORY_PROCEDURAL`); its fins are part of the body mesh and bend with the spine only.
 
 ## Render tool flags
 
@@ -135,6 +150,12 @@ Environment: `AQ_CRAY_LOG`, `AQ_CRAY_START=x,z,yaw`, `AQ_CRAY_FREEZE=1`, `AQ_SNA
 GPU: ten extra crayfish (`AQ_CRAY_COPIES=11`) moved the main-pass p50 by 0.02 to 0.39 ms in a quiet window, so
 under 0.05 ms each; the other three workers kept the GPU at 50 to 65 percent busy for most of the night and single
 measurements swung by 3 ms, so the per-animal GPU numbers are bounds, not measurements. Repeat on a quiet Mac.
+
+## Cost after r3b (`--app-bench --quality appletv --size 1920x1080`, GPU 63 percent busy with other jobs)
+
+All three on: main-pass GPU p50 5.20 to 5.27 ms without the crew, 5.47 with it (+0.2 to 0.27 ms); update +0.05 to
+0.4 ms (the animals' share +0.14 to 0.16 ms). Triangles: crayfish 15.2 k, corys 25 k (5 x 5 k), snail and film 7.9 k.
+Shipped assets: crayfish 1.2 MB, cory and snail under 0.5 MB each.
 
 ## Known limits
 
