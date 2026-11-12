@@ -24,6 +24,8 @@
 //   aquascape: (default: the product's seeded pick from the open-sand pool for --seed, black)
 //            --layout A|B|C|D|E|random:N  --pusher t0,t1,x0,y0,z0,x1,y1,z1,radius (synthetic plant pusher, repeat)
 //            --sleeve-side cm (physics sleeve for --sleeve-check)
+//            --haul t0,x0,z0,x1,z1,speed: from scene time t0 a scripted grip takes the retired sleeve by the rim point
+//              nearest (x0, z0) and drags it toward (x1, z1) at speed cm/s (lets go out of view past the tank's end)
 //   puffer (Sources/Aquarium/Fish/Puffer): --fish puffer:A|B|C|D|ABCD (D: the mesh with the photo skin; repeat --fish for a mixed tank,
 //     e.g. --fish puffer:B --fish tetra:B), [--puff t] (force a puff at t, repeatable),
 //     [--puff-interval a,b] (unprompted puff spacing, s), [--puffer-start x,y,z], [--puffer-approach x,y,z]
@@ -79,6 +81,8 @@ struct Options {
     var sleeveScale: Float?
     var sleeveLog = false
     var sleeveCheck: Double?
+    /// --haul t0,x0,z0,x1,z1,speed: a scripted grip drags the retired sleeve (the crayfish's part, for review)
+    var haul: [Float]?
     var reactCheck: Double?
     /// --sleeve-side cm: the physics sleeve's side for --sleeve-check (31.4 today; 41 is 1.3x, 47 is 1.5x)
     var sleeveSide: Float?
@@ -193,6 +197,7 @@ func parse() -> Options {
         case "--sleeve-scale": o.sleeveScale = Float(next())
         case "--sleeve-log": o.sleeveLog = true
         case "--sleeve-check": o.sleeveCheck = Double(next())
+        case "--haul": o.haul = next().split(separator: ",").compactMap { Float($0) }
         case "--react-check": o.reactCheck = Double(next())
         case "--pusher":
             let p = next().split(separator: ",").compactMap { Float($0) }
@@ -529,10 +534,47 @@ if show != nil || !opt.drops.isEmpty || !opt.resting.isEmpty {
     aq.sleeve = d
     sleeveDrop = d
 }
+/// --haul: the scripted grip (state carried between frames)
+var haulID: Int?
+var haulGrip = SIMD3<Float>(repeating: 0)
+var haulLastT = 0.0
+var haulDone = false
+func driveHaul(_ t: Double) {
+    guard let h = opt.haul, h.count >= 6, let d = sleeveDrop, !haulDone, t >= Double(h[0]) else { return }
+    let target = SIMD3<Float>(h[3], 0, h[4])
+    if haulID == nil {
+        guard let r = d.retiredSleeve, d.beginHaul(id: r.id) else { return }
+        haulID = r.id
+        // the rim point nearest (x0, z0), on the sand
+        let l = r.orientation.inverse.act(SIMD3(h[1], r.position.y, h[2]) - r.position)
+        let a = r.side / 2
+        var g = SIMD3<Float>(max(-a, min(a, l.x)), max(-a, min(a, l.y)), 0)
+        if abs(abs(g.x) - a) > abs(abs(g.y) - a) { g.y = g.y < 0 ? -a : a } else { g.x = g.x < 0 ? -a : a }
+        haulGrip = r.position + r.orientation.act(g)
+        haulLastT = t
+    }
+    guard let id = haulID else { return }
+    let dt = Float(t - haulLastT); haulLastT = t
+    var to = target - haulGrip; to.y = 0
+    let dist = simd_length(to)
+    let v = dist > 1e-3 ? to / dist * h[5] : .zero
+    // a crayfish pulls in tugs: a little surge and pause in the speed
+    let tug: Float = 0.75 + 0.45 * sin(Float(t) * 5.5)
+    haulGrip += v * tug * min(dt, dist / max(h[5], 1e-3))
+    haulGrip.y = aq.sandHeight(x: haulGrip.x, z: haulGrip.z) + 2.5
+    d.haul(id: id, grip: haulGrip, velocity: v * tug)
+    if dist < 1 {
+        // (the board itself cannot leave the tank here, so it is let go in view and goes back to burying; the
+        // crayfish lets go out of view behind the hardscape)
+        d.endHaul(id: id, outOfView: false)
+        haulDone = true
+    }
+}
+
 if let secs = opt.sleeveCheck, let d = sleeveDrop {
     let s = Date()
     var t = 0.0
-    while t <= secs { feedPushers(t); aq.update(time: t); t += 1.0 / 30 }
+    while t <= secs { feedPushers(t); driveHaul(t); aq.update(time: t); t += 1.0 / 30 }
     for line in d.summary() { print(line) }
     print(String(format: "checked %.0f s of drop physics in %.2f s", secs, Date().timeIntervalSince(s)))
     exit(0)
@@ -680,6 +722,7 @@ func feedPushers(_ t: Double) {
 
 func render(at t: Double) -> NSImage {
     feedPushers(t)
+    driveHaul(t)
     while let d = pendingDisturb.first, d.0 <= t {
         pendingDisturb.removeFirst()
         aq.disturb(AquariumDisturbance(position: SIMD3(d.1, d.2, d.3), strength: d.4, time: d.0))
@@ -707,7 +750,7 @@ if let t = opt.still {
     // still's time at 15 Hz (as a clip would) rather than in one jump.
     if sleeveDrop != nil {
         var tt = 0.0
-        while tt < t - 0.1 { aq.update(time: tt); tt += 1.0 / 15 }
+        while tt < t - 0.1 { driveHaul(tt); aq.update(time: tt); tt += 1.0 / 15 }
     }
     _ = render(at: max(0, t - 1 / 30))   // warm-up: shaders compile, mirrors fill
     _ = aq.profileReport(reset: true)

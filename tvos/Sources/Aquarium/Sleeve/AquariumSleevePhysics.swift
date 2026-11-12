@@ -41,7 +41,9 @@ public struct AquariumSleevePhysics {
     /// starts here; the scene resolves its landing spots and plant clear zones for that size, and
     /// `AquariumSleeveDrop` builds its sleeves at it (one source of truth).
     public static let defaultScale: Float = 1.5
-    public var thickness: Float = 0.4
+    /// A jacket with the record in it, about 5 to 6 mm at the 1.5 scale (round 3c: 4 mm read as a sheet of paper
+    /// when it turned edge-on).
+    public var thickness: Float = 0.55
     /// Grams heavier than the water the jacket displaces once flooded: a 180 g LP (density 1.38: 50 g
     /// excess), soaked board and inner sleeve.
     public var excessMass: Float = 105
@@ -210,8 +212,13 @@ final class AquariumSleeveSolver {
     }
 
     /// Advance all bodies by one fixed sub-step.
+    private var stepCount = 0
+    private var digTurn = true
+
     func step(_ bodies: [AquariumSleeveBody], world: AquariumSleeveWorld, time: Float, steer: [AquariumSleeveSteer?]) {
         let dt = p.substep
+        stepCount += 1
+        digTurn = stepCount % 4 == 0
         var extF = [SIMD3<Float>](repeating: .zero, count: bodies.count)
         var extT = [SIMD3<Float>](repeating: .zero, count: bodies.count)
         for b in bodies { b.contactForce = 0; b.touching = false; b.touchedSand = false; b.touchedSupport = false }
@@ -394,9 +401,10 @@ final class AquariumSleeveSolver {
                     _ = apply(depth: depth, normal: n, stiffness: p.sandStiffness, mu: p.frictionSand)
                     b.touchedSand = true
                     if vn < -0.5 { b.sandHits.append((pt, -vn)) }
-                    if depth > p.sandYield {
-                        // the sand yields: the dent takes the excess (slowly, as grains flow aside)
-                        world.dig(pt.x, pt.z, (depth - p.sandYield) * min(1, 30 * p.substep))
+                    if depth > p.sandYield && digTurn {
+                        // the sand yields: the dent takes the excess (slowly, as grains flow aside); every fourth
+                        // sub-step, four steps' worth (cost)
+                        world.dig(pt.x, pt.z, (depth - p.sandYield) * min(1, 4 * 30 * p.substep))
                     }
                 }
             }

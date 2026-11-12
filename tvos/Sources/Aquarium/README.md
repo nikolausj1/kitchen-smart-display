@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.0
+version: 2.1
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -350,11 +350,13 @@ The tetras are 108k triangles and 75 of the 157 draw calls (three elements per f
 ## The sleeve drop (`Sleeve/`)
 
 `AquariumSleeveDrop` (an `AquariumSleeve`) drops the song's 12 inch sleeve into the tank: `drop(track, at:, arrival:)`
-schedules one (art prepared at once), `place(track)` puts one at rest with no drop (first appearance). It lands on
+schedules one (art prepared at once), `place(track)` is the first appearance: offline (the render tool's `--resting`) it
+puts one at rest; live (the app) it now drops it in properly a moment after the tank fades in (round 3: it used to pop in
+at rest when its art was ready; `placeAtRestLive` restores that). It lands on
 the real hardscape: `AquariumScape` adopts `AquariumSleeveLandingSpots` and hands over its resolved spots; a bare
 tank (`--bare`) gets `AquariumOpenSandGround` (sand only).
 
-**Size.** `AquariumSleevePhysics.scale` (default 1.3, about 41 cm; a real jacket is 31.4 cm) is the one knob: mesh,
+**Size.** `AquariumSleevePhysics.scale` (default 1.5 since round 3, about 47 cm; a real jacket is 31.4 cm) is the one knob: mesh,
 sticker, contacts, mass (excess mass grows with the area, so it falls like the real one) and the steering gains
 (`forceGain`) all follow. One source of truth (round 2 integration): `AquariumOptions.sleeveScale` (default
 `AquariumSleevePhysics.defaultScale`, 1.3) is set before the scene is built; the scape resolves its landing spots, plant
@@ -380,9 +382,11 @@ quarters, radius 0.62 of the half side plus 2 cm, the board's velocity there; ze
 
 ### Arrivals
 
-Chosen per song from a hash of title and artist, weighted over what is possible now: lean 3, glide 2, tumble 2,
-dive 1 (when a lean spot is free) and stack 3 (when a sleeve stands). Knock and fork are forced only. Every style ends in a pose the
-planner has checked; if a style finds no readable pose it falls back (stack, then lean) and says so (`FALLBACK`).
+Chosen per song from a hash of title and artist: lean 3, glide 2, dive 2, minus the layout's exclusions (round 3).
+Stack and knock are retired (one album in view, below); tumble is out of the mix (a 47 cm board 4 mm thick has a
+dimensionless moment of inertia near 5e-4, deep in the fluttering regime of falling plates, Field et al., Nature 1997: it
+rocks and glides, it never turns over). Fork, stack, knock and tumble still run when forced (`--arrival`); stack and knock
+then lean. The old spot counts as taken while its sleeve goes, so the spot changes from song to song.
 
 | Arrival | What happens |
 |---|---|
@@ -394,26 +398,97 @@ planner has checked; if a style finds no readable pose it falls back (stack, the
 | `dive` | Let go steep (72 to 81 degrees) and facing the room, a light corner roll: it slices down fast, lands hard (a big silt burst) and rocks onto its edge |
 | `fork` | Forced only (`--arrival fork`): comes down through the driftwood to lean at the foot of its fork. Not drawn by the hash: the way down passes close to branches |
 
-Three in view at most: when a fourth arrives, the oldest (a propped one first) is laid down by the landing's jolt
-(guided to a flat pose beside for up to 8 s). Then the burial (`planBurial`): silt covers it while it sinks, slowly and
-without a stop, down its own plane (straight down if it lies flat, so one whose slide stalled against a stone never
-cuts into it) until every point of the board is 0.6 cm under the bed; only then is it removed. No pop.
-
-**Per layout mix** (`AquariumSleeveDrop.excludedArrivals`, from `--sleeve-check` at 41 cm, 10 seeds a cell; a style
-under 9 of 10 readable is left out of the hash draw on that layout, but still runs when forced, and stack is still the
-fallback when no lean spot is free):
+**Per layout mix, round 3** (47 cm sleeve, a sleeve already standing that retires, 10 seeds a cell, readable at rest;
+anything under 10 of 10 is excluded on that layout, `AquariumSleeveDrop.excludedArrivals`; `weakSpots` leaves out A's wood
+and E's centre stone while another spot is free: at 47 cm the board beds a few degrees flatter and deeper there and a twig
+crosses the art, or it never settles). Round 2's 41 cm table is in `docs/designs/aquarium.md`.
 
 | style | A | C | D | E |
 |---|---|---|---|---|
 | lean | 10 | 10 | 10 | 10 |
-| stack (the new sleeve) | 8 | 6 | 7 | 8 |
-| glide | 7 | 10 | 10 | 10 |
-| tumble | 9 | 10 | 8 | 10 |
-| dive | 3 | 4 | 10 | 7 |
+| glide | 9 (out) | 10 | 10 | 10 |
+| dive | 10 | 10 | 10 | 10 |
+| tumble (round 3a run; out everywhere) | 9 | 6 | 7 | 7 |
 
-So the hash draws lean, glide and tumble on C and E (plus dive on D, minus tumble there); A gets lean and tumble. The
-dive's misses are a rock poking through the board after its hard landing (the contacts use the baked field); the
-stack's are the new sleeve sliding down the one in front to 45 to 55 degrees.
+(Round 3c final run, 2026-11-12: turned lean poses on every layout, flat release and pitch flutter, gentle dive and
+glide poses, the ease-off at rest. Round 3b had glide 9 on C instead.)
+
+### One album in view (round 3)
+
+At most one readable cover in the tank. When a new sleeve breaks the surface every other sleeve still standing (or still
+falling, after a quick skip) goes (`retire`): its foot slips 2.5 cm toward the side with room, and it topples over FACE
+DOWN beside its spot, away from the new sleeve's pose (`planTopple`, `stepTopple`). The final pose is solved, not hoped
+for: a low lean (6 to 15 degrees) against the hardscape at the front, turned face down (the same volume, so it rests on
+what it touches), or flat and square to the glass (turned at all, 47 cm does not fit the tank's depth lying flat);
+candidates on both sides are scored by how deep the swing would cut into wood, stone, sand or glass, how much stone lies
+under a flat one, how flat they lie, how far they travel and how much of the back the room sees, and must hide the face
+from the camera and stay clear of the new pose. (Steeper leans on a stone were allowed at first: the board's back was then
+a grey slab as big as the new album; lying low it is a sliver at this camera height.) The swing itself is a rigid turn on a gravity-like schedule (a slip, a slow start, accelerating,
+then capped as by drag), a slap of silt squeezed out from under the edges near the bed when it lands, and a damped rock
+of about a second; then it lies flat and is buried. The print dulls to dark soaked card only as the face turns away
+(`sl_dull`, no fade on a cover still in view), and from then the burial's sand creeps in from the edges (`sl_silt` with
+the edge term) while it sinks straight down, only until a stone under it stops it (then it stays, covered, until the next
+sleeve lands); `burialTime` 22 s (was 70); anything older lying flat is hurried under.
+
+Measured (`--sleeve-check`, a resting sleeve and a drop, 4 layouts x 3 arrivals x 10 seeds): the old sleeve starts to
+go at the step the new one touches the water (0.03 to 0.11 s after its release), its face is turned away 1.6 s later,
+which is 0.1 to 2.6 s before the new sleeve lands in every run. Rapid skips (three drops 1.2 s apart): each earlier one
+retires at the next entry, mid-air if it is still falling. Why not the lead's slipping foot: the spots' bases are 6 to 30
+cm from the front glass with stone right behind, so a leaning board can neither slide out (the glass stops the foot) nor
+topple forward flat (47 cm needs the whole depth of the tank); and a board whose foot slips falls face up. A first try
+with the contacts doing the fall and a hand on the attitude (`AQ_TOPPLE_PHYS=1`) ended on edge or face to the glass; the
+solved, kinematic swing is the reliable version. Known faults: the swing can pass through the edge of a stone for a few
+frames, and a flat board can lie over a stone's foot (hidden at this camera height, but not physical).
+
+**Hauling** (`AquariumSleeveHauling`, the crayfish): `retiredSleeve` is the newest face-down sleeve not held and under
+92 percent buried; `beginHaul` levels it and takes it out of the burial; `haul(id:grip:velocity:)` each update: the rim
+point nearest the first grip is held, the board trails like a towed sheet (its lever turns toward the line to the grip,
+faster when pulled harder), the held edge lifts 1.5 to 5 cm, the far edge rests on (just in) the sand, ploughs a furrow
+(dents every few steps under the far edge and corners, sand heaped beside), sheds silt sideways and grains, pushes the
+plants (the pushers follow it), and the glass stops it. `endHaul(outOfView: true)` removes it; false drops it flat where
+it is and the burial resumes where it had got to. Render tool: `--haul t0,x0,z0,x1,z1,speed` (a scripted grip in tugs,
+let go in view).
+
+### Round 3b: the arrival in the water (lead review, 2026-11-12)
+
+- **Not a billboard.** The planner turns every lean 10 to 21 degrees off the glass toward the middle of the tank (`toward`,
+  `turn`), leans it 14 to 26 degrees back from upright (64 to 76 from the floor), sets it back from the glass where the support
+  allows (a foot in front of z = -11 costs 0.35 a cm) and prefers off-centre (within 22 cm of the middle costs 0.12 a cm), with a
+  penalty under 0.15 rad of turn. Readability is still the exact ray test (cover and sticker to the room).
+- **Flutter.** A 47 cm board with a record in it flutters slowly: the pendulum-like estimate 2 pi sqrt(L / g'), g' about
+  265 cm/s2, gives about 2.6 s (period now 2.2 to 2.8 s, was 1.4 to 2), with the glide angle pitching and the board turning
+  about the vertical as it rocks (`steerFall`), so the face foreshortens. The attitude hand still comes in from 48 cm above
+  the pose, but the attitude it leads to is itself the fluttering one (swing, pitch and turn fade out only over the last
+  14 to 34 cm). Bringing the hand in later (34 cm) was tried: some lean releases then arrived up to 90 degrees off and
+  ended behind the stone.
+- **Dive and glide** keep round 3a's gentle resting pose (turn within 0.1 rad, no set-back): turned and set back, a dive's
+  hard landing bedded the board into the stone's edge. The planner's last four tries per spot are gentle too, and if no
+  spot has a pose it plans again with gentle poses, then with the weak spots, so a song never fails to arrive. A board
+  that settles with the exact stone surface through it (the contacts use the baked field) is eased off along its normal,
+  0.25 to 3 cm, at the moment it comes to rest.
+- **The print in the water.** No saturation boost, the wet laminate's albedo gain 0.70 (`AQ_SLEEVE_PRINT`), the soft caustic
+  dapple at about stone strength (0.55, `AQ_SLEEVE_CAUS`, was 0.30), the clear coat's sheen only toward grazing (Fresnel), the
+  record ring under the wrap no longer a bright hoop (pocket gain 0.07, wrap normal 0.3), darker toward the bed, and a contact
+  shade on the sand in the crease at the foot (`AquariumSandDents.shadeLine`, the dent texture's g channel below zero).
+  Measured: the cover had been about twice the sand's brightness beside it; most of that was direct light (a Lambert test
+  still gave 87 percent), the near bar light on a face 30 cm under it, not the environment map.
+- **Silt.** Coarse sand is 70 x k fine grains on short hops gone in about a second (was 440 big grainy sprites, the dark
+  speckle); the fine cloud is 620 x k sprites riding further (parcel decay 0.8 to 1.6 s), hugging the bed (lift mostly 0.5 to
+  3.5 cm), billowing and thinning over 15 to 25 s; its underside only a little darker than its top.
+
+### Round 3c (lead review, 2026-11-12)
+
+- **End stones (D's feet, E's spire and log).** A turned board only touched them turned away from the middle, so the
+  planner now tries both turns (toward the middle on even tries, away on odd) with a longer reach (22 cm). D and E now rest
+  turned like A and C; E's cave and D's reef group stay in view. No stones were moved or added.
+- **The fall shows its edge.** A lean is let go nearly flat (pitch 0.22 to 0.55 rad, was 0.45 to 1.2), glides flatter
+  (minimum glide 26 degrees, was 40) and pitches up into its lean only over the last 20 cm (was 12); the flutter is a seeded
+  mix of pitch about the horizontal axis (up to about 0.8 rad at the ends of a swing) and roll in the picture plane. The
+  board is 5.5 mm (was 4).
+- **Entry.** Bubbles are no longer identical circles: big ones are flattened caps that rock, middle sizes squash as they
+  zigzag, every bubble its own brightness, caps with a thicker, brighter upper rim; the entry ripples are harder (0.05,
+  was 0.032), so the caustics jump.
+- A covered board left resting on a stone goes 1.2 s after the next landing (inside its cloud), not at the landing itself.
 
 ### Resting poses
 
@@ -459,6 +534,11 @@ at most 2400 particles, one draw call.
 - Wet darkening: the board soaks over about 70 s after entry (rim 30 percent darker, back 16, front behind the wrap 7).
 - Air trapped in the jacket escapes from its open (right) edge as a stream of small bubbles for the first seconds.
 - Board warp, rounded worn edges and a silt film on the lower edge at rest (unchanged).
+- Round 3: the cover sits in the scene's light: a steep face is darker toward the bed (less of the bright surface is in
+  view low down) and in the crease where it meets the sand (`sl_bedY`, weighted by how upright the face is).
+- Round 3: a sleeve at rest stops being righted once it stands readable, touching its support, within 4 cm and 10
+  degrees of the plan with nothing across the art (the slow push toward the plan read as a hand and kept the 600 Hz
+  contacts running for 5 to 6 s).
 
 ### Flags and cost
 
@@ -467,7 +547,11 @@ Render tool flags: `--drop cover.png@t` (repeat), `--title`, `--artist`, `--arri
 (physics only; prints each sleeve with `readable=yes|NO`, its spot and `FALLBACK`). Debug environment: `AQ_OFF=silt`,
 `AQ_SLEEVE_TRACE=1`, `AQ_SLEEVE_PHYS=name=value,...` (now also `scale`), `AQ_SLEEVE_PROF=1` (CPU per part, printed by
 `--sleeve-check`), `AQ_SILT_X=N` (draw the silt N times, for GPU cost checks), `AQ_SLEEVE_HIDDEN=1` (why a pose is
-unreadable), `AQ_SLEEVE_EXP=...`, `AQ_PLACE_AWAKE=1`.
+unreadable), `AQ_SLEEVE_EXP=...`, `AQ_PLACE_AWAKE=1`. Round 3: `--haul t0,x0,z0,x1,z1,speed`, `AQ_SLEEVE_HITCH=ms`
+(print every sleeve update slower than that, split), `AQ_SLEEVE_FLATSCAN=1` (where a sleeve could lie flat on clear
+sand), `AQ_TOPPLE_PHYS=1` (the contact-driven retire, for comparison); `--sleeve-check` lines of a retired sleeve add
+`retired=` and `hidden=` (when its face turned away for good). App bench: `AQ_BENCH_WORST=N` (the N slowest updates in
+the window with their parts).
 
 Cost (M1 Pro, macOS; the machine was shared with three other render jobs, so GPU timings are noisy):
 
@@ -479,6 +563,29 @@ Cost (M1 Pro, macOS; the machine was shared with three other render jobs, so GPU
 | contact physics | 600 Hz sub-steps while in contact, about 0.3 ms each; the hold now lasts until the plate sleeps in its pose (usually 1 to 3 s after landing, up to about 9 s) |
 
 The Apple TV is several times slower: expect the silt near 1 to 3 ms at 1080p at its peak; measure on the device.
+
+**Round 3 cost work.** A sample of the landing showed the contacts dominated by three things, now fixed: the sand dent
+(`AquariumSandDents.dig`, an exp per cell per touching sample per sub-step: now a tabulated kernel, every fourth step),
+the ground lookup (a protocol cast on every query: now resolved once) and the thin-twig loop in
+`AquariumScape.contactDistance` (every twig for every query near the hardscape: now binned in 4 cm cells, same result).
+The dent texture uploads only the rectangle that changed. The biggest single stall was not the physics: when no sleeve
+was in the mirror passes SceneKit dropped their compiled sleeve pipelines, and the next sleeve to appear stalled the
+mirrors 0.3 to 0.8 s at its entry (live); the primer now stays, shrunk under the sand, and the air copy is prepared off
+the render thread and left out of the mirrors. The entry's bubble step looked the plate's flow up once per attached
+bubble and built an array of plates per bubble; now once per plate (the entry frame's sleeve update 12.9 to 3.1 ms).
+
+App bench, TV preset, 1080p, live, a lean drop at 5 s, window 5 to 25 s (`--drop 5 --at 25 --frames 600`, `AQ_REPEAT=4`),
+paired runs of the round 2 build and this one, late evening with other render jobs on the GPU (load average 16 to 36,
+GPU 77 to 95 percent busy before each run; GPU numbers are noise-bound):
+
+| | round 2 build | round 3 |
+|---|---|---|
+| update mean | 6.5 to 7.0 ms | 6.0 to 6.1 ms |
+| update p95 | 11.2 to 11.4 ms | 8.3 to 8.6 ms |
+| update max | 198 to 317 ms (the mirror stall at entry, 4 runs of 5) | 18 to 28 ms (mirror passes, not the sleeve) |
+| sleeve share of the update | 1.2 ms | 0.7 ms |
+| worst single sleeve update | not instrumented (round 2 report: 11 to 15 ms at the landing) | 6.5 ms at the landing, 3.1 ms at the entry |
+| GPU main pass mean | 5.5 to 8.2 ms | 6.2 to 10.3 ms (same within the noise in the quietest pair: 6.0 against 6.2) |
 
 `--sleeve-check` outcomes: the table under Arrivals (round 2 integration). The check scenes build without a Metal
 device (no caustics or mirrors to wait on): about 2.5 s for a 24 s drop.
@@ -506,7 +613,7 @@ lives in `tvos/Sources/AquariumApp/` (app only); the one shared piece is `App/Aq
 |------|--------------|
 | `App/AquariumStage.swift` | `AquariumStage.assemble(device:config:)`: THE scene assembly (layout, black background, cast at 1.5x, sleeve component), with TODOs for the three round 2 hooks (seeded open-sand layouts, `AquariumCast.install`, sleeve scale). The seed is `daySeed()` (20261111): same tank all day. Timing wrappers for the bench |
 | `AquariumApp/AquariumView.swift` | `AquariumView` (SwiftUI), `AquariumHost` (owns the `SCNView`, builds once off the main thread, warms the first update there, `prepare`s, then fades in from black), `AquariumDirector` (the SCNView delegate: applies queued commands and calls `update(time:)` on the render thread from a monotonic clock, each step capped at 0.1 s), the HUD |
-| `AquariumApp/AquariumModel.swift` | `AquariumModel`: SonosState to commands. New track: art prefetched (1024 px, cap 2 s), skips settle 0.8 s, one drop. Playing: pump on; paused or stopped: pump off; stopped: no drops. First appearance places the current sleeve resting. Commands that queued while the scene built collapse into one `place`. `progress(at:)` is the snail hook. `AquariumDemoSequence`: fake tracks from `Resources/Aquarium/demo` |
+| `AquariumApp/AquariumModel.swift` | `AquariumModel`: SonosState to commands. New track: art prefetched (1024 px, cap 2 s), skips settle 0.8 s, one drop. Playing: pump on; paused or stopped: pump off; stopped: no drops. First appearance sends `place` (since round 3 the sleeve component drops it in once ready, live). Commands that queued while the scene built collapse into one `place`. `progress(at:)` is the snail hook. `AquariumDemoSequence`: fake tracks from `Resources/Aquarium/demo` |
 
 Switches (UserDefaults, so `-key value` launch arguments work too): `debug.aquariumHUD YES` (fps, ms per frame,
 update ms, render CPU ms, drawable, build report, memory), `debug.aquariumDemo YES` (no Sonos needed;

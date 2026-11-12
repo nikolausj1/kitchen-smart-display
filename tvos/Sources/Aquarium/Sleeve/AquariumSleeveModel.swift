@@ -73,6 +73,11 @@ enum AQDraw {
 
 /// One sleeve's look: the procedural art, the mesh and the materials. Deterministic from `seed`.
 final class AquariumSleeveModel {
+    static var ambientScale: Float = 1.0
+    /// Round 3b: the print seen through the wet laminate (albedo gain), and how strongly the soft caustic
+    /// dapple plays over it (it was a third, now about as strong as on the stones). AQ_SLEEVE_PRINT / AQ_SLEEVE_CAUS.
+    static var printGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_PRINT"] ?? "") ?? 0.70
+    static var causticGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_CAUS"] ?? "") ?? 0.55
     let node = SCNNode()
     let physics: AquariumSleevePhysics
     let seed: UInt32
@@ -133,16 +138,20 @@ final class AquariumSleeveModel {
             m.clearCoatRoughness.contents = coat
             m.clearCoatRoughness.textureComponents = .green
             m.clearCoatNormal.contents = wrinkles
-            m.clearCoatNormal.intensity = 0.55
+            m.clearCoatNormal.intensity = 0.3   // (round 3b: 0.55 drew the record's ring as a bright hoop at grazing angles)
             scene.medium.apply(to: m, extra: [.surface: AQSleeveShaders.sleeveSurface])
             m.setValue(SCNMaterialProperty(contents: coat as Any), forKey: "sl_coat")
             m.setValue(NSNumber(value: 0), forKey: "sl_silt")
-            m.setValue(NSNumber(value: 0.18), forKey: "sl_pocketGain")
+            m.setValue(NSNumber(value: 0.07), forKey: "sl_pocketGain")   // round 3b: the record ring under the wrap read as a big silver hoop
             m.setValue(NSNumber(value: 0), forKey: "sl_clip")
             m.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
             m.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
             m.setValue(NSNumber(value: 0), forKey: "sl_wet")
             m.setValue(NSNumber(value: 0.07), forKey: "sl_wetGain")
+            m.setValue(NSNumber(value: 0), forKey: "sl_dull")
+            m.setValue(NSNumber(value: -100), forKey: "sl_bedY")
+            m.setValue(NSNumber(value: AquariumSleeveModel.printGain), forKey: "sl_printGain")
+            m.setValue(NSNumber(value: AquariumSleeveModel.causticGain), forKey: "sl_causGain")
             AquariumSleeveModel.setCaustic(on: m, scene: scene)
         }
         // The board is fully rough: with the key straight overhead and the face turned to the camera, a
@@ -158,6 +167,12 @@ final class AquariumSleeveModel {
         backMaterial.setValue(NSNumber(value: 0.16), forKey: "sl_wetGain")
         rimMaterial.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_coat")
 
+        // Round 3b: the environment light (the underwater env map at 2.4) lit the steep printed face as much as
+        // the key lights the sand, so the cover glowed against the dark rocks beside it. A board standing in the
+        // water sees the bright surface over a small solid angle only: its indirect light is scaled down (the
+        // occlusion of the ambient), as a rock face's is by its own crevices.
+        let ao = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_AO"] ?? "") ?? AquariumSleeveModel.ambientScale
+        for m in [frontMaterial, backMaterial, rimMaterial] { m.ambientOcclusion.contents = NSNumber(value: ao) }
         let exp = ProcessInfo.processInfo.environment["AQ_SLEEVE_EXP"] ?? ""
         if exp.contains("nocoat") { for m in [frontMaterial, backMaterial, rimMaterial] { m.clearCoat.contents = NSNumber(value: 0) } }
         if exp.contains("nopocket") { for m in [frontMaterial, backMaterial] { m.setValue(NSNumber(value: 0), forKey: "sl_pocketGain") } }
@@ -228,6 +243,21 @@ final class AquariumSleeveModel {
     func setWet(_ amount: Float) {
         for m in [frontMaterial, backMaterial, rimMaterial] { m.setValue(NSNumber(value: amount), forKey: "sl_wet") }
         sticker?.setWet(amount)
+    }
+
+    /// The bed height under the sleeve (true cm): its foot darkens toward it (contact shade, less skylight).
+    private var bedShown: Float = -1000
+    func setBed(_ y: Float) {
+        guard abs(y - bedShown) > 0.2 else { return }
+        bedShown = y
+        for m in [frontMaterial, backMaterial, rimMaterial] { m.setValue(NSNumber(value: y), forKey: "sl_bedY") }
+        sticker?.material.setValue(NSNumber(value: y), forKey: "sl_bedY")
+    }
+
+    /// Retired (round 3): the print dulled to soaked card, sand creeping in from the edges with the silt.
+    func setDull(_ amount: Float) {
+        for m in [frontMaterial, backMaterial, rimMaterial] { m.setValue(NSNumber(value: amount), forKey: "sl_dull") }
+        sticker?.setDull(amount)
     }
 
     /// Silt film over the faces (0 clean ... 1 buried); `bottomWeighted` concentrates it on the lower edge
