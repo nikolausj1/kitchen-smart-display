@@ -1,8 +1,8 @@
 ---
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
-modified: 2026-11-11
-version: 1.9
+modified: 2026-11-12
+version: 2.0
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -399,6 +399,26 @@ faster when pulled harder), the held edge lifts 1.5 to 5 cm, the far edge rests 
 plants (the pushers follow it), and the glass stops it. `endHaul(outOfView: true)` removes it; false drops it flat where
 it is and the burial resumes where it had got to. Render tool: `--haul t0,x0,z0,x1,z1,speed` (a scripted grip in tugs,
 let go in view).
+
+### Round 3b: the arrival in the water (lead review, 2026-11-12)
+
+- **Not a billboard.** The planner turns every lean 10 to 21 degrees off the glass toward the middle of the tank (`toward`,
+  `turn`), leans it 14 to 26 degrees back from upright (64 to 76 from the floor), sets it back from the glass where the support
+  allows (a foot in front of z = -11 costs 0.35 a cm) and prefers off-centre (within 22 cm of the middle costs 0.12 a cm), with a
+  penalty under 0.15 rad of turn. Readability is still the exact ray test (cover and sticker to the room).
+- **Flutter.** A 47 cm board with a record in it flutters slowly: the pendulum-like estimate 2 pi sqrt(L / g'), g' about
+  265 cm/s2, gives about 2.6 s (period now 2.2 to 2.8 s, was 1.4 to 2), with the glide angle pitching and the board turning
+  about the vertical as it rocks (`steerFall`), so the face foreshortens; the attitude hand for lean comes in only from 34 cm
+  above the pose (dive and glide keep 48: they are too quick or come from too far off).
+- **The print in the water.** No saturation boost, the wet laminate's albedo gain 0.70 (`AQ_SLEEVE_PRINT`), the soft caustic
+  dapple at about stone strength (0.55, `AQ_SLEEVE_CAUS`, was 0.30), the clear coat's sheen only toward grazing (Fresnel), the
+  record ring under the wrap no longer a bright hoop (pocket gain 0.07, wrap normal 0.3), darker toward the bed, and a contact
+  shade on the sand in the crease at the foot (`AquariumSandDents.shadeLine`, the dent texture's g channel below zero).
+  Measured: the cover had been about twice the sand's brightness beside it; most of that was direct light (a Lambert test
+  still gave 87 percent), the near bar light on a face 30 cm under it, not the environment map.
+- **Silt.** Coarse sand is 70 x k fine grains on short hops gone in about a second (was 440 big grainy sprites, the dark
+  speckle); the fine cloud is 620 x k sprites riding further (parcel decay 0.8 to 1.6 s), hugging the bed (lift mostly 0.5 to
+  3.5 cm), billowing and thinning over 15 to 25 s; its underside only a little darker than its top.
 
 ### Resting poses
 

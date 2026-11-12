@@ -762,9 +762,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             for attempt in 0..<16 {
                 let wide: Float = attempt < 8 ? 1 : 0.5
                 let lean = ctx.rng.range(lo3, max(lo3 + 0.02, hi3))
-                let turn = toward * ctx.rng.range(0.18, 0.36) * (attempt < 8 ? 1 : 0.7)
+                // (a dive lands hard and a glide comes in wide: they end on a gentler turn, nearer the support's front)
+                let brisk = s.arrival == .dive || s.arrival == .glide
+                let turn = toward * ctx.rng.range(brisk ? 0.12 : 0.18, brisk ? 0.24 : 0.36) * (attempt < 8 ? 1 : 0.7)
                 let yaw = sp.yaw + turn
-                let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -ctx.rng.range(2, 10) * wide
+                let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -ctx.rng.range(brisk ? 0 : 2, brisk ? 4 : 10) * wide
                 let base = sp.base + right * ctx.rng.range(-5, 5) * wide + back
                 guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: max(sp.reach, 16), physics: physics,
                                                            sand: { [baseSand] x, z in baseSand.height(x, z) },
@@ -777,9 +779,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 nSolved += 1; nReadable += readable ? 1 : 0; nClear += corridor >= 1.5 ? 1 : 0
                 var score = abs(lean * 180 / .pi - 73) * 0.12 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
                 // set back from the glass (its foot 10 cm or more behind it) and turned off it
-                score += max(0, r.base.z + 11) * 0.35
+                score += max(0, r.base.z + 11) * ((s.arrival == .dive || s.arrival == .glide) ? 0.08 : 0.35)
                 let ry = abs(atan2(r.q.act(SIMD3(0, 0, 1)).x, r.q.act(SIMD3(0, 0, 1)).z))
-                score += max(0, 0.15 - ry) * 25
+                score += max(0, ((s.arrival == .dive || s.arrival == .glide) ? 0.09 : 0.15) - ry) * 25
                 // composed off-centre like a photograph (a third of the way in, not dead centre)
                 score += max(0, 22 - abs(r.center.x)) * 0.12
                 if corridor < 1.5 { score += 6 + (1.5 - corridor) * 2 }
@@ -1193,7 +1195,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var posW = position ? aqSmoothstep(18, 5, h) : 0
         // (round 3b: the upper fall keeps its own attitude, it is only brought round to its pose low down: a
         // hand from 48 cm up held the cover square to the room the whole way, a billboard)
-        var attW = aqSmoothstep(34, 16, h) * 0.8 + aqSmoothstep(16, 6, h) * 0.2
+        // (a dive is too quick, and a glide comes in from too far off, to be brought round that late: they keep
+        // the earlier hand)
+        let lateHand = style.minGlide < 1 && style.sideOffset == 0
+        var attW = (lateHand ? aqSmoothstep(34, 16, h) : aqSmoothstep(48, 30, h)) * 0.8 + aqSmoothstep(16, 6, h) * 0.2
         if contactAge >= 0 {
             // after touchdown: hold until it is braced on the bed and the support, then let go over a
             // second and a half (contact friction and sleep take over); give up after six seconds
@@ -1934,7 +1939,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                     // flatter wins clearly: a board propped steeply on a stone shows the room a big slab of its back
                     // and how much of its back the room sees (a board lying low is a sliver; one propped up is a slab)
                     let shown = max(0, simd_dot(-n, simd_normalize(cam - cf)))
-                    let score = cut * 0.25 + lean * 180 / .pi * 0.45 + travel * 0.05 + abs(yawJ) * 2 + flatPenalty + shown * 15
+                    let score = cut * 0.8 + lean * 180 / .pi * 0.45 + travel * 0.3 + abs(yawJ) * 2 + flatPenalty + shown * 15
                     if best == nil || score < best!.score { best = (score, cf, qf, side, 4) }
                 }
             }
