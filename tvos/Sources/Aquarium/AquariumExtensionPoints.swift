@@ -114,6 +114,38 @@ public protocol AquariumAnimals: AquariumComponent {}
 /// The falling album sleeve(s). Raises disturbances through `AquariumScene.disturb(_:)`.
 public protocol AquariumSleeve: AquariumComponent {}
 
+/// The old sleeve, once its song is over (round 3, Justin 2026-11-11: one album in view at a time). It lies
+/// flat, face down and dusted with sand, until it is buried or an animal hauls it out of view.
+public struct AquariumRetiredSleeve {
+    public var id: Int
+    /// Centre (true cm) and orientation of the square.
+    public var position: SIMD3<Float>
+    public var orientation: simd_quatf
+    /// Edge length (cm).
+    public var side: Float
+    /// 0 lying in the open ... 1 fully under the sand (nothing left to take hold of).
+    public var buried: Float
+    public init(id: Int, position: SIMD3<Float>, orientation: simd_quatf, side: Float, buried: Float) {
+        self.id = id; self.position = position; self.orientation = orientation; self.side = side; self.buried = buried
+    }
+}
+
+/// The hauling face of the sleeve component: an animal (the crayfish) can take hold of the retired sleeve and
+/// drag it out of view. The sleeve component stays the owner of the sleeve's pose, the furrow in the sand and
+/// the silt; the hauler only says where its grip is. Reached through `AquariumScene.sleeveHauling`.
+public protocol AquariumSleeveHauling: AnyObject {
+    /// The retired sleeve, if there is one lying loose and nobody holds it.
+    var retiredSleeve: AquariumRetiredSleeve? { get }
+    /// Take hold. False if it has gone or is held. From now on call `haul` every update until `endHaul`.
+    func beginHaul(id: Int) -> Bool
+    /// Where the grip is now (true cm, a point on the sleeve's rim) and how fast it moves (cm/s). The sleeve
+    /// follows: it scrapes along the sand behind the grip, lifts a little at the held edge, ploughs and silts.
+    func haul(id: Int, grip: SIMD3<Float>, velocity: SIMD3<Float>)
+    /// Let go. `outOfView`: the sleeve is hidden (behind hardscape or past the tank's end) and can be removed;
+    /// otherwise it stays where it lies and goes back to burying.
+    func endHaul(id: Int, outOfView: Bool)
+}
+
 /// A startle in the water: where, how strong (0...1, a splash is about 1), and when it happened.
 public struct AquariumDisturbance {
     public var position: SIMD3<Float>

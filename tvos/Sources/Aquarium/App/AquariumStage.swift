@@ -9,16 +9,16 @@ import simd
 //
 // - the layout: a seeded pick from the open-sand pool (`AquariumLayoutChoice.random(seed:)`, the app passes
 //   the day), black background;
-// - the sleeve size (`AquariumOptions.sleeveScale`, 1.3 by default) reaches the scape (landing spots and the
+// - the sleeve size (`AquariumOptions.sleeveScale`, 1.5 by default) reaches the scape (landing spots and the
 //   plant clear zones are resolved for it) and the sleeve physics alike;
-// - the cast at 1.5x (`AquariumCast.install`): the tetras, the angelfish pair and the puffer;
+// - the cast at 1.8x (`AquariumCast.install`): the tetras, the angelfish pair and the puffer;
 // - the sleeve drop component.
 //
 // Platform neutral, like the rest of the library. Built off the main thread (scene construction is
 // expensive); after that, only the render thread touches the scene (see AquariumView.swift).
 
 /// What the app builds. Defaults are the owner's picks of 2026-11-11 (docs/designs/aquarium.md,
-/// "Justin's picks"): open-sand layout, black background, fish at 1.5x, sleeves at 1.3x.
+/// "Justin's picks"): open-sand layout, black background, fish at 1.5x, sleeves at 1.3x; round 3 (same day, after the round 2 review): the bigger of each, fish 1.8x, sleeves 1.5x.
 public struct AquariumStageConfig {
     public var quality: AquariumScene.Quality = .appleTV
     /// Scene seed. The app passes `daySeed()`, so the tank is the same all day and different tomorrow.
@@ -29,7 +29,7 @@ public struct AquariumStageConfig {
     public var options: AquariumOptions?
     public var background: AquariumBackground = .black
     /// The larger animals (angelfish, puffer); the tetras stay life size.
-    public var castScale: Float = 1.5
+    public var castScale: Float = AquariumCast.defaultScale
     /// Sleeve size relative to a real 31.4 cm jacket (ignored when `options` is given: its `sleeveScale` wins).
     public var sleeveScale: Float = AquariumSleevePhysics.defaultScale
     public var fish = true
@@ -110,6 +110,7 @@ public final class AquariumStage {
         phys.scale = options.sleeveScale
         let drop = AquariumSleeveDrop(scene: aq, seed: config.sleeveSeed ?? config.seed, physics: phys, buildVisuals: config.sleeveVisuals)
         aq.sleeve = profile.map { TimedSleeve(drop, $0) } ?? drop
+        aq.sleeveHauling = drop as? AquariumSleeveHauling
         if let p = profile, let plants = aq.plants, let pi = plants as? AquariumPlantInteraction {
             aq.plants = TimedPlants(plants, pi, p)
         }

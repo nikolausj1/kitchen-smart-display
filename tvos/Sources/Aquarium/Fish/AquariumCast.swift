@@ -23,7 +23,7 @@ public final class AquariumCast {
     /// mesh's own maps (C: the tetra's decimated mesh, re-baked, looked cleaner than the photo re-projected
     /// onto it, D, which smears the photo's fins into the belly), the puffer with its photo skin (D).
     public static var defaultMethods: (tetra: FishMethod, angelfish: FishMethod, puffer: PufferBuild) = (.mesh, .mesh, .meshPhoto)
-    public static let defaultScale: Float = 1.5
+    public static let defaultScale: Float = 1.8   // Justin 2026-11-11 after round 2: "keep bigger fish" (was 1.5)
 
     init(tetras: AquariumFishSchool?, angelfish: AquariumAngelfishPair?, puffer: AquariumPuffer?, society: FishSociety, scale: Float) {
         self.tetras = tetras; self.angelfish = angelfish; self.puffer = puffer; self.society = society; self.scale = scale

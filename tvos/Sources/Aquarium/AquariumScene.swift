@@ -43,6 +43,9 @@ public final class AquariumScene {
     public var plants: AquariumPlants? { didSet { attach(plants, replacing: oldValue) } }
     public private(set) var animals: [AquariumAnimals] = []
     public var sleeve: AquariumSleeve? { didSet { attach(sleeve, replacing: oldValue) } }
+    /// The sleeve component's hauling face (the crayfish drags the retired sleeve away), if it has one.
+    /// Set by whoever installs the sleeve (`AquariumStage`); a wrapped sleeve cannot be found by a cast.
+    public weak var sleeveHauling: AquariumSleeveHauling?
     public private(set) var disturbances: [AquariumDisturbance] = []
     /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
     /// each update, before the animals move.

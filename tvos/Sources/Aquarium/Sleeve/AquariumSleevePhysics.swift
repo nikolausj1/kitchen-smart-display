@@ -37,10 +37,10 @@ public struct AquariumSleevePhysics {
     /// the mass all follow). 1.3 (about 41 cm) reads better in a 144 cm tank on a 65 inch screen.
     public var scale: Float = AquariumSleevePhysics.defaultScale
     public var side: Float { AquariumSleevePhysics.lpSide * scale }
-    /// The default size (Justin 2026-11-11: 1.3, to be judged against 1.5). `AquariumOptions.sleeveScale`
+    /// The default size (Justin 2026-11-11, after the round 2 review: the bigger one, 1.5; it was 1.3). `AquariumOptions.sleeveScale`
     /// starts here; the scene resolves its landing spots and plant clear zones for that size, and
     /// `AquariumSleeveDrop` builds its sleeves at it (one source of truth).
-    public static let defaultScale: Float = 1.3
+    public static let defaultScale: Float = 1.5
     public var thickness: Float = 0.4
     /// Grams heavier than the water the jacket displaces once flooded: a 180 g LP (density 1.38: 50 g
     /// excess), soaked board and inner sleeve.
