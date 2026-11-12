@@ -72,12 +72,12 @@ enum CrayfishModel {
         // ---- body (carapace with rostrum)
         rig.body = addBone("body", .zero, SIMD3(1, 0, 0))
         let cara: [(x: Float, w: Float, h: Float, cy: Float)] = [
-            (-0.45, 1.45, 1.15, 0.22), (-0.2, 1.58, 1.28, 0.25), (0.6, 1.72, 1.42, 0.32), (1.6, 1.78, 1.48, 0.36), (2.6, 1.70, 1.42, 0.35),
+            (-0.45, 1.28, 0.98, 0.15), (-0.25, 1.5, 1.2, 0.22), (0.1, 1.62, 1.33, 0.27), (0.6, 1.72, 1.42, 0.32), (1.6, 1.78, 1.48, 0.36), (2.6, 1.70, 1.42, 0.35),
             (3.15, 1.56, 1.32, 0.33), (3.4, 1.60, 1.36, 0.34), (4.3, 1.42, 1.22, 0.30), (5.2, 1.18, 1.02, 0.28),
             (6.0, 0.86, 0.78, 0.32), (6.7, 0.48, 0.42, 0.42), (7.4, 0.24, 0.22, 0.52), (8.0, 0.12, 0.11, 0.58), (8.5, 0.03, 0.03, 0.62)]
         var start = m.pos.count
         m.tube(cara.map { s in CreatureMesh.Ring(c: SIMD3(s.x, s.cy, 0), side: SIMD3(0, 0, 1), up: SIMD3(0, 1, 0), rs: s.w, ru: s.h,
-                                                  color: blue, b0: rig.body, b1: rig.body, flatBelow: 0.55) }, sides: 22, seed: seed)
+                                                  color: blue, b0: rig.body, b1: rig.body, flatBelow: 0.55) }, sides: 22, capStart: false, seed: seed)
         shade(from: start, chitin)
         // eyes on short stalks, either side of the rostrum's base
         for s: Float in [-1, 1] {
@@ -103,8 +103,11 @@ enum CrayfishModel {
             rig.abdomen.append(b); rig.abdomenPivots.append(pivot)
             let w1 = w * 0.93, h1 = h * 0.9, cy1 = cy - 0.07
             start = m.pos.count
+            // the first segment reaches up under the carapace's rim and fills it, so its end never shows
+            let front: Float = k == 0 ? 1.12 : 0.9, frontUp: Float = k == 0 ? 0.1 : 0, reach: Float = k == 0 ? 0.75 : 0.38
             let rings: [CreatureMesh.Ring] = [
-                .init(c: SIMD3(x0 + 0.38, cy - 0.02, 0), side: SIMD3(0, 0, 1), up: SIMD3(0, 1, 0), rs: w * 0.9, ru: h * 0.86, color: blue, b0: b, b1: b, flatBelow: 0.75),
+                .init(c: SIMD3(x0 + reach, cy - 0.02 + frontUp, 0), side: SIMD3(0, 0, 1), up: SIMD3(0, 1, 0), rs: w * front * 0.97, ru: h * front, color: blue, b0: b, b1: b, flatBelow: 0.75),
+                .init(c: SIMD3(x0 + 0.38, cy - 0.02 + frontUp * 0.6, 0), side: SIMD3(0, 0, 1), up: SIMD3(0, 1, 0), rs: w * max(0.9, front * 0.95), ru: h * max(0.86, front * 0.95), color: blue, b0: b, b1: b, flatBelow: 0.75),
                 .init(c: SIMD3(x0 + 0.05, cy, 0), side: SIMD3(0, 0, 1), up: SIMD3(0, 1, 0), rs: w * 1.0, ru: h * 1.0, color: blue, b0: b, b1: b, flatBelow: 0.7),
                 .init(c: SIMD3(x0 - L * 0.45, cy - 0.02, 0), side: SIMD3(0, 0, 1), up: SIMD3(0, 1, 0), rs: (w + w1) * 0.52, ru: (h + h1) * 0.53, color: blue, b0: b, b1: b, flatBelow: 0.7),
                 .init(c: SIMD3(x0 - L, cy1, 0), side: SIMD3(0, 0, 1), up: SIMD3(0, 1, 0), rs: w1, ru: h1, color: deep, b0: b, b1: b, flatBelow: 0.7),
@@ -115,8 +118,8 @@ enum CrayfishModel {
             for s: Float in [-1, 1] {
                 start = m.pos.count
                 let px = x0 - L * 0.45
-                m.limb([SIMD3(px, cy - h * 0.15, (w * 0.86) * s), SIMD3(px - 0.05, cy - h * 0.62, (w * 0.9) * s), SIMD3(px - 0.12, cy - h * 0.92, (w * 0.84) * s)],
-                       radii: [SIMD2(L * 0.56, 0.07), SIMD2(L * 0.55, 0.06), SIMD2(L * 0.4, 0.04)], up: SIMD3(0, 0, s),
+                m.limb([SIMD3(px, cy - h * 0.2, (w * 0.86) * s), SIMD3(px - 0.05, cy - h * 0.6, (w * 0.92) * s), SIMD3(px - 0.1, cy - h * 0.86, (w * 0.88) * s), SIMD3(px - 0.12, cy - h * 0.96, (w * 0.8) * s)],
+                       radii: [SIMD2(L * 0.62, 0.12), SIMD2(L * 0.6, 0.1), SIMD2(L * 0.48, 0.07), SIMD2(L * 0.2, 0.04)], up: SIMD3(0, 0, s),
                        color: { _ in blue }, bones: { _ in (b, b, 0) }, sides: 8)
                 shade(from: start, chitin)
             }
@@ -142,7 +145,7 @@ enum CrayfishModel {
                 let d = simd_normalize(SIMD3<Float>(-1, -0.02, spread * s))
                 let base = up + SIMD3(0, 0, 0.2 * s * Float(j))
                 m.limb([base, base + d * 0.6, base + d * 1.4, base + d * 2.0, base + d * 2.15],
-                       radii: [SIMD2(0.25, 0.12), SIMD2(0.42, 0.08), SIMD2(0.5, 0.06), SIMD2(0.38, 0.04), SIMD2(0.12, 0.02)], up: SIMD3(0, 1, 0),
+                       radii: [SIMD2(0.3, 0.12), SIMD2(0.55, 0.08), SIMD2(0.68, 0.06), SIMD2(0.52, 0.04), SIMD2(0.16, 0.02)], up: SIMD3(0, 1, 0),
                        color: { i in i >= 3 ? joint : blue }, bones: { _ in (b, b, 0) }, sides: 10)
                 shade(from: start, chitin)
             }

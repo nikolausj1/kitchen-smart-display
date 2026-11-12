@@ -76,10 +76,14 @@ struct CreatureMesh {
         }
         let rs = UInt32(sides + 1)
         var out = [UInt32]()
+        // winding: outward faces are front faces when the section turns about -t (side x up = -t); a ring frame
+        // of the other handedness (a tube running toward -x with side +z, up +y) flips it
+        let t0 = rings[rings.count - 1].c - rings[0].c
+        let flip = simd_dot(simd_cross(rings[0].side, rings[0].up), t0) > 0
         for ri in 0..<(rings.count - 1) {
             for k in 0..<UInt32(sides) {
                 let a = base + UInt32(ri) * rs + k, b = a + 1, c = a + rs, d = c + 1
-                out += [a, c, b, b, c, d]
+                out += flip ? [a, b, c, b, d, c] : [a, c, b, b, c, d]
             }
         }
         func cap(_ r: Ring, ring: Int, dir: Float) {
@@ -90,7 +94,7 @@ struct CreatureMesh {
             bi.append(SIMD2(UInt16(r.b0), UInt16(r.b1))); bw.append(SIMD2(1 - r.w1, r.w1))
             let o = base + UInt32(ring) * rs
             for k in 0..<UInt32(sides) {
-                if dir > 0 { out += [o + k, o + k + 1, ci] } else { out += [o + k + 1, o + k, ci] }
+                if (dir > 0) != flip { out += [o + k, o + k + 1, ci] } else { out += [o + k + 1, o + k, ci] }
             }
         }
         if capStart { cap(rings[0], ring: 0, dir: 1) }
