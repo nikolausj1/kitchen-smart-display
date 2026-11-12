@@ -56,7 +56,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             switch a {
             case .dive:
                 f.swayAmp = 0.05...0.10; f.pitch = 1.25...1.42; f.roll = -0.1...0.1
-                f.cornerRoll = 0.62; f.minGlide = 74 * .pi / 180; f.flipChance = 0
+                f.cornerRoll = 0.15; f.minGlide = 66 * .pi / 180; f.flipChance = 0
             case .tumble:
                 f.swayAmp = 0.2...0.3; f.pitch = 0.3...0.6; f.flipChance = 1
             case .glide:
@@ -636,14 +636,15 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let others = visible.filter { $0 !== o && $0 !== newcomer && $0.state != .flat }.map(\.body) + [ghost]
         var best: (score: Float, c: SIMD3<Float>, q: simd_quatf)?
         for side: Float in [1, -1] {
-            for shift: Float in [0.75, 0.9, 1.05, 1.2] {
-                for leanDeg: Float in [38, 32, 27] {
+            for shift: Float in [0.9, 1.05, 1.2, 1.4, 1.6] {
+                for leanDeg: Float in [40, 34, 28, 23] {
                     let lean = leanDeg * .pi / 180
-                    let yaw = sp.yaw + side * rng.range(0.12, 0.35)
+                    // turned toward whatever it slides against, but the cover still to the room
+                    let yaw = sp.yaw + side * rng.range(0.05, 0.55)
                     // the foot comes forward as the top slides down
-                    var base = oldBase + right * side * shift * physics.side + facing * physics.side * 0.3
+                    var base = oldBase + right * side * shift * physics.side + facing * physics.side * rng.range(0.1, 0.45)
                     base.y = 0
-                    guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: physics.half, physics: physics,
+                    guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: physics.half * 1.4, physics: physics,
                                                                sand: { [baseSand] x, z in baseSand.height(x, z) },
                                                                support: { [weak self] p in self?.groundDistance(p) ?? 1e3 },
                                                                exact: { [weak self] p in self?.exactGroundDistance(p) ?? 1e3 }) else { continue }
@@ -668,7 +669,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let freeSpot = spots.enumerated().contains { $0.element.kind.leans && $0.element.kind != .woodFork && occupants($0.offset).isEmpty }
         let hasFork = spots.contains { $0.kind == .woodFork } && visible.allSatisfy { $0.spot < 0 || spots[$0.spot].kind != .woodFork }
         var w: [(Arrival, Float)] = []
-        if freeSpot { w += [(.lean, 3), (.dive, 2), (.glide, 2), (.tumble, 1.5)] }
+        if freeSpot { w += [(.lean, 3), (.glide, 2), (.tumble, 2), (.dive, 1)] }
         if !standing.isEmpty { w += [(.stack, 3), (.knock, 1.2)] }
         _ = hasFork   // (the fork is not drawn: see Arrival.fork)
         if w.isEmpty { return .lean }
@@ -764,7 +765,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var best: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float)?
         for _ in 0..<16 {
             let pitch = rng.range(st.pitch.lowerBound, st.pitch.upperBound)   // the plate's lean from the horizontal on release
-            let yaw = rng.range(-0.7, 0.7)
+            // a dive is too quick to turn much on the way down: it is let go already facing the room
+            let tn = tgt.q.act(SIMD3<Float>(0, 0, 1))
+            let yaw = st.minGlide > 1 ? atan2(tn.x, tn.z) + rng.range(-0.12, 0.12) : rng.range(-0.7, 0.7)
             let roll = rng.range(st.roll.lowerBound, st.roll.upperBound) + s.cornerRoll
             var q = AquariumSleevePose.leaning(lean: pitch, yaw: yaw) * simd_quatf(angle: roll, axis: SIMD3(0, 0, 1))
             if rng.unit() < st.flipChance { q = q * simd_quatf(angle: Float.pi, axis: SIMD3(0, 1, 0)) }   // cover-down: it turns over on the way
@@ -912,7 +915,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // a dive holds its corner down until the corner is in the sand
             // (rolling back level over the last few cm: a corner planted with the full roll pivots the plate
             // sideways off its planned pose, and the rest then ends half behind the rock)
-            att = att * simd_quatf(angle: swing + cornerRoll * aqSmoothstep(1.5, 10, h), axis: SIMD3(0, 0, 1))
+            att = att * simd_quatf(angle: swing + cornerRoll * aqSmoothstep(8, 30, h), axis: SIMD3(0, 0, 1))
         }
         var r = steerPose(target: (contactAge < 0 ? aimC : tgt.center, att), b, physics: p, posW: posW, attW: attW)
         let e = AquariumSleeveDrop.rotationError(tgt.q, b.q)
