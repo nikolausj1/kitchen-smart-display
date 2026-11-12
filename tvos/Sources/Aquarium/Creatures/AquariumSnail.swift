@@ -71,7 +71,7 @@ public final class AquariumSnail: AquariumAnimals {
         self.seed = seed
         let tank = scene.tank
         xMin = -tank.width / 2 + 7; xMax = tank.width / 2 - 7
-        // path: a smoothed sand line at the glass, 3.5 cm above it, with a lazy meander
+        // path: a smoothed sand line at the glass, 2.4 cm above it, with a lazy meander
         let n = Int(tank.width) + 1
         var raw = [Float]()
         for i in 0..<n { raw.append(scene.sandHeight(x: Float(i) - tank.width / 2, z: -0.3)) }
@@ -80,7 +80,7 @@ public final class AquariumSnail: AquariumAnimals {
             for j in max(0, i - 8)...min(n - 1, i + 8) { s += raw[j]; w += 1 }
             sandLine.append(raw[i])
             let xx = Float(i) - tank.width / 2
-            pathY.append(max(s / w, raw[i]) + 3.6 * k + 0.7 * sin(xx * 0.09 + 1.3) + 0.35 * sin(xx * 0.23 + 0.4))
+            pathY.append(max(s / w, raw[i]) + 2.4 * k + 0.4 * sin(xx * 0.09 + 1.3) + 0.25 * sin(xx * 0.23 + 0.4))   // integration: lower (was 3.6 cm, meander 0.7), so less of a resting cover is behind it
         }
         // geometry
         let built = AquariumSnail.buildBody(scene: scene, k: k)

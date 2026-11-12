@@ -193,6 +193,12 @@ func runAppBench() {
         let g = cbs.map { ($0.gpuEndTime - $0.gpuStartTime) * 1000 }.min()!
         return (g, Double(s1 - s0) / 1e6, Double(s2 - s1) / 1e6)
     }
+    // AQ_GOVERNOR=seconds: the frame governor on the live path, wall clock, vsync at 30 Hz emulated; AQ_GPU_X=K renders
+    // the main pass K times a frame (a slower GPU), AQ_SLOW_MS=ms sleeps in each update (a slower CPU)
+    if let gs = Double(ProcessInfo.processInfo.environment["AQ_GOVERNOR"] ?? "") {
+        runGovernorTest(aq: aq, renderer: renderer, queue: queue, device: device, w: w, h: h, t0: t, seconds: gs)
+        return
+    }
     // Warm-up frames (pipelines compile, mirrors fill), then the profile starts clean.
     for i in 0..<3 { _ = frame(t + Double(i) / 30) }
     t += 3.0 / 30
@@ -394,5 +400,67 @@ func runAB(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommandQueue, dev
         // min: the least-contended sample of each (robust when other work shares the GPU)
         print(String(format: "ab: %-32@ p50 %6.2f ms   delta %+6.2f ms   min %6.2f   delta-min %+6.2f", v.name as NSString,
                      med(res[j]), med(d), res[j].min()!, res[j].min()! - base.min()!))
+    }
+}
+
+
+func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommandQueue, device: MTLDevice, w: Int, h: Int, t0: Double, seconds: Double) {
+    let env = ProcessInfo.processInfo.environment
+    let gpuX = max(1, Int(env["AQ_GPU_X"] ?? "1") ?? 1)
+    let slow = Double(env["AQ_SLOW_MS"] ?? "0") ?? 0
+    let gov = AquariumFrameGovernor(targetFPS: 30, pinned: env["AQ_TIER"].flatMap { Int($0) })
+    if let p = gov.pinned { aq.applyPerformanceTier(p) }
+    var passes = [Int: MTLRenderPassDescriptor]()
+    func pass(_ pw: Int, _ ph: Int) -> MTLRenderPassDescriptor {
+        if let p = passes[pw] { return p }
+        let cd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: pw, height: ph, mipmapped: false)
+        cd.usage = [.renderTarget]; cd.storageMode = .private
+        let dd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: pw, height: ph, mipmapped: false)
+        dd.usage = [.renderTarget]; dd.storageMode = .private
+        let p = MTLRenderPassDescriptor()
+        p.colorAttachments[0].texture = device.makeTexture(descriptor: cd); p.colorAttachments[0].loadAction = .clear; p.colorAttachments[0].storeAction = .store
+        p.depthAttachment.texture = device.makeTexture(descriptor: dd); p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .dontCare
+        passes[pw] = p
+        return p
+    }
+    print("governor test: \(Int(seconds)) s wall clock, main pass x\(gpuX), update sleep \(slow) ms")
+    let wall0 = DispatchTime.now().uptimeNanoseconds
+    var clock = t0, last = wall0, nextLog = 10.0
+    var updEMA = 0.0
+    while true {
+        let now0 = DispatchTime.now().uptimeNanoseconds
+        let el = Double(now0 - wall0) / 1e9
+        if el > seconds { break }
+        let scale = AquariumFrameGovernor.renderScale(tier: gov.tier).map { Double($0) / 0.5 } ?? 1
+        let pw = Int(Double(w) * scale), ph = Int(Double(h) * scale)
+        aq.update(time: clock)
+        if slow > 0 { usleep(useconds_t(slow * 1000)) }
+        let u1 = DispatchTime.now().uptimeNanoseconds
+        let upd = Double(u1 - now0) / 1e6
+        updEMA = updEMA == 0 ? upd : updEMA * 0.9 + upd * 0.1
+        var last_cb: MTLCommandBuffer?
+        for _ in 0..<gpuX {
+            let cb = queue.makeCommandBuffer()!
+            renderer.render(atTime: clock, viewport: CGRect(x: 0, y: 0, width: pw, height: ph), commandBuffer: cb, passDescriptor: pass(pw, ph))
+            cb.commit(); last_cb = cb
+        }
+        let enc = Double(DispatchTime.now().uptimeNanoseconds - u1) / 1e6
+        last_cb?.waitUntilCompleted()
+        // vsync: the next frame starts on the next 33.3 ms boundary after the work is done
+        let done = DispatchTime.now().uptimeNanoseconds
+        let work = Double(done - now0) / 1e9
+        let slots = max(1, ceil(work / (1.0 / 30) - 1e-3))
+        let target = now0 + UInt64(slots / 30 * 1e9)
+        if target > done { usleep(useconds_t(Double(target - done) / 1000)) }
+        let t = DispatchTime.now().uptimeNanoseconds
+        let interval = Double(t - last) / 1e9
+        last = t
+        clock += min(0.1, interval)
+        let elapsed = Double(t - wall0) / 1e9
+        if let nt = gov.frame(time: elapsed, interval: interval, cpuMs: upd + enc) {
+            if nt <= 3 || gov.tier >= 3 { aq.applyPerformanceTier(min(nt, 3)) }
+            print(String(format: "governor: t=%5.1f s -> tier %d (%@) at %.1f fps", elapsed, nt, AquariumFrameGovernor.tierNames[nt], gov.fps))
+        }
+        if elapsed >= nextLog { nextLog += 10; print(String(format: "governor: t=%5.1f s ", elapsed) + gov.summary(updateMs: updEMA) + String(format: ", drawable %dx%d", pw, ph)) }
     }
 }

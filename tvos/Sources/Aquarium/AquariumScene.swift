@@ -77,6 +77,10 @@ public final class AquariumScene {
     public let caustics: AquariumCaustics?
     let surfaceMirror: AquariumSurfaceMirror?
     let sideMirrors: [AquariumSurfaceMirror]
+    /// The quality the scene was built with (the frame governor's tier 0, `applyPerformanceTier`).
+    public let baseQuality: Quality
+    /// The crew's nodes and their category masks while the governor keeps them out of the mirrors.
+    var crewMirrorMasks: [(SCNNode, Int)] = []
     private var lastTime: TimeInterval?
 
     /// Live rendering (the app): set before the components are built (`AquariumStage` does). The sleeve
@@ -203,6 +207,7 @@ public final class AquariumScene {
                 options: AquariumOptions = AquariumOptions()) {
         self.options = options
         self.seed = seed
+        baseQuality = quality
         self.tank = tank
         self.random = AquariumRandom(seed: seed)
         medium = AquariumMedium(tank: tank)

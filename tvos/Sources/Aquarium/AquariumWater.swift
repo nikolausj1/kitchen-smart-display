@@ -117,6 +117,15 @@ final class AquariumWater {
         node.addChildNode(n)
     }
 
+    /// The frame governor's tier 2: every other shaft sheet hidden, the rest twice as bright (the same light).
+    func thinShafts(_ thin: Bool) {
+        let sheets = node.childNodes.filter { ($0.name ?? "").hasPrefix("water.shaft") }
+        for (i, n) in sheets.enumerated() {
+            n.isHidden = thin && i % 2 == 1
+            n.geometry?.firstMaterial?.setValue(NSNumber(value: shaftGain * (thin ? 2 : 1)), forKey: "aq_shaftGain")
+        }
+    }
+
     /// Per frame: the mirror camera's matrix for the surface lookup.
     func updateSurface(mirror: AquariumSurfaceMirror) {
         surfaceMaterial?.setValue(NSValue(scnMatrix4: SCNMatrix4(mirror.viewProjection)), forKey: "aq_mirrorVP")

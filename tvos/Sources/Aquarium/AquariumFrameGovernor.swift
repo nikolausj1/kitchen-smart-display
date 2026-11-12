@@ -1,0 +1,138 @@
+import Foundation
+import SceneKit
+import simd
+
+// AquariumFrameGovernor - keeps the live tank at its frame rate on a device whose speed is not known in advance
+// (the Apple TV's A15 was assumed 3 to 4 times slower than the M1 Pro the budget was measured on).
+//
+// It watches the delivered frame interval over a rolling 4 s window. When the tank cannot hold its target it
+// steps quality down ONE tier, then waits; it steps back up only after a long, steady stretch with clear headroom,
+// and backs off (doubling) whenever a step up has to be undone, so it never oscillates.
+//
+//   down: the 4 s window under `downFPS` (27 at a 30 fps cap) and at least 4 s since the last change
+//   up:   at least 120 s since the last change, no slow window for 60 s, the CPU's frame work (update + SceneKit's
+//         encode) under 45 percent of the frame budget, and not inside the back-off after a failed step up
+//         (10 minutes, doubling each time)
+//
+// The tiers, cheapest visual loss first (measured on the M1 Pro, `.appleTV` preset, 1080p, layout A; the update
+// is the tight budget there, the GPU had room):
+//   0  the preset
+//   1  mirrors refresh every 3rd frame instead of every 2nd        update -1.0 ms mean (the side glass and the
+//                                                                 surface reflections move a little steppier)
+//   2  + half the light-shaft sheets (the rest twice as bright), shadow maps at half size      GPU
+//   3  + mirrors every 4th frame, shrimp and corydoras out of the mirrors                     update
+//   4  + 900p drawable (from 1080p)                                                           GPU
+//   5  + 720p drawable                                                                        GPU
+// Tiers 0 to 3 are applied by `AquariumScene.applyPerformanceTier` on the render thread between two updates;
+// 4 and 5 are the view's drawable (the app's AquariumHost changes `contentScaleFactor` on the main thread).
+public final class AquariumFrameGovernor {
+    public static let maxTier = 5
+    public static let tierNames = ["preset", "mirrors 1/3", "shafts, shadows", "mirrors 1/4, crew", "900p", "720p"]
+    /// Drawable as a fraction of 3840 pixels across for a tier (nil: the preset's own).
+    public static func renderScale(tier: Int) -> Float? { tier >= 5 ? 1.0 / 3 : (tier >= 4 ? 1600.0 / 3840 : nil) }
+
+    public let targetFPS: Double
+    public var downFPS: Double
+    public var window: Double = 4
+    public var downHold: Double = 4
+    public var upHold: Double = 120
+    public var upSteady: Double = 60
+    public var upCPUShare: Double = 0.45
+    /// Ignore the first seconds after the tank comes on screen (pipelines, the first sleeve).
+    public var warmUp: Double = 8
+    /// A tier pinned for testing (`debug.aquariumTier`): the governor reports but never changes it.
+    public let pinned: Int?
+
+    public private(set) var tier: Int
+    public private(set) var fps: Double = 0
+    public private(set) var frameP95: Double = 0
+    public private(set) var cpuMs: Double = 0
+
+    private var samples: [(t: Double, dt: Double, cpu: Double)] = []
+    private var head = 0
+    private var start: Double?
+    private var lastChange = -1e9
+    private var lastSlow = -1e9
+    private var lastUp = -1e9
+    private var upBlockedUntil = -1e9
+    private var upBackoff: Double = 600
+
+    public init(targetFPS: Double = 30, pinned: Int? = nil) {
+        self.targetFPS = targetFPS
+        downFPS = targetFPS * 0.9
+        self.pinned = pinned.map { min(Self.maxTier, max(0, $0)) }
+        tier = self.pinned ?? 0
+    }
+
+    /// One delivered frame: `time` the render loop's clock (s), `interval` since the previous frame (s), `cpuMs`
+    /// the CPU's work for it (update + encode). Returns the new tier when it changed.
+    public func frame(time: Double, interval: Double, cpuMs cpu: Double) -> Int? {
+        if start == nil { start = time }
+        // a pause (backgrounded, a stall longer than half a second) starts the window again
+        if interval > 0.5 || interval <= 0 { samples.removeAll(keepingCapacity: true); head = 0; return nil }
+        samples.append((time, interval, cpu))
+        while head < samples.count && samples[head].t < time - window { head += 1 }
+        if head > 256 { samples.removeFirst(head); head = 0 }
+        let w = samples[head...]
+        guard let first = w.first, time - first.t >= window * 0.95, w.count > 4 else { return nil }
+        let span = w.reduce(0) { $0 + $1.dt }
+        fps = Double(w.count) / max(span, 1e-6)
+        let sorted = w.map { $0.dt }.sorted()
+        frameP95 = sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))] * 1000
+        cpuMs = w.reduce(0) { $0 + $1.cpu } / Double(w.count)
+        if fps < targetFPS - 0.7 { lastSlow = time }
+        guard pinned == nil, time - (start ?? time) >= warmUp else { return nil }
+        if fps < downFPS && tier < Self.maxTier && time - lastChange >= downHold {
+            // undoing a step up: back off before trying again (10 min, then 20, 40 ...)
+            if time - lastUp < 60 { upBlockedUntil = time + upBackoff; upBackoff *= 2 }
+            tier += 1; lastChange = time
+            samples.removeAll(keepingCapacity: true); head = 0   // judge the new tier on its own frames
+            return tier
+        }
+        if tier > 0 && time - lastChange >= upHold && time - lastSlow >= upSteady && time >= upBlockedUntil
+            && cpuMs < upCPUShare * 1000 / targetFPS {
+            tier -= 1; lastChange = time; lastUp = time
+            samples.removeAll(keepingCapacity: true); head = 0
+            return tier
+        }
+        return nil
+    }
+
+    /// The log line: fps, frame p95, CPU work, tier.
+    public func summary(updateMs: Double) -> String {
+        String(format: "fps %.1f, frame p95 %.1f ms, update %.1f ms, cpu %.1f ms, tier %d (%@)%@", fps, frameP95, updateMs, cpuMs,
+               tier, Self.tierNames[tier], pinned != nil ? ", pinned" : "")
+    }
+}
+
+extension AquariumScene {
+    /// Apply a governor tier (0...3 in the scene; 4 and 5 are the view's drawable and change nothing here beyond
+    /// tier 3). Call on the render thread, between updates. Reversible: tier 0 restores the preset.
+    public func applyPerformanceTier(_ tier: Int) {
+        let base = baseQuality
+        let mirrorEvery = tier >= 3 ? max(base.mirrorRefreshInterval, 4) : (tier >= 1 ? max(base.mirrorRefreshInterval, 3) : base.mirrorRefreshInterval)
+        for m in sideMirrors { m.refreshInterval = mirrorEvery }
+        surfaceMirror?.refreshInterval = mirrorEvery
+        water.thinShafts(tier >= 2)
+        let s = CGFloat(base.shadowMapSize) / (tier >= 2 ? 2 : 1)
+        if lighting.key.shadowMapSize.width != s {
+            lighting.key.shadowMapSize = CGSize(width: s, height: s)
+            lighting.keyClean.shadowMapSize = CGSize(width: s / 2, height: s / 2)
+        }
+        // the small crew out of the mirror passes (they are a few pixels in a side reflection)
+        let crewOut = tier >= 3
+        if crewOut != !crewMirrorMasks.isEmpty {
+            if crewOut {
+                for top in waterRoot.childNodes where top.name == "shrimp" || top.name == "corydoras" {
+                    top.enumerateHierarchy { n, _ in
+                        crewMirrorMasks.append((n, n.categoryBitMask))
+                        n.categoryBitMask &= ~AquariumScene.reflectedCategory
+                    }
+                }
+            } else {
+                for (n, m) in crewMirrorMasks { n.categoryBitMask = m }
+                crewMirrorMasks.removeAll()
+            }
+        }
+    }
+}

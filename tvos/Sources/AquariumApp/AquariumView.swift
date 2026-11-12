@@ -20,6 +20,13 @@ import os
 //   debug.aquariumScale    0.5 ...  drawable as a fraction of 3840 x 2160 (default: the preset's renderScale)
 //   debug.aquariumFPS      60       frame-rate cap (default: the preset's framesPerSecond)
 //   debug.aquariumAA       1|2|4    MSAA samples (default: the preset's antialiasing)
+//   debug.aquariumTier     0...5    pin the frame governor's tier (AquariumFrameGovernor); unset: it adapts
+//   debug.aquariumSlowMs   ms       sleep this long in every update (to watch the governor step down)
+//
+// The frame governor (AquariumFrameGovernor) runs in the director: it measures the delivered frame interval and
+// steps quality down a tier when the tank cannot hold 30 fps (back up only after a long steady stretch). Every
+// 10 s it logs one line (Logger and print, so `devicectl device process launch --console` shows it): fps, frame
+// p95, update ms, tier.
 
 struct AquariumView: View {
     let state: SonosState
@@ -74,6 +81,8 @@ final class AquariumHost: ObservableObject {
     private var stopped = false
     /// Build report for the HUD and the log.
     private(set) var buildReport = ""
+    /// The preset's drawable fraction (the governor's tiers 4 and 5 go below it).
+    private var baseRenderScale: Float = 0.5
 
     init() {
         let d = UserDefaults.standard
@@ -82,6 +91,10 @@ final class AquariumHost: ObservableObject {
         if d.integer(forKey: "debug.aquariumFPS") > 0 { q.framesPerSecond = d.integer(forKey: "debug.aquariumFPS") }
         if d.integer(forKey: "debug.aquariumAA") > 0 { q.antialiasing = d.integer(forKey: "debug.aquariumAA") }
         quality = q
+        baseRenderScale = q.renderScale
+        let pin = d.object(forKey: "debug.aquariumTier") != nil ? d.integer(forKey: "debug.aquariumTier") : nil
+        director.governor = AquariumFrameGovernor(targetFPS: Double(q.framesPerSecond), pinned: pin)
+        director.slowMs = d.double(forKey: "debug.aquariumSlowMs")
         let v = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
         v.backgroundColor = .black
         v.isPlaying = false
@@ -94,15 +107,28 @@ final class AquariumHost: ObservableObject {
             v.technique = AquariumFXAA.technique(device: v.device)
         }
         // The drawable: a fraction of the panel's 3840 pixels across; the TV upscales the rest.
-        let screen = UIScreen.main
-        let pointsWide = max(1, screen.bounds.width)
-        let wantPixels = CGFloat(3840 * q.renderScale)
-        v.contentScaleFactor = min(screen.nativeScale, wantPixels / pointsWide)
         view = v
         director.view = v
         director.onFirstFrame = { [weak self] in
             Task { @MainActor in self?.ready = true }
         }
+        director.onRenderScale = { [weak self] tier in
+            Task { @MainActor in self?.setRenderScale(tier: tier) }
+        }
+        setRenderScale(tier: pin ?? 0)
+    }
+
+    /// The drawable for a governor tier (the preset's below tier 4). Main thread; SceneKit picks the new drawable
+    /// size up on its next frame.
+    private func setRenderScale(tier: Int) {
+        let scale = AquariumFrameGovernor.renderScale(tier: tier).map { min($0, baseRenderScale) } ?? baseRenderScale
+        let screen = UIScreen.main
+        let pointsWide = max(1, screen.bounds.width)
+        let f = min(screen.nativeScale, CGFloat(3840 * scale) / pointsWide)
+        guard abs(view.contentScaleFactor - f) > 0.001 else { return }
+        view.contentScaleFactor = f
+        let px = CGSize(width: view.bounds.width * f, height: view.bounds.height * f)
+        if px.width > 0 { director.drawableSize = px }
     }
 
     func start() {
@@ -176,9 +202,17 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         var clock = 0.0
         var drawable = CGSize.zero
         var report = ""
+        var tier = 0, windowFPS = 0.0, frameP95 = 0.0, pinned = false
     }
     weak var view: SCNView?
     var onFirstFrame: (() -> Void)?
+    /// Called (render thread) when the governor's tier moves across the drawable tiers (4, 5).
+    var onRenderScale: ((Int) -> Void)?
+    /// Set once on the main thread before the first frame.
+    var governor = AquariumFrameGovernor()
+    var slowMs = 0.0
+    private var lastFrameTime: TimeInterval?
+    private var nextPerfLog = 10.0
     var buildReport: String { get { lock.withLock { _stats.report } } set { lock.withLock { _stats.report = newValue } } }
 
     private let lock = NSLock()
@@ -196,7 +230,10 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
 
     func attach(_ s: AquariumStage, clock c: Double) {
         lock.withLock { stage = s; if clock < c { clock = c }; lastTime = nil; firstFrameSent = false }
+        lastFrameTime = nil
+        if governor.tier > 0 { pendingTier = governor.tier }
     }
+    private var pendingTier: Int?
     func detach() { lock.withLock { stage = nil } }
     func send(_ command: AquariumCommand) { lock.withLock { pending.append(command) } }
     func stats() -> Stats { lock.withLock { _stats } }
@@ -217,8 +254,10 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
             stage.scene.liveCommandQueue = renderer.commandQueue
             stage.scene.prepareForView = { [weak renderer] node in _ = renderer?.prepare(node, shouldAbortBlock: nil) }
         }
+        if let pt = pendingTier { stage.scene.applyPerformanceTier(min(pt, 3)); pendingTier = nil }
         let t0 = DispatchTime.now().uptimeNanoseconds
         stage.scene.update(time: clock)
+        if slowMs > 0 { usleep(useconds_t(slowMs * 1000)) }
         let t1 = DispatchTime.now().uptimeNanoseconds
         updateEnd = t1
         let upd = Double(t1 - t0) / 1e6
@@ -227,7 +266,27 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         if upd > 60, upd > 3 * stats().updateMs, clock - lastHitchLog > 5 {
             lastHitchLog = clock
             AquariumModel.log.info("aquarium hitch: update \(Int(upd)) ms at t=\(String(format: "%.1f", self.clock), privacy: .public)") }
+        // the frame governor: the delivered interval (the render loop's own clock, uncapped)
+        if let lf = lastFrameTime {
+            let old = governor.tier
+            if let nt = governor.frame(time: time, interval: time - lf, cpuMs: upd + stats().renderMs) {
+                stage.scene.applyPerformanceTier(min(nt, 3))
+                if old >= 4 || nt >= 4 { onRenderScale?(nt) }
+                let line = "aquarium governor: tier \(old) -> \(nt) (\(AquariumFrameGovernor.tierNames[nt])) at \(String(format: "%.1f", governor.fps)) fps, t=\(String(format: "%.0f", clock)) s"
+                AquariumModel.log.info("\(line, privacy: .public)")
+                print(line)
+            }
+        }
+        lastFrameTime = time
+        if clock >= nextPerfLog {
+            nextPerfLog = clock + 10
+            let line = "aquarium perf: " + governor.summary(updateMs: stats().updateMs)
+            AquariumModel.log.info("\(line, privacy: .public)")
+            print(line)
+        }
         lock.withLock {
+            _stats.tier = governor.tier; _stats.windowFPS = governor.fps; _stats.frameP95 = governor.frameP95
+            _stats.pinned = governor.pinned != nil
             _stats.updateMs = _stats.updateMs * 0.9 + upd * 0.1
             _stats.clock = clock
             if windowStart == 0 { windowStart = t0 }
@@ -303,7 +362,8 @@ private struct AquariumHUD: View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             let s = host.director.stats()
             VStack(alignment: .leading, spacing: 4) {
-                Text(String(format: "%.1f fps   %.1f ms/frame", s.fps, s.frameMs))
+                Text(String(format: "%.1f fps   %.1f ms/frame   p95 %.1f ms (4 s)", s.fps, s.frameMs, s.frameP95))
+                Text(String(format: "tier %d %@%@   gpu: not exposed by SceneKit", s.tier, AquariumFrameGovernor.tierNames[s.tier], s.pinned ? " (pinned)" : ""))
                 Text(String(format: "update %.1f ms (worst %.0f)   render cpu %.1f ms", s.updateMs, s.worstUpdateMs, s.renderMs))
                 Text(String(format: "drawable %.0fx%.0f   MSAA %dx   cap %d fps   t=%.0f s",
                             s.drawable.width, s.drawable.height, host.quality.antialiasing, host.quality.framesPerSecond, s.clock))
