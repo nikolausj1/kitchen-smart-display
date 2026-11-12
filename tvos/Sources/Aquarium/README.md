@@ -369,14 +369,17 @@ crosses the art, or it never settles). Round 2's 41 cm table is in `docs/designs
 At most one readable cover in the tank. When a new sleeve breaks the surface every other sleeve still standing (or still
 falling, after a quick skip) goes (`retire`): its foot slips 2.5 cm toward the side with room, and it topples over FACE
 DOWN beside its spot, away from the new sleeve's pose (`planTopple`, `stepTopple`). The final pose is solved, not hoped
-for: a shallow lean (8 to 42 degrees) against the hardscape at the front, turned face down (the same volume, so it rests
-on what it touches), or flat where the bed is clear; candidates on both sides are scored by how deep the swing would cut
-into wood, stone, sand or glass, how flat they lie, how far they travel, and must hide the face from the camera and stay
-clear of the new pose. The swing itself is a rigid turn on a gravity-like schedule (a slip, a slow start, accelerating,
+for: a low lean (6 to 15 degrees) against the hardscape at the front, turned face down (the same volume, so it rests on
+what it touches), or flat and square to the glass (turned at all, 47 cm does not fit the tank's depth lying flat);
+candidates on both sides are scored by how deep the swing would cut into wood, stone, sand or glass, how much stone lies
+under a flat one, how flat they lie, how far they travel and how much of the back the room sees, and must hide the face
+from the camera and stay clear of the new pose. (Steeper leans on a stone were allowed at first: the board's back was then
+a grey slab as big as the new album; lying low it is a sliver at this camera height.) The swing itself is a rigid turn on a gravity-like schedule (a slip, a slow start, accelerating,
 then capped as by drag), a slap of silt squeezed out from under the edges near the bed when it lands, and a damped rock
 of about a second; then it lies flat and is buried. The print dulls to dark soaked card only as the face turns away
 (`sl_dull`, no fade on a cover still in view), and from then the burial's sand creeps in from the edges (`sl_silt` with
-the edge term) while it sinks straight down; `burialTime` 22 s (was 70); anything older lying flat is hurried under.
+the edge term) while it sinks straight down, only until a stone under it stops it (then it stays, covered, until the next
+sleeve lands); `burialTime` 22 s (was 70); anything older lying flat is hurried under.
 
 Measured (`--sleeve-check`, a resting sleeve and a drop, 4 layouts x 3 arrivals x 10 seeds): the old sleeve starts to
 go at the step the new one touches the water (0.03 to 0.11 s after its release), its face is turned away 1.6 s later,
@@ -386,7 +389,7 @@ cm from the front glass with stone right behind, so a leaning board can neither 
 topple forward flat (47 cm needs the whole depth of the tank); and a board whose foot slips falls face up. A first try
 with the contacts doing the fall and a hand on the attitude (`AQ_TOPPLE_PHYS=1`) ended on edge or face to the glass; the
 solved, kinematic swing is the reliable version. Known faults: the swing can pass through the edge of a stone for a few
-frames, and the straight-down burial lets a stone it rests on show through the board (see the round 3 report).
+frames, and a flat board can lie over a stone's foot (hidden at this camera height, but not physical).
 
 **Hauling** (`AquariumSleeveHauling`, the crayfish): `retiredSleeve` is the newest face-down sleeve not held and under
 92 percent buried; `beginHaul` levels it and takes it out of the burial; `haul(id:grip:velocity:)` each update: the rim
