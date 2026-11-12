@@ -2,8 +2,8 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-11
-version: 2.1
-author: Claude Opus 5.5 (claude-opus-5-5)
+version: 2.2
+author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
 
@@ -35,6 +35,10 @@ KSK BAITS Bass Aquarium by kskbaits (`docs/designs/aquarium-ksk-notes.md` sectio
 | `AquariumCast.swift` | `AquariumCast.install(in:scale:seed:)`: the standard cast (25 tetras, the angelfish pair, the puffer) at 1.5x, default builds, wired together (round 2) |
 | `FishSociety.swift` | `FishSociety`, `FishBody`: how the species see each other; `AquariumScene.pushPlants` (round 2) |
 | `FishProfiler.swift` | Per-section CPU cost of the cast (brain, motor, apply per species), on with `AQ_STATS=1` or `--react-check` (round 2) |
+| `Pleco/AquariumPleco.swift` | The bristlenose pleco on the front glass (round 3): cling, creep, let go, swim to glass or stone, startle, a solid for the other fish |
+| `Pleco/PlecoShader.swift` | Its geometry modifier: body wave and bend, fin sculling, the oral disc's rasp, gill openings and throat, the CLING clamp onto the belly plane |
+| `Gourami/GouramiSpecies.swift` | `FishSpecies.pearlGourami` (round 3), built through `FishTemplate.makeScull` like the angelfish |
+| `Gourami/AquariumGouramiPair.swift` | The pearl gourami pair (round 3): upper water and plants, feelers reaching and touching, air gulps at the meniscus, startle and slow return |
 
 Assets: `tvos/Resources/Aquarium/fish/<species>/`, made by
 `python3 scripts/aquarium/pack_fish_assets.py [species]` from `art-src/aquarium/fish/<species>/`
@@ -447,3 +451,97 @@ Known limits (angelfish):
   stay within 20 cm of a new sleeve went from 21 to 38 s per drop to 2 to 19 s, with one 37 s case left in layout C
   (it cruises along the glass in front of the sleeve rather than inspecting it).
 - `--react-check` prints both numbers (`big fish:` and `puffer:` lines).
+
+## Round 3 (branch `aq3/midwater`): the cast at 1.8x, the pleco and the pearl gouramis
+
+### Room for the big fish at 1.8x
+
+At 1.8x two 23 cm angelfish and a 36 cm puffer placed at random in the 144 x 81 cm picture overlap on screen about
+45 percent of the time, so the old pushes could not keep them apart. Measured with `--react-check 180 --cast` (a
+resting 47 cm sleeve, three lean drops at 10, 70 and 130 s), the first runs showed why: both species were being carried
+up and onto the front glass, and parked there.
+
+- **The causes found and fixed.** (1) The avoidance probes (`FishObstacleField.steer`) counted plant stems with an
+  upward normal over their tips and used a reach that grows with the fish (28 cm at 1.8x): the stem field acted as a
+  floor 25 cm above the plants and every planted tank pushed the fish out against the surface and the glass. Now the
+  reach is a clearance (at most 6 cm + 0.35 L), the push scales with how hard the fish wants to go, and stems are probed
+  separately, at a short range and sideways only. (2) The filter current drifted the slow, dynamically similar 1.8x fish
+  for tens of centimetres between brain updates: a hovering angelfish now gets a quarter of the drift (all of it in a
+  dart), the puffer a third (all of it puffed). (3) The puffer's route-around put goals 1.2 L ahead, 30 cm outside the
+  front glass, and a goal inside a stone parked it on top of the stone; goals are now clamped to its water and chosen in
+  open water (`freeGoal`). (4) The angelfish partner's "beside the leader" spot was out through the glass whenever the
+  leader faced along it.
+- **Territories.** `FishSociety.angelSide(at:)`: the pair owns one half of the picture and the upper water (band 40 to
+  64 cm, the top 3 cm and the front 0.85 L out of bounds), the puffer the other half and the lower water (13 to 31 cm, off
+  the glass: front band -32 to -14 cm at 1.8x). The halves swap every 330 s (the puffer passes along the bottom while the
+  pair cross above). Hiding places are scored against the puffer's screen position too.
+- **Give way** (`FishSociety.giveWay`): an angelfish whose screen disc meets the puffer's swims out of it at once (up or
+  aside), the puffer moves down or aside, with the way checked for stones and sleeves (else along the glass, else it
+  leaves it to the angelfish), and a way out flattened by a ceiling or the floor goes sideways. A chosen way out is held
+  for 1.5 to 3 s (re-deciding every think made it dither on the spot). **Deadlock breaker:** 3 s on the other's disc
+  whatever the rules did, and each leaves for the far side of its own half.
+- **Stuck and wedged.** A stalled puffer first swims out the roomiest way (`FishObstacleField.escapeDirection`, for the
+  wood arch of layout D), then takes a new goal; a fish truly wedged between a sleeve and a stone slips out along the
+  roomiest way without collisions for a second and a half.
+- **Measured** (seconds of big-fish screen overlap per 60 s, seeds 1 / 3 / 5): see the round 3 report; before the round
+  (1.8x, seed 1): A 13.3, C 39.1, D 52.0, E 24.9. Single runs are noisy (one 40 s episode doubles a figure); D (the wood
+  arch over the centre stone) remains the worst: the local steering cannot see round a concave piece of scape.
+
+### The bristlenose pleco (`Pleco/`)
+
+Generated mesh: three OpenAI plates (side, top and a ventral view with the oral disc; `gen_fish_assets.py gen pleco
+side|top|bottom`), Meshy multi-image-to-3D (31 k triangles), decimated to 6.2 k (`decimate_fish_mesh.py ... 0.2 1024`),
+then the ventral plate projected onto every down-facing texel of the new atlas (`pleco_belly_bake.py`; Meshy had painted
+the belly as more spotted back), packed by `pack_pleco.py` (`mesh.bin`, `albedo.jpg`, `pleco.json` with the measured
+belly plane, oral disc and gill landmarks). One node, one draw call, 0.7 MB.
+
+- **On the glass.** The belly plane sits on `glassZ` (-0.12 cm, a hair inside the inner face); while it clings the shader
+  lays every vertex below the belly plane onto it (the curled pectorals and pelvics lie flat, the lips flatten, nothing
+  pokes through the glass) and turns those normals toward the glass. It creeps 1 to 3 cm x sqrt(scale) at a time with a
+  tail stroke, turning away from the sand band, the middle and the side frames; between creeps the oral disc rasps (the
+  lips spread and close at 2.4 Hz / sqrt(scale), the tooth combs lift off the glass) and the gill openings and throat pump.
+- **Where.** Glass spots in the side thirds only (|x| 44 to 66 cm), never covering a resting sleeve on the TV, and the
+  whole fish at least 13 cm above the sand line (the snail's progress bar runs along the bottom). Stone and wood spots are
+  found at build by sphere-tracing the hardscape field: facing up or toward the room, low, flat under the body, out of the
+  sleeves' spots and clear of anemones, worms, urchins and stem clumps.
+- **Moving on.** Every 45 to 120 s it lets go (a wriggle, the body lifts, the nose swings to the way), swims a cubic path
+  lifted over wood, stone and sleeves with a real travelling body wave, and settles belly down on the new surface (the
+  disc grips, the fins flatten). Mostly a near patch of glass; a stone within 70 cm a third of the time.
+- **Startle.** A disturbance within reach: far, it clamps down and keeps still (no creeping, no rasping) for 6 to 12 s;
+  close (55 percent of the reach), it lets go and darts (2.6 BL/s) to a low stone face away from it, stays 25 to 50 s, and
+  only then goes back to the glass.
+- **For the others.** It publishes itself in `FishSociety.plecos` (part of `big`) and as a solid capsule
+  (`FishSociety.solids`, `resolveSolids`): tetras had slipped between it and the glass and were drawn over its belly.
+- Flags: `--pleco-glass x,y` (pin it there), `--pleco-move t` (let go at t, repeatable), `--no-pleco` (hide it),
+  `--zoom pleco,s`; `AQ_CAST_OFF=pleco` / `AQ_CAST_ON=pleco` (any build), `AquariumCast.plecoInDefaultCast`.
+
+### The pearl gourami pair (`Gourami/`)
+
+One OpenAI side plate (the top plate came back as another side view, so the top view was taken from the Meshy model's
+own turnaround), Meshy image-to-3D, decimated to 7.7 k (ratio 0.25), packed by `pack_fish_assets.py gourami` with its own
+split measured on the mesh: the feelers are everything below the chin line ahead of s = 0.22 (their own group, the
+angelfish's filament pendulum), the median fins are the cells where the body is nowhere thicker than a membrane (the
+outline-based split put patches of flank in the translucent group). Built through `FishTemplate.makeScull` with
+`FishSpecies.pearlGourami` (11 cm, `AquariumCast.gouramiScale` 1.4, so 15.4 cm: the midwater is busy at 1.8x), painted
+eyes (`FishScullSpec.meshBuiltEyes = false`: its red-brown eye reads well), denser fins (`meshFinOpacity` 0.8) and a
+gentler relief (`meshNormalIntensity` 0.22; 0.7 read as hammered foil).
+
+- **Life.** Slow glides between the plant tops and the water under the surface (band 50 to 72 cm), hovering, the feelers
+  wandering on their own (`FishScullState.ventReach`, `ventSide`, new); now and then it slows in front of a leaf, the
+  wood or its partner and the feelers swing forward onto it. Every 70 to 180 s one rises quickly, nose up, until the
+  mouth (never the back or the dorsal) reaches the meniscus, gulps (a small ripple ring on the surface) and dives back
+  nose first.
+- **Startle.** Darts into tall cover away from the danger, hides 12 to 20 s, creeps back in short legs, feelers reaching
+  ahead. Gives way to the angelfish and the puffer on screen and in the tank.
+- Flags: `--zoom gourami0,s` / `gourami1,s`; `AQ_CAST_OFF=gourami`, `AquariumCast.gouramiInDefaultCast`,
+  `AquariumCast.gouramiScale`.
+
+### Known limits (round 3)
+
+- Overlap of the big fish is down but not under 8 s per 60 s on every layout and seed (see the report); layout D's arch.
+- Pleco: the mesh's snout bristles and the disc are soft at a 10x crop; the eyes are painted (seen only from the side,
+  on a stone); on a curved stone a fin edge can dip a few millimetres into the rock (the clamp is a plane).
+- Gourami: the feelers are the mesh's own threads, a little short and thick next to the reference; the anal fin's
+  boundary with the flank shows a stepped edge at a 9x crop; plants pushed by a gourami at the surface can fold into odd
+  loops (the plant shader's pushers near the floating leaves).
+- Spiny eel: not attempted (the stretch item).
