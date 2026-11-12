@@ -48,6 +48,12 @@ public struct FishScullSpec {
     public var meshBuiltEyes = true
     /// Round 3: the mesh build's median-fin opacity and body relief strength (the angelfish's 0.55 and 0.7).
     public var meshFinOpacity: Float = 0.55
+    /// Round 3: on the mesh build, draw procedural ventral threads (from `meshVentralRoot` to `meshVentralTip`,
+    /// bending through `ventralBend`) instead of the mesh's own (the gourami's came apart from the throat).
+    public var meshProceduralVentrals = false
+    public var ventralBend = SIMD2<Float>(0.06, -0.26)
+    public var ventralTint = SIMD3<Float>(1, 1, 1)
+    public var ventralZ0: Float = 0.008
     public var meshNormalIntensity: Float = 0.7
     // gait (cm, s; BL = body lengths, i.e. total lengths)
     public var pecAccelBL: Float = 0.42

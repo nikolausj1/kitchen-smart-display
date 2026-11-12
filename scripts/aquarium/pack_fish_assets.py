@@ -334,6 +334,53 @@ def fix_dorsal_streak(albedo, pos, uv, groups, outline):
     return np.clip(out, 0, 255).astype(np.uint8), int(pale.sum())
 
 
+def fin_alpha_texture(dst, alb, pos, uv, tris, size, fade=0.018, res=1024, body=None):
+    """RGBA copy of the albedo whose alpha fades to 0 at the fins' side-view outline (round 3, the gourami)."""
+    # the fins' silhouette in the side view (x, y), and the distance inside it
+    lo = pos[:, :2].min(0) - 0.02
+    sc = (res - 1) / (pos[:, :2].max(0) + 0.02 - lo).max()
+    def px(p):
+        return ((p[:, :2] - lo) * sc).astype(np.float32)
+    sil = np.zeros((res, res), np.uint8)
+    allp = px(pos)
+    for t in tris:
+        cv2.fillConvexPoly(sil, np.round(allp[t]).astype(np.int32), 255)
+    # the body's silhouette too: where a fin meets the body there is no edge
+    if body is not None:
+        for t in body:
+            cv2.fillConvexPoly(sil, np.round(allp[t]).astype(np.int32), 255)
+    # a smoothed outline: the saw teeth of the generated rims fall outside it (alpha 0), the membrane edge is round
+    sg = 0.008 * sc
+    sm = cv2.GaussianBlur(sil.astype(np.float32) / 255, (0, 0), sg) > 0.62
+    dist = cv2.distanceTransform(sm.astype(np.uint8), cv2.DIST_L2, 5) / sc
+    a_img = np.ones((size, size), np.float32)
+    rgba = np.dstack([resize_tex(alb, size), np.full((size, size), 255, np.uint8)])
+    u = uv * size
+    for t in tris:
+        a, b, c = u[t]
+        P = pos[t]
+        x0, x1 = int(max(0, np.floor(min(a[0], b[0], c[0])) - 1)), int(min(size - 1, np.ceil(max(a[0], b[0], c[0])) + 1))
+        y0, y1 = int(max(0, np.floor(min(a[1], b[1], c[1])) - 1)), int(min(size - 1, np.ceil(max(a[1], b[1], c[1])) + 1))
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-9 or x1 - x0 > 300 or y1 - y0 > 300:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        l0 = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) / den
+        l1 = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) / den
+        l2 = 1 - l0 - l1
+        m = (l0 > -0.05) & (l1 > -0.05) & (l2 > -0.05)
+        if not m.any():
+            continue
+        q = l0[..., None] * P[0] + l1[..., None] * P[1] + l2[..., None] * P[2]
+        qp = np.clip(np.round((q[..., :2] - lo) * sc).astype(int), 0, res - 1)
+        d = dist[qp[..., 1], qp[..., 0]]
+        al = np.clip(d / fade, 0, 1) ** 0.8
+        ys, xs = np.nonzero(m)
+        a_img[ys + y0, xs + x0] = np.minimum(a_img[ys + y0, xs + x0], al[ys, xs])
+    rgba[..., 3] = (a_img * 255).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(dst / "mesh_fin_albedo.png", optimize=True)
+
+
 def resize_tex(arr, size):
     if arr.shape[0] == size:
         return arr
@@ -416,6 +463,12 @@ def pack(species):
         Image.fromarray(resize_tex(nm, tsz)).save(dst / "mesh_normal.png", optimize=True)
         orm = np.asarray(Image.open(od / names[2]).convert("RGB"))
         Image.fromarray(resize_tex(orm, min(tsz, 1024))).save(dst / "mesh_orm.png", optimize=True)
+        if species == "gourami":
+            # round 3: a fin texture with soft edges. Meshy's fins are closed slabs with spiky, saw-toothed rims; the
+            # fin texels fade out over the outer ~2 percent of a length from the fins' side-view silhouette, so the
+            # rim is a soft membrane edge from the texture alpha, not a cut
+            fin_alpha_texture(dst, alb, pos, uv, groups[1], tsz, body=groups[0])
+            minfo["finAlbedo"] = "mesh_fin_albedo.png"
         minfo.update({"file": "mesh.bin", "albedo": "mesh_albedo.png", "normal": "mesh_normal.png",
                       "orm": "mesh_orm.png", "vertices": int(len(pos)), "dorsalStreakTexelsFixed": fixed,
                       "triangles": int(sum(len(g) for g in groups)), "source": obj.name})

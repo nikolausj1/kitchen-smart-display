@@ -83,8 +83,33 @@ extension FishTemplate {
             let names = ["body", "fins", "pecs", "vents"]
             let parts: [FishShaderPart] = [.body, .medianFin, .pectoral, .ventral]
             b.pos = md.positions; b.nrm = md.normals; b.uv = md.uvs
-            for (gi, idx) in md.groups.enumerated() where gi < 4 && !idx.isEmpty {
+            for (gi, var idx) in md.groups.enumerated() where gi < 4 && !idx.isEmpty {
+                if gi == 3 && sc.meshProceduralVentrals { continue }
+                if env["AQ_SCULL_DROP"] == "g\(gi)" { continue }
+                if gi < 3 && sc.meshProceduralVentrals {
+                    // the generated pelvic stubs under the throat (spiky fans beside the threads) go too
+                    var keep = [UInt32](); keep.reserveCapacity(idx.count)
+                    var k = 0
+                    while k + 2 < idx.count {
+                        let t3 = [idx[k], idx[k + 1], idx[k + 2]]
+                        let cen = (b.pos[Int(t3[0])] + b.pos[Int(t3[1])] + b.pos[Int(t3[2])]) / 3
+                        let lowY = gi == 0 ? Float(ProcessInfo.processInfo.environment["AQ_LOWY"].flatMap { Float($0) } ?? -0.035) : Float(-0.01)
+                        if !((0.5 - cen.x) < 0.3 && cen.y < lowY) { keep += t3 }
+                        k += 3
+                    }
+                    idx = keep
+                }
+                if env["AQ_SCULL_DBG"] != nil {
+                    var mn: Float = 1, cnt = 0
+                    for v in Set(idx) { let q = b.pos[Int(v)]; if 0.5 - q.x < 0.3 { mn = min(mn, q.y); if q.y < -0.05 { cnt += 1 } } }
+                    print("scull \(sp.id) group \(gi): \(idx.count / 3) tris, front third min y \(mn), below -0.05: \(cnt)")
+                }
                 b.parts.append((parts[gi], names[gi], idx))
+            }
+            if sc.meshProceduralVentrals {
+                var vs = sc
+                vs.ventralRoot = sc.meshVentralRoot; vs.ventralTip = sc.meshVentralTip
+                AngelfishGeometry.ventrals(vs, into: &b, name: "vents")
             }
             let alb = AquariumFishAssets.image(sp.id, mi.albedo), nrm = AquariumFishAssets.image(sp.id, mi.normal)
             let orm = AquariumFishAssets.image(sp.id, mi.orm)
@@ -92,9 +117,28 @@ extension FishTemplate {
             body.roughness.contents = orm; body.roughness.textureComponents = .green
             body.normal.intensity = CGFloat(sc.meshNormalIntensity)
             mats["body"] = body
-            mats["fins"] = meshFin(alb, c, part: .medianFin, medium: medium, opacity: sc.meshFinOpacity, backlit: 0.42)
+            if let fa = mi.finAlbedo, let ft = AquariumFishAssets.image(sp.id, fa) {
+                // round 3 (the gourami): the fins in the body's own silvery skin (no seam where the fin was split
+                // from the flank), with soft edges from the texture alpha
+                let fm = silverSkin(ft, nrm, c, medium: medium, sheen: 0.9, mirror: 0.8, part: .medianFin)
+                fm.normal.intensity = CGFloat(sc.meshNormalIntensity)
+                fm.roughness.contents = orm; fm.roughness.textureComponents = .green
+                fm.blendMode = .alpha
+                fm.transparencyMode = .aOne
+                fm.isDoubleSided = true
+                fm.transparency = CGFloat(sc.meshFinOpacity)
+                mats["fins"] = fm
+            } else {
+                mats["fins"] = meshFin(alb, c, part: .medianFin, medium: medium, opacity: sc.meshFinOpacity, backlit: 0.42)
+            }
             mats["pecs"] = meshFin(alb, c, part: .pectoral, medium: medium, opacity: 0.1, backlit: 0.2)
-            mats["vents"] = meshFin(alb, c, part: .ventral, medium: medium, opacity: 0.75, backlit: 0.35)
+            if sc.meshProceduralVentrals {
+                let vm = finMat(AngelfishPainter.filament(), c, part: .ventral, medium: medium, backlit: 0.35)
+                vm.multiply.contents = AQColor.aq(CGFloat(sc.ventralTint.x), CGFloat(sc.ventralTint.y), CGFloat(sc.ventralTint.z))
+                mats["vents"] = vm
+            } else {
+                mats["vents"] = meshFin(alb, c, part: .ventral, medium: medium, opacity: 0.75, backlit: 0.35)
+            }
             if env["AQ_ANGEL_MESH_EYES"] != "painted" && sc.meshBuiltEyes {
                 // built eyes over the painted ones: a wet, glinting eye that turns (the bake's eyes read dead)
                 var e = sc.meshEye
@@ -114,7 +158,8 @@ extension FishTemplate {
         return t
     }
 
-    static func silverSkin(_ albedo: Any?, _ normal: Any?, _ c: FishShaderConstants, medium: AquariumMedium, sheen: Float, mirror: Float) -> SCNMaterial {
+    static func silverSkin(_ albedo: Any?, _ normal: Any?, _ c: FishShaderConstants, medium: AquariumMedium, sheen: Float, mirror: Float,
+                           part: FishShaderPart = .body) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = albedo
@@ -127,7 +172,7 @@ extension FishTemplate {
         m.metalness.contents = NSNumber(value: 0.05)
         m.clearCoat.contents = NSNumber(value: 0.35)
         m.clearCoatRoughness.contents = NSNumber(value: 0.18)
-        medium.apply(to: m, extra: [.geometry: FishSwimShader.geometry(c, part: .body, tangent: normal != nil),
+        medium.apply(to: m, extra: [.geometry: FishSwimShader.geometry(c, part: part, tangent: normal != nil),
                                     .surface: FishScullShader.silverSurface])
         m.setValue(NSNumber(value: sheen), forKey: "fs_sheen")
         m.setValue(NSNumber(value: mirror), forKey: "fs_mirror")
@@ -172,7 +217,7 @@ enum AngelfishGeometry {
     /// curving down and back, a little apart (one each side). UV: u along (0 root ... 1 tip), v across.
     static func ventrals(_ sc: FishScullSpec, into b: inout FishMeshBuilder, name: String) {
         let R = sc.ventralRoot, T = sc.ventralTip
-        let C = R + SIMD2(0.06, -0.26)            // control point: drops first, then trails back
+        let C = R + sc.ventralBend                 // control point: drops first, then trails back
         let nt = 40
         for side: Float in [1, -1] {
             var p = [SIMD3<Float>](), uv = [SIMD2<Float>]()
@@ -186,7 +231,7 @@ enum AngelfishGeometry {
                 let tg = simd_normalize(dq)
                 let nrm = SIMD2<Float>(-tg.y, tg.x)
                 let w = sc.ventralWidth * (0.12 + 0.88 * pow(1 - min(1, t / 0.32), 1.6)) * (1 - 0.5 * t)
-                let z = side * (0.008 + 0.022 * t)
+                let z = side * (sc.ventralZ0 + 0.022 * t)
                 for j in 0...2 {
                     let v = Float(j) / 2
                     let qq = q + nrm * (v - 0.5) * w
