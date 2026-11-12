@@ -362,9 +362,10 @@ func runAB(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommandQueue, dev
         // bubbles, silt geometry), which would otherwise all be charged to the baseline
         _ = gpu(tt, basePass, (w, h))
         for (j, v) in vs.enumerated() {
-            v.on()
+            // flush: without a run loop, SceneKit only sees model-tree changes at an explicit commit
+            v.on(); SCNTransaction.flush()
             res[j].append(gpu(tt, v.pass ?? basePass, v.size ?? (w, h)))
-            v.off()
+            v.off(); SCNTransaction.flush()
         }
     }
     func med(_ a: [Double]) -> Double { let s = a.sorted(); return s[s.count / 2] }

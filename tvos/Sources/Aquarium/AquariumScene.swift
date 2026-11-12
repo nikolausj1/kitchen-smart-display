@@ -107,19 +107,19 @@ public final class AquariumScene {
         public var framesPerSecond = 60
         public init() {}
         public static let mac = Quality()
-        /// Apple TV 4K (A15), round 2 frame budget (tvos/Sources/Aquarium/README.md, "In the app"): 30 fps at 1440p
-        /// (the TV upscales), no MSAA, no SSAO or depth of field, 8 shaft sheets, half-size mirrors refreshed every
-        /// other frame, half the plants, a 2048 shadow map with 8 taps.
+        /// Apple TV 4K (A15), round 2 frame budget (tvos/Sources/Aquarium/README.md, "In the app"): 30 fps at 1080p
+        /// (the TV upscales; 1440p measured about 20% over the budget), no MSAA, no SSAO or depth of field, 8 shaft
+        /// sheets, 960-wide mirrors refreshed every other frame, half the plants, a 2048 shadow map with 8 taps.
         public static var appleTV: Quality {
             var q = Quality()
-            q.mirrorWidth = 1280; q.mirrorRefreshInterval = 2
+            q.mirrorWidth = 960; q.mirrorRefreshInterval = 2
             q.causticSize = 512
             q.ambientOcclusion = false; q.depthOfField = false
             q.plantDensity = 0.5
             q.shaftSheets = 8
             q.particles = 240
             q.shadowMapSize = 2048; q.shadowSamples = 8
-            q.antialiasing = 1; q.renderScale = 2.0 / 3.0; q.framesPerSecond = 30
+            q.antialiasing = 1; q.renderScale = 0.5; q.framesPerSecond = 30
             return q
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).

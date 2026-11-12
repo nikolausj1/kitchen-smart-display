@@ -265,8 +265,9 @@ update ms, render CPU ms, drawable, build report, memory), `debug.aquariumDemo Y
 `debug.aquariumDemoInterval` seconds per track), `debug.aquariumQuality mac`, `debug.aquariumScale 0.5`,
 `debug.aquariumFPS 60`, `debug.aquariumAA 2`.
 
-`Quality.appleTV` (round 2): drawable 2560 x 1440 (`renderScale` 2/3; the TV upscales), 30 fps, no MSAA, no SSAO or
-depth of field, 8 shaft sheets, 240 motes, mirrors 1280 wide refreshed every other frame, 512 caustics, half the
+`Quality.appleTV` (round 2): drawable 1920 x 1080 (`renderScale` 0.5; the TV upscales; try 2/3 with
+`-debug.aquariumScale 0.667` if the HUD shows headroom), 30 fps, no MSAA, no SSAO or depth of field, 8 shaft
+sheets, 240 motes, mirrors 960 wide refreshed every other frame, 512 caustics, half the
 plants, key shadow 2048 with 8 taps. `antialiasing`, `renderScale` and `framesPerSecond` are hints the host view
 reads. The old preset is `Quality.appleTVRound1` (`--quality tv1` in the bench).
 
