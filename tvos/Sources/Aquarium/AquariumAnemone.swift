@@ -67,7 +67,7 @@ extension AquariumReef {
                 return AnemoneLook(stalk: SIMD3(0.40, 0.12, 0.14), body: SIMD3(0.78, 0.38, 0.42), band: SIMD3(0.86, 0.58, 0.60),
                                    tip: SIMD3(0.97, 0.88, 0.88), disc: SIMD3(0.30, 0.07, 0.06), mouth: SIMD3(0.20, 0.05, 0.05),
                                    column: SIMD3(0.38, 0.11, 0.09), form: .bubble, count: 230, length: 0.15...0.24, radius: 0.019,
-                                   bulbs: 0.88, glow: 0.55, trans: SIMD3(0.60, 0.42, 0.16))
+                                   bulbs: 0.88, glow: 0.45, trans: SIMD3(0.60, 0.42, 0.16))
             }
         }
     }
