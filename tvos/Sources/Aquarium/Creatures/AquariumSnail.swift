@@ -120,9 +120,13 @@ public final class AquariumSnail: AquariumAnimals {
 
     /// The song's playback: progress 0...1 (nil: unknown or radio), playing, and the rate (progress per second)
     /// to extrapolate with while playing. Call whenever the values change (or once a second); render thread.
-    public func setPlayback(progress p: Float?, playing pl: Bool, rate r: Float, at time: Double? = nil) {
-        if let p, let old = progress, p < old - 0.3 { newSong() }
-        if p != nil && progress == nil { newSong() }
+    public func setPlayback(progress p: Float?, playing pl: Bool, rate r: Float, song serial: Int? = nil, at time: Double? = nil) {
+        if let serial {
+            if let last = lastSerial, serial != last { newSong() }
+            lastSerial = serial
+        } else {
+            if let p, let old = progress, p < old - 0.3 { newSong() }
+        }
         progress = p; playing = pl; rate = r; stamp = time ?? simTime
     }
 
@@ -198,6 +202,7 @@ public final class AquariumSnail: AquariumAnimals {
     }
 
     var lastMoveDir: Float = 1
+    var lastSerial: Int?
 
     func pose() {
         let moveDir = lastMoveDir

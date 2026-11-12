@@ -79,6 +79,8 @@ public final class AquariumCrayfish: AquariumAnimals {
         var attend: SIMD3<Float>?
         var haulId: Int?, haulDest = SIMD3<Float>.zero, haulTug: Float = 0, haulDir = SIMD3<Float>(1, 0, 0)
         var haulDecided: [Int: Bool] = [:]
+        var haulToHidden = false
+        var haulEst = SIMD3<Float>.zero, haulReach: Float = 0
         var haulStart: Double = 0
         var gripWorld = SIMD3<Float>.zero, gripPrev = SIMD3<Float>.zero
         var lastBig: Double = -100
@@ -289,6 +291,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         s.breath += h
         reactToDisturbances(ctx)
         if brain && !frozen { think(ctx) }
+        unstick()
         if s.mode == .flip { stepFlip(ctx) } else { stepWalk(ctx) }
         stepAppendages(ctx)
         siltNode?.step(dt: h, flow: { ctx.flow.flow(at: $0, time: self.simTime) }, sand: { self.sand($0, $1) })
@@ -503,7 +506,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                     want = want - n * min(0, simd_dot(want, n)) + n * (1 - d / (3.5 * k)) * w * 1.4
                 }
             }
-            for o in scene?.movingObstacles ?? [] where o.half.x > 10 {
+            for o in scene?.movingObstacles ?? [] where o.half.x > 10 && !overSleeves {
                 let dd = o.distance(to: probe)
                 if dd < 4 {
                     let e: Float = 0.5
@@ -872,11 +875,23 @@ public final class AquariumCrayfish: AquariumAnimals {
             let c = rig.claws[si]
             let raise = s.clawRaise, spread = s.clawSpread, low = s.clawLow
             let wob = 0.04 * sin(t * 0.9 + Float(si) * 2.2)
-            let a1 = 0.42 + 0.55 * spread + wob, p1 = -0.12 + 0.95 * raise - 0.3 * low
-            let a2 = a1 - (1.05 - 0.35 * spread), p2 = p1 * 0.45 - 0.05 - 0.25 * low + 0.25 * raise
-            let a3 = a2 - 0.2 + 0.35 * spread, p3 = p2 - 0.1 + 0.25 * raise - 0.15 * low
+            let a1 = 0.42 + 0.55 * spread + wob
+            var p1 = -0.12 + 0.95 * raise - 0.3 * low
+            let a2 = a1 - (1.05 - 0.35 * spread)
+            let a3 = a2 - 0.2 + 0.35 * spread
             func dir(_ a: Float, _ p: Float) -> SIMD3<Float> { SIMD3(cos(p) * cos(a), sin(p), sg * cos(p) * sin(a)) }
-            let dM = dir(a1, p1), dC = dir(a2, p2), dP = dir(a3, p3)
+            var dM = SIMD3<Float>(1, 0, 0), dC = dM, dP = dM
+            // the claw never goes into the sand: lift the arm until the finger tips clear it
+            for _ in 0..<4 {
+                let p2 = p1 * 0.45 - 0.05 - 0.25 * low + 0.25 * raise
+                let p3 = p2 - 0.1 + 0.25 * raise - 0.15 * low
+                dM = dir(a1, p1); dC = dir(a2, p2); dP = dir(a3, p3)
+                let tipB = c.hip + dM * c.lens.x + dC * c.lens.y + dP * (c.lens.z + 2.4)
+                let tw = toWorld(tipB, q: q)
+                let gap = tw.y - (sand(tw.x, tw.z) + 0.35)
+                if gap >= 0 { break }
+                p1 += min(0.5, -gap / (6 * k))
+            }
             let roll = sg * 0.35 * raise
             let upC = simd_normalize(up + SIMD3(0, 0, sg) * roll)
             let elbow = c.hip + dM * c.lens.x
@@ -950,25 +965,78 @@ public final class AquariumCrayfish: AquariumAnimals {
     // MARK: - Haul
 
     func beginHaulApproach(_ rs: AquariumRetiredSleeve) -> Bool {
-        // destination: hidden sand, far from the sleeve's camera line, reachable; prefer near the den
-        var best: SIMD3<Float>?, bestScore: Float = 1e9
+        // where it would like the sleeve to go: hidden sand behind the hardscape (the nearest with a clear run), else
+        // the nearer end of the tank
+        var dest = SIMD3<Float>(rs.position.x > 0 ? 62 : -62, 0, rs.position.z)
+        var toHidden = false
+        var bestD: Float = 1e9
         for p in hidden {
             let d = simd_length(SIMD2(p.x - rs.position.x, p.z - rs.position.z))
-            if d < 18 || d > 75 { continue }
-            let score = d + simd_length(SIMD2(p.x - den.inside.x, p.z - den.inside.z)) * 0.3
-            if score < bestScore { bestScore = score; best = p }
+            if d > 12 && d < 70 && d < bestD && clearPath(rs.position, p, minRoom: 4) { bestD = d; dest = p; toHidden = true }
         }
-        if best == nil {
-            // no hidden sand: toward the nearer end of the tank, behind
-            let x: Float = rs.position.x > 0 ? 60 : -60
-            best = SIMD3(x, sand(x, -40), -40)
+        // which edge to take: the one facing the destination best, with room to stand behind it, not too far to walk
+        var toD = dest - rs.position; toD.y = 0
+        toD = simd_length(toD) > 1e-3 ? simd_normalize(toD) : SIMD3(1, 0, 0)
+        var best: SIMD3<Float>?, bestScore: Float = -1e9
+        for e in 0..<4 {
+            let a = Float(e) * .pi / 2
+            let localN = SIMD3<Float>(cos(a), sin(a), 0)
+            var n = rs.orientation.act(localN)
+            if abs(rs.orientation.act(SIMD3(0, 0, 1)).y) < 0.5 { n = rs.orientation.act(SIMD3(cos(a), 0, sin(a))) }
+            n.y = 0
+            guard simd_length(n) > 0.3 else { continue }
+            n = simd_normalize(n)
+            let stand = rs.position + n * (rs.side / 2 + 11.5 * k)
+            if abs(stand.x) > tank.width / 2 - 9 * k || stand.z < -tank.depth + 9 * k || stand.z > -5 * k { continue }
+            if room(SIMD3(stand.x, sand(stand.x, stand.z) + 2.5, stand.z)) < 4 { continue }
+            let score = simd_dot(n, toD) * 30 - simd_length(SIMD2(stand.x - s.pos.x, stand.z - s.pos.z)) * 0.4
+            if score > bestScore { bestScore = score; best = n }
         }
-        s.haulDest = best!
+        guard let n = best else { say("haul: no edge to take hold of"); s.haulDecided[rs.id] = false; return false }
+        if simd_dot(n, toD) < 0.3 {
+            // the edge it can reach faces elsewhere: drag it that way, toward the glass end on that side
+            dest = rs.position + n * 45
+            dest.x = min(62, max(-62, dest.x)); dest.z = min(-8, max(-46, dest.z))
+            toHidden = false
+        }
+        s.haulDest = SIMD3(dest.x, sand(dest.x, dest.z), dest.z)
+        s.haulToHidden = toHidden
         s.haulId = rs.id
-        var dir = s.haulDest - rs.position; dir.y = 0
-        s.haulDir = simd_length(dir) > 1e-3 ? simd_normalize(dir) : SIMD3(1, 0, 0)
+        s.haulDir = n
         setMode(.haulApproach)
-        say(String(format: "haul: sleeve %d at (%.1f %.1f) to (%.1f %.1f)", rs.id, rs.position.x, rs.position.z, s.haulDest.x, s.haulDest.z))
+        say(String(format: "haul: sleeve %d at (%.1f %.1f), edge toward (%.2f %.2f), aiming for (%.1f %.1f)%@", rs.id, rs.position.x, rs.position.z, n.x, n.z, s.haulDest.x, s.haulDest.z, toHidden ? " (hidden)" : " (tank end)"))
+        return true
+    }
+    var haulDirScratch = SIMD3<Float>(1, 0, 0)
+    var stuckCheck: (t: Double, p: SIMD3<Float>, want: Float) = (0, .zero, 0)
+    var escapeUntil: Double = -1
+    var escapeTurn: Float = 0
+
+    /// Wedged (it wants to walk but has hardly moved for two seconds): back off a little, turning, then carry on.
+    func unstick() {
+        if simTime < escapeUntil { s.vf = -2.2 * k.squareRoot(); s.yawRate = escapeTurn; return }
+        let walking = [Mode.forage, .flee, .emerge, .haulApproach].contains(s.mode)
+        stuckCheck.want = max(stuckCheck.want, walking ? s.vf : 0)
+        if simTime - stuckCheck.t >= 2 {
+            let moved = simd_length(SIMD2(s.pos.x - stuckCheck.p.x, s.pos.z - stuckCheck.p.z))
+            if stuckCheck.want > 1 && moved < 1.2 {
+                escapeUntil = simTime + Double(rng.range(1.2, 2.2))
+                escapeTurn = (rng.unit() < 0.5 ? -1 : 1) * rng.range(0.5, 0.9)
+                if s.mode == .forage { s.goal = forageGoal() }
+                say("wedged: backing off")
+            }
+            stuckCheck = (simTime, s.pos, 0)
+        }
+    }
+    var overSleeves = false
+
+    func clearPath(_ a: SIMD3<Float>, _ b: SIMD3<Float>, minRoom: Float) -> Bool {
+        let d = simd_length(SIMD2(b.x - a.x, b.z - a.z))
+        let n = max(1, Int(d / 3))
+        for i in 0...n {
+            let p = a + (b - a) * (Float(i) / Float(n))
+            if room(SIMD3(p.x, sand(p.x, p.z) + 3, p.z)) < minRoom { return false }
+        }
         return true
     }
 
@@ -1011,14 +1079,17 @@ public final class AquariumCrayfish: AquariumAnimals {
             s.clawLowT = 0.6; s.clawOpenT = 0.7
             if simd_length(to) > 2.5 {
                 // go round the sleeve, not over it
+                overSleeves = true
                 steerTo(stand, speed: 3.6 * k.squareRoot())
+                overSleeves = false
             } else {
                 let a = angleDiff(faceYaw, s.yaw)
                 s.vf = simd_dot(to, forward) * 0.8
                 s.yawRate = max(-0.8, min(0.8, a * 2))
                 if abs(a) < 0.12 { setMode(.haulGrip) }
             }
-            if s.modeT > 40 { say("haul: could not reach it"); s.haulId = nil; setMode(.forage) }
+            if log && Int(s.modeT * 20) % 100 == 0 { say(String(format: "haul approach: at (%.1f %.1f) stand (%.1f %.1f) yaw %.2f want %.2f", s.pos.x, s.pos.z, stand.x, stand.z, s.yaw, faceYaw)) }
+            if s.modeT > 40 { say("haul: could not reach it"); s.haulId = nil; s.calmSince = simTime; setMode(.forage) }
         case .haulGrip:
             guard let rs else { return }
             s.vf = 0; s.yawRate = 0
@@ -1026,6 +1097,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             if s.modeT > 1.3 {
                 if hl.beginHaul(id: rs.id) {
                     s.gripWorld = rimPoint(rs); s.gripPrev = s.gripWorld; s.haulStart = simTime; s.haulTug = 0
+                    s.haulEst = rs.position; s.haulReach = simd_length(SIMD2(rs.position.x - s.gripWorld.x, rs.position.z - s.gripWorld.z))
+                    s.haulDecided[rs.id] = false   // once per sleeve
                     say("haul: took hold"); setMode(.haul)
                 } else { say("haul: refused"); s.haulId = nil; setMode(.forage) }
             }
@@ -1042,10 +1115,19 @@ public final class AquariumCrayfish: AquariumAnimals {
                 let wantYaw = atan2(toD.z, -toD.x)   // facing away from the destination
                 s.yawRate = max(-0.4, min(0.4, angleDiff(wantYaw, s.yaw) * 1.2))
             }
-            if let rs, rs.id == id {
-                let hiddenNow = occluded(rs.position + SIMD3(0, 1.5, 0))
-                if hiddenNow || simd_length(SIMD2(rs.position.x - s.haulDest.x, rs.position.z - s.haulDest.z)) < 8 {
-                    endHaul(outOfView: hiddenNow || true)
+            do {
+                // while held the sleeve is not listed: follow it as a towed board (it trails at the grip's distance)
+                let tip = clawTip()
+                var off = s.haulEst - tip; off.y = 0
+                let l = simd_length(off)
+                if l > s.haulReach && l > 1e-3 { s.haulEst = tip + off / l * s.haulReach }
+                let est = s.haulEst
+                let hiddenNow = occluded(est + SIMD3(0, 1.5, 0))
+                let arrived = simd_length(SIMD2(est.x - s.haulDest.x, est.z - s.haulDest.z)) < 8
+                // or the crayfish itself cannot back any further (glass or stone behind it)
+                let stuck = simTime - s.haulStart > 20 && simd_length(SIMD2(s.pos.x - s.haulDest.x, s.pos.z - s.haulDest.z)) < 14
+                if hiddenNow || arrived || stuck {
+                    endHaul(outOfView: hiddenNow || (arrived && s.haulToHidden))
                     return
                 }
             }

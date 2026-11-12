@@ -11,13 +11,16 @@ import os
 //   paused                        -> air pump off; the tank lives on
 //   stopped                       -> air pump off, no new sleeves
 //   first appearance mid-song     -> the current sleeve is placed already resting (no drop)
-//   progress                      -> exposed (`progress(at:)`), not shown yet: see SNAIL HOOK below
+//   progress                      -> `.playback` on every poll: the snail on the front glass (see SNAIL HOOK below)
 
 /// What the scene can be told to do. Applied on the render thread (AquariumDirector).
 enum AquariumCommand {
     case place(AquariumSong, CGImage?)
     case drop(AquariumSong, CGImage?)
     case pump(Bool)
+    /// The song's progress for the snail (nil: radio or unknown), whether it plays, progress per second while it
+    /// plays, and a serial that changes with the song.
+    case playback(Float?, Bool, Float, Int)
 }
 
 /// One sleeve's worth of track: what the hype sticker prints and where the art comes from.
@@ -88,6 +91,7 @@ final class AquariumModel: ObservableObject {
         if playing != s.playing { playing = s.playing }
         if paused != s.paused { paused = s.paused }
         setPump(s.playing)
+        sendPlayback(s)
 
         let active = s.playing || s.paused
         let want: AquariumSong? = active ? Self.song(s) : nil
@@ -129,6 +133,18 @@ final class AquariumModel: ObservableObject {
     }
 
     // MARK: - Commands
+
+    private var songSerial = 0
+    private var serialKey: String?
+
+    /// SNAIL HOOK, wired (round 3): every poll tells the snail where the song is; it extrapolates in between.
+    private func sendPlayback(_ s: SonosState) {
+        let key = Self.song(s)?.key
+        if key != serialKey { serialKey = key; songSerial += 1 }
+        let p = progress().map { Float($0) }
+        let rate: Float = playing && durationMs > 0 ? Float(1000.0 / Double(durationMs)) : 0
+        sink?.send(.playback(p, playing, rate, songSerial))
+    }
 
     private func setPump(_ on: Bool) {
         guard pumpOn != on else { return }
