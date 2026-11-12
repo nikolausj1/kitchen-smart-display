@@ -31,7 +31,12 @@ import simd
 
 /// Tunables for one sleeve. Units: cm, g, s (CGS), angles in radians unless noted.
 public struct AquariumSleevePhysics {
-    public var side: Float = 31.4
+    /// A real 12 inch LP jacket: 31.4 cm square.
+    public static let lpSide: Float = 31.4
+    /// Size of the sleeve relative to a real LP jacket (one knob: the mesh, the sticker, the contacts and
+    /// the mass all follow). 1.3 (about 41 cm) reads better in a 144 cm tank on a 65 inch screen.
+    public var scale: Float = 1.3
+    public var side: Float { AquariumSleevePhysics.lpSide * scale }
     public var thickness: Float = 0.4
     /// Grams heavier than the water the jacket displaces once flooded: a 180 g LP (density 1.38: 50 g
     /// excess), soaked board and inner sleeve.
@@ -78,6 +83,7 @@ public struct AquariumSleevePhysics {
             guard p.count == 2, let v = Float(p[1]) else { continue }
             switch p[0] {
             case "excessMass": excessMass = v
+            case "scale": scale = v
             case "dragEdge": dragEdge = v
             case "dragBroad": dragBroad = v
             case "liftSlope": liftSlope = v
@@ -94,7 +100,14 @@ public struct AquariumSleevePhysics {
 
     var half: Float { side / 2 }
     var volume: Float { side * side * thickness }
-    var mass: Float { waterDensity * volume + excessMass }
+    /// Excess mass scales with the area, so a larger sleeve falls like the real one (same load per cm^2).
+    var mass: Float { waterDensity * volume + excessMass * scale * scale }
+    /// Steering force gains were tuned on a real-size sleeve (scale 1); a larger one is heavier and drags
+    /// more water, so the hand that guides it grows in proportion.
+    var forceGain: Float {
+        var ref = self; ref.scale = 1
+        return (mass + 0.3 * addedNormal) / (ref.mass + 0.3 * ref.addedNormal)
+    }
     /// Added mass normal to the plate (disc of equal area: 8/3 rho a^3).
     var addedNormal: Float { let a = side / Float.pi.squareRoot(); return addedMassScale * 8 / 3 * waterDensity * a * a * a }
     /// Added inertia about an in-plane axis (disc: 16/45 rho a^5).
@@ -453,7 +466,8 @@ enum AquariumSleevePose {
     /// whose back face just touches `support`. Moves the base along the facing (within +-reach) until the
     /// gap closes. Returns nil if nothing within reach supports it.
     static func solveLean(base: SIMD3<Float>, lean: Float, yaw: Float, reach: Float, physics p: AquariumSleevePhysics,
-                          sand: (Float, Float) -> Float, support: (SIMD3<Float>) -> Float) -> (center: SIMD3<Float>, q: simd_quatf, base: SIMD3<Float>)? {
+                          sand: (Float, Float) -> Float, support: (SIMD3<Float>) -> Float,
+                          exact: ((SIMD3<Float>) -> Float)? = nil) -> (center: SIMD3<Float>, q: simd_quatf, base: SIMD3<Float>)? {
         let q = leaning(lean: lean, yaw: yaw)
         let up = q.act(SIMD3(0, 1, 0))
         let facing = SIMD3<Float>(sin(yaw), 0, cos(yaw))
@@ -463,23 +477,35 @@ enum AquariumSleevePose {
             b.y = sand(b.x, b.z) + hh
             return (b + up * (p.half - hh), b)
         }
-        func gap(_ s: Float) -> Float {
+        func gap(_ s: Float, _ support: (SIMD3<Float>) -> Float) -> Float {
             let (c, _) = center(s)
             var g = Float.infinity
-            for j in 2...10 { for i in 0...8 {
-                let lx = -p.half + 1 + (p.side - 2) * Float(i) / 8
-                let ly = -p.half + (p.side - 1) * Float(j) / 10
+            // dense enough (about 2 cm) that a bump of rock cannot slip between the samples and through the board
+            let nx = 16, ny = 20
+            for j in 1...ny { for i in 0...nx {
+                let lx = -p.half + 1 + (p.side - 2) * Float(i) / Float(nx)
+                let ly = -p.half + (p.side - 1) * Float(j) / Float(ny)
                 let pt = c + q.act(SIMD3(lx, ly, -hh))
                 g = min(g, support(pt))
             } }
             return g
         }
         var lo = -reach, hi = reach
-        if gap(hi) <= 0.02 { return nil }
-        if gap(lo) > 0.02 { return nil }
+        if gap(hi, support) <= 0.02 { return nil }
+        if gap(lo, support) > 0.02 { return nil }
         for _ in 0..<32 {
             let mid = (lo + hi) / 2
-            if gap(mid) > 0.03 { hi = mid } else { lo = mid }
+            if gap(mid, support) > 0.03 { hi = mid } else { lo = mid }
+        }
+        // the support field may be a smoothed (baked) one: check against the exact surface and step the foot
+        // forward until the board clears it (a few mm at most)
+        if let ex = exact {
+            for _ in 0..<4 {
+                let g = gap(hi, ex)
+                if g >= 0.05 { break }
+                hi += (0.08 - g) / max(0.3, sin(lean))
+            }
+            if hi > reach + 3 { return nil }
         }
         let (c, b) = center(hi)
         return (c, q, b)

@@ -325,145 +325,269 @@ final class AquariumSleeveParticles {
     }
 }
 
-/// The silt cloud: soft, raymarched volume puffs (turbulent density from a 3D noise texture rolling with
-/// each puff, self-shadowed from above, lit by the caustics) that billow out along the bed from an impact,
-/// rise, thin, drift on the flow field and settle out over about half a minute.
+/// The silt kicked up when a sleeve lands: many small, soft sprites, not a few big volumes. Two kinds:
+///
+/// - coarse: fine sand and grit. Thrown out low and fast along the bed with the jet of water the plate
+///   squeezes out, they fall out of it at a few cm/s and are back on the sand within a second or two.
+/// - fine: silt and mulm. Carried a little further and a little higher by the same jet, then it hangs: it
+///   drifts with the filter current, is stirred by slow eddies (curl noise, so it breaks into wisps and
+///   sheets rather than blobs), spreads (each sprite grows and thins) and is gone in about 10 to 15 s.
+///
+/// Every particle rides a "parcel" velocity (the water jet that carries it, decaying over about half a
+/// second) plus the flow field plus the eddies, and falls through the water at its own settling speed.
+/// CPU simulated at 60 Hz, drawn as one batch of camera-facing quads stretched along their motion.
 final class AquariumSilt {
-    struct Puff {
+    struct Particle {
         var p: SIMD3<Float>
         var v: SIMD3<Float>
-        var R: Float
-        var mass: Float
-        var seed: Float
-        var rollAxis = SIMD2<Float>(1, 0)
-        var roll: Float = 0
+        /// The water carrying it: the impact jet, decaying with `parcelTau`.
+        var parcel: SIMD3<Float>
+        var parcelTau: Float
+        var r0: Float
+        var r: Float
+        var a0: Float
         var age: Float = 0
+        var life: Float
         var settle: Float
-        var turb: SIMD3<Float>
-        var shadow: Float = 0
-        /// Settled mass not yet laid on the bed (deposited ten times a second: the grid write is the cost).
-        var owed: Float = 0
+        var coarse: Bool
+        var seed: Float
+        var flowU = SIMD3<Float>(repeating: 0)
+        /// How much sediment it stands for (bed deposit, film on sleeves).
+        var mass: Float
     }
-    private(set) var puffs: [Puff] = []
+    private(set) var particles: [Particle] = []
     let node = SCNNode()
     private let material: SCNMaterial
     private var rng: AquariumRandom
-    /// Fewer, larger puffs than at first (cost: each is a raymarched quad); merging keeps the mass.
-    let maxPuffs = 56
+    let maxParticles = 2400
     var enabled = true
     /// Peak count seen, for the cost report.
     private(set) var peak = 0
+    private var delayed: [(t: Float, p: Particle)] = []
+    private var clock: Float = 0
+    private var acc: Float = 0
+    private var steps = 0
+    private var owed: [Int: (x: Float, z: Float, m: Float)] = [:]
+    private let h: Float = 1.0 / 60
 
     init(fx: AquariumSleeveFX, random: AquariumRandom) {
         rng = random.fork("sleeve.silt")
-        material = fx.material(vertex: "sl_puff_vertex", fragment: "sl_puff_fragment", blend: .alpha)
+        material = fx.material(vertex: "sl_silt_vertex", fragment: "sl_silt_fragment", blend: .alpha)
         node.name = "sleeve.silt"
         node.renderingOrder = 12
         node.castsShadow = false
     }
 
-    private var delayed: [(t: Float, p: SIMD3<Float>, v: SIMD3<Float>, r: Float, m: Float)] = []
-    private var clock: Float = 0
-    private var steps = 0
-
-    /// One puff of fine sediment thrown up at `p` with velocity `v`, now or `delay` seconds later.
-    func emit(at p: SIMD3<Float>, velocity v: SIMD3<Float>, radius: Float, mass: Float, delay: Float = 0) {
+    private func add(_ q: Particle, delay: Float = 0) {
         guard enabled else { return }
-        if delay > 0 { delayed.append((clock + delay, p, v, radius, mass)); return }
-        if puffs.count >= maxPuffs {
-            // merge into the nearest puff instead of dropping the mass
-            if let j = puffs.indices.min(by: { simd_length(puffs[$0].p - p) < simd_length(puffs[$1].p - p) }) {
-                puffs[j].mass += mass * 0.8
-                puffs[j].v = (puffs[j].v + v * 0.4) / 1.4
-            }
-            return
-        }
-        puffs.append(Puff(p: p, v: v, R: radius, mass: mass, seed: rng.range(0, 97), settle: rng.range(10, 18),
-                          turb: SIMD3(rng.range(0, 50), rng.range(0, 50), rng.range(0, 50))))
-        peak = max(peak, puffs.count)
+        if delay > 0 { delayed.append((clock + delay, q)); return }
+        guard particles.count < maxParticles else { return }
+        particles.append(q)
+        peak = max(peak, particles.count)
     }
 
-    /// Advance by `dt`. Settling puffs deposit on the bed through `deposit(x, z, amount, radius)`.
+    private func coarse(at p: SIMD3<Float>, jet: SIMD3<Float>, k: Float) -> Particle {
+        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.30, 0.65), r0: rng.range(0.40, 0.95), r: 0, a0: rng.range(0.14, 0.30) * min(1.2, 0.6 + 0.4 * k),
+                 life: rng.range(2.5, 4), settle: rng.range(2.5, 6.5), coarse: true, seed: rng.range(0, 64), mass: 0.6)
+    }
+
+    private func fine(at p: SIMD3<Float>, jet: SIMD3<Float>, k: Float) -> Particle {
+        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.55, 1.1), r0: rng.range(0.9, 2.0), r: 0, a0: rng.range(0.05, 0.12) * min(1.2, 0.6 + 0.4 * k),
+                 life: rng.range(8, 14), settle: rng.range(0.06, 0.28), coarse: false, seed: rng.range(0, 64), mass: 1)
+    }
+
+    /// The landing: the edge from `p0` to `p1` meets the bed; the water under and beside the plate is driven
+    /// out along the bed on one side (`out`) or both (`twoSided`), `k` the impact strength (about 0.5 to 1.6).
+    func impact(from p0: SIMD3<Float>, to p1: SIMD3<Float>, out: SIMD3<Float>, twoSided: Bool, strength k: Float, sand: (Float, Float) -> Float) {
+        let along = simd_length(p1 - p0) > 1e-3 ? simd_normalize(p1 - p0) : SIMD3<Float>(1, 0, 0)
+        let nC = Int(440 * k), nF = Int(180 * k)
+        for i in 0..<(nC + nF) {
+            let isC = i < nC
+            let t = rng.unit()
+            let side: Float = twoSided ? (rng.unit() < 0.5 ? 1 : -1) : (rng.unit() < 0.8 ? 1 : -1)
+            // the jet leaves square to the edge, fanning out toward the ends; strongest mid-edge
+            let endFan = (t - 0.5) * 2
+            var dir = out * side + along * (endFan * 0.6 + rng.gauss() * 0.25)
+            dir.y = 0; dir = simd_normalize(dir)
+            let mid = 1 - 0.45 * endFan * endFan
+            var p = p0 + (p1 - p0) * t + dir * rng.range(0, 1.5)
+            p.y = sand(p.x, p.z) + rng.range(0.15, isC ? 1.2 : 2.0)
+            let speed = rng.range(16, 42) * k * mid
+            if isC {
+                let jet = dir * speed + SIMD3(0, rng.range(0.5, 5) * k, 0)
+                add(coarse(at: p, jet: jet, k: k))
+            } else {
+                // the fine part rides higher and a moment later (the jet lifts off as it slows: the billow)
+                // a few lift well clear of the bed: the cloud's top is ragged, not a level band
+                let lift = rng.unit() < 0.2 ? rng.range(5, 11) : rng.range(1.0, 5.0)
+                let jet = dir * speed * rng.range(0.6, 1.0) + SIMD3(0, lift * k, 0)
+                add(fine(at: p, jet: jet, k: k), delay: rng.unit() < 0.4 ? rng.range(0.1, 0.5) : 0)
+            }
+        }
+    }
+
+    /// A small puff (an edge scraping the bed, the squeeze under a plate settling flat): `mass` about 0.3 to 1.5.
+    func emit(at p: SIMD3<Float>, velocity v: SIMD3<Float>, radius: Float, mass: Float, delay: Float = 0) {
+        guard enabled else { return }
+        let nC = Int((mass * 9).rounded()), nF = Int((mass * 3.5).rounded())
+        for i in 0..<(nC + nF) {
+            let jitter = SIMD3<Float>(rng.gauss(), abs(rng.gauss()) * 0.4, rng.gauss()) * radius * 0.35
+            let jet = v * rng.range(0.6, 1.1) + SIMD3(rng.gauss(), rng.gauss() * 0.4, rng.gauss()) * 3
+            let k = min(1.2, mass)
+            add(i < nC ? coarse(at: p + jitter, jet: jet, k: k) : fine(at: p + jitter, jet: jet, k: k), delay: delay)
+        }
+    }
+
+    /// Slow eddies: the curl of a drifting sum of sines (divergence free, so the haze folds into wisps and
+    /// sheets instead of spreading evenly).
+    @inline(__always) private static func curl(_ p: SIMD3<Float>, _ t: Float, k: Float, phase: Float) -> SIMD3<Float> {
+        let a = k * p.y + 1.3 + phase + 0.21 * t, b = k * p.z + 0.7 - 0.17 * t
+        let c = k * p.z + 2.9 + phase + 0.19 * t, d = k * p.x + 0.3 + 0.13 * t
+        let e = k * p.x + 4.1 - phase - 0.23 * t, f = k * p.y + 1.9 + 0.11 * t
+        let dzdy = -sin(e) * sin(f) * k, dydz = cos(c) * cos(d) * k
+        let dxdz = -sin(a) * sin(b) * k, dzdx = cos(e) * cos(f) * k
+        let dydx = -sin(c) * sin(d) * k, dxdy = cos(a) * cos(b) * k
+        return SIMD3(dzdy - dydz, dxdz - dzdx, dydx - dxdy) / k
+    }
+
+    /// Advance by `dt` (called at 120 Hz; integrates at 60). Settled sediment goes to the bed through
+    /// `deposit(x, z, amount, radius)`, batched ten times a second.
     func step(dt: Float, time: Float, flow: (SIMD3<Float>) -> SIMD3<Float>, sand: (Float, Float) -> Float,
               deposit: (Float, Float, Float, Float) -> Void) {
         clock += dt
+        acc += dt
+        guard acc >= h - 1e-6 else { return }
+        acc -= h
         steps += 1
-        let depositNow = steps % 12 == 0
         if !delayed.isEmpty {
             let due = delayed.filter { $0.t <= clock }
             delayed.removeAll { $0.t <= clock }
-            for d in due { emit(at: d.p, velocity: d.v, radius: d.r, mass: d.m) }
+            for d in due { add(d.p) }
         }
-        var out: [Puff] = []
-        out.reserveCapacity(puffs.count)
-        for var q in puffs {
-            q.age += dt
-            let u = flow(q.p)
-            // slowly wandering turbulent eddies, weaker as the cloud calms
-            let tA = 2.2 * exp(-q.age / 12) + 0.5
-            let tt = time * 0.35
-            let turb = SIMD3<Float>(sin(tt + q.turb.x) + 0.5 * sin(2.3 * tt + q.turb.y),
-                                    0.6 * sin(1.7 * tt + q.turb.z),
-                                    sin(1.3 * tt + q.turb.y) + 0.5 * sin(2.9 * tt + q.turb.x)) * tA
-            let rel = q.v - u
-            // drag on the jet: momentum shared with the water it entrains (bigger puffs coast longer)
-            let tau: Float = 0.45 + 0.08 * q.R
-            q.v += ((u + turb) - q.v) * min(1, dt / tau)
-            // laden water is a little denser: it sinks back and hugs the bed; it also settles out
-            q.v.y -= (0.9 * exp(-q.age / 6) + 0.12) * dt
-            q.p += q.v * dt
-            // the glass: a puff spreads along it instead of being cut flat by it
-            if q.p.z > -q.R * 0.75 { q.p.z = -q.R * 0.75; if q.v.z > 0 { q.v.z *= -0.2 } }
-            let floor = sand(q.p.x, q.p.z) + q.R * 0.25
-            if q.p.y < floor { q.p.y = floor; if q.v.y < 0 { q.v.y *= -0.2 } }
-            // entrainment and turbulent diffusion: R grows with the shear, then slowly
-            let speed = simd_length(SIMD2(rel.x, rel.z))
-            q.R += (0.12 * speed + 2.0 / q.R) * dt
-            q.R = min(q.R, 10)   // (15 made the late, faint cloud cover most of a 4K frame: 75 ms)
-            // rolling: the head of a bottom current turns over like a wheel
-            let vh = SIMD2<Float>(q.v.x - u.x, q.v.z - u.z)
-            let lh = simd_length(vh)
-            if lh > 0.05 {
-                q.rollAxis = simd_normalize(SIMD2(vh.y, -vh.x))
-                q.roll += lh / q.R * 0.9 * dt
+        if particles.isEmpty { flushDeposits(deposit); return }
+        let t = clock
+        var out: [Particle] = []
+        out.reserveCapacity(particles.count)
+        for (i, var q) in particles.enumerated() {
+            q.age += h
+            // the flow field is smooth: each particle samples it every sixth step (staggered)
+            if (i + steps) % 6 == 0 || q.age <= h { q.flowU = flow(q.p) }
+            q.parcel *= exp(-h / q.parcelTau)
+            let bed = sand(q.p.x, q.p.z)
+            let height = q.p.y - bed
+            // eddies: strong while the impact's energy lasts, a gentle stir after; vertical motion damped
+            // near the bed (the cloud rolls along it)
+            let energy = 3.4 * exp(-q.age / 2.5) + 0.8
+            var turb = AquariumSilt.curl(q.p, t, k: 0.16, phase: 0) * energy + AquariumSilt.curl(q.p, t * 1.7, k: 0.45, phase: 2.1) * energy * 0.5
+                + AquariumSilt.curl(q.p, t * 2.6, k: 1.1, phase: 4.3) * energy * 0.3
+            turb.y *= aqSmoothstep(0, 5, height)
+            // laden water is a touch denser: young fine haze sinks back and hugs the bed
+            let sink = q.coarse ? q.settle : q.settle + 0.9 * exp(-q.age / 1.5)
+            let target = q.parcel + q.flowU + turb * (q.coarse ? 0.4 : 1) - SIMD3(0, sink, 0)
+            let tau: Float = q.coarse ? 0.12 : 0.05
+            q.v += (target - q.v) * min(1, h / tau)
+            q.p += q.v * h
+            // the glass
+            // the glass: the jet that reaches it turns and spreads along it (it is not simply stopped)
+            if q.p.z > -0.4 {
+                q.p.z = -0.4
+                if q.parcel.z > 0 {
+                    let side: Float = abs(q.parcel.x) > 2 ? (q.parcel.x > 0 ? 1 : -1) : (Int(q.seed * 7) % 2 == 0 ? 1 : -1)
+                    q.parcel.x += side * q.parcel.z * 0.75
+                    q.parcel.y += q.parcel.z * 0.15
+                    q.parcel.z = 0
+                }
+                if q.v.z > 0 { q.v.z = 0 }
             }
-            let dm = q.mass * dt / q.settle
-            q.mass -= dm
-            q.owed += dm
-            if depositNow { deposit(q.p.x, q.p.z, q.owed, q.R * 0.8); q.owed = 0 }
-            // gone when it can no longer be seen (optical depth across it about 0.05): a big faint puff
-            // costs as much to march as a dense one
-            if q.mass < 0.03 || q.mass < 0.0015 * q.R * q.R || q.age > 60 {
-                deposit(q.p.x, q.p.z, q.mass + q.owed, q.R * 0.8)
+            // fine haze diffuses: each sprite grows and thins; the end of its life fades it out
+            if q.coarse {
+                q.r = q.r0 * (1 + 0.3 * min(1, q.age))
+            } else {
+                q.r = q.r0 + (1.6 * q.age).squareRoot() + 0.15 * q.age
+            }
+            // the bed: coarse grains stop on it (deposit), fine haze slides along it
+            if q.p.y < bed + 0.1 {
+                if q.coarse && q.age > 0.08 {
+                    owe(q.p.x, q.p.z, q.mass)
+                    continue
+                }
+                q.p.y = bed + 0.1
+                if q.v.y < 0 { q.v.y = 0 }
+                if q.parcel.y < 0 { q.parcel.y = 0 }
+            }
+            if q.age > q.life {
+                owe(q.p.x, q.p.z, q.mass * 0.5)
                 continue
             }
             out.append(q)
         }
-        // optical depth of the cloud above each puff (self-shadowing at the cloud scale)
-        for i in out.indices {
-            var tau: Float = 0
-            for j in out.indices where j != i && out[j].p.y > out[i].p.y {
-                let dx = out[j].p.x - out[i].p.x, dz = out[j].p.z - out[i].p.z
-                let w = exp(-(dx * dx + dz * dz) / (out[j].R * out[j].R))
-                tau += w * AquariumSilt.density(out[j]) * out[j].R * 0.9
-            }
-            out[i].shadow = tau
-        }
-        puffs = out
+        particles = out
+        if steps % 6 == 0 { flushDeposits(deposit) }
     }
 
-    /// Density scale of a puff (mass spread over its volume).
-    static func density(_ q: Puff) -> Float { q.mass * 8 / (q.R * q.R * q.R) }
+    private func owe(_ x: Float, _ z: Float, _ m: Float) {
+        let key = Int((x + 100) / 3) * 1000 + Int((z + 100) / 3)
+        if var o = owed[key] { o.x += x * m; o.z += z * m; o.m += m; owed[key] = o } else { owed[key] = (x * m, z * m, m) }
+    }
+
+    private func flushDeposits(_ deposit: (Float, Float, Float, Float) -> Void) {
+        for (_, o) in owed where o.m > 0 { deposit(o.x / o.m, o.z / o.m, o.m * 0.02, 2.0) }
+        owed.removeAll(keepingCapacity: true)
+    }
+
+    /// Opacity of the fine haze around (x, z) within `radius` (for the film settling on a sleeve).
+    func haze(x: Float, z: Float, radius: Float) -> Float {
+        var s: Float = 0
+        for q in particles where !q.coarse {
+            let dx = q.p.x - x, dz = q.p.z - z
+            if dx * dx + dz * dz < radius * radius { s += opacity(q) * q.mass }
+        }
+        return s
+    }
+
+    @inline(__always) private func opacity(_ q: Particle) -> Float {
+        let fadeIn = min(1, q.age * 12)
+        let fadeOut = 1 - aqSmoothstep(q.life * (q.coarse ? 0.6 : 0.55), q.life, q.age)
+        let thin = q.coarse ? 1 : (q.r0 / max(q.r, q.r0)) * (q.r0 / max(q.r, q.r0)) * 2.2
+        return q.a0 * fadeIn * fadeOut * min(1, thin)
+    }
+
+    // geometry buffers, reused
+    private var pos: [Float] = [], nrm: [Float] = [], col: [Float] = [], uv0: [Float] = [], uv1: [Float] = []
+    private var indexData = Data()
 
     func updateGeometry(sand: (Float, Float) -> Float) {
-        guard enabled else { node.geometry = nil; return }
-        let geo = AquariumSleeveFX.quads(count: puffs.count) { i in
-            let q = self.puffs[i]
-            return (q.p, SIMD3(q.rollAxis.x, q.rollAxis.y, q.roll),
-                    SIMD4(q.R, AquariumSilt.density(q), q.shadow, q.seed),
-                    SIMD2(sand(q.p.x, q.p.z), q.age))
+        guard enabled, !particles.isEmpty else { node.geometry = nil; return }
+        let n = particles.count
+        if pos.count < n * 12 {
+            let cap = max(n, 256) * 2
+            pos = [Float](repeating: 0, count: cap * 12); nrm = pos
+            col = [Float](repeating: 0, count: cap * 16); uv0 = [Float](repeating: 0, count: cap * 8); uv1 = uv0
+            var idx = [UInt32](); idx.reserveCapacity(cap * 6)
+            for i in 0..<cap { let b = UInt32(i * 4); idx += [b, b + 1, b + 2, b + 1, b + 3, b + 2] }
+            indexData = idx.withUnsafeBufferPointer { Data(buffer: $0) }
+            for i in 0..<cap { for (k, c) in [(Float(0), Float(0)), (1, 0), (0, 1), (1, 1)].enumerated() { uv0[(i * 4 + k) * 2] = c.0; uv0[(i * 4 + k) * 2 + 1] = c.1 } }
         }
-        geo?.materials = [material]
+        for i in 0..<n {
+            let q = particles[i]
+            let a = opacity(q)
+            let bed = sand(q.p.x, q.p.z)
+            for k in 0..<4 {
+                let v = i * 4 + k
+                pos[v * 3] = q.p.x; pos[v * 3 + 1] = q.p.y; pos[v * 3 + 2] = q.p.z
+                nrm[v * 3] = q.v.x; nrm[v * 3 + 1] = q.v.y; nrm[v * 3 + 2] = q.v.z
+                col[v * 4] = q.r; col[v * 4 + 1] = a; col[v * 4 + 2] = q.coarse ? 0 : 1; col[v * 4 + 3] = q.seed
+                uv1[v * 2] = q.age; uv1[v * 2 + 1] = bed
+            }
+        }
+        func src(_ a: [Float], _ sem: SCNGeometrySource.Semantic, _ comps: Int) -> SCNGeometrySource {
+            let data = a.withUnsafeBufferPointer { Data(buffer: UnsafeBufferPointer(rebasing: $0[0..<(n * 4 * comps)])) }
+            return SCNGeometrySource(data: data, semantic: sem, vectorCount: n * 4, usesFloatComponents: true,
+                                     componentsPerVector: comps, bytesPerComponent: 4, dataOffset: 0, dataStride: comps * 4)
+        }
+        let el = SCNGeometryElement(data: indexData.prefix(n * 6 * 4), primitiveType: .triangles, primitiveCount: n * 2, bytesPerIndex: 4)
+        let geo = SCNGeometry(sources: [src(pos, .vertex, 3), src(nrm, .normal, 3), src(col, .color, 4), src(uv0, .texcoord, 2), src(uv1, .texcoord, 2)], elements: [el])
+        geo.materials = [material]
         node.geometry = geo
         node.boundingBox = (min: SCNVector3(SIMD3<Float>(-80, -5, -60)), max: SCNVector3(SIMD3<Float>(80, 90, 5)))
     }

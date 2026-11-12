@@ -16,8 +16,9 @@
 //     --zoom fishN,scale   the crop follows fish N
 //     --disturb t,x,y,z,strength   raise a startle at time t (true cm), repeatable
 //   sleeve:  --drop cover.png@2.0 (repeat)  --title "Golden Hour" --artist "Wandering Lights" (repeat, in order)
-//            --arrival lean|stack|knock (repeat, in order)  --resting cover.png (already in the tank, repeat)
+//            --arrival lean|stack|knock|dive|glide|tumble|fork (repeat, in order)  --resting cover.png (already in the tank, repeat)
 //            --sleeve-seed N  --sleeve-log  --sleeve-check <seconds> (physics only, prints the outcome)
+//            --sleeve-scale 1.3 (size relative to a real 31.4 cm LP jacket; default 1.3)
 //   aquascape: --layout A|B|C|D|E|random:N  --pusher t0,t1,x0,y0,z0,x1,y1,z1,radius (synthetic plant pusher, repeat)
 //            --sleeve-side cm (physics sleeve for --sleeve-check)
 //   puffer (Sources/Aquarium/Fish/Puffer): --fish puffer:A|B|C|D|ABCD (D: the mesh with the photo skin; repeat --fish for a mixed tank,
@@ -69,6 +70,7 @@ struct Options {
     var arrivals: [String] = []
     var resting: [String] = []
     var sleeveSeed: UInt64 = 1
+    var sleeveScale: Float?
     var sleeveLog = false
     var sleeveCheck: Double?
     var reactCheck: Double?
@@ -85,8 +87,8 @@ func usage() -> Never {
            [--aa 1|4] [--crf 20] [--keep-frames dir]
            [--layout A|B|C|D|E|random:N] [--background black|frosted] [--stone dragon|seiryu] [--bare]
            [--fish species:methods ...] [--fish-count N] [--cast-scale 1.5] [--lineup] [--zoom ...] [--disturb t,x,y,z,s]
-           [--drop cover.png@t ...] [--title T ...] [--artist A ...] [--arrival lean|stack|knock ...]
-           [--resting cover.png ...] [--sleeve-seed N] [--sleeve-log] [--sleeve-check seconds]
+           [--drop cover.png@t ...] [--title T ...] [--artist A ...] [--arrival lean|stack|knock|dive|glide|tumble|fork ...]
+           [--resting cover.png ...] [--sleeve-seed N] [--sleeve-scale 1.3] [--sleeve-log] [--sleeve-check seconds]
     """)
     exit(2)
 }
@@ -167,6 +169,7 @@ func parse() -> Options {
         case "--arrival": o.arrivals.append(next())
         case "--resting": o.resting.append(next())
         case "--sleeve-seed": o.sleeveSeed = UInt64(next()) ?? 1
+        case "--sleeve-scale": o.sleeveScale = Float(next())
         case "--sleeve-log": o.sleeveLog = true
         case "--sleeve-check": o.sleeveCheck = Double(next())
         case "--react-check": o.reactCheck = Double(next())
@@ -416,8 +419,9 @@ var sleeveDrop: AquariumSleeveDrop?
 if !opt.drops.isEmpty || !opt.resting.isEmpty {
     let off = (ProcessInfo.processInfo.environment["AQ_OFF"] ?? "").split(separator: ",")
     var phys = AquariumSleevePhysics()
+    if let sc = opt.sleeveScale { phys.scale = sc }
     phys.apply(overrides: ProcessInfo.processInfo.environment["AQ_SLEEVE_PHYS"] ?? "")
-    if let side = opt.sleeveSide { phys.side = side }
+    if let side = opt.sleeveSide { phys.scale = side / AquariumSleevePhysics.lpSide }
     let d = AquariumSleeveDrop(scene: aq, seed: opt.sleeveSeed, physics: phys, buildVisuals: opt.sleeveCheck == nil)
     d.log = opt.sleeveLog || opt.sleeveCheck != nil
     if off.contains("silt") { d.siltEnabled = false }
@@ -595,6 +599,7 @@ if let t = opt.still {
     let dt = Date().timeIntervalSince(s) / Double(max(1, bench))
     guard writePNG(img, to: opt.out) else { print("failed to write \(opt.out)"); exit(1) }
     print(String(format: "still t=%.2f -> %@ (%dx%d) in %.4f s", t, opt.out, opt.width, opt.height, dt))
+    if ProcessInfo.processInfo.environment["AQ_SLEEVE_PROF"] != nil, let d = sleeveDrop, let line = d.summary().first { print(line) }
     if fishCentroid != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
 }
 

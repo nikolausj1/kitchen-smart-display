@@ -168,132 +168,76 @@ enum AQSleeveShaders {
         return float4(col, a);
     }
 
-    // MARK: silt: raymarched volume puffs
+    // MARK: silt: soft sprites stretched along their motion
 
-    struct SLPuffOut {
+    struct SLSiltOut {
         float4 pos [[position]];
-        float3 viewPos;
-        float3 center;
-        float4 prm;     // radius, density, optical depth of the cloud above, seed
-        float3 roll;    // roll axis (x, z) and roll angle
-        float2 sand;    // bed height under the puff, age
+        float2 corner;
+        float3 world;      // object space (true cm)
+        float4 prm;        // radius, opacity, kind (0 coarse, 1 fine), seed
+        float2 extra;      // age, bed height
+        float stretch;
     };
 
-    vertex SLPuffOut sl_puff_vertex(SLIn in [[stage_in]],
+    vertex SLSiltOut sl_silt_vertex(SLIn in [[stage_in]],
                                     constant SLFrame& scn_frame [[buffer(0)]],
                                     constant SLNode& scn_node [[buffer(1)]]) {
-        SLPuffOut o;
+        SLSiltOut o;
         float R = in.color.x;
         float4 cv = scn_node.modelViewTransform * float4(in.position, 1.0);
-        // the quad sits in front of the sphere (toward the camera) so the bed never clips it; the march
-        // stops at the bed instead
-        float3 toCam = normalize(-cv.xyz);
-        float3 c = cv.xyz + toCam * R * 0.85;
-        float2 k = in.uv0 * 2.0 - 1.0;
-        // young puffs are flat (a front hugging the bed): a lower quad, less fill
-        float flatV = mix(0.45, 1.0, smoothstep(0.0, 1.8, in.uv1.y));
-        float3 vp = c + float3(k.x * R * 1.18, k.y * R * 1.18 * mix(flatV, 1.0, 0.25), 0.0);
-        o.pos = scn_frame.projectionTransform * float4(vp, 1.0);
-        o.viewPos = vp;
-        o.center = in.position;
-        o.prm = in.color;
-        o.roll = in.normal;
-        o.sand = in.uv1;
+        // stretched along the motion on screen (a streak, then a wisp), never thinner than about a pixel
+        float3 vv = (scn_node.modelViewTransform * float4(in.normal, 0.0)).xyz;
+        float vl = length(vv.xy);
+        float2 ax = vl > 1e-3 ? vv.xy / vl : float2(1.0, 0.0);
+        float2 ay = float2(-ax.y, ax.x);
+        float kind = in.color.z;
+        float st = 1.0 + min(kind > 0.5 ? 1.6 : 2.2, vl * (kind > 0.5 ? 0.05 : 0.035));
+        float pxPerCm = scn_frame.projectionTransform[1][1] * scn_frame.viewportSize.y * 0.5 / max(1.0, -cv.z);
+        float Rs = max(R, 0.9 / pxPerCm);
+        float2 c = in.uv0 * 2.0 - 1.0;
+        cv.xy += ax * c.x * Rs * st + ay * c.y * Rs / sqrt(st);
+        o.pos = scn_frame.projectionTransform * cv;
+        o.corner = c;
+        o.world = in.position;
+        o.prm = float4(R, in.color.y * clamp(R * pxPerCm / 0.9, 0.05, 1.0), kind, in.color.w);
+        o.extra = in.uv1;
+        o.stretch = st;
         return o;
     }
 
-    static float3 sl_rotate(float3 v, float3 axis, float ang) {
-        float c = cos(ang), s = sin(ang);
-        return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
-    }
-
-    fragment float4 sl_puff_fragment(SLPuffOut in [[stage_in]],
+    fragment float4 sl_silt_fragment(SLSiltOut in [[stage_in]],
                                      constant SLNode& scn_node [[buffer(1)]],
                                      constant SLUniforms& sl_u [[buffer(2)]],
                                      texture2d<float> sl_caustic_tex [[texture(0)]],
                                      texture3d<float> sl_noise [[texture(1)]]) {
+        float d2 = dot(in.corner, in.corner);
+        if (d2 > 1.0) discard_fragment();
         constexpr sampler ns(filter::linear, address::repeat);
+        float kind = in.prm.z;
+        float age = in.extra.x;
+        // a soft core with a ragged, slowly boiling edge (noise in the sprite's own space): many of these
+        // overlapping read as a turbid cloud with structure, not as balls
+        float fall = max(0.0, exp(-d2 * 3.0) - 0.05) / 0.95;
+        float3 np = float3(in.corner * (kind > 0.5 ? 0.42 : 0.6) + in.prm.w * 0.37, in.prm.w * 0.11 + age * 0.035);
+        float n = sl_noise.sample(ns, np).g;
+        // coarse sand: a grainier, more broken sprite (many of them make a turbid, speckled skirt)
+        float n2 = kind > 0.5 ? n : sl_noise.sample(ns, np * 3.1 + 0.37).r;
+        float shape = kind > 0.5 ? fall * saturate(0.25 + 1.5 * (n - 0.5) + fall * 0.55)
+                                 : fall * saturate(0.1 + 1.8 * (n - 0.5) + 1.2 * (n2 - 0.45));
+        float a = shape * in.prm.y;
+        if (a < 0.002) discard_fragment();
         float3 cam = (scn_node.inverseModelViewTransform * float4(0.0, 0.0, 0.0, 1.0)).xyz;
-        float3 pq = (scn_node.inverseModelViewTransform * float4(in.viewPos, 1.0)).xyz;
-        float3 rd = normalize(pq - cam);
-        float3 c = in.center;
-        float R = in.prm.x;
-        float age = in.sand.y;
-        // a young puff is an ellipsoid flattened against the bed (the rolling front), rounding out into a
-        // billow over the first two seconds: intersect the ray in the squashed space (t is unchanged)
-        float flat = mix(0.42, 1.0, smoothstep(0.0, 1.8, age));
-        float3 sv = float3(1.0, 1.0 / flat, 1.0);
-        float3 oc = (cam - c) * sv;
-        float3 rs = rd * sv;
-        float qa = dot(rs, rs);
-        float b = dot(oc, rs);
-        float disc = b * b - qa * (dot(oc, oc) - R * R);
-        if (disc <= 0.0) discard_fragment();
-        float sq = sqrt(disc);
-        float t0 = (-b - sq) / qa, t1 = (-b + sq) / qa;
-        if (rd.z < 0.0) { t0 = max(t0, -cam.z / rd.z); t1 = min(t1, (-55.0 - cam.z) / rd.z); }
-        float sandY = in.sand.x;
-        if (rd.y < 0.0) t1 = min(t1, (sandY - cam.y) / rd.y);
-        if (t1 <= t0) discard_fragment();
-
-        int N = int(sl_u.misc.z);
-        float dt = (t1 - t0) / float(N);
-        float jit = sl_hash12(in.pos.xy + float2(in.prm.w * 17.0, in.prm.w * 3.0));
-        float dens = in.prm.y * sl_u.ambLow.w;
-        float3 axis = normalize(float3(in.roll.x, 0.0, in.roll.y) + float3(1e-4, 0.0, 0.0));
-        float ang = in.roll.z;
-        float3 seed = float3(in.prm.w * 7.13, in.prm.w * 3.71, in.prm.w * 5.37);
-        // no cauliflower lobes at first: smooth, streaky noise in the front, billows as it slows
-        float lobes = smoothstep(0.4, 2.5, age);
-        dens *= mix(0.6, 1.0, smoothstep(0.0, 1.2, age));
-        float sc = sl_u.misc.w;
-        float T = 1.0;
-        float3 col = float3(0.0);
-        float3 alb = sl_u.silt.xyz;
-        float3 firstHit = c;
-        bool hit = false;
-        for (int i = 0; i < N; i++) {
-            float t = t0 + (float(i) + jit) * dt;
-            float3 p = cam + rd * t;
-            float3 q = (p - c) / R * sv;
-            float r2 = dot(q, q);
-            float env = saturate(1.0 - r2);
-            env = env * env * (3.0 - 2.0 * env);
-            if (env <= 0.0) continue;
-            // turbulent detail that rolls with the puff (a vortex at the head of the current) and
-            // boils slowly; the envelope erodes from outside in
-            float3 qr = sl_rotate(q, axis, ang);
-            float3 np = (qr * R * sc + seed) * 0.11 + float3(0.0, -age * 0.004, 0.0);
-            float4 n1 = sl_noise.sample(ns, np);
-            float billow;
-            if (env > 0.85 && lobes > 0.5) {
-                billow = n1.r;                                  // deep inside: one fetch is enough
-            } else {
-                float4 n2 = sl_noise.sample(ns, np * 2.7 + float3(0.31, 0.17, 0.53) + float3(age * 0.006, 0.0, 0.0));
-                billow = mix(n1.g * 0.7 + n2.g * 0.3, n1.r * 0.62 + n2.g * 0.38, lobes);
-            }
-            // soft edges: silt is a haze with lumps in it, not cotton wool
-            float d = saturate((billow - (1.0 - env) * mix(0.75, 0.9, lobes) - 0.06) * mix(1.0, 1.25, lobes)) * sqrt(env);
-            float sigma = d * dens;
-            if (sigma < 1e-4) continue;
-            if (!hit) { firstHit = p; hit = true; }
-            // light from above: through the rest of this puff and the cloud over it
-            float chord = max(0.0, sqrt(max(0.0, 1.0 - q.x * q.x - q.z * q.z)) - q.y) * R;
-            float tauL = (in.prm.z + chord * dens * 0.38) * 0.55;
-            float caus = sl_caustic(sl_caustic_tex, p, sl_u, 3.0);
-            float3 sun = sl_u.key.xyz * (0.30 + 0.70 * caus) * exp(-tauL);
-            // multiple scattering keeps the inside from going black: ambient decays slower than direct
-            float3 amb = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, saturate(0.55 + 0.45 * q.y)) * (0.45 + 0.55 * exp(-tauL * 0.3));
-            float3 S = alb * (sun * sl_u.silt.w + amb);
-            float a = 1.0 - exp(-sigma * dt);
-            col += T * a * S;
-            T *= 1.0 - a;
-            if (T < 0.015) break;
-        }
-        float alpha = 1.0 - T;
-        if (alpha < 0.002) discard_fragment();
-        col = sl_medium(col, alpha, firstHit, cam, sl_u);
-        return float4(col, alpha);
+        float caus = sl_caustic(sl_caustic_tex, in.world, sl_u, 2.5);
+        float hgt = in.world.y - in.extra.y;
+        // lit from above; the underside of the low cloud is in its own shade and lit by the sand's bounce
+        float top = smoothstep(-0.6, 0.8, -in.corner.y * 0.6 + 0.3);
+        float3 sun = sl_u.key.xyz * (0.30 + 0.70 * caus) * mix(0.62, 1.0, top) * mix(0.8, 1.0, smoothstep(0.0, 6.0, hgt));
+        float3 amb = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, 0.45 + 0.4 * top);
+        // coarse sand is the bed's own colour; the fine silt a touch greyer and paler
+        float3 alb = kind > 0.5 ? float3(0.74, 0.66, 0.52) : float3(0.82, 0.72, 0.55);
+        float3 col = alb * (sun * sl_u.silt.w * 1.25 + amb * 1.1) * a;
+        col = sl_medium(col, a, in.world, cam, sl_u);
+        return float4(col, a);
     }
     """
 
@@ -323,6 +267,8 @@ enum AQSleeveShaders {
     float sl_causMode;
     float sl_clip;
     float sl_waterline;
+    float sl_wet;
+    float sl_wetGain;
 
     #pragma body
     constexpr sampler sl_s(filter::linear, address::clamp_to_edge);
@@ -340,6 +286,10 @@ enum AQSleeveShaders {
         float sl_l = dot(sl_a, float3(0.2126, 0.7152, 0.0722));
         sl_a = max(float3(0.0), mix(float3(sl_l), sl_a, 1.10));
         _surface.diffuse.rgb = sl_a / (1.0 + 0.62 * sl_a);
+        // board soaking up water through the open edge over the first minute: darker and a touch richer
+        // (most on the raw edge, least behind the shrink wrap)
+        float sl_wl = dot(_surface.diffuse.rgb, float3(0.2126, 0.7152, 0.0722));
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, mix(float3(sl_wl), _surface.diffuse.rgb, 1.12), sl_wet * sl_wetGain * 2.0) * (1.0 - sl_wet * sl_wetGain);
     }
     // The key light's caustic gobo does not change with depth, so on a steep face it lays down perfectly
     // straight, even streaks (a real caustic refocuses with depth and breaks up down a vertical face),

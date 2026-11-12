@@ -45,6 +45,8 @@ final class AquariumSleeveSticker {
         case .redOval: size = SIMD2(17.0, 10.4)
         case .hitSingleStrip: size = SIMD2(19.0, 7.2)
         }
+        // the sticker grows with the sleeve (AquariumSleevePhysics.scale)
+        size *= half / (AquariumSleevePhysics.lpSide / 2)
         // a top corner, chosen by the hash (stores sticker the right more often)
         let right = r.unit() < 0.7
         let inset: Float = 1.0
@@ -68,6 +70,8 @@ final class AquariumSleeveSticker {
         material.setValue(NSNumber(value: 0), forKey: "sl_pocketGain")
         material.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
         material.setValue(NSNumber(value: 0), forKey: "sl_clip")
+        material.setValue(NSNumber(value: 0), forKey: "sl_wet")
+        material.setValue(NSNumber(value: 0.05), forKey: "sl_wetGain")
         material.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
         AquariumSleeveModel.setCaustic(on: material, scene: scene)
         let edge = SCNMaterial()
@@ -82,6 +86,8 @@ final class AquariumSleeveSticker {
         n.castsShadow = false
         node.addChildNode(n)
     }
+
+    func setWet(_ amount: Float) { material.setValue(NSNumber(value: amount), forKey: "sl_wet") }
 
     func setSilt(_ amount: Float, bottomWeighted: Bool) {
         material.setValue(NSNumber(value: amount), forKey: "sl_silt")

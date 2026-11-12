@@ -141,6 +141,8 @@ final class AquariumSleeveModel {
             m.setValue(NSNumber(value: 0), forKey: "sl_clip")
             m.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
             m.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
+            m.setValue(NSNumber(value: 0), forKey: "sl_wet")
+            m.setValue(NSNumber(value: 0.07), forKey: "sl_wetGain")
             AquariumSleeveModel.setCaustic(on: m, scene: scene)
         }
         // The board is fully rough: with the key straight overhead and the face turned to the camera, a
@@ -152,6 +154,8 @@ final class AquariumSleeveModel {
         rimMaterial.clearCoat.contents = NSNumber(value: 0.25)
         rimMaterial.clearCoatRoughness.contents = NSNumber(value: 0.25)
         rimMaterial.setValue(NSNumber(value: 0), forKey: "sl_pocketGain")
+        rimMaterial.setValue(NSNumber(value: 0.30), forKey: "sl_wetGain")
+        backMaterial.setValue(NSNumber(value: 0.16), forKey: "sl_wetGain")
         rimMaterial.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_coat")
 
         let exp = ProcessInfo.processInfo.environment["AQ_SLEEVE_EXP"] ?? ""
@@ -218,6 +222,12 @@ final class AquariumSleeveModel {
             m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 1, 1)), forKey: "sl_causRect")
             m.setValue(NSNumber(value: 0), forKey: "sl_causMode")
         }
+    }
+
+    /// How soaked the board is (0 dry ... 1 after a minute or two under): darkens the edge most.
+    func setWet(_ amount: Float) {
+        for m in [frontMaterial, backMaterial, rimMaterial] { m.setValue(NSNumber(value: amount), forKey: "sl_wet") }
+        sticker?.setWet(amount)
     }
 
     /// Silt film over the faces (0 clean ... 1 buried); `bottomWeighted` concentrates it on the lower edge
