@@ -2,7 +2,7 @@
 title: "Aquarium - A Living Tank Now Playing"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.4
+version: 1.6
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
 ---
@@ -74,12 +74,23 @@ Apple TV only for now. Branch `feature/aquarium` (worktree
 - **Imperfection**: a mineral line at the waterline, a little algae film in the
   corners, detritus on the sand. A perfectly clean tank reads as CG.
 
-### Aquascape as built (Phase 0, branch `aq/scape`)
+### Aquascape as built (Phase 0 `aq/scape`, round 2 `aq2/scape`)
 
-- Two seeded compositions from the same generators, a build option (`AquariumOptions.layout`):
-  **A** spiderwood left, dragon-stone group with the cave right, 45 cm of open sand centre-front;
-  **B** a central seiryu island with the wood rising out of it like a tree, open sand both sides.
-- Two backdrops (`AquariumOptions.background`): **black** film and **frosted** light blue lit from behind.
+- **Five seeded compositions** from the same generators (`AquariumOptions.layout`), four of them in the random
+  pool (`AquariumLayoutChoice.random(seed:)`, per launch or per day), each with open sand front and centre at
+  least 60 cm wide and three lean spots:
+  **A** spiderwood left, dragon-stone group with the cave right;
+  **C** iwagumi: three big seiryu stones in a hairgrass carpet, a sand path running up between them;
+  **D** a spiderwood arch over a stone, a stone at each foot, stems framed by the arch;
+  **E** the bed banked up to a slab ledge with the cave at the back left, a stone spire, a leaning log.
+  **B** (central island of rock and wood) stays selectable, outside the pool (two lean spots).
+- **Landing spots for big sleeves.** Spots are resolved for a 47 cm (1.5x) sleeve: lean 70 to 77 degrees, touching
+  the support within 26 cm of the bottom edge so a 31.4 or 41 cm sleeve finds the same contact; side spots stand
+  forward and the centre one about 12 cm deeper, so three sleeves stand at once without cutting through each other
+  (the build checks every pair). No twig or anubias grows in a spot's column, no plant reaches into the footprint
+  or the column in front of the cover; the carpet runs under it, trimmed. Side spots lean on low stones under the
+  wood rather than on the wood itself (a 47 cm sleeve otherwise met an overhanging trunk with its top corner).
+- Two backdrops (`AquariumOptions.background`): **black** film (the default) and **frosted** light blue lit from behind.
 - Hardscape: swept, fluted, knotted spiderwood tubes with a generated wood-grain texture; displaced
   icosphere stones (broken faces, pits or strata), triplanar stone textures; a real den under a
   capstone (about 13 x 10 cm mouth). A baked signed distance field (`distance(to:)`) and named
@@ -87,12 +98,41 @@ Apple TV only for now. Branch `feature/aquarium` (worktree
 - Plants: vallisneria, rotala, ludwigia, Amazon sword, cryptocoryne, anubias on the wood, hairgrass,
   moss, floating frogbit; each species one merged mesh; all sway in the vertex shader from the one
   flow field (`AquariumFilterFlow`: lily-pipe jet, circulation, intake, gusts, turbulence).
+- **Plants, less computer-made (round 2).** Vallisneria ribbons are folded along a keel with curled edges and lit
+  through the crease; every leaf varies: clump colour, tone wandering along the blade, a pale base, young short
+  light leaves, older leaves yellowing toward a brown tip, some with algae film and pinholes, a few torn. Stem
+  leaves get a midrib crease and their own tone, the odd yellow leaf low down; swords have light new growth and
+  yellowing outer leaves; the carpet varies by tuft. Procedural veins, a lighter midrib and a wet specular that
+  varies over the leaf; stronger, warmer backlit translucency, more at grazing angles. Sway frequency follows each
+  blade's length (long ribbons swing slowly) and gusts travel with the current instead of every plant moving at once.
+- **Plants react (round 2).** `AquariumPlantBed` adopts `AquariumPlantInteraction`: `stemObstacles` for every stem
+  clump, ribbon clump, rosette and reef animal (with softness), and `setPushers`: up to 8 bodies at once (the
+  biggest and fastest among the plants) held in damped-spring slots; leaves and stems bend away and are dragged
+  along, then swing back past rest once and settle; a fast pass flicks them. Tested with synthetic pushers
+  (`--pusher`); the fish and sleeve sides plug in at integration.
+- **Living decor (round 2, second pass after review):** bubble-tip anemones seated in crevices (the foot sunk out of
+  sight, the column under the tentacles): a dense mop of 200 to 280 slender, soft tentacles with a swelling below a
+  pale, rounded tip, muted olive, rust or dusty rose with pinkish or green tips, faint stripes, subsurface glow and a
+  wet sheen; the sway runs from base to tip with a lag. Feather-duster worms in twos and threes out of low crevices
+  (dark papery tubes, banded crowns of fine translucent pinnules) and a long-spined urchin. The starfish is cut (on
+  the glass it read as a bath toy, draped on a stone as a crumpled flake); `AquariumReef.starfishEnabled` keeps the
+  code for another try. A disturbance (a
+  splash, a landing; it arrives at about 2 m/s plus each animal's latency) or a body close by makes the anemones
+  pull in partway within half a second and reopen over eight to twelve seconds; the worms snap into their tubes in
+  a tenth of a second, stay in three to five seconds and unfurl over about five; urchin spines lean toward it.
+  Seeded per layout on the rock surfaces, never in a footprint or in front of a cover.
 - Equipment: glass lily pipe and intake, heater, airstone and bubble column (`airPumpOn`, dies away
   naturally), stick-on thermometer; mineral line and algae film.
 - Generated surface textures (OpenAI Images, surface only): wood, dragon stone, seiryu, moss, sword,
   anubias and crypt leaf scans. Sources in `art-src/aquarium/textures/`, shipped in
   `tvos/Resources/Aquarium/textures/`, script `scripts/aquarium/gen_textures.py`.
-- Review renders: `_review/aquarium/phase0/scape/`. Details in `tvos/Sources/Aquarium/README.md`.
+- Seiryu faces are broken up (rough, stepped breaks instead of planes, deeper strata, chips, algae in the creases) and
+  layout C has companion stones behind the three big ones.
+- Still reads as CG after round 2: anemone tentacles up close (too regular, the tips a little pointed, no slime or
+  fine texture), the urchin, ribbons up close (kinks where they twist), the surface mirror showing the ribbons as straight bars, the carpet's patch edges. Sleeves of
+  31.4 cm end a few degrees flatter than the spot (about one in four under 60 degrees); 41 cm is the best fit.
+- Review renders: `_review/aquarium/phase0/scape/`, round 2 `_review/aquarium/round2/scape/`. Details in
+  `tvos/Sources/Aquarium/README.md`.
 
 ## What sells the glass
 

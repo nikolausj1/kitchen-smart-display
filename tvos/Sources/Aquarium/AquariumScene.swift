@@ -94,9 +94,13 @@ public final class AquariumScene {
         public var mirrorRefreshInterval = 1
         /// Fraction of the plant instances to build (stems, carpet tufts): the A15 gets fewer.
         public var plantDensity: Float = 1
+        /// Bodies (fish, sleeves) the plants bend away from at once: pusher slots in the plant shader.
+        public var plantPushers = 8
+        /// Fraction of the living decor (anemones, tube worms, urchins, starfish); 0 builds none.
+        public var reefDensity: Float = 1
         public init() {}
         public static let mac = Quality()
-        public static var appleTV: Quality { var q = Quality(); q.mirrorWidth = 1920; q.mirrorRefreshInterval = 2; q.causticSize = 512; q.depthOfField = false; q.plantDensity = 0.5; return q }
+        public static var appleTV: Quality { var q = Quality(); q.mirrorWidth = 1920; q.mirrorRefreshInterval = 2; q.causticSize = 512; q.depthOfField = false; q.plantDensity = 0.5; q.plantPushers = 4; q.reefDensity = 0.75; return q }
     }
 
     public init(device: MTLDevice?, seed: UInt64 = 1, tank: AquariumTankSpec = AquariumTankSpec(), quality: Quality = .mac,
@@ -193,6 +197,8 @@ public final class AquariumScene {
             let pb = AquariumPlantBed(composition: c, tank: tank, flow: f, scape: hs, random: random,
                                       sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
             pb.density = quality.plantDensity
+            pb.pusherSlots = quality.plantPushers
+            pb.reefDensity = quality.reefDensity
             pb.build(medium: medium)
             plantBed = pb
             plants = pb; attach(pb, replacing: nil)
