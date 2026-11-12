@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.2
+version: 1.3
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -212,14 +212,14 @@ quarters, radius 0.62 of the half side plus 2 cm, the board's velocity there; ze
 ### Arrivals
 
 Chosen per song from a hash of title and artist, weighted over what is possible now: lean 3, glide 2, tumble 2,
-dive 1 (when a lean spot is free), stack 3 and knock 1.2 (when a sleeve stands). Every style ends in a pose the
+dive 1 (when a lean spot is free) and stack 3 (when a sleeve stands). Knock and fork are forced only. Every style ends in a pose the
 planner has checked; if a style finds no readable pose it falls back (stack, then lean) and says so (`FALLBACK`).
 
 | Arrival | What happens |
 |---|---|
 | `lean` | Flutters down and leans on a rock or the wood, cover to the glass |
 | `stack` | Leans in front of the front-most standing sleeve, shifted and turned a little (a crate of up to three) |
-| `knock` | Strikes the front-most standing sleeve, which slides aside and down to rest propped low (23 to 40 degrees) against the hardscape, cover up and tilted to the room; the newcomer leans where it stood. Guided physics (contacts on), no animation. Only when both poses check out; otherwise it stacks |
+| `knock` | Forced only for now. Strikes the front-most standing sleeve, which is guided (contacts on, no animation) aside and down toward a propped pose (23 to 40 degrees) against the hardscape; the newcomer leans where it stood. Not reliable yet: a propped pose exists on about 1 seed in 10 on layouts A and B, and when it does the guided slide stalls on friction and can end behind (even through) the newcomer. If either pose fails it stacks |
 | `glide` | Let go 21 to 30 cm off to the side with a wide falling-leaf swing (0.55 to 0.72 rad, 2.3 to 2.9 s): it swoops across in arcs and ends leaning |
 | `tumble` | Let go cover-down: it turns over on the way down and ends leaning |
 | `dive` | Let go steep (72 to 81 degrees) and facing the room, a light corner roll: it slices down fast, lands hard (a big silt burst) and rocks onto its edge |
@@ -271,4 +271,18 @@ Render tool flags: `--drop cover.png@t` (repeat), `--title`, `--artist`, `--arri
 `--sleeve-check`), `AQ_SILT_X=N` (draw the silt N times, for GPU cost checks), `AQ_SLEEVE_HIDDEN=1` (why a pose is
 unreadable), `AQ_SLEEVE_EXP=...`, `AQ_PLACE_AWAKE=1`.
 
-COSTPLACEHOLDER
+Cost (M1 Pro, macOS; the machine was shared with three other render jobs, so GPU timings are noisy):
+
+| | |
+|---|---|
+| silt GPU, 1080p, its peak (0.2 to 1.5 s after landing, about 1000 particles) | 0.2 to 0.7 ms (measured by drawing it 21 times, `AQ_SILT_X=21`, against once: +4 ms minimum, +14 ms mean; a single copy is lost in the noise). The old raymarched puffs added up to 18 ms at 4K |
+| silt CPU | about 48 ms per 10 s of simulated silt, under 0.1 ms a frame (60 Hz step, flow sampled every sixth step) plus the quad rebuild |
+| planning a drop | 0.5 to 1.2 s at the moment of the drop (release prediction plus the scored planner); the spot scan adds 0.3 to 0.7 s once |
+| contact physics | 600 Hz sub-steps while in contact, about 0.3 ms each; the hold now lasts until the plate sleeps in its pose (usually 1 to 3 s after landing, up to about 9 s) |
+
+The Apple TV is several times slower: expect the silt near 1 to 3 ms at 1080p at its peak; measure on the device.
+
+`--sleeve-check` outcomes (scale 1.3, 10 seeds each, layout A and B, 16 to 22 s each; readable = at rest, 60 degrees or
+steeper, cover facing the room, nothing in front of the art): see the round 2 hand-back for the tables. Summary: lean
+18/20 (A 8, B 10), stack 17/20 for the new sleeve (the one in front), glide 17/20, tumble 17/20, dive 13/20 (B 9, A 4).
+Layout A's two authored spots are tight for a 41 cm sleeve; the misses are almost all there.

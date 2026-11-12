@@ -739,7 +739,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         }
         // three in view already: the oldest one lies down when this one lands, and is buried
         let inView = visible.filter { $0.state == .resting || $0.state == .propped }.filter { $0 !== s.knockVictim }
-        if inView.count >= 3 { s.retire = inView.first(where: { $0.state == .propped }) ?? inView.first }
+        if inView.count >= 3 {
+            // never one that another sleeve leans on (the stack in front would collapse): the front-most of
+            // its spot, oldest first
+            let free = inView.filter { o in o.spot < 0 || occupants(o.spot).last === o }
+            s.retire = free.first(where: { $0.state == .propped }) ?? free.first
+        }
         if arrival != s.arrival { s.fallback = true }
         s.arrival = arrival
         guard let tgt = s.target else { return }
@@ -1123,6 +1128,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 if log { print(String(format: "  knocked sleeve %d at t=%.2f: it slides aside to rest propped", o.id, simTime)) }
             }
         }
+        // a guided slide that stalls (friction, a support in the way) ends where it is after eight seconds
+        if s.state == .knocked && !b.asleep && simTime - s.steerStart > 8 { b.asleep = true; b.v = .zero; b.w = .zero }
         // settling
         if b.asleep {
             switch s.state {

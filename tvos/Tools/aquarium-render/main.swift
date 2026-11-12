@@ -495,6 +495,7 @@ if let t = opt.still {
     let dt = Date().timeIntervalSince(s) / Double(max(1, bench))
     guard writePNG(img, to: opt.out) else { print("failed to write \(opt.out)"); exit(1) }
     print(String(format: "still t=%.2f -> %@ (%dx%d) in %.4f s", t, opt.out, opt.width, opt.height, dt))
+    if ProcessInfo.processInfo.environment["AQ_SLEEVE_PROF"] != nil, let d = sleeveDrop, let line = d.summary().first { print(line) }
     if fishCentroid != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
 }
 
