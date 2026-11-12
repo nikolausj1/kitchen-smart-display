@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.8
+version: 1.9
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -64,7 +64,8 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumPlantBed.swift` | `AquariumPlantBed`: every species as one merged mesh, cover points, stem obstacles, drifting floaters; owns the reef |
 | `AquariumPlantShaders.swift` | Plant sway (length-tuned, travelling gusts) with the pushers, procedural leaf detail, backlit translucency |
 | `AquariumPlantPushers.swift` | The pusher springs (`AquariumPlantInteraction.setPushers`): slots, damped springs, plant-top map |
-| `AquariumReef.swift` | `AquariumReef`: hybrid anemones, feather-duster worms, urchins, the starfish; placement, reactions, shaders |
+| `AquariumReef.swift` | `AquariumReef`: placement, reactions, feather-duster worms, urchins, the starfish; the reef geometry shader |
+| `AquariumAnemone.swift` | The procedural anemones (four species), their tissue surface and translucency fragment shaders |
 | `AquariumReefMeshes.swift` | `AQReefMeshLibrary` (the generated reef meshes in `Resources/Aquarium/reef/`), the starfish shader and material |
 | `AquariumFlow.swift` | `AquariumFilterFlow`: outflow jet, circulation cell, intake, gusts, turbulence (Swift and Metal) |
 | `AquariumEquipment.swift` | Lily pipe, intake, heater, airstone and bubble column (`airPumpOn`), thermometer |
@@ -223,43 +224,71 @@ plants out of the mirror passes.
   dark pinhole spots). Only the scanned leaves keep a discard (alpha cut): a discard switches off early depth
   rejection for the whole mesh.
 - **The reef** (`AquariumReef`, owned by the plant bed, `Quality.reefDensity` 1 mac, 0.75 TV): one node and draw call
-  per animal (about 7 to 12 per layout), placed from `AquariumScape.rockAnchors`, never in front of a resting
-  sleeve (`inFrontOfSleeve`) or in the cave mouth. Since round 3 (`AquariumReefMeshes.swift`):
-  - **Anemones** (`addAnemone`, styles `bta_rose`, `bta_green`, `magnifica`): 17 to 25 cm across, two to four per
-    layout. Seats: rock facing up and toward the room, the crown in the camera's line of sight (a march through the
-    baked hardscape field from the crown to the camera; z is divided by `apparentDepthScale` for the camera's true
-    position), behind a resting cover only as a last choice, settled 0.6 to 3.6 cm into the seat until rock or sand
-    closes round the column on eight of ten sides. Hybrid: the bubble tips' column is the generated mesh
-    (`AQReefMeshLibrary`, cut at the disc by `pack_reef_assets.py`, narrowed a fifth); the oral disc and the 135 to
-    150 tentacles are procedural (8 sides, six rings and a rounded cap, S-curve, bulbs, a bias toward world up so a
-    tilted disc still opens upward); the procedural parts sample the white strip (u > 0.925) of the baked texture
-    and carry their colour per vertex, so one material. The magnificent's column is procedural (red). Retraction
-    (`mesh` flag): target `min(1, memory * 2.2)`, in at rate 5.5, out at `openK` 0.22 to 0.3 (about 8 to 12 s).
+  per animal (about 7 to 13 per layout), placed from `AquariumScape.rockAnchors`, never in front of a resting
+  sleeve (`inFrontOfSleeve`) or in the cave mouth. Round 3 rebuilt the anemones, the urchin and the feather dusters
+  against reef-tank photographs (`art-src/aquarium/reference/anemone/`, gitignored):
+  - **Anemones** (`AquariumAnemone.swift`, `addAnemone`; species `bta_rose`, `bta_green`, `magnifica`, `sebae`):
+    fully procedural (the generated columns are gone from the bundle). Bubble tips 17 to 22 cm, magnificent 21 to
+    25 cm, two or three per layout (TV two). Dense crowns: 170 to 340 tentacles for a 20 cm crown (scaled by disc
+    area and density), roots over the whole disc, the outer ones arching over the rim so neither the disc edge nor
+    gaps show, dark toward the roots. No two tentacles alike (length, thickness, lean, curve, inflation); bubble tips
+    have a true sphere bulb where the stalk widens into it, under a small nipple of another colour, with about 15
+    percent bulbless fingers; the magnificent is a folded carpet of short blunt fingers over an undulating disc margin
+    and a magenta column; sebae taper with violet tips over an orange column. Smooth tubes (10 sides mac, 7 TV; 9 to
+    17 rings) with analytic normals from the radius profile and hemisphere caps; a knobbly column, a disc with
+    radial lines and a lipped mouth. Tissue (`AQAnemoneShaders`): stripes along each tentacle, a few white flecks,
+    glassy translucency (deep colour face on, a bright rim, backlit transmission, a soft inner glow, sharp wet
+    highlights from a clear coat), verrucae on the column.
+  - **Anemone motion** (`AQReefShaders.geometry`, kind 0, all in the vertex shader): the crown leans downstream in
+    the local flow (`aq_flowL`) and waves run through the whole crown along the flow; each tentacle lags root to tip
+    with a beat of its own, the tips hook now and then, the length is kept as they bend; the nearest pusher within
+    reach (`aq_push`: local position and radius, picked on the CPU per anemone) bends them away.
+  - **Closing**: a hard stimulus (a landing close by, stimulus over 0.45) shuts the anemone in about a second and
+    holds it shut 2 to 4 s; a light one is a flinch. Each tentacle has its own threshold, so they go in unevenly:
+    they shorten to nubs, deflate and stand out of a knobbly ball that the column and disc fold into (`aq_mouth`
+    carries the disc radius and height for the ball). Reopening (`openK` 0.13 to 0.19) runs from the highest
+    thresholds down: a few tentacles first, all out after 10 to 20 s.
+  - **Seats**: low to mid rock facing up and toward the room, crown and disc in the camera's line of sight (a march
+    through the baked hardscape field), settled into the seat until rock or sand closes round the column (on sand
+    5 percent of D deeper, so no column band shows). With one sleeve in the tank at a time, the seats are chosen so
+    that no landing spot's resting sleeve hides more than one anemone (per-spot sight lines to the couch); a third
+    anemone is added only when it shares no spot with another. The spots are read from `landingSpots`, so new spots
+    are honoured automatically.
+  - **Urchin** (`addUrchin`): a banded long-spine urchin, 120 to 140 fine banded spines (crisp bands from paired
+    rings), short low down, each swaying at its own rate and all leaning toward a disturbance (`aq_toward`), tube
+    feet between them, a dark tubercled test with paler ambulacral rows.
+  - **Feather dusters** (`addWorm`): a dense funnel of 60 to 80 radioles in two half crowns curling out at the tips,
+    colour rings across the crown (`aq_wband`, `aq_wbandN` in the surface shader), fine pinnules (alpha cut), on a
+    slim papery tube; they snap shut into the tube and creep back out.
   - **Starfish** (`addMeshStarfish`, `AquariumReef.starfishEnabled`): the generated mesh, 11 to 13 cm, on a stone face
-    turned toward the room (flat to 1.3 cm on a 4.5 cm ring, stone under the ring), draped per vertex column onto the
-    stone at build, about a 30 percent roll per layout; `update` moves it on a slow Lissajous (1.2 cm, periods four to
-    six minutes) and turns it a little; `AQReefMeshShaders` lifts the arm tips in turn.
-  - **Worms and urchins** as before (worm tubes darker and papery since round 3).
+    turned toward the room, draped per vertex column, in about 30 percent of layouts; matte, warmer skin since round
+    3; a slow Lissajous creep and arm tips lifting in turn (`AQReefMeshShaders`).
   Reactions integrate at 30 Hz from `AquariumContext.disturbances` (arriving at 2 m/s plus a per-animal latency of 0.03
-  to 0.28 s) and the pushers; a backwards seek replays from t = 0. Geometry shader uniforms: `aq_state` (retraction,
-  time, phase, breathing rate), `aq_flowL` (local flow), `aq_mouth` (worms), `aq_toward` (urchins), `aq_shape`
-  (starfish). `AQ_REEF_LOG=1` prints each animal, where it sits on the frame (for `--zoom`), the seat funnels and the
-  starfish roll; `AQ_REEF_ANEMONE=procedural` builds every anemone without the generated column (the comparison).
+  to 0.28 s) and the pushers; a backwards seek replays from t = 0.
+  Look development: `AQ_REEF_LOG=1` prints each animal, where it sits on the frame, the seat funnel, how many seats
+  each count of spots would hide and the pass each anemone was placed in; `AQ_REEF_SPECIES=bta_rose,sebae` forces the
+  species in seat order; `--zoom anemoneN,s` (also `urchinN`, `wormN`, `starfishN`) crops on a creature (add
+  `AQ_OFF=dof` for a sharp close-up); `AQ_Q=reefDensity=0` in `--app-bench` measures the reef's cost.
   Gotcha: SceneKit pastes the surface and fragment modifier bodies into one function, so a local name declared in
-  both (`sat` here) fails to compile and the material draws magenta; prefix the surface's locals.
+  both fails to compile and the material draws magenta; prefix the surface's locals (`an...`, `rm...`).
 
-### Reef cost (round 3, M1 Pro, 4K, `AQ_STATS=1`)
+### Reef cost (round 3, M1 Pro)
 
-| Layout | Reef before (tris, animals) | Reef after, mac | Reef after, `--quality tv` | Main-pass draws after (before) |
-|---|---|---|---|---|
-| A | 85 k, 2 anemones 6 worms | 52 k, 3 anemones 6 worms | 29 k, 2 anemones 4 worms 2 urchins | 63 (62) |
-| C | 140 k, 4 anemones | 54 k, 3 anemones 7 worms 2 urchins | 30 k | 62 (54) |
-| D | 80 k, 2 anemones 7 worms urchin | 53 k, 3 anemones 7 worms | 30 k | 62 (62) |
-| E | 121 k, 3 anemones 5 worms | 43 k, 2 anemones 8 worms urchin starfish | 28 k | 65 (61) |
+| Layout | Round 2 reef (tris, animals) | Round 3 mac | Round 3 `--quality tv` |
+|---|---|---|---|
+| A | 52 k, 3 anemones 6 worms | 174 k, 3 anemones 7 worms | 62 k, 2 anemones 4 worms 2 urchins starfish |
+| C | 54 k, 3 anemones 7 worms 2 urchins | 118 k, 2 anemones 9 worms 2 urchins | 66 k |
+| D | 53 k, 3 anemones 7 worms | 130 k, 2 anemones 8 worms 2 urchins | 73 k |
+| E | 43 k, 2 anemones 8 worms urchin starfish | 136 k, 2 anemones 9 worms 2 urchins | 63 k |
 
-An anemone is about 15 to 17 k triangles on the Mac and 11 to 13 k at TV density (the column 1 to 2 k), the starfish
-5 k; every animal one draw call (plus its shadow and mirror passes). Shipped reef assets 3.6 MB (two columns and the
-starfish: mesh, 1024 albedo, normal and roughness each).
+(Counts with `--cast`, the 47 cm sleeve's spots.) An anemone is 30 to 60 k triangles on the Mac and 12 to 25 k at TV
+density, an urchin about 10 k, a feather duster 1.5 to 2.5 k. Still one draw call per animal. GPU, `--app-bench`
+Apple TV preset at 1080p with the heavy effects off for a lower noise floor (`AQ_OFF=shafts,particles,mirrors,gobo,
+surface,bloom --nofish`), reef on minus reef off, p50 of three interleaved runs: about 0.3 to 0.5 ms (round 2's reef
+0.2 to 0.3 ms in the same runs); in the full TV preset the difference is inside the noise (plus or minus 0.5 ms). The
+reef's CPU (its share of the plants update) is about 0.05 ms, unchanged. Measured while three other workers rendered
+on the same machine (load averages 60 to 450): repeat on a quiet machine. Shipped reef assets 1.0 MB (the starfish
+only; was 3.6 MB).
 
 ## Round 2 integration (one scene, cost)
 

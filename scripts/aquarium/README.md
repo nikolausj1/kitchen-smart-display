@@ -2,7 +2,7 @@
 title: Aquarium fish asset scripts
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.2
+version: 1.3
 author: Claude (for Justin Nikolaus)
 tags: [aquarium, tvos, scenekit, assets, openai-images, meshy, blender]
 ---
@@ -99,7 +99,7 @@ Same keys and the same HTTP helpers (imported from `gen_fish_assets.py`). Source
 | `gen_reef_assets.py mesh <subject>` | Meshy image-to-3D (meshy-7.1, PBR, about 30k triangles, 30 credits) to `mesh/meshy/` |
 | `gen_reef_assets.py spend` | Image output tokens (and an upper-bound dollar figure) and the last task's credits per subject |
 | `decimate_reef_mesh.py` (Blender) | Weld, decimate to a target, fresh unwrap, bake albedo, roughness and normal from the high mesh; `--strip` leaves u > 0.92 free; writes `mesh/lod/` and a preview |
-| `pack_reef_assets.py [name ...]` | Normalises (foot on y = 0, one unit = crown diameter or arm span), squashes the anemone column, cuts it at the disc, paints the free strip white, writes `tvos/Resources/Aquarium/reef/` and `reef.json` |
+| `pack_reef_assets.py [name ...]` | Normalises (foot on y = 0, one unit = crown diameter or arm span), squashes the anemone column, cuts it at the disc, paints the free strip white, writes `tvos/Resources/Aquarium/reef/` and `reef.json` (round 3: only the starfish ships; the anemones are procedural) |
 
 ```sh
 B=/Applications/Blender.app/Contents/MacOS/Blender

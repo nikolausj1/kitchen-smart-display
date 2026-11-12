@@ -5,13 +5,12 @@ import simd
 /// The living decor: sea anemones, feather-duster tube worms and urchins on the rockwork, and a starfish
 /// creeping over the front glass. Not a freshwater tank any more, on purpose: they make it alive.
 ///
-/// - Anemones (bubble-tip style): a fleshy column, an oral disc and 40 to 70 tapered tentacles with a bulb
-///   and a pale tip, each swaying on its own in the flow at the anemone. A disturbance (the sleeve's splash,
-///   its landing) or a body close by makes them pull in partway within half a second, column squat and
-///   tentacles short and curled to the middle; they reopen over eight to twelve seconds.
+/// - Anemones (`AquariumAnemone.swift`): four procedural species with dense, glassy crowns that stream in the
+///   flow; a landing close by shuts them into a knobbly ball for a few seconds, then they reopen a few tentacles at
+///   a time over 10 to 20 s.
 /// - Feather dusters: a papery tube out of a crevice and a banded double fan of feathery radioles. They snap
 ///   shut into the tube in a tenth of a second, stay in for a few seconds and unfurl over about five.
-/// - Urchins: a dark test and long spines that wave slowly and turn toward a disturbance.
+/// - Urchins: a banded long-spine urchin whose spines sway one by one and turn toward a disturbance.
 /// - In some layouts a starfish, 8 to 10 cm, lying draped over a flattish stone face low down, an arm tip
 ///   lifting now and then.
 ///
