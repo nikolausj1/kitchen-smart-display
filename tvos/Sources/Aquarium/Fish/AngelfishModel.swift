@@ -90,12 +90,12 @@ extension FishTemplate {
             let orm = AquariumFishAssets.image(sp.id, mi.orm)
             let body = silverSkin(alb, nrm, c, medium: medium, sheen: 0.9, mirror: 0.8)
             body.roughness.contents = orm; body.roughness.textureComponents = .green
-            body.normal.intensity = 0.7
+            body.normal.intensity = CGFloat(sc.meshNormalIntensity)
             mats["body"] = body
-            mats["fins"] = meshFin(alb, c, part: .medianFin, medium: medium, opacity: 0.55, backlit: 0.42)
+            mats["fins"] = meshFin(alb, c, part: .medianFin, medium: medium, opacity: sc.meshFinOpacity, backlit: 0.42)
             mats["pecs"] = meshFin(alb, c, part: .pectoral, medium: medium, opacity: 0.1, backlit: 0.2)
             mats["vents"] = meshFin(alb, c, part: .ventral, medium: medium, opacity: 0.75, backlit: 0.35)
-            if env["AQ_ANGEL_MESH_EYES"] != "painted" {
+            if env["AQ_ANGEL_MESH_EYES"] != "painted" && sc.meshBuiltEyes {
                 // built eyes over the painted ones: a wet, glinting eye that turns (the bake's eyes read dead)
                 var e = sc.meshEye
                 e.z += 0.004

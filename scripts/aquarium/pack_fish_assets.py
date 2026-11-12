@@ -243,14 +243,27 @@ def build_mesh(obj_path, outline, body_frac, species=""):
             m = (bins == b) & (az > 0.03)
             if m.any():
                 under[b] = np.percentile(y[m], 2)
-        vent_v = (s < 0.34) & (y < under[bins] - 0.012) & (az < 0.06)
+        vent_v = None   # below, once the thickness map exists
         over = np.full(61, 1.0)
         for b in range(61):
             m = (bins == b) & (az > 0.03)
             if m.any():
                 over[b] = np.percentile(y[m], 98)
-        # median fins likewise from the mesh: beyond the flanks' top and bottom edge, or behind the tail base
-        fin_v = (y > over[bins] + 0.01) | (y < under[bins] - 0.01) | (s > body_frac + 0.012)
+        # median fins from the mesh's own thickness: a vertex is membrane where the body, in its little cell of
+        # s and height, is nowhere thicker than a fin (the outline-based split put patches of flank in the
+        # translucent group)
+        sb = np.clip((s / 0.015).astype(int), 0, 80)
+        yb = np.clip(((y + 0.5) / 0.012).astype(int), 0, 90)
+        thick = np.zeros((81, 91))
+        np.maximum.at(thick, (sb, yb), az)
+        from scipy.ndimage import maximum_filter
+        thick = maximum_filter(thick, size=3)
+        fin_v = (thick[sb, yb] < 0.010) & ((y > over[bins] - 0.02) | (y < under[bins] + 0.01) | (s > body_frac - 0.05))
+        # the threads: everything thin below the throat, from the root at the body down to the tips (one group, so
+        # no thread is cut between two shader parts)
+        # (measured on this mesh: the chin and the belly sit at y >= -0.02 ahead of s = 0.22; the threads splay
+        # sideways, so no width test)
+        vent_v = (s < 0.22) & (y < -0.025)
         print("  gourami: lower outline at s 0.1/0.2/0.3:", np.interp([0.1, 0.2, 0.3], s[np.argsort(s)], lw[np.argsort(s)]).round(3),
               "feeler vertices", int(vent_v.sum()), "y range", y.min().round(3), y.max().round(3))
         pec_v = pec_v & ~vent_v

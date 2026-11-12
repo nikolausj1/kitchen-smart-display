@@ -44,6 +44,11 @@ public struct FishScullSpec {
     public var meshVentralSqueeze: Float = 0.22
     /// The Meshy mesh's own eye (s, h, |z| of the centre, radius), for the built eyes laid over it.
     public var meshEye = SIMD4<Float>(0.117, 0.039, 0.031, 0.027)
+    /// Round 3: lay built eyes over the mesh's painted ones (the angelfish); the gourami keeps its painted eye.
+    public var meshBuiltEyes = true
+    /// Round 3: the mesh build's median-fin opacity and body relief strength (the angelfish's 0.55 and 0.7).
+    public var meshFinOpacity: Float = 0.55
+    public var meshNormalIntensity: Float = 0.7
     // gait (cm, s; BL = body lengths, i.e. total lengths)
     public var pecAccelBL: Float = 0.42
     public var glideTau: Float = 2.4

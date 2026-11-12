@@ -543,6 +543,7 @@ if let secs = opt.reactCheck {
             let falling = aq.movingObstacles.last?.falling ?? false
             var pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
             if let pl = show?.cast?.pleco { pf += String(format: " | pleco (%.0f,%.0f,%.1f) %@", pl.position.x, pl.position.y, pl.position.z, pl.debugMode) }
+            if let g = show?.cast?.gouramis { pf += " | gouramis " + g.positions.map { String(format: "(%.0f,%.0f,%.0f)", $0.x, $0.y, $0.z) }.joined() + " " + g.debugActs }
             print(String(format: "t=%5.1f sleeve %@ | tetras %@ | angels %@%@", t, c == nil ? "none   " : (falling ? "falling" : "rest   "),
                          stats(school?.positions ?? [], c), stats(angels?.positions ?? [], c), pf))
             // AQ_REACT_POS=1: where the big fish are (true cm) and their acts
@@ -599,6 +600,10 @@ func applyZoom() {
     var followC: SIMD3<Float>?
     if z.follow, opt.followPuffer, let p = puffer { followC = p.centroid }
     else if z.follow, opt.followOther == "pleco", let p = show?.cast?.pleco { followC = p.position }
+    else if z.follow, let fo = opt.followOther, fo.hasPrefix("gourami"), let g = show?.cast?.gouramis {
+        let k = Int(fo.dropFirst("gourami".count)) ?? 0
+        followC = g.positions.indices.contains(k) ? g.positions[k] : g.centroid
+    }
     else if z.follow, let cen = fishCentroid, let pos = fishPositions {
         followC = cen()
         if let fi = opt.followFish, pos().indices.contains(fi) { followC = pos()[fi] }

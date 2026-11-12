@@ -239,7 +239,7 @@ struct FishObstacleField {
             let d = simd_normalize(SIMD3(Float(dx), Float(dy), Float(dz)))
             let q = p + d * reach
             var room = probe(q, obstacles: obs, normalWithin: 0, stemsToo: false).d
-            room += 0.15 * reach * (d.y + 0.5 * d.z)
+            room += 0.05 * reach * d.z
             if room > bestRoom { bestRoom = room; best = d }
         } } }
         return best

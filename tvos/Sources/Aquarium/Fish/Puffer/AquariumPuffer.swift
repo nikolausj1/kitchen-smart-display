@@ -301,7 +301,9 @@ public final class AquariumPuffer: AquariumAnimals {
                         fish[i].anchor = fish[i].motor.pos; fish[i].pinT = 0
                     } else {
                         fish[i].pinT += h
-                        if fish[i].pinT > 3, let fl = field {
+                        // only when truly wedged (deep in contact); a plain stall gets a new goal from the brain
+                        if fish[i].pinT > 3, let fl = field,
+                           fl.probe(fish[i].motor.pos, obstacles: fl.moving(), normalWithin: 0, stemsToo: false).d < 0.3 * L {
                             fish[i].ghostDir = fl.escapeDirection(from: fish[i].motor.pos, reach: 0.5 * L)
                             fish[i].ghost = 1.6
                             fish[i].pinT = 0
@@ -668,7 +670,7 @@ public final class AquariumPuffer: AquariumAnimals {
         if var tg = cmd.target, !m.puffing {
             var free = false
             switch f.act { case .startled, .puffing: free = true; case .inspect(let pi, _): free = pois[pi].name == "sleeve"; default: break }
-            if !free && FishSociety.intoAngelHalf(tg.x, at: simTime) > -0.3 * L {
+            if !free && FishSociety.intoAngelHalf(tg.x, at: simTime) > -0.55 * L {
                 tg.x = ownHalf(tg.x, L); cmd.target = tg
             }
         }
@@ -682,10 +684,25 @@ public final class AquariumPuffer: AquariumAnimals {
                     if let out = FishSociety.giveWay(m.pos, 0.5 * L, from: a.position, a.radius * 0.95, margin: 2, prefer: -0.6,
                                                      halfWidth: tank.width / 2) {
                         var o = out
+                        // the way there must be open (a stone, a sleeve): else straight along the glass away from the
+                        // angelfish, else the other way; if all are shut it leaves the giving way to the angelfish
+                        // (a blocked give-way had pinned both fish for two minutes, the puffer on a stone, the pair in
+                        // the corner above it)
+                        func open(_ q: SIMD3<Float>) -> Bool {
+                            guard let fl = field else { return true }
+                            for k in 1...4 {
+                                let p = m.pos + (q - m.pos) * (Float(k) / 4)
+                                if fl.probe(p, obstacles: fl.moving(), normalWithin: 0, stemsToo: false).d < 0.25 * L { return false }
+                            }
+                            return true
+                        }
+                        let away: Float = m.pos.x >= a.position.x ? 1 : -1
+                        let side1 = SIMD3(m.pos.x + away * 0.8 * L, m.pos.y, m.pos.z), side2 = SIMD3(m.pos.x - away * 0.8 * L, m.pos.y, m.pos.z)
+                        if !open(o) { if open(side1) { o = side1 } else if open(side2) { o = side2 } else { continue } }
                         // its way out is down or aside, never up into the pair's water
                         o.y = min(o.y, max(m.pos.y - 2, spec.heightBand.lowerBound))
                         o.y = max(o.y, (sandHeight?(o.x, o.z) ?? 3) + 0.4 * L)
-                        cmd.target = clampStation(o, L)
+                        cmd.target = freeGoal(o, L, keepX: true)
                         cmd.speed = max(cmd.speed, 0.5 * L)
                         cmd.faceYaw = nil
                         break
@@ -695,7 +712,9 @@ public final class AquariumPuffer: AquariumAnimals {
         }
         // round 3: stuck (pressed on a stone or a sleeve, its goal on the far side): after 4 s without getting
         // anywhere, a fresh goal in open water toward the middle of the tank
-        if !m.puffing, let tg = cmd.target, simd_length(tg - m.pos) > 0.3 * L, simd_length(m.vel) < 0.08 * L {
+        var cruising = false
+        if case .cruise = f.act { cruising = true }
+        if !m.puffing, let tg = cmd.target, simd_length(tg - m.pos) > (cruising ? 0.08 : 0.3) * L, simd_length(m.vel) < 0.08 * L {
             f.stuck += dt
         } else { f.stuck = max(0, f.stuck - dt * 2) }
         if f.stuck > 4 {
@@ -703,8 +722,8 @@ public final class AquariumPuffer: AquariumAnimals {
             let x = ownHalf(m.pos.x * 0.35 + rng.range(-20, 20), L)
             let g = SIMD3<Float>(x, rng.range(spec.heightBand.lowerBound + 4, spec.heightBand.upperBound),
                                  rng.range(spec.frontBand.lowerBound - 6, spec.frontBand.upperBound - 4))
-            f.act = .cruise(goal: clampStation(g, L)); f.actLeft = 14; f.actTime = 0
-            cmd.target = clampStation(g, L)
+            f.act = .cruise(goal: freeGoal(g, L)); f.actLeft = 14; f.actTime = 0
+            cmd.target = freeGoal(g, L)
         }
         // round 3: the detour may slide along an obstacle but never aims through the front glass or up out of its
         // water (a detour 1.2 L long had put goals 30 cm outside the glass: it lived pressed against it)
@@ -766,8 +785,32 @@ public final class AquariumPuffer: AquariumAnimals {
         let side = -FishSociety.angelSide(at: simTime)
         let lim = tank.width / 2 - 0.6 * L
         var v = x * side
-        if v < 0.35 * L { v = 0.35 * L + abs(v) * 0.6 }
+        if v < 0.6 * L { v = 0.6 * L + abs(v) * 0.4 }
         return min(lim, v) * side
+    }
+
+    /// Round 3: a goal in open water of its own band and half: the given point if it has room (a third of a body
+    /// from wood, rock and sleeves), else the nearest variant that has (other depths, then other x in its half).
+    /// Goals inside the front stones had left it parked on top of them, above its water, for minutes.
+    private func freeGoal(_ g: SIMD3<Float>, _ L: Float, keepX: Bool = false) -> SIMD3<Float> {
+        func room(_ q: SIMD3<Float>) -> Float {
+            var r = scene?.hardscape?.distance(to: q) ?? 1e3
+            for o in scene?.movingObstacles ?? [] { r = min(r, o.distance(to: q)) }
+            return r
+        }
+        var c = clampStation(g, L)
+        c.y = min(c.y, spec.heightBand.upperBound + 2)
+        if room(c) >= 0.35 * L { return c }
+        let zs: [Float] = [spec.frontBand.upperBound, (spec.frontBand.lowerBound + spec.frontBand.upperBound) / 2, spec.frontBand.lowerBound, spec.frontBand.lowerBound - 8]
+        let ys: [Float] = [c.y, (spec.heightBand.lowerBound + spec.heightBand.upperBound) / 2, spec.heightBand.upperBound]
+        let xs: [Float] = keepX ? [0, 10, -10] : [0, 14, -14, 28, -28, 42, -42]
+        for dx in xs { for z in zs { for y in ys {
+            var q = SIMD3(keepX ? c.x + dx : ownHalf(c.x + dx, L), y, z)
+            q = clampStation(q, L)
+            q.y = min(q.y, spec.heightBand.upperBound + 2)
+            if room(q) >= 0.35 * L { return q }
+        } } }
+        return c
     }
 
     private func clampStation(_ p: SIMD3<Float>, _ L: Float) -> SIMD3<Float> {
@@ -808,7 +851,7 @@ public final class AquariumPuffer: AquariumAnimals {
             let x = ownHalf(max(-L2, min(L2, m.pos.x + away * rng.range(35, 60))), L)
             let y = rng.range(spec.heightBand.lowerBound, spec.heightBand.upperBound)
             let z = rng.range(spec.frontBand.lowerBound, spec.frontBand.upperBound)
-            f.act = .cruise(goal: clampStation(SIMD3(x, y, z), L)); f.actLeft = 14
+            f.act = .cruise(goal: freeGoal(SIMD3(x, y, z), L)); f.actLeft = 14
             return
         }
         // a strong interest nearby: follow it
@@ -827,7 +870,7 @@ public final class AquariumPuffer: AquariumAnimals {
             x = ownHalf(x, L)
             let y = max(spec.heightBand.lowerBound, min(spec.heightBand.upperBound, m.pos.y + rng.range(-10, 10)))
             let z = rng.range(spec.frontBand.lowerBound, spec.frontBand.upperBound)
-            f.act = .cruise(goal: clampStation(SIMD3(x, y, z), L)); f.actLeft = 20
+            f.act = .cruise(goal: freeGoal(SIMD3(x, y, z), L)); f.actLeft = 20
         } else if r < 0.5 {
             f.act = .look(station: m.pos, yaw: m.yaw); f.actLeft = rng.range(2, 5.5)
         } else if r < 0.62 {
@@ -850,7 +893,7 @@ public final class AquariumPuffer: AquariumAnimals {
             f.act = .inspect(poi: k, stage: 0); f.actLeft = 8; f.inspectStart = simTime
         } else {
             let g = SIMD3<Float>(ownHalf(rng.range(-tank.width / 2 + 25, tank.width / 2 - 25), L), rng.range(spec.heightBand.lowerBound, spec.heightBand.upperBound), rng.range(-34, -18))
-            f.act = .cruise(goal: clampStation(g, L)); f.actLeft = 18
+            f.act = .cruise(goal: freeGoal(g, L)); f.actLeft = 18
         }
     }
 }

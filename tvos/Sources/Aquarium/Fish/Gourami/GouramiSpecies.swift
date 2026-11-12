@@ -41,10 +41,13 @@ extension FishSpecies {
         sc.rippleAmp = 0.018
         sc.rippleHz = 1.1
         // the feelers on the mesh: root under the throat, tip down and forward below the chin
-        sc.meshVentralRoot = SIMD2(0.24, -0.04)
-        sc.meshVentralTip = SIMD2(0.08, -0.27)
+        sc.meshVentralRoot = SIMD2(0.15, -0.03)
+        sc.meshVentralTip = SIMD2(0.03, -0.19)
         sc.meshVentralSqueeze = 0.6
         sc.meshEye = SIMD4(0.072, 0.03, 0.03, 0.022)
+        sc.meshFinOpacity = 0.8      // its fins are dense with the pearl lace, not clear membranes
+        sc.meshNormalIntensity = 0.22   // the albedo relief read as hammered foil at 0.7
+        sc.meshBuiltEyes = false   // its painted eye reads well (red-brown iris); the built one sat off the head
         sc.pecAccelBL = 0.45
         sc.glideTau = 2.0
         sc.lateralTau = 0.25
