@@ -172,14 +172,17 @@ public final class AquariumReef {
         var rej2 = [0, 0, 0, 0]
         var meshNames = ["bta_rose", "bta_green", "magnifica"]
         for i in stride(from: meshNames.count - 1, to: 0, by: -1) { meshNames.swapAt(i, Int(rng.next() % UInt64(i + 1))) }
-        // two passes: first only seats no resting sleeve can hide (outside every resolved spot's sleeve volume at
+        // three passes: first only seats no resting sleeve can hide (outside every resolved spot's sleeve volume at
         // the scene's sleeve size) and at least 30 cm along the glass from an anemone already placed, so two or more
-        // stay in view whatever stands at the spots and they do not bunch on one side; then the rest
-        for pass in 0..<2 { for st in seats where placed < nAnem {
+        // stay in view whatever stands at the spots and they do not bunch on one side; then unhidden ones closer
+        // together; then the rest
+        for pass in 0..<3 { for st in seats where placed < nAnem {
             if taken.contains(where: { simd_distance($0.0, st.p) < 0.01 }) { continue }
-            if pass == 0 {
+            if pass < 2 {
                 if sc.inSleeveVolume(st.p, margin: 6) || sc.inFrontOfSleeve(st.p + SIMD3(0, 6, 0), margin: 6) { continue }
-                if taken.contains(where: { abs($0.0.x - st.p.x) < 25 }) { continue }
+                // nor anywhere a resting sleeve stands between it and the couch (behind a cover, however far back)
+                if sc.hiddenBySleeve(st.p + SIMD3(0, 5, 0), camera: camTrue) || sc.hiddenBySleeve(st.p + SIMD3(0, 1, 0), camera: camTrue) { continue }
+                if pass == 0 && taken.contains(where: { abs($0.0.x - st.p.x) < 25 }) { continue }
             }
             let name = meshNames[placed % meshNames.count]
             // magnificent anemones are the big ones; bubble tips 17 to 22 cm

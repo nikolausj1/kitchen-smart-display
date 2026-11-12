@@ -684,6 +684,24 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
         return false
     }
 
+    /// Would a sleeve resting at any resolved lean spot hide `p` from `camera` (true cm)? The segment from p to
+    /// the camera is tested against each spot's resting sleeve (the scene's sleeve size, `margin` cm larger).
+    func hiddenBySleeve(_ p: SIMD3<Float>, camera: SIMD3<Float>, margin: Float = 2) -> Bool {
+        for s in landingSpots where s.kind.leans {
+            let q = sleeveQuad(s)
+            let n = simd_normalize(simd_cross(q.r, q.u))
+            let d = camera - p
+            let den = simd_dot(d, n)
+            guard abs(den) > 1e-5 else { continue }
+            let t = simd_dot(q.o - p, n) / den
+            guard t > 0, t < 1 else { continue }
+            let hit = p + d * t - q.o
+            let x = simd_dot(hit, q.r), y = simd_dot(hit, q.u)
+            if abs(x) < sleeveSide / 2 + margin && y > -margin && y < sleeveSide + margin { return true }
+        }
+        return false
+    }
+
     /// Ground footprints the plants must keep clear of: every landing spot's sleeve plus margin, and the cave mouth.
     func clearZones(includeLeans: Bool = true) -> [SIMD4<Float>] {
         var z = [SIMD4<Float>]()
