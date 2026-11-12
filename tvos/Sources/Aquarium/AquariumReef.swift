@@ -217,6 +217,8 @@ public final class AquariumReef {
         for pass in 0..<4 { for st in seats where placed < nAnem {
             if taken.contains(where: { simd_distance($0.0, st.p) < 0.01 }) { continue }
             let hs = hidingSpots(st.p)
+            // the last resort only to reach two anemones: a third that shares a sleeve with another is left out
+            if pass == 3 && placed >= 2 { break }
             if pass < 3 {
                 // the crown must not reach through a resting sleeve (behind its plane, on the support stone, is fine)
                 if sc.inFrontOfSleeve(st.p + SIMD3(0, 6, 0), margin: 3) { continue }
@@ -248,6 +250,8 @@ public final class AquariumReef {
                 if held >= 8 { sink = sv; break }
             }
             guard sink > 0 else { rej2[3] += 1; continue }
+            // on the sand the column goes down into it: only the disc rim lies on the grains (a band of column read as a pot)
+            if low { sink += 0.05 * D }
             // the open crown must clear the stone: a ring at the crown's edge, a few cm above the disc, out of rock on
             // eight of ten sides (a crown leaning into a face pushed tentacle tips through it)
             var clearSides = 0
@@ -881,16 +885,17 @@ enum AQReefShaders {
             float ai = 0.42 * fract(tph * 7.31 + 0.17);
             float ri = smoothstep(ai, ai + 0.55, r);
             float3 rel = P - root;
-            // deflate (the wall moves in toward the centre line), shorten, breathe
-            rel -= _geometry.normal * sw.y * 0.3 * ri;
-            rel *= (1.0 - 0.84 * ri) * (1.0 + 0.03 * br);
             float2 rxz = root.xz;
             float rth = min(1.0, length(rxz) / Rd) * 1.75;
             float rang = atan2(rxz.y, rxz.x);
-            float3 bp = bc + Rk * float3(sin(rth) * cos(rang), cos(rth), sin(rth) * sin(rang));
+            float3 bn = float3(sin(rth) * cos(rang), cos(rth), sin(rth) * sin(rang));
+            float3 bp = bc + Rk * bn;
             float3 root2 = mix(root, bp, rr);
-            float2 inw = -normalize(rxz + 0.0001);
-            float3 fold = float3(inw.x, 0.3, inw.y) * (h * h * L * 0.15 * ri);
+            // closed: a short, slightly deflated nub standing out of the ball along its surface normal, so the shut
+            // anemone is a knobbly ball studded with tentacle tips; open: breathing
+            float3 closedRel = bn * (h * L * (0.1 + 0.06 * fract(tph * 3.3))) + _geometry.normal * sw.y * 0.5;
+            rel = mix(rel * (1.0 + 0.03 * br), closedRel, ri);
+            float3 fold = float3(0.0);
             // the crown streams as one mass: a downstream lean, waves running through the crown along the flow,
             // each tentacle lagging root to tip with a beat of its own, the tip hooking now and then
             float fl = length(F);
