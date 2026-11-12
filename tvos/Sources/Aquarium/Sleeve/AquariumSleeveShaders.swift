@@ -319,7 +319,8 @@ enum AQSleeveShaders {
         // steep face is blotchy and round, never a column of streaks
         float sl_c1 = sl_caus.sample(sl_cs, sl_cuv + float2(sl_wp.y * 0.011, sl_wp.y * 0.017), level(3.0 + sl_wp.y * 0.02)).r;
         // soft: the caustic plays over the print at a third of its strength on the sand
-        float sl_cf = (sl_causMode > 1.5 && sl_causMode < 2.5) ? 1.0 : mix(1.0, sl_c1, 0.30);
+        // (a retired board lying in the bed takes the caustics as the sand round it does)
+        float sl_cf = (sl_causMode > 1.5 && sl_causMode < 2.5) ? 1.0 : mix(1.0, sl_c1, 0.30 + 0.45 * sl_dull);
         // only where the key light reaches (faces turned down get no caustic to undo)
         float3 sl_wn = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
         float sl_lit = smoothstep(0.02, 0.25, sl_wn.y);
@@ -363,7 +364,9 @@ enum AQSleeveShaders {
         float sl_creep = saturate((sl_silt * 0.62 - sl_edge + (sl_n - 0.5) * 0.10) * 16.0);
         sl_cov = max(sl_cov, sl_creep * sl_dull);
     }
-    _surface.diffuse.rgb = mix(_surface.diffuse.rgb, mix(float3(0.52, 0.47, 0.39), float3(0.40, 0.36, 0.30), sl_dull) * (0.85 + 0.3 * sl_n), sl_cov);
+    // (on a retired board: darker, damp and grainy, as the bed's own top layer is)
+    float sl_grain = mix(1.0, 0.7 + 0.6 * sl_vnoise(sl_uv * 260.0), sl_dull);
+    _surface.diffuse.rgb = mix(_surface.diffuse.rgb, mix(float3(0.52, 0.47, 0.39), float3(0.29, 0.26, 0.21), sl_dull) * (0.85 + 0.3 * sl_n) * sl_grain, sl_cov);
     _surface.roughness = mix(_surface.roughness, 0.95, sl_cov);
     _surface.metalness *= 1.0 - sl_cov;
     _surface.clearCoat *= 1.0 - sl_cov;

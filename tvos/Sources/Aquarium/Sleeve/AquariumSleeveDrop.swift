@@ -230,6 +230,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var hurry = false
         /// When the old cover stopped facing the room for good (or went under): the one-album check.
         var hiddenTime: Float = -1
+        /// Burial: how far it can sink straight down before a stone under it stops it; and the next landing's
+        /// cloud has rolled over it (a covered board resting on a stone is removed then).
+        var sinkRoom: Float = 1e3
+        var coveredOut = false
         /// Held roll about the normal while falling (radians, signed).
         var cornerRoll: Float = 0
         var wetShown: Float = -1
@@ -1369,6 +1373,19 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 particles.addBubble(p: p, v: b.velocity(at: p) * 0.8 + b.right * 4, r: rng.unit() < 0.8 ? rng.range(0.04, 0.12) : rng.range(0.12, 0.28))
             }
         }
+        // after it lands: the last of the air in the jacket works out of its open edge for several seconds, a
+        // few bubbles at a time, irregularly (the record shifts inside as it settles)
+        if s.landTime > 0 && (s.state == .falling || s.state == .resting) && s.retireStart < 0 {
+            let age = simTime - s.landTime
+            if age < 9, rng.unit() < dt * 7 * exp(-age / 3.0) * (0.4 + 0.6 * max(0, sin(age * 2.3 + Float(s.id)))) {
+                // the highest point of the open (right) edge
+                let top = b.world(SIMD3(physics.half - 0.3, physics.half * rng.range(0.2, 0.9), 0.1))
+                let n = 1 + rngCount(1.5)
+                for _ in 0..<n {
+                    particles.addBubble(p: top + SIMD3(rng.range(-0.3, 0.3), 0, rng.range(-0.2, 0.2)), v: SIMD3(0, 2, 0), r: rng.unit() < 0.7 ? rng.range(0.05, 0.12) : rng.range(0.12, 0.22))
+                }
+            }
+        }
         if s.fullyIn && s.state == .falling && simTime - s.entryTime < 0.9 {
             // the air cavity behind the trailing edge pinches off into a string of bubbles
             let trail = trailingEdge(b)
@@ -1422,6 +1439,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let (pt, sp) = b.sandHits.max(by: { $0.1 < $1.1 }) ?? (b.x, 0)
             raise(.landing, at: pt, strength: min(0.8, 0.3 + sp / 40))
             landingBurst(s, speed: max(sp, simd_length(b.v)), world: world)
+            for o in sleeves where o !== s && o.state == .flat { o.coveredOut = true }
             // keep three in view: the landing's jolt lays the oldest one down, to be buried
             if let r = s.retire, r.state == .resting || r.state == .propped {
                 r.state = .knocked
@@ -1485,11 +1503,16 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // whether it lies flat or its slide stalled against a stone)
         if s.state == .flat {
             let age = simTime - s.flatTime
-            s.siltAmount = min(1.05, s.deposit + (s.retireStart >= 0 ? 0.08 : 0) + age / burialTime)
-            let sink = s.sinkNeed * aqSmoothstep(0.2, 1.03, s.siltAmount)
+            // (a retired board: the burial's own sand, not the landing cloud's film, so the soaked card shows first
+            // and the sand creeps in from the edges)
+            s.siltAmount = min(1.05, (s.retireStart >= 0 ? min(0.1, s.deposit) + 0.05 : s.deposit) + age / burialTime)
+            let sink = min(s.sinkNeed, s.sinkRoom) * aqSmoothstep(0.2, 1.03, s.siltAmount)
             b.x = s.sinkFrom + s.sinkDir * sink
             s.sunk = sink
-            if s.siltAmount >= 1.04 {
+            // (one resting on a stone sinks only until the stone: it stays, covered in sand, until the next sleeve
+            // lands and its cloud rolls over it, or an animal takes it)
+            let underStone = s.sinkRoom < s.sinkNeed - 0.01
+            if s.siltAmount >= 1.04 && (!underStone || s.coveredOut) {
                 s.state = .buried
                 raise(.buried, at: b.x, strength: 0)
                 if log { print(String(format: "  buried and removed t=%.2f", simTime)) }
@@ -1517,6 +1540,20 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             }
         }
         s.sinkDir = d; s.sinkNeed = need; s.sinkFrom = b.x; s.sunk = 0
+        // room straight down before the board meets stone or wood (sampled over its face)
+        var room: Float = 1e3
+        if s.retireStart >= 0 {
+            for j in 0...6 { for i in 0...6 {
+                let p0 = b.world(SIMD3((Float(i) / 6 - 0.5) * physics.side * 0.96, (Float(j) / 6 - 0.5) * physics.side * 0.96, 0))
+                var dd: Float = 0
+                while dd < need + 0.5 {
+                    if groundDistance(p0 + d * dd) < physics.thickness / 2 { break }
+                    dd += 0.25
+                }
+                room = min(room, dd)
+            } }
+        }
+        s.sinkRoom = max(0, room - 0.1)
         b.asleep = true; b.v = .zero; b.w = .zero
         if log { print(String(format: "  burial: sinks %.1f cm along (%.2f, %.2f, %.2f)", need, d.x, d.y, d.z)) }
     }
@@ -1775,27 +1812,37 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let exact: (SIMD3<Float>) -> Float = { [weak self] p in self?.exactGroundDistance(p) ?? 1e3 }
         var best: (score: Float, c: SIMD3<Float>, q: simd_quatf, side: Float, arc: Float)?
         let flip = simd_quatf(angle: .pi, axis: SIMD3(1, 0, 0))
+        var rej = [0, 0, 0, 0]
         for side: Float in [1, -1] {
-            for shift: Float in [0.45, 0.7, 1.0] {
-                for yawJ: Float in [0, 0.3, -0.3] {
+            for shift: Float in [0.45, 0.7, 1.0, 1.3] {
+                for yawJ: Float in [0, 0.3, -0.3, 0.6, -0.6] {
                     // the top edge lands on the sand toward the front, beside where it stood
                     var base = base0 + right * side * physics.side * shift
-                    base.z = -3
+                    base.z = -9 - abs(yawJ) * 6
                     let xLim = tank.width / 2 - physics.half - 1.0
-                    if abs(base.x) > xLim { continue }
+                    if abs(base.x) > xLim { rej[3] += 1; continue }
                     let yaw = atan2(right.x, right.z) - .pi / 2 + yawJ
                     var sol: (center: SIMD3<Float>, q: simd_quatf, base: SIMD3<Float>)?
                     var lean: Float = 0
                     var flatPenalty: Float = 0
-                    for deg: Float in [8, 14, 20, 27, 34, 42] {
+                    // (low only: propped any steeper on a stone, its back is a slab as big as the new album; lying
+                    // flat it is a sliver at this camera height, even where it has to lie over a stone's foot)
+                    for deg: Float in [6, 10, 15] {
                         lean = deg * .pi / 180
-                        if let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: 6, physics: physics, sand: sand, support: support, exact: exact) { sol = r; break }
+                        if let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: 6, physics: physics, sand: sand, support: support, exact: exact),
+                           insideTank(r.center, r.q) { sol = r; break }
                     }
                     if sol == nil {
                         // nothing to rest on behind: flat on the sand (if the bed there is clear)
+                        // (square to the glass: turned at all, 47 cm does not fit the depth of the tank lying flat)
+                        if yawJ != 0 { continue }
                         lean = 0.02
-                        let q = AquariumSleevePose.leaning(lean: lean, yaw: yaw)
-                        var c = base + q.act(SIMD3(0, physics.half, 0))
+                        let q = AquariumSleevePose.leaning(lean: lean, yaw: 0)
+                        var fb = base; fb.z = -2.2
+                        var c = fb + q.act(SIMD3(0, physics.half, 0))
+                        // a turned board: keep every corner off the front glass
+                        let zs = [SIMD3<Float>(-1, -1, 0), SIMD3(1, -1, 0), SIMD3(-1, 1, 0), SIMD3(1, 1, 0)].map { (c + q.act($0 * physics.half)).z }
+                        c.z += min(0, -1.2 - zs.max()!)
                         c.y = sand(c.x, c.z) + hh + 0.2
                         // only where the bed is clear (no stone or wood under it)
                         var hard = 0
@@ -1804,17 +1851,23 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                             let p = c + q.act(l)
                             if groundDistance(SIMD3(p.x, sand(p.x, p.z) + hh + 0.3, p.z)) < 0.6 { hard += 1 }
                         } }
-                        flatPenalty = Float(hard) * 4
+                        flatPenalty = Float(hard) * 1.2
                         sol = (c, q, base)
                     }
                     guard let r = sol else { continue }
                     let qf = r.q * flip
                     let cf = r.center
                     // inside the glass, clear of the new sleeve, face hidden from the camera
-                    if !insideTank(cf, qf) { continue }
-                    if let g = ghost, platesOverlap(cf, qf, g) { continue }
+                    if !insideTank(cf, qf) {
+                        if log && rej[0] == 0 {
+                            let cs = [SIMD3<Float>(-1, -1, 0), SIMD3(1, -1, 0), SIMD3(-1, 1, 0), SIMD3(1, 1, 0)].map { cf + qf.act($0 * physics.half) }
+                            print("  outside: c \(cf) corners \(cs) lean \(lean)")
+                        }
+                        rej[0] += 1; continue
+                    }
+                    if let g = ghost, platesOverlap(cf, qf, g) { rej[1] += 1; continue }
                     let n = qf.act(SIMD3(0, 0, 1))
-                    if simd_dot(n, simd_normalize(cam - cf)) > -0.05 { continue }
+                    if simd_dot(n, simd_normalize(cam - cf)) > -0.05 { rej[2] += 1; continue }
                     // how deep the board cuts into anything on the way (sampled), and how far it moves
                     o.topQ0 = b.q; o.topRel = qf; o.topX0 = b.x; o.topPivot = cf
                     o.topSlip = right * side * 2.5
@@ -1833,15 +1886,19 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                         } }
                     }
                     let travel = simd_length(cf - b.x)
-                    let score = cut * 0.25 + lean * 180 / .pi * 0.15 + travel * 0.05 + abs(yawJ) * 2 + flatPenalty
+                    // flatter wins clearly: a board propped steeply on a stone shows the room a big slab of its back
+                    // and how much of its back the room sees (a board lying low is a sliver; one propped up is a slab)
+                    let shown = max(0, simd_dot(-n, simd_normalize(cam - cf)))
+                    let score = cut * 0.25 + lean * 180 / .pi * 0.45 + travel * 0.05 + abs(yawJ) * 2 + flatPenalty + shown * 15
                     if best == nil || score < best!.score { best = (score, cf, qf, side, 4) }
                 }
             }
         }
+        if log { print("  topple candidates rejected: outside \(rej[0]), on the new pose \(rej[1]), face shown \(rej[2]), off the end \(rej[3])") }
         if best == nil {
             // no clean pose anywhere: lie down where it is (face down, flat), the burial takes it quickly
             let q = AquariumSleevePose.leaning(lean: .pi, yaw: atan2(right.x, right.z) - .pi / 2)
-            var c = b.x; c.y = baseSand.height(c.x, c.z) + hh + 2
+            var c = b.x; c.z = -physics.half - 1.5; c.y = baseSand.height(c.x, c.z) + hh + 0.3
             best = (99, c, q, 1, 4)
             o.hurry = true
         }
