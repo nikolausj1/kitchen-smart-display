@@ -84,6 +84,15 @@ struct Options {
     var sleeveSide: Float?
     /// --pusher t0,t1,x0,y0,z0,x1,y1,z1,radius: a synthetic plant pusher moving in a straight line (repeatable)
     var pushers: [(Double, Double, SIMD3<Float>, SIMD3<Float>, Float)] = []
+    /// bottom crew (Sources/Aquarium/Creatures): --crew installs it without the cast; --zoom crayfish,s | snail,s follows
+    var crew = false
+    var followCrew: String?
+    var mockRetired: [Double] = []
+    var forceHaul = false
+    var songLength: Double?
+    var songStarts: [Double] = []
+    var pauses: [(Double, Double)] = []
+    var crewMembers: String?
 }
 
 func usage() -> Never {
@@ -156,6 +165,7 @@ func parse() -> Options {
             guard p.count == 3 || p.count == 2 else { usage() }
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
+            else if p[0] == "crayfish" || p[0] == "snail" || p[0] == "cory" || p[0].hasPrefix("shrimp") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followCrew = p[0] }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
             else if let k = ["anemone", "urchin", "worm", "starfish", "zoanthid"].first(where: { p[0].hasPrefix($0) }) {
                 // the reef: a crop centred on that creature (AQ_OFF=dof for sharp close-ups)
@@ -188,6 +198,15 @@ func parse() -> Options {
             let p = next().split(separator: ",").compactMap { Float($0) }
             guard p.count == 9 else { usage() }
             o.pushers.append((Double(p[0]), Double(p[1]), SIMD3(p[2], p[3], p[4]), SIMD3(p[5], p[6], p[7]), p[8]))
+        case "--crew": o.crew = true
+        case "--crew-members": o.crewMembers = next()
+        case "--mock-retired-sleeve": o.mockRetired.append(Double(next()) ?? 5)
+        case "--force-haul": o.forceHaul = true
+        case "--song-length": o.songLength = Double(next())
+        case "--song-start": o.songStarts.append(Double(next()) ?? 0)
+        case "--pause":
+            let p = next().split(separator: ",").compactMap { Double($0) }
+            if p.count == 2 { o.pauses.append((p[0], p[1])) }
         case "-h", "--help": usage()
         default: usage()
         }
@@ -259,6 +278,11 @@ let checkOnly = opt.sleeveCheck != nil || opt.reactCheck != nil
 // drop), exactly what the app builds; anything else builds the scene alone and adds what the flags ask for
 var sleevePhys = AquariumSleevePhysics(scale: opt.options.sleeveScale)
 sleevePhys.apply(overrides: ProcessInfo.processInfo.environment["AQ_SLEEVE_PHYS"] ?? "")
+if let mm = opt.crewMembers {
+    var m: AquariumBottomCrew.Members = []
+    for k in mm.split(separator: ",") { switch k { case "crayfish": m.insert(.crayfish); case "snail": m.insert(.snail); case "cory", "corydoras": m.insert(.corydoras); case "shrimp": m.insert(.shrimp); default: print("crew: unknown member \(k)") } }
+    AquariumBottomCrew.defaultMembers = m
+}
 let show: AquariumStage? = {
     guard opt.fish == ["cast"] else { return nil }
     var c = AquariumStageConfig()
@@ -435,6 +459,37 @@ for spec in opt.fish {
                      s.triangleCounts.map(String.init).joined(separator: "/"), Date().timeIntervalSince(tf)))
     }
 }
+// the bottom crew: the stage's (with --cast), or installed here with --crew
+let crew: AquariumBottomCrew? = show?.bottomCrew ?? (opt.crew ? AquariumBottomCrew.install(in: aq, scale: opt.castScale, cast: nil) : nil)
+if let c = crew?.crayfish {
+    c.forceHaul = opt.forceHaul
+    print("crew: crayfish \(c.triangleCount) tris")
+}
+var followTarget: (() -> SIMD3<Float>)?
+if opt.followCrew == "crayfish", let c = crew?.crayfish { followTarget = { c.position + SIMD3(0, 2, 0) } }
+if opt.followCrew == "snail", let s = crew?.snail { followTarget = { s.position } }
+if opt.followCrew == "cory", let c = crew?.corydoras { followTarget = { c.centroid } }
+if let f = opt.followCrew, f.hasPrefix("shrimp"), let s = crew?.shrimp { let n = Int(f.dropFirst(6)) ?? 0; followTarget = { s.positions.indices.contains(n) ? s.positions[n] : s.centroid } }
+// --mock-retired-sleeve t: a dusty square lying face down from time t that implements AquariumSleeveHauling (the
+// crayfish's haul before the real sleeve side is merged)
+var mockSleeve: MockRetiredSleeve?
+if !opt.mockRetired.isEmpty {
+    let m = MockRetiredSleeve(scene: aq, appearAt: opt.mockRetired, side: AquariumSleevePhysics.lpSide * opt.options.sleeveScale)
+    aq.addAnimals(m)
+    aq.sleeveHauling = m
+    mockSleeve = m
+}
+// --song-length s: drive the snail as the app would (songs start at 0 and at every --song-start, --pause a,b)
+if let len = opt.songLength, let sn = crew?.snail {
+    let starts = ([0] + opt.songStarts).sorted()
+    sn.playbackSource = { t in
+        let st = starts.last { $0 <= t } ?? 0
+        let paused = opt.pauses.contains { t >= $0.0 && t < $0.1 }
+        var played = t - st
+        for (a, b) in opt.pauses where a >= st && a < t { played -= min(t, b) - a }
+        return (Float(min(1, max(0, played / len))), !paused, paused ? 0 : Float(1 / len), starts.firstIndex(of: st) ?? 0)
+    }
+}
 // the zoom can follow one tetra or one angelfish (--zoom tetraN,s / angelN,s)
 if let kind = opt.followKind {
     if kind == "tetra", let s = school { fishPositions = { s.positions } }
@@ -504,6 +559,10 @@ if let secs = opt.reactCheck {
         return String(format: "mean %5.1f min %5.1f near<25 %2d", d.reduce(0, +) / Float(d.count), d.min()!, d.filter { $0 < 25 }.count)
     }
     while t <= secs {
+        while let d = pendingDisturb.first, d.0 <= t {
+            pendingDisturb.removeFirst()
+            aq.disturb(AquariumDisturbance(position: SIMD3(d.1, d.2, d.3), strength: d.4, time: d.0))
+        }
         aq.update(time: t)
         FishProfiler.frame()
         let all = (school?.positions ?? []) + (angels?.positions ?? []) + (puffer?.positions ?? [])
@@ -523,13 +582,13 @@ if let secs = opt.reactCheck {
             let hit = ap.contains { a in let (sa, ka) = screen(a); return simd_length(sa - sp) < 0.5 * Lp * kp + 0.5 * La * ka }
             if hit { overlapFrames += 1; overlapRun += 1; overlapLongest = max(overlapLongest, overlapRun) } else { overlapRun = 0 }
         }
-        if let pf = puffer?.positions.first, let o = aq.movingObstacles.last, !o.falling, o.velocity == .zero {
+        if let pf = puffer?.positions.first, let o = aq.movingObstacles.last(where: { $0.half.x > 12 }), !o.falling, o.velocity == .zero {
             if lastRestCenter == nil || simd_length(lastRestCenter! - o.center) > 3 { lastRestCenter = o.center; if nearLongest > 0 { nearLongestAll.append(Double(nearLongest) / 30) }; nearRun = 0; nearLongest = 0 }
             if o.distance(to: pf) < 20 { nearRun += 1; nearLongest = max(nearLongest, nearRun) } else { nearRun = 0 }
         }
         if t >= next - 1e-6 {
-            let c = aq.movingObstacles.last.map { $0.center }
-            let falling = aq.movingObstacles.last?.falling ?? false
+            let c = aq.movingObstacles.last(where: { $0.half.x > 12 }).map { $0.center }
+            let falling = aq.movingObstacles.last(where: { $0.half.x > 12 })?.falling ?? false
             let pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
             print(String(format: "t=%5.1f sleeve %@ | tetras %@ | angels %@%@", t, c == nil ? "none   " : (falling ? "falling" : "rest   "),
                          stats(school?.positions ?? [], c), stats(angels?.positions ?? [], c), pf))
@@ -583,6 +642,7 @@ func applyZoom() {
         let list = fr.kind == "anemone" ? reef.anemoneCrowns : reef.creatureCentres.filter { $0.kind == fr.kind }.map { $0.centre }
         if list.indices.contains(fr.index) { followC = list[fr.index]; zoomCenter = nil } else { print("zoom: no \(fr.kind) \(fr.index)") }
     }
+    else if z.follow, let ft = followTarget { followC = ft() }
     else if z.follow, opt.followPuffer, let p = puffer { followC = p.centroid }
     else if z.follow, let cen = fishCentroid, let pos = fishPositions {
         followC = cen()
@@ -597,7 +657,7 @@ func applyZoom() {
     }
     var cz = zoomCenter ?? target
     if opt.followReef != nil { cz = target }
-    cz += (target - cz) * (opt.followFish != nil ? 0.25 : (opt.followPuffer ? 0.12 : 0.08))
+    cz += (target - cz) * (opt.followFish != nil ? 0.25 : (opt.followPuffer || followTarget != nil ? 0.12 : 0.08))
     let half = 0.5 / z.scale
     cz.x = min(1 - half, max(half, cz.x)); cz.y = min(1 - half, max(half, cz.y))
     zoomCenter = cz

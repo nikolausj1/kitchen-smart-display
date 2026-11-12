@@ -1,0 +1,187 @@
+---
+title: "Aquarium bottom crew: the crayfish, the progress snail, the corydoras"
+created: 2026-11-11
+modified: 2026-11-11
+version: 1.2
+author: Claude Fable 5.2
+tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, animation, skinning]
+---
+
+# The bottom crew
+
+The animals that live on the bottom and on the glass (round 3). Since the second pass (r3b) each animal is a hybrid:
+a generated mesh (Meshy image-to-3D from a generated reference) for the masses, on the procedural skeleton and
+controller. `AQ_CRAY_PROCEDURAL`, `AQ_CORY_PROCEDURAL`, `AQ_SNAIL_PROCEDURAL` build the all-procedural versions.
+
+## Generated meshes (r3b)
+
+`scripts/aquarium/gen_creature_assets.py gen|mesh <crayfish|cory|snail>` (reference image, then Meshy image-to-3D;
+keys from the environment), `decimate_creature_mesh.py` (headless Blender: weld, decimate, fresh unwrap, bake the
+albedo at 1024), `pack_creature_assets.py` (orientation into rig space, part labels, `mesh.bin` + `albedo.jpg` +
+`rig.json` into `Resources/Aquarium/creatures/<name>/`; `CreatureAsset.swift` loads it). Crayfish: the generated legs
+and antennae are cut away (faces outside the body's width profile, except the two largest forward components, the
+claws); the carapace binds to the body bone, the abdomen in six bands blended across each joint to the six abdominal
+bones, the fan to the telson and uropods, each claw rigid to one arm bone with its outer prong on a finger bone
+(fitted axis, base, pivot in rig.json). The procedural legs (1.15x longer, 1.35x thicker, hips moved out with the
+measured carapace width), antennae, antennules and maxillipeds stay, coloured from the shell's sampled colour.
+Cory: the whole generated fish on the four spine bones. Snail: the generated shell, its aperture (the pale cream
+surface, found in the bake) turned to the glass. One installer, modelled on `AquariumCast.install`:
+
+```swift
+let crew = AquariumBottomCrew.install(in: aq, scale: 1.8, seed: 0, cast: cast)   // AquariumStage does this
+crew.snail?.setPlayback(progress: 0.42, playing: true, rate: 1 / 213, song: 7, at: sceneTime)
+```
+
+| Member | Default | What it is |
+|---|---|---|
+| `crayfish` | yes | Electric blue crayfish (Procambarus alleni), 18 cm at 1.8x: articulated, walks, forages, threatens, tail-flips, dens, hauls the retired sleeve |
+| `snail` | yes | Zebra nerite on the inside of the front glass, about 5 cm: the song's progress bar, grazing a track through a faint algae film |
+| `corydoras` | yes (r3b) | Five panda corys on a generated mesh, 10 cm: shuffle and dig, rest in a row, dash up for air, scatter |
+
+`AquariumBottomCrew.defaultMembers` (or `AQ_CREW=none|crayfish,snail,cory` in the environment) picks the members.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `AquariumBottomCrew.swift` | The installer, the members, `AQ_CREW`, `AQ_CRAY_COPIES` (cost measurement) |
+| `CreatureMesh.swift` | Skinned-mesh kit: lofted tubes and membranes in bind pose, one or two bones per ring, one `SCNSkinner` per animal (one or two draw calls), a flat bone hierarchy set in body space each frame |
+| `CrayfishModel.swift` | The crayfish's body: 80 bones, about 6.6 k triangles, vertex colour plus a fine chitin grain and normal map |
+| `AquariumCrayfish.swift` | Its controller: gait and IK, appendages, the brain, the tail flip, the den, the haul |
+| `CrayfishSilt.swift` | A few dozen soft sprites (premultiplied) for the flips' sand and the corys' digging |
+| `AquariumSnail.swift` | The snail and the algae film |
+| `AquariumCorydoras.swift` | The cory gang |
+
+## The crayfish
+
+Rig (model space: 18 cm, nose +X, up +Y, right +Z, origin mid-thorax on the hip line): carapace with rostrum and
+stalked eyes, six abdominal segments with pleura (hinged dorsally, flexing ventrally), telson and two uropod fans,
+chelipeds (merus, carpus, palm with the fixed finger, movable finger), four pairs of walking legs (upper, lower,
+dactyl), 16-segment antennae, forked antennules, third maxillipeds.
+
+- **Gait.** Metachronal: a wave runs from the back pair to the front on each side, the sides half a cycle apart,
+  duty factor 0.72 (at most two feet in the air). A planted foot keeps its world position; a swinging foot is aimed
+  at where its rest spot will be at touchdown and set on the ground found under it (`ground(x, z)`: the sand, or the
+  top of a low stone from the hardscape SDF). Two-bone IK per leg (knee up and out), the dactyl to the foot, feet
+  clamped inside the front glass. The body rides on the planted feet (height, pitch, roll), surging with the power
+  strokes. When it stops, the gait runs on until every foot is planted near its rest spot.
+- **Appendages.** Claws FK (carried low, raised and spread and opened in threat, held together in a flip, lowered
+  to grip), lifted until the finger tips clear the sand. Antennae are follow-the-leader chains (each segment keeps
+  its heading through the water, pulled toward its parent; stiff at the base, whippy at the tip; a gentle outward
+  curl; flow and sand), their bases swept on slow rhythms and by mode. Antennules flick, maxillipeds flutter, the
+  abdomen breathes.
+- **Brain** (`AQ_CRAY_LOG=1` prints every change): forage (walk, stop, pick at the sand with the first walking legs
+  and lift to the mouth), pause, threat (faces a big fish within 20 cm of its head, or a tetra within 7, claws up;
+  habituates after 9 s for 25 to 45 s), unwedging (backs off and turns if it has not moved for 2 s while trying),
+  flip (a disturbance with enough fear: 3 to 6 flips of 0.22 to 0.29 s, thrust tail first and a little up, curling
+  in the first third, legs tucked, a silt puff at each, heavy drag and negative buoyancy), flee (walks home: the
+  cave if the layout has one, else a sand spot the camera cannot see; hides where it is after 22 s), den (backs into
+  the cave mouth facing out), emerge (after 32 to 50 s and 18 s of calm: short creeping legs and long stops).
+- **Society.** It reads `FishSociety` (fish do not see it there: that list is the midwater worker's); the fish steer
+  round it through `AquariumScene.animalObstacles` (a moving box, merged into `movingObstacles` after the sleeve's
+  update; a tiny upward velocity keeps it out of the puffer's new-sleeve list); the puffer watches it
+  (`interestSources`); it pushes the plants.
+
+### The haul (`AquariumSleeveHauling`)
+
+Per retired sleeve id, seeded: `haulChance` 0.5 (`forceHaul` for look development), after `haulDelay` 14 to 26 s
+of calm, while foraging and the sleeve is less than 0.6 buried. It picks a destination (hidden sand behind the
+hardscape with a clear run, else the nearer tank end), then the sleeve edge facing it with room to stand behind; it
+walks there (over the flat sleeve if it must), faces the sleeve, lowers and opens the claw, closes it,
+`beginHaul(id:)`, then walks backwards in tugs (heave 0.7 s, pause, leaning back and bracing), steering its tail
+toward the destination, calling `haul(id:grip:velocity:)` every update with the right claw's tip. While held the
+sleeve is not listed, so it follows the board as a towed body from where it took hold. It lets go
+(`endHaul(id:outOfView:)`) when the estimated centre is hidden from the camera or at the destination (out of view
+if that was hidden sand), when it cannot back further, or after 90 s; once per sleeve. A new disturbance mid-haul:
+it lets go and flees. Protocol nil, or the sleeve gone before it takes hold: it gives up and forages.
+
+Mock for testing: the render tool's `--mock-retired-sleeve t` (`Tools/aquarium-render/MockSleeve.swift`) lays a
+dusty square face down from time t and implements the protocol; `--force-haul` skips the dice.
+
+## The snail
+
+A zebra nerite at 1.8x (foot 3.6 x 2.1 cm, shell about 5 cm) on the inside of the front glass, a little above the
+sand line (`pathY`: the smoothed sand height at the glass plus 3.6 cm, with a lazy meander). Seen from the room:
+the pale sole with contraction bands running forward (a surface modifier, `sn_wave`), the head lobe with a dark
+mouth rasping open about 1.7 times a second, two two-segment tentacles waving, the shell's cream lip round the foot
+and the zebra whorl curving away. It draws in the main pass only (no shadow, no mirrors).
+
+- **Progress.** `x = start + (end - start) * progress`, extrapolated at `rate` between calls while playing. Speed
+  eases toward the target, capped at 1.6 cm/s (a seek: it hurries and catches up), so it never teleports. Paused:
+  stops and half withdraws. `progress == nil` (radio): wanders at 0.2 cm/s, turning at the ends. A disturbance over
+  0.3: clamps down and pulls in for 0.4 + 4.5 x strength seconds.
+- **New song** (the serial changes, or progress drops by more than 0.3 without a serial): the old track starts to
+  grow back (25 s) and the snail sets off from where it is toward the far end (whichever end is farther).
+- **The film.** A strip following the path (12 rows from 8 cm below to 7 cm above it), textured with a coverage map
+  baked on the CPU (288 x 30, 0.5 cm texels) whenever the track moves 0.25 cm or while regrowing (at most 2.5 Hz):
+  densest just above the sand, thinning upward, blotchy; the grazed band (1.6 cm half height, scalloped edges)
+  cleared between where it set off and the snail, the previous song's band regrowing. Constant lighting, very faint
+  by design (`AQ_SNAIL_FILM=k` multiplies it).
+
+In the app: `AquariumModel.ingest` sends `.playback(progress, playing, rate, songSerial)` on every poll;
+`AquariumDirector` applies the last one per frame on the render thread to `stage.bottomCrew?.snail`.
+
+## The corydoras
+
+Five skinned fish (body plus a translucent fin element each: ten draw calls), four spine bones with a travelling
+wave, pectorals that spread when stopped, a dorsal that lays back in a dash. Gang: a patch that drifts every 25 to
+45 s, each fish with its own offset and separation; hops of 3 to 8 cm with tail beats then 0.8 to 2.6 s nose down in
+the sand with small puffs; every 110 to 200 s the gang rests in a row for 16 to 28 s; each fish dashes to the
+surface every 60 to 150 s (a second follows a third of the time); a disturbance scatters them low and fast, they
+hide 2 to 12 s and come back first. The generated body replaced the procedural one in r3b (the procedural build stays behind
+`AQ_CORY_PROCEDURAL`); its fins are part of the body mesh and bend with the spine only.
+
+## Round 3c
+
+- **Shrimp** (`AquariumShrimp.swift`, member `.shrimp`, on by default): five Amano shrimp, the generated glassy body
+  (dotted flank line from the bake) on a carapace bone and three abdominal bones, procedural legs (five pairs, the
+  front two picking alternately down and to the mouth), feelers and antennules, 50 percent transparent. Perches are
+  upward-facing wood and stone in view, at least 4 cm above the sand, 7 cm clear of stem obstacles (the anemones).
+  Pick, shuffle, hover-swim arcs between perches, a backward flick on a startle (abdomen curl, a dart tail first), a
+  sink and a swim back. `--zoom shrimpN,s`, `AQ_SHRIMP_LOG`, `AQ_SHRIMP_PROCEDURAL`.
+- **Snail film**: a narrow patchy band only (the crawling height plus or minus 3.6 cm, soft edges), multiply-blended:
+  it can only tint and darken what is behind it, so it vanishes over dark rock and plants and shows as a faint
+  green-brown over lit sand. Outside the band the glass is clean. The grazed track is clean glass, crisp behind the
+  snail and softening (about 45 percent of the film back) toward the far end of the track. `AQ_SNAIL_FILM=0` turns it
+  off, larger values strengthen it.
+
+## Render tool flags
+
+`--crew` (the crew without the cast), `--crew-members crayfish,snail,cory`, `--zoom crayfish,s | snail,s | cory,s`,
+`--mock-retired-sleeve t` (repeat), `--force-haul`, `--song-length s`, `--song-start t` (repeat: new songs),
+`--pause a,b` (repeat). `--react-check` now feeds `--disturb` and ignores animal boxes when it looks for the sleeve.
+Environment: `AQ_CRAY_LOG`, `AQ_CRAY_START=x,z,yaw`, `AQ_CRAY_FREEZE=1`, `AQ_SNAIL_LOG`, `AQ_SNAIL_FILM=k`,
+`AQ_CORY_LOG`, `AQ_CREW`, `AQ_CRAY_COPIES=N`.
+
+## Cost (M1 Pro, `--app-bench --quality appletv --size 1920x1080`, shared GPU)
+
+| | Triangles | Main-pass draws (+shadow, +per mirror) | Update |
+|---|---|---|---|
+| Crayfish | 6.6 k | 1 (+1, +1) | about 0.05 ms in the animals plus about 0.09 ms of SceneKit commit (80 bone transforms) |
+| Snail and film | 5.4 k | 13 (main only) | under 0.05 ms; the film texture rebuild is a few hundredths of a ms when it happens |
+| Corydoras (flag) | 8.4 k | 10 (+10, +10) | about 0.03 to 0.05 ms |
+
+GPU: ten extra crayfish (`AQ_CRAY_COPIES=11`) moved the main-pass p50 by 0.02 to 0.39 ms in a quiet window, so
+under 0.05 ms each; the other three workers kept the GPU at 50 to 65 percent busy for most of the night and single
+measurements swung by 3 ms, so the per-animal GPU numbers are bounds, not measurements. Repeat on a quiet Mac.
+
+## Cost after r3b (`--app-bench --quality appletv --size 1920x1080`, GPU 63 percent busy with other jobs)
+
+All three on: main-pass GPU p50 5.20 to 5.27 ms without the crew, 5.47 with it (+0.2 to 0.27 ms); update +0.05 to
+0.4 ms (the animals' share +0.14 to 0.16 ms). Triangles: crayfish 15.2 k, corys 25 k (5 x 5 k), snail and film 7.9 k.
+Shipped assets: crayfish 1.2 MB, cory and snail under 0.5 MB each.
+
+## Known limits
+
+- The crayfish is procedural: smooth tubes with a vertex-colour mottle and a fine grain; no setae, no tubercles
+  beyond a little noise on the claws, the pleura read as separate tiles up close. No swimmerets.
+- Walking turns are pivots of the whole body; no sideways crab-walk; climbing is limited to low stone (the ground
+  probe and a 1.7 cm body clearance from the SDF); it can wedge between stones (it backs off and tries elsewhere).
+- Threat displays are rare because the fish keep to midwater; the fish do not see the crayfish in `FishSociety`
+  (integration: add a `bottom: [FishBody]` list and have the tetras and the angelfish give it room).
+- The haul with a 47 cm flat sleeve reads weakly at couch distance (a flat board is a sliver from this camera); the
+  sleeve side (furrow, lift at the held edge, silt) is the sleeve worker's.
+- The snail's track in the film is very faint at couch distance; the snail's position is the readable bar. Songs
+  shorter than about a minute outrun its top speed (it lags, then catches up).
+- `animalObstacles` puts the crayfish's box into `movingObstacles`: code that assumes that list holds only sleeves
+  should filter by size (`half.x > 12`).

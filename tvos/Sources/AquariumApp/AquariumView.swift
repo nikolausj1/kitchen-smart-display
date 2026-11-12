@@ -259,15 +259,16 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
     /// queued up while the scene was still building (the first frame after attach) never drop: the latest
     /// track is placed already resting, as on a first appearance.
     private func coalesce(_ cmds: [AquariumCommand], firstFrame: Bool) -> [AquariumCommand] {
-        var pump: AquariumCommand?, sleeve: AquariumCommand?
+        var pump: AquariumCommand?, sleeve: AquariumCommand?, playback: AquariumCommand?
         for c in cmds {
             switch c {
             case .pump: pump = c
             case .place, .drop: sleeve = c
+            case .playback: playback = c
             }
         }
         if firstFrame, case .drop(let song, let img)? = sleeve { sleeve = .place(song, img) }
-        return [pump, sleeve].compactMap { $0 }
+        return [pump, sleeve, playback].compactMap { $0 }
     }
 
     private func apply(_ c: AquariumCommand, _ stage: AquariumStage) {
@@ -276,6 +277,9 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         switch c {
         case .pump(let on):
             stage.airPumpOn = on
+            return
+        case .playback(let p, let playing, let rate, let serial):
+            stage.bottomCrew?.snail?.setPlayback(progress: p, playing: playing, rate: rate, song: serial, at: clock)
             return
         case .place(let song, let img):
             stage.sleeve.place(AquariumSleeveDrop.Track(cover: img, title: song.title, artist: song.artist))
