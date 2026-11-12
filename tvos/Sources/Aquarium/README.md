@@ -357,6 +357,18 @@ The tetras are 108k triangles and 75 of the 157 draw calls (three elements per f
   backing off every 2 s for up to 22 s).
 - **The snail** crawls 2.4 cm above the sand line (was 3.6), so less of a resting cover's lower edge is behind it.
 - **`--app-bench --layout A..E`** benches one layout instead of the seeded pick.
+- **Crayfish and the album.** Forage goals are never in front of the album on show (out past the art's edge first; a
+  far goal from a cramped corner instead of picking on one spot for minutes). `--react-check` prints an
+  `album (bottom and glass)` line: seconds per minute the crayfish, the pleco and the snail sit in front of the art
+  (crayfish 0 on A, D, E and 10 on C after a flee into the open; pleco under 0.5; snail 9 to 16, see Known limits).
+- **The reef's keep-out discs** (`AquariumReef.keepOut`: anemones 8 cm, urchins 7, feather dusters 3): the corydoras
+  walk round them, no shrimp perch is inside one.
+- **Memory.** A buried sleeve lets go of its model, its cover and every image in its materials. The footprint still
+  grows by about 30 MB a song (`AQ_DROP_EVERY=8 aquarium-render --app-bench ...` prints it every 30 s; 924 MB to 1958 MB
+  over 30 songs on the M1 Pro). What is held: CPU copies of the sticker and print images (11 to 18 MB each, allocated in
+  `AquariumSleeveSticker.render` through `AQBitmap.image`, per `malloc_history`) and a rising count of `CGImage`s; the
+  GPU textures and the malloc heap otherwise stay flat. Not yet found. The bench drains an autorelease pool per frame,
+  as the app's render thread does (without it SceneKit's per-frame geometry data piles up and looks like a leak).
 
 ### The frame governor (`AquariumFrameGovernor.swift`)
 
@@ -398,6 +410,10 @@ The worst updates are the frames where a side mirror encodes while the sleeve la
 1.8 to 3.1 ms). Mac preset at 4K: GPU 26.3 ms mean, update 12.9 ms.
 
 ## Known limits
+
+- The footprint grows by about 30 MB a song (see "Round 3 integration", Memory): the Apple TV will close the app after
+  a few hours of music until that is found.
+- The snail on the front glass passes in front of the album's bottom edge for about a third of each song.
 
 - The sand grain texture is generated on the CPU at scene build (1024 x 1024 Voronoi): fast in
   release, slow in a debug build. Bake it to `tvos/Resources/Aquarium/` if startup matters.

@@ -1,8 +1,8 @@
 ---
 title: "Aquarium bottom crew: the crayfish, the progress snail, the corydoras"
 created: 2026-11-11
-modified: 2026-11-11
-version: 1.2
+modified: 2026-11-12
+version: 1.3
 author: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, animation, skinning]
 ---
@@ -177,11 +177,15 @@ Shipped assets: crayfish 1.2 MB, cory and snail under 0.5 MB each.
   beyond a little noise on the claws, the pleura read as separate tiles up close. No swimmerets.
 - Walking turns are pivots of the whole body; no sideways crab-walk; climbing is limited to low stone (the ground
   probe and a 1.7 cm body clearance from the SDF); it can wedge between stones (it backs off and tries elsewhere).
-- Threat displays are rare because the fish keep to midwater; the fish do not see the crayfish in `FishSociety`
-  (integration: add a `bottom: [FishBody]` list and have the tetras and the angelfish give it room).
+- Threat displays are rare because the fish keep to midwater. Since the round 3 integration the crayfish is in
+  `FishSociety.bottom` (the tetras give it room) and its display also faces the gouramis.
 - The haul with a 47 cm flat sleeve reads weakly at couch distance (a flat board is a sliver from this camera); the
   sleeve side (furrow, lift at the held edge, silt) is the sleeve worker's.
 - The snail's track in the film is very faint at couch distance; the snail's position is the readable bar. Songs
   shorter than about a minute outrun its top speed (it lags, then catches up).
-- `animalObstacles` puts the crayfish's box into `movingObstacles`: code that assumes that list holds only sleeves
-  should filter by size (`half.x > 12`).
+- `animalObstacles` puts the crayfish's box into `movingObstacles`; since the integration it is flagged
+  (`AquariumMovingObstacle.animal`) and everything that means "the album" reads `AquariumScene.sleeveObstacles`.
+- Integration (round 3): the haul never drags the old board toward the album on show, so with one album in view it is
+  rare; the crayfish forages away from the front of the cover; corydoras walk round the reef's keep-out discs and no
+  shrimp perches on an anemone, urchin or feather duster (`AquariumReef.keepOut`); the snail crawls 2.4 cm above the
+  sand line. See the main README, "Round 3 integration".
