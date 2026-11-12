@@ -189,13 +189,14 @@ a render scale below native 4K. Measure on the device early in Phase 1.
 
 | Layout | Triangles | Main-pass draw calls | Reef |
 |---|---|---|---|
-| A | 1.71 M (Phase 0: 1.64 M; plants 1.23 M incl. reef 26 k, hardscape 0.41 M) | 64 (+30 shadow, +53 per mirror pass) | 3 anemones, 6 worms, starfish |
-| B | 1.67 M | 58 | 3 anemones, 1 worm, starfish |
-| C | 1.43 M (`--quality tv`: 1.02 M) | 60 | 4 anemones, 5 worms, starfish |
-| D | 1.18 M | 60 | 3 anemones, 3 worms, urchin, starfish |
-| E | 1.25 M | 62 | 3 anemones, 5 worms, starfish |
+| A | 1.77 M (Phase 0: 1.64 M; reef 85 k, hardscape 0.41 M) | 62 (+29 shadow, +51 per mirror pass) | 2 anemones, 6 worms |
+| B | 1.71 M | 56 | 2 anemones, 1 worm |
+| C | 1.62 M (`--quality tv`: 1.11 M) | 54 | 4 anemones (140 k) |
+| D | 1.24 M | 62 | 2 anemones, 7 worms, urchin |
+| E | 1.35 M | 61 | 3 anemones, 5 worms |
 
-The round 2 additions cost at most 4 percent more triangles (layout A); the new layouts are lighter than A (fewer
+The round 2 additions cost at most 8 percent more triangles (layout A; the anemone mops are most of it, about 35 k
+each, halved at TV density); the new layouts are lighter than A (fewer
 level 6 stones, less wood). Frame times could not be measured cleanly in round 2 (three other workers were rendering
 on the same GPU); the minimum of four interleaved 10-frame runs was 174 ms for A against 191 ms for the Phase 0
 build in the same conditions, 100 to 126 ms for C, D and E, 102 ms for C at `--quality tv`: no measurable regression,

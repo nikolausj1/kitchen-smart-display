@@ -146,7 +146,7 @@ public final class AquariumReef {
                 let nb = simd_normalize(b.n)
                 guard nb.z > 0.0, nb.y > -0.2, usable(b.p, clear: 6), !taken.contains(where: { simd_distance($0.0, b.p) < 3.2 }) else { continue }
                 let dir = simd_normalize(nb * 0.55 + SIMD3(0, 0.6, 0.25) + SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * 0.12)
-                addWorm(at: b.p - nb * 0.6, up: dir, scale: rng.range(0.8, 1.2), palette: sites, medium: medium)
+                addWorm(at: b.p - nb * 0.3, up: dir, scale: rng.range(0.8, 1.2), palette: sites, medium: medium)
                 taken.append((b.p, 3)); made += 1
             }
             if made > 0 { sites += 1; taken.append((a.p, 9)) }
@@ -341,7 +341,8 @@ public final class AquariumReef {
             (SIMD3(0.32, 0.14, 0.28), SIMD3(0.78, 0.72, 0.76))    // plum and white
         ]
         let (c1, c2) = bands[palette % bands.count]
-        let tubeL = s * rng.range(4.5, 8), tubeR = s * 0.5
+        // only a short collar of tube shows out of the crevice; the crown is much wider than it
+        let tubeL = s * rng.range(2.0, 3.6), tubeR = s * 0.42
         // tube: a slightly bent papery cylinder with growth rings
         let bendDir = simd_normalize(SIMD3(rng.gauss(), 0, rng.gauss()) + SIMD3(0.001, 0, 0))
         var tubeTop = SIMD3<Float>(0, tubeL, 0)
@@ -356,7 +357,7 @@ public final class AquariumReef {
             for k in 0...sides {
                 let a = Float(k) / Float(sides) * 2 * .pi
                 let nn = SIMD3<Float>(cos(a), 0, sin(a))
-                let col = SIMD3<Float>(0.26, 0.22, 0.17) * (0.88 + 0.12 * sin(f * 37)) * (0.6 + 0.4 * f)
+                let col = SIMD3<Float>(0.15, 0.12, 0.09) * (0.85 + 0.15 * sin(f * 37 + Float(k) * 1.3)) * (0.55 + 0.45 * f)
                 m.add(c + nn * tubeR * ringy * (1 + 0.15 * (1 - f)), nn, SIMD2(0.5, f), SIMD4(col, 1), h: 0, phase: 0, root: SIMD3(0, f, 0), amp: 0)
             }
         }
@@ -364,15 +365,17 @@ public final class AquariumReef {
             let a = rings[j] + UInt32(k), b = rings[j + 1] + UInt32(k)
             m.quad(a, a + 1, b, b + 1)
         } }
+        let bottom = m.add(.zero, SIMD3(0, -1, 0), SIMD2(0.5, 0), SIMD4(0.1, 0.08, 0.06, 1), h: 0, phase: 0, root: .zero, amp: 0)
+        for k in 0..<sides { m.tri(rings[0] + UInt32(k + 1), rings[0] + UInt32(k), bottom) }
         // crown: two half fans of radioles, a funnel opening ~60 degrees, banded, feathery (cut in the surface shader)
         let nRad = Int(rng.range(36, 48))
-        let Lr = s * rng.range(3.4, 4.6)
+        let Lr = s * rng.range(4.0, 5.4)
         let ph = rng.unit()
         for i in 0..<nRad {
             let half = i % 2
             let a = (Float(i / 2) / Float(nRad / 2)) * .pi * 0.92 + Float(half) * .pi + rng.gauss() * 0.04
             let out = SIMD3<Float>(cos(a), 0, sin(a))
-            let open = rng.range(0.42, 0.62)
+            let open = rng.range(0.55, 0.75)
             let root = tubeTop + out * tubeR * 0.7
             var rows = [UInt32]()
             let n = 7
