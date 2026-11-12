@@ -308,10 +308,10 @@ enum CrayfishModel {
         m.normal.contents = AQBitmap.image(width: n, height: n, rgba: normal)
         m.normal.wrapS = .repeat; m.normal.wrapT = .repeat; m.normal.intensity = 0.6
         m.normal.contentsTransform = SCNMatrix4MakeScale(0.35, 1, 1)
-        m.roughness.contents = NSNumber(value: 0.38)
+        m.roughness.contents = NSNumber(value: 0.46)
         m.metalness.contents = NSNumber(value: 0.0)
-        m.clearCoat.contents = NSNumber(value: 0.55)
-        m.clearCoatRoughness.contents = NSNumber(value: 0.18)
+        m.clearCoat.contents = NSNumber(value: 0.32)
+        m.clearCoatRoughness.contents = NSNumber(value: 0.3)
         medium.apply(to: m)
         return m
     }

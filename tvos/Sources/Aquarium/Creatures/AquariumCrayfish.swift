@@ -767,39 +767,45 @@ public final class AquariumCrayfish: AquariumAnimals {
         return simd_normalize(SIMD3(cos(yaw) * cos(elev), sin(elev), sg * sin(yaw) * cos(elev)))
     }
 
+    /// The antennae as follow-the-leader chains: each segment keeps its own heading through the water (drag),
+    /// pulled toward the segment before it (stiff near the base, whippy at the tip) with a gentle outward-back curl;
+    /// unit lengths always, so they bend smoothly and never kink. They trail when the animal moves and stream
+    /// forward in a tail flip; the flow pushes the tips; the sand lifts them.
     func stepAntennae(_ ctx: AquariumContext) {
         let q = orientation
         for si in 0..<2 {
             var pts = s.antennae[si]
-            var prev = s.antennaePrev[si]
+            let prev = s.antennaePrev[si]      // last step's points (for headings)
             let restP = rig.antennaRest[si]
             let n = pts.count
             let aim = q.act(antennaAim(si))
+            let sg: Float = si == 0 ? -1 : 1
+            let curl = q.act(simd_normalize(SIMD3<Float>(-0.3, -0.05, sg)))
+            let flow = ctx.flow.flow(at: pts[n - 1], time: simTime)
             pts[0] = toWorld(restP[0], q: q)
-            let flow = ctx.flow.flow(at: pts[n / 2], time: simTime) * 0.4
+            var dPrev = aim
             for j in 1..<n {
                 let len = simd_length(restP[j] - restP[j - 1]) * k
-                let v = (pts[j] - prev[j]) * 0.8
-                prev[j] = pts[j]
-                var p = pts[j] + v + (flow * h * h * 20) + SIMD3(0, -0.6, 0) * h * h
-                // bending stiffness: toward the straight continuation of the segment before (the base: the aim)
-                let dirPrev = j == 1 ? aim : simd_normalize(pts[j - 1] - pts[j - 2])
-                let stiff: Float = j <= 3 ? 0.9 : 0.12 + 0.2 * (1 - Float(j) / Float(n))
-                // the whip curves gently outward and back along its length
-                let sg: Float = si == 0 ? -1 : 1
-                let curl = q.act(simd_normalize(SIMD3<Float>(-0.35, -0.04, sg)))
-                let cont = j <= 3 ? dirPrev : simd_normalize(dirPrev + curl * 0.07)
-                let straight = pts[j - 1] + cont * len
-                p += (straight - p) * stiff
-                // length
-                let d = p - pts[j - 1]
-                let l = simd_length(d)
-                if l > 1e-5 { p = pts[j - 1] + d / l * len }
+                let oldDir = simd_normalize(prev[j] - prev[j - 1] + SIMD3(0, 1e-6, 0))
+                let f = Float(j) / Float(n)
+                let stiff: Float = j <= 3 ? 1 : 0.12 + 0.3 * (1 - f)
+                let parent = j <= 3 ? dPrev : simd_normalize(dPrev + curl * 0.075)
+                var d = oldDir * (1 - stiff) + parent * stiff
+                d += flow * (0.002 * f) + SIMD3(0, -0.012 * f, 0)
+                d = simd_normalize(d)
+                var p = pts[j - 1] + d * len
                 let gy = sand(p.x, p.z) + 0.15
-                if p.y < gy { p.y += (gy - p.y) * 0.5 }
+                if p.y < gy {
+                    // resting on the sand: lift the heading just enough
+                    p.y = gy
+                    d = simd_normalize(p - pts[j - 1])
+                    p = pts[j - 1] + d * len
+                }
                 pts[j] = p
+                dPrev = d
             }
-            s.antennae[si] = pts; s.antennaePrev[si] = prev
+            s.antennaePrev[si] = s.antennae[si]
+            s.antennae[si] = pts
         }
     }
 
