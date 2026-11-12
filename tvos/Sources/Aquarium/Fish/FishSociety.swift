@@ -33,6 +33,27 @@ public final class FishSociety {
 
     /// The big fish others give room to.
     var big: [FishBody] { angelfish + puffers }
+
+    /// Where a point lands on the TV, in centimetres of front glass (x right, y up from the middle): the fixed
+    /// camera 350 cm back on the centre line, depth seen compressed to 0.75 (AquariumScene). Two fish whose
+    /// screen discs overlap read as one blob however far apart they are in depth, so the big fish keep their
+    /// room in this plane as well as in the tank.
+    public static func screen(_ p: SIMD3<Float>) -> SIMD2<Float> {
+        let k = 350 / (350 - p.z * 0.75)
+        return SIMD2(p.x * k, (p.y - 40.5) * k)
+    }
+
+    /// Screen-plane separation of two big fish, as a push for `a` (true cm in x and y, zero when their discs,
+    /// `ra` and `rb` (true cm), plus `margin` do not touch).
+    static func screenPush(_ a: SIMD3<Float>, _ ra: Float, from b: SIMD3<Float>, _ rb: Float, margin: Float) -> SIMD3<Float> {
+        let d = screen(a) - screen(b)
+        let R = ra + rb + margin
+        let l = simd_length(d)
+        guard l < R else { return .zero }
+        let dir = l > 1e-3 ? d / l : SIMD2<Float>(a.x >= b.x ? 1 : -1, 0)
+        let w = 1 - l / R
+        return SIMD3(dir.x, dir.y, 0) * w
+    }
 }
 
 extension AquariumScene {

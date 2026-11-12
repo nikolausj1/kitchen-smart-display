@@ -59,6 +59,9 @@ public struct AquariumOptions {
     public var stone: AquariumStone?
     /// Build the default aquascape (hardscape, plants, flow field, equipment). Off: the bare tank.
     public var scape = true
+    /// Sleeve size relative to a real 31.4 cm LP jacket. The scape resolves its landing spots and keeps the
+    /// plants and the reef clear for this size; `AquariumSleeveDrop` (default physics) builds sleeves at it.
+    public var sleeveScale: Float = AquariumSleevePhysics.defaultScale
     public init() {}
 }
 

@@ -540,16 +540,16 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
 
     // MARK: - Landing spots
 
-    /// The sleeve the spots are resolved and kept clear for: the largest planned (1.5x, 47 cm). A 31.4 or 41 cm
-    /// sleeve leans on the same support lower down (the planner touches the plate against the field itself).
-    static var sleeveSide: Float = 47
+    /// The sleeve the spots are resolved and kept clear for: `AquariumOptions.sleeveScale` times the real
+    /// 31.4 cm jacket (41 cm at the default 1.3; 47 cm at 1.5). Set by the scene before `build`.
+    var sleeveSide: Float = AquariumSleevePhysics.lpSide * AquariumSleevePhysics.defaultScale
 
     /// Inside the volume a requested lean spot's sleeve (and a stack of three in front of it) will take, or in
     /// front of it to the glass, below the top of a 47 cm sleeve. Used before the spots are resolved (twigs,
     /// anubias); the resolved spots give `inSleeveVolume`.
     func inLandingColumn(_ p: SIMD3<Float>, margin: Float = 3) -> Bool {
         for l in comp.landings where l.kind == .leanOnRock || l.kind == .leanOnWood {
-            let half = AquariumScape.sleeveSide / 2 + margin
+            let half = sleeveSide / 2 + margin
             let dx = (p.x - l.x) * cos(l.yaw) - (p.z - l.z) * sin(l.yaw)
             let dz = (p.x - l.x) * sin(l.yaw) + (p.z - l.z) * cos(l.yaw)
             if abs(dx) < half && dz > -12 - margin && p.y < 56 { return true }
@@ -562,12 +562,12 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     /// that should never sit across a cover asks this.
     func inSleeveVolume(_ p: SIMD3<Float>, margin: Float = 2, frontOnly: Bool = false) -> Bool {
         for s in landingSpots where s.kind == .leanOnRock || s.kind == .leanOnWood {
-            let half = AquariumScape.sleeveSide / 2 + margin
+            let half = sleeveSide / 2 + margin
             let lx = (p.x - s.base.x) * cos(s.yaw) - (p.z - s.base.z) * sin(s.yaw)
             let lz = (p.x - s.base.x) * sin(s.yaw) + (p.z - s.base.z) * cos(s.yaw)
             guard abs(lx) < half else { continue }
-            let back = AquariumScape.sleeveSide * cos(s.leanAngle) + 4 + margin
-            if lz > (frontOnly ? -2 : -back) && p.y < s.base.y + AquariumScape.sleeveSide + 4 { return true }
+            let back = sleeveSide * cos(s.leanAngle) + 4 + margin
+            if lz > (frontOnly ? -2 : -back) && p.y < s.base.y + sleeveSide + 4 { return true }
         }
         return false
     }
@@ -576,7 +576,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     /// hardscape when tipped back from upright, or nil if it falls past 40 degrees.
     private func contactAngle(base: SIMD3<Float>, n: SIMD3<Float>, skipBottom: Float) -> (Float, SIMD3<Float>, Float)? {
         let right = simd_normalize(simd_cross(SIMD3(0, 1, 0), n))
-        let S = AquariumScape.sleeveSide
+        let S = sleeveSide
         var th: Float = 89
         while th >= 40 {
             let a = th * Float.pi / 180
@@ -636,7 +636,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
         // spots whose 47 cm sleeves would cut through each other when both are taken
         let leans = landingSpots.filter { $0.kind.leans }
         for i in leans.indices { for j in leans.indices where j > i {
-            if sleevesIntersect(leans[i], leans[j]) { print("Aquarium: WARNING landing \"\(leans[i].name)\" and \"\(leans[j].name)\" overlap for a \(AquariumScape.sleeveSide) cm sleeve") }
+            if sleevesIntersect(leans[i], leans[j]) { print("Aquarium: WARNING landing \"\(leans[i].name)\" and \"\(leans[j].name)\" overlap for a \(sleeveSide) cm sleeve") }
         } }
         for s in landingSpots {
             print(String(format: "Aquarium: landing \"%@\" base (%.1f, %.1f, %.1f) lean %.1f deg on %@", s.name, s.base.x, s.base.y, s.base.z, s.leanAngle * 180 / .pi, s.surface))
@@ -652,7 +652,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     }
 
     private func sleevesIntersect(_ a: AquariumLandingSpot, _ b: AquariumLandingSpot) -> Bool {
-        let S = AquariumScape.sleeveSide
+        let S = sleeveSide
         let qa = sleeveQuad(a), qb = sleeveQuad(b)
         let nb = simd_normalize(simd_cross(qb.r, qb.u))
         var sideSign: Float = 0
@@ -679,7 +679,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             let x = simd_dot(d, q.r), y = simd_dot(d, q.u)
             let n = simd_normalize(simd_cross(q.r, q.u))
             let side = simd_dot(d, n) * (simd_dot(n, s.faceNormal) >= 0 ? 1 : -1)
-            if abs(x) < AquariumScape.sleeveSide / 2 + margin && y < AquariumScape.sleeveSide + margin && side > -margin { return true }
+            if abs(x) < sleeveSide / 2 + margin && y < sleeveSide + margin && side > -margin { return true }
         }
         return false
     }
@@ -688,14 +688,14 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     func clearZones(includeLeans: Bool = true) -> [SIMD4<Float>] {
         var z = [SIMD4<Float>]()
         for s in landingSpots where includeLeans || s.leanAngle == 0 {
-            let half = AquariumScape.sleeveSide / 2 + 2
+            let half = sleeveSide / 2 + 2
             if s.kind == .woodFork { continue }
             if s.leanAngle > 0 {
                 // the footprint of a 47 cm sleeve at its lean, and the column in front of it to the glass
-                let back = AquariumScape.sleeveSide * cos(s.leanAngle) + 6
+                let back = sleeveSide * cos(s.leanAngle) + 6
                 z.append(SIMD4(s.base.x - half, s.base.x + half, s.base.z - back, 0))
             } else {
-                z.append(SIMD4(s.base.x - half * 0.7, s.base.x + half * 0.7, s.base.z - AquariumScape.sleeveSide * 0.6, min(0, s.base.z + 2)))
+                z.append(SIMD4(s.base.x - half * 0.7, s.base.x + half * 0.7, s.base.z - sleeveSide * 0.6, min(0, s.base.z + 2)))
             }
         }
         if cave.width > 0 {

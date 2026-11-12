@@ -8,7 +8,8 @@
 //     --fish tetra:A|B|C|ABC [--fish-count 25] [--fish-assets dir] [--lineup]
 //     --fish angelfish:A|B|C|ABC   the angelfish pair (AquariumAngelfishPair; --fish-count defaults to 2)
 //     --fish may repeat (--fish tetra:B --fish angelfish:C); --cast-scale k (default 1.5) scales every species
-//     --cast   the standard cast through AquariumCast.install (tetras, angelfish pair, puffer; default builds)
+//     --cast   the product assembly (AquariumShow): the cast through AquariumCast.install at --cast-scale (tetras,
+//              angelfish pair, puffer; default builds) and the sleeve drop, on the product scene
 //     --test-stems row|grove   synthetic firm plant stems (drawn as dark rods) for the stem-weaving test
 //     --zoom tetraN,s | angelN,s   the crop follows that tetra or angelfish
 //     --zoom cx,cy,scale   crop the 4K frame around (cx, cy) (frame fractions, y down) and enlarge it;
@@ -19,7 +20,8 @@
 //            --arrival lean|stack|knock|dive|glide|tumble|fork (repeat, in order)  --resting cover.png (already in the tank, repeat)
 //            --sleeve-seed N  --sleeve-log  --sleeve-check <seconds> (physics only, prints the outcome)
 //            --sleeve-scale 1.3 (size relative to a real 31.4 cm LP jacket; default 1.3)
-//   aquascape: --layout A|B|C|D|E|random:N  --pusher t0,t1,x0,y0,z0,x1,y1,z1,radius (synthetic plant pusher, repeat)
+//   aquascape: (default: the product's seeded pick from the open-sand pool for --seed, black)
+//            --layout A|B|C|D|E|random:N  --pusher t0,t1,x0,y0,z0,x1,y1,z1,radius (synthetic plant pusher, repeat)
 //            --sleeve-side cm (physics sleeve for --sleeve-check)
 //   puffer (Sources/Aquarium/Fish/Puffer): --fish puffer:A|B|C|D|ABCD (D: the mesh with the photo skin; repeat --fish for a mixed tank,
 //     e.g. --fish puffer:B --fish tetra:B), [--puff t] (force a puff at t, repeatable),
@@ -48,6 +50,8 @@ struct Options {
     var crf = 20
     var keepFrames: String?
     var options = AquariumOptions()
+    /// --layout given; otherwise the product's seeded pick from the open-sand pool (AquariumShow.standardOptions)
+    var layoutGiven = false
     var fish: [String] = []
     var castScale: Float = AquariumCast.defaultScale
     var cast = false
@@ -116,6 +120,7 @@ func parse() -> Options {
         case "--layout":
             // A|B|C|D|E, or random:N (the seeded pick from the open-sand pool, as the app does per day)
             let v = next()
+            o.layoutGiven = true
             if v.lowercased().hasPrefix("random") {
                 let seed = UInt64(v.split(separator: ":").last.flatMap { UInt64($0) } ?? 1)
                 o.options.layout = AquariumLayoutChoice.random(seed: seed)
@@ -183,6 +188,13 @@ func parse() -> Options {
     }
     if o.still == nil && o.clip == nil && o.sleeveCheck == nil && o.reactCheck == nil { usage() }
     if o.cast && o.fish.isEmpty { o.fish = ["cast"] }
+    // the product's scene unless asked otherwise: the seeded open-sand layout, black, the default sleeve size
+    if !o.layoutGiven {
+        o.options.layout = AquariumShow.standardOptions(layoutSeed: o.seed).layout
+        print("layout: the product pick for seed \(o.seed) -> \(o.options.layout.rawValue) (\(o.options.layout.summary))")
+    }
+    if let side = o.sleeveSide { o.sleeveScale = side / AquariumSleevePhysics.lpSide }
+    if let sc = o.sleeveScale { o.options.sleeveScale = sc }
     return o
 }
 
@@ -228,7 +240,21 @@ for k in (ProcessInfo.processInfo.environment["AQ_OFF"] ?? "").split(separator: 
 AquariumAssets.searchPaths = [URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().appendingPathComponent("Resources/Aquarium")]
 let t0 = Date()
-let aq = AquariumScene(device: device, seed: opt.seed, tank: tank, quality: quality, options: opt.options)
+let fishAssetsPath = opt.fishAssets ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().appendingPathComponent("Resources/Aquarium/fish").path
+AquariumFishAssets.baseURL = URL(fileURLWithPath: fishAssetsPath)
+// the physics-only checks build the scene without a Metal device (no caustics, mirrors or dent texture: they
+// only cost GPU round trips there and change nothing the checks measure)
+let checkOnly = opt.sleeveCheck != nil || opt.reactCheck != nil
+// --cast: the product assembly (AquariumShow: the scene, the cast at --cast-scale, the sleeve drop), exactly
+// what the app builds; anything else builds the scene alone and adds what the flags ask for
+var sleevePhys = AquariumSleevePhysics(scale: opt.options.sleeveScale)
+sleevePhys.apply(overrides: ProcessInfo.processInfo.environment["AQ_SLEEVE_PHYS"] ?? "")
+let show: AquariumShow? = opt.fish == ["cast"]
+    ? AquariumShow(device: checkOnly ? nil : device, seed: opt.seed, tank: tank, quality: quality, options: opt.options,
+                   castScale: opt.castScale, sleeveSeed: opt.sleeveSeed, sleevePhysics: sleevePhys, buildSleeveVisuals: opt.sleeveCheck == nil)
+    : nil
+let aq = show?.scene ?? AquariumScene(device: checkOnly ? nil : device, seed: opt.seed, tank: tank, quality: quality, options: opt.options)
 // AQ_EXP: ad hoc experiments on the built scene (look development only)
 for k in (ProcessInfo.processInfo.environment["AQ_EXP"] ?? "").split(separator: ",") {
     let key = aq.scene.rootNode.childNode(withName: "lighting.key", recursively: true)?.light
@@ -284,9 +310,6 @@ var puffer: AquariumPuffer?
 var fishCentroid: (() -> SIMD3<Float>)?
 var fishPositions: (() -> [SIMD3<Float>])?
 var fishDebug: ((Int) -> [Float])?
-let fishAssetsPath = opt.fishAssets ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    .deletingLastPathComponent().appendingPathComponent("Resources/Aquarium/fish").path
-AquariumFishAssets.baseURL = URL(fileURLWithPath: fishAssetsPath)
 // --test-stems: synthetic firm stems the fish must weave round (the plant worker publishes the real ones
 // through AquariumScene.stemObstacles), drawn as dark rods so the test reads in a clip.
 if let ts = opt.testStems {
@@ -326,9 +349,10 @@ for spec in opt.fish {
     let parts = spec.split(separator: ":").map(String.init)
     let tf = Date()
     if parts[0] == "cast" {
-        guard let cast = AquariumCast.install(in: aq, scale: opt.castScale) else { print("fish: could not build the cast from \(fishAssetsPath)"); exit(1) }
+        guard let cast = show?.cast else { print("fish: could not build the cast from \(fishAssetsPath)"); exit(1) }
         school = cast.tetras; angels = cast.angelfish; puffer = cast.puffer
-        if let p = cast.puffer { p.forcedPuffs = opt.puffs; if let iv = opt.puffInterval { _ = iv } }
+        if let p = cast.puffer { p.forcedPuffs = opt.puffs }
+        if opt.puffInterval != nil { print("fish: --puff-interval applies to --fish puffer only (the cast keeps its own spacing)") }
         fishCentroid = { let ps = cast.positions; return ps.reduce(SIMD3<Float>.zero, +) / Float(max(1, ps.count)) }
         fishPositions = { cast.positions }
         fishDebug = { cast.tetras?.debugState($0) ?? [] }
@@ -416,13 +440,9 @@ func loadImage(_ path: String) -> CGImage? {
     return CGImageSourceCreateImageAtIndex(src, 0, nil)
 }
 var sleeveDrop: AquariumSleeveDrop?
-if !opt.drops.isEmpty || !opt.resting.isEmpty {
+if show != nil || !opt.drops.isEmpty || !opt.resting.isEmpty {
     let off = (ProcessInfo.processInfo.environment["AQ_OFF"] ?? "").split(separator: ",")
-    var phys = AquariumSleevePhysics()
-    if let sc = opt.sleeveScale { phys.scale = sc }
-    phys.apply(overrides: ProcessInfo.processInfo.environment["AQ_SLEEVE_PHYS"] ?? "")
-    if let side = opt.sleeveSide { phys.scale = side / AquariumSleevePhysics.lpSide }
-    let d = AquariumSleeveDrop(scene: aq, seed: opt.sleeveSeed, physics: phys, buildVisuals: opt.sleeveCheck == nil)
+    let d = show?.sleeves ?? AquariumSleeveDrop(scene: aq, seed: opt.sleeveSeed, physics: sleevePhys, buildVisuals: opt.sleeveCheck == nil)
     d.log = opt.sleeveLog || opt.sleeveCheck != nil
     if off.contains("silt") { d.siltEnabled = false }
     let names = ["Golden Hour", "Paper Moons", "Slow Tide", "Night Drive"]
@@ -442,7 +462,6 @@ if !opt.drops.isEmpty || !opt.resting.isEmpty {
     aq.sleeve = d
     sleeveDrop = d
 }
-for k in (ProcessInfo.processInfo.environment["AQ_OFF"] ?? "").split(separator: ",") where k == "silt" { _ = k }
 if let secs = opt.sleeveCheck, let d = sleeveDrop {
     let s = Date()
     var t = 0.0
@@ -458,6 +477,15 @@ if let secs = opt.reactCheck {
     var t = 0.0, next = 0.0
     var worstHS: Float = 1e3, worstSleeve: Float = 1e3, worstStem: Float = 1e3
     var stemHits = 0
+    // the big fish on screen: seconds the puffer's and an angelfish's screen discs (half a body length) overlap,
+    // and the longest the puffer stays within 20 cm of the newest resting sleeve's surface
+    var overlapFrames = 0, frames = 0, overlapRun = 0, overlapLongest = 0
+    var nearRun = 0, nearLongest = 0, nearLongestAll: [Double] = []
+    var lastRestCenter: SIMD3<Float>?
+    func screen(_ p: SIMD3<Float>) -> (SIMD2<Float>, Float) {
+        let k = aq.viewDistance / (aq.viewDistance - p.z * aq.tank.apparentDepthScale)
+        return (SIMD2(p.x * k, (p.y - aq.tank.height / 2) * k), k)
+    }
     func stats(_ ps: [SIMD3<Float>], _ c: SIMD3<Float>?) -> String {
         guard let c, !ps.isEmpty else { return "-" }
         let d = ps.map { simd_length(SIMD2($0.x - c.x, $0.z - c.z)) }
@@ -476,6 +504,17 @@ if let secs = opt.reactCheck {
                 if d < 0.5 { stemHits += 1 }
             }
         }
+        frames += 1
+        if let pf = puffer?.positions.first, let ap = angels?.positions {
+            let Lp = puffer!.spec.lengthCM, La = FishSpecies.angelfish.scaled(by: opt.castScale).lengthCM
+            let (sp, kp) = screen(pf)
+            let hit = ap.contains { a in let (sa, ka) = screen(a); return simd_length(sa - sp) < 0.5 * Lp * kp + 0.5 * La * ka }
+            if hit { overlapFrames += 1; overlapRun += 1; overlapLongest = max(overlapLongest, overlapRun) } else { overlapRun = 0 }
+        }
+        if let pf = puffer?.positions.first, let o = aq.movingObstacles.last, !o.falling, o.velocity == .zero {
+            if lastRestCenter == nil || simd_length(lastRestCenter! - o.center) > 3 { lastRestCenter = o.center; if nearLongest > 0 { nearLongestAll.append(Double(nearLongest) / 30) }; nearRun = 0; nearLongest = 0 }
+            if o.distance(to: pf) < 20 { nearRun += 1; nearLongest = max(nearLongest, nearRun) } else { nearRun = 0 }
+        }
         if t >= next - 1e-6 {
             let c = aq.movingObstacles.last.map { $0.center }
             let falling = aq.movingObstacles.last?.falling ?? false
@@ -487,6 +526,9 @@ if let secs = opt.reactCheck {
         t += 1.0 / 30
     }
     print(FishProfiler.report())
+    if nearLongest > 0 { nearLongestAll.append(Double(nearLongest) / 30) }
+    print(String(format: "big fish: puffer and an angelfish overlap on screen %.1f s per 60 s (longest %.1f s)", Double(overlapFrames) / Double(max(1, frames)) * 60, Double(overlapLongest) / 30))
+    if !nearLongestAll.isEmpty { print("puffer: longest stay within 20 cm of each new resting sleeve: " + nearLongestAll.map { String(format: "%.1f s", $0) }.joined(separator: ", ")) }
     print(String(format: "closest any fish got: hardscape %.2f cm, sleeve %.2f cm, firm stem %.2f cm (centre of body; %d fish-frames within 0.5 cm of a stem)", worstHS, worstSleeve, worstStem, stemHits))
     exit(0)
 }
@@ -591,6 +633,7 @@ if let t = opt.still {
         while tt < t - 0.1 { aq.update(time: tt); tt += 1.0 / 15 }
     }
     _ = render(at: max(0, t - 1 / 30))   // warm-up: shaders compile, mirrors fill
+    _ = aq.profileReport(reset: true)
     // AQ_BENCH=N: average N frames (render only, no PNG encode)
     let bench = Int(ProcessInfo.processInfo.environment["AQ_BENCH"] ?? "1") ?? 1
     let s = Date()
@@ -601,6 +644,7 @@ if let t = opt.still {
     print(String(format: "still t=%.2f -> %@ (%dx%d) in %.4f s", t, opt.out, opt.width, opt.height, dt))
     if ProcessInfo.processInfo.environment["AQ_SLEEVE_PROF"] != nil, let d = sleeveDrop, let line = d.summary().first { print(line) }
     if fishCentroid != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
+    if aq.profiling { print("stats: " + aq.profileReport()) }
 }
 
 if let (start, dur) = opt.clip {
@@ -639,6 +683,7 @@ if let (start, dur) = opt.clip {
     print(String(format: "rendered %d frames, %.2f s/frame", n, per))
     if fishCentroid != nil { print(String(format: "scene update incl. fish (avg of %d): %.2f ms", fishUpdates, fishUpdateTime / Double(max(1, fishUpdates)) * 1000)) }
     if FishProfiler.enabled { print(FishProfiler.report()) }
+    if aq.profiling { print("stats: " + aq.profileReport()) }
     try pipe.fileHandleForWriting.close()
     ff.waitUntilExit()
     print(ff.terminationStatus == 0 ? "wrote \(opt.out)" : "ffmpeg failed (\(ff.terminationStatus))")

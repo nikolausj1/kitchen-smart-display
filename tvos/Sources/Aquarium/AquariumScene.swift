@@ -69,6 +69,27 @@ public final class AquariumScene {
     let sideMirrors: [AquariumSurfaceMirror]
     private var lastTime: TimeInterval?
 
+    /// AQ_STATS: CPU time per part of `update(time:)` (ms, summed over `profileFrames` frames).
+    public var profiling = ProcessInfo.processInfo.environment["AQ_STATS"] != nil
+    public private(set) var profile: [(String, Double)] = []
+    public private(set) var profileFrames = 0
+    private var profT: UInt64 = 0
+    @inline(__always) private func mark(_ name: String) {
+        guard profiling else { return }
+        let now = DispatchTime.now().uptimeNanoseconds
+        let dt = Double(now - profT) * 1e-6
+        profT = now
+        if let i = profile.firstIndex(where: { $0.0 == name }) { profile[i].1 += dt } else { profile.append((name, dt)) }
+    }
+    /// One line per part: mean ms per frame since the last reset.
+    public func profileReport(reset: Bool = true) -> String {
+        let n = Double(max(1, profileFrames))
+        let total = profile.reduce(0) { $0 + $1.1 } / n
+        let parts = profile.map { String(format: "%@ %.2f", $0.0, $0.1 / n) }.joined(separator: ", ")
+        if reset { profile = profile.map { ($0.0, 0) }; profileFrames = 0 }
+        return String(format: "update %.2f ms/frame: ", total) + parts
+    }
+
     /// Category bit for things the mirrors (surface, side glass) reflect.
     public static let reflectedCategory = 1 << 1
     /// Category bit of the surface underside (seen by the side mirrors, not by its own mirror).
@@ -139,6 +160,7 @@ public final class AquariumScene {
             let o = c.openSand
             sand.scoop = SIMD4((o.x + o.y) / 2, (o.z + o.w) / 2 - 2, max(20, (o.y - o.x) / 2), 11)
             let hs = AquariumScape(composition: c, tank: tank, sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
+            hs.sleeveSide = AquariumSleevePhysics.lpSide * options.sleeveScale
             hs.build(medium: medium)
             sand.contacts = hs.contacts
             scape = hs
@@ -291,29 +313,38 @@ public final class AquariumScene {
         let dt = lastTime.map { max(0, min(0.1, time - $0)) } ?? 0
         lastTime = time
         disturbances.removeAll { time - $0.time > 90 || $0.time > time }
+        if profiling { profT = DispatchTime.now().uptimeNanoseconds; profileFrames += 1 }
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
         caustics?.update(time: time)
+        mark("caustics")
         water.update(time: time)
+        mark("water")
         let ctx = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,
                                   sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         hardscape?.update(context: ctx)
         (plants as? AquariumPlantInteraction)?.setPushers(plantPushers)
         plantPushers.removeAll(keepingCapacity: true)
         plants?.update(context: ctx)
+        mark("plants+reef")
         // the sleeve first: its disturbances and obstacles reach the fish in the same frame
         sleeve?.update(context: ctx)
+        mark("sleeve")
         let ctxFish = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,
                                       sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         for a in animals { a.update(context: ctxFish) }
+        mark("fish")
         equipment?.update(context: ctx)
+        mark("equipment")
         SCNTransaction.commit()
+        mark("commit")
         if let m = surfaceMirror {
             m.update(time: time, main: cameraNode)
             water.updateSurface(mirror: m)
         }
         for m in sideMirrors { m.update(time: time, main: cameraNode) }
         tankGlass.updateMirrors()
+        mark("mirrors")
     }
 
     private func attach(_ c: AquariumComponent?, replacing old: AquariumComponent?) {

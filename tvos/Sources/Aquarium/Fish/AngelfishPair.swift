@@ -304,6 +304,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             if let s = sleeveNear(g, within: 14) { _ = s; continue }
             if let n = near, simd_length(g - n) > 55 && attempt < 20 { continue }
             if let a = avoid, simd_length(g - a) < 25 && attempt < 25 { continue }
+            // not where the puffer is on the TV (they would overlap for the whole glide there)
+            if attempt < 25, let pf = society?.puffers.first,
+               simd_length(FishSociety.screen(g) - FishSociety.screen(pf.position)) < pf.radius + species.lengthCM * 0.6 + 14 { continue }
             return g
         }
         return start
@@ -501,6 +504,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 let d = simd_length(off)
                 let R = b.radius * 1.3 + 0.9 * L + b.threat * b.radius
                 if d < R && d > 1e-3 { push += off / d * pow(1 - d / R, 1.5) * (1.5 + 2 * b.threat) }
+                // and on the TV: drift up or aside out of its screen disc (whatever the depth between them)
+                push += FishSociety.screenPush(me.pos, 0.5 * L, from: b.position, b.radius, margin: 8) * 3
             }
             var want = it.direction * max(0.2, it.speed / max(L, 1e-3)) + push
             want = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: want, length: L,

@@ -117,7 +117,8 @@ public struct PufferSpec {
     public var puffOnStartle: Float = 0.45
     /// Where it likes to be: the front glass band (true z) and the height band (true y).
     public var frontBand: ClosedRange<Float> = -16 ... -6.5
-    public var heightBand: ClosedRange<Float> = 14...58
+    /// (Low in the tank, round 2: the angelfish own the upper water, so the big fish do not share a patch.)
+    public var heightBand: ClosedRange<Float> = 12...38
     /// sqrt of the size scale (`scaled(by:)`): stretches the motor's fixed timings (gulps, flurries).
     public var timeScale: Float = 1
 

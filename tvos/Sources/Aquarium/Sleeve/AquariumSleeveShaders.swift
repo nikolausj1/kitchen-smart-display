@@ -229,13 +229,25 @@ enum AQSleeveShaders {
         float3 cam = (scn_node.inverseModelViewTransform * float4(0.0, 0.0, 0.0, 1.0)).xyz;
         float caus = sl_caustic(sl_caustic_tex, in.world, sl_u, 2.5);
         float hgt = in.world.y - in.extra.y;
-        // lit from above; the underside of the low cloud is in its own shade and lit by the sand's bounce
+        // sand, not smoke: the densest part hugs the bed and thins with height; grains show as a fine speckle
+        // (fixed to the sprite, so it drifts with the cloud) and a little colour variation per grain
+        a *= mix(1.3, 0.55, smoothstep(0.5, 9.0, hgt));
+        float2 gc = floor(in.corner * (kind > 0.5 ? 9.0 : 16.0) + in.prm.w * 61.0);
+        float speck = sl_hash12(gc), speck2 = sl_hash12(gc + 17.3);
+        a *= kind > 0.5 ? (0.80 + 0.40 * speck) : (0.55 + 0.90 * speck);
+        a = min(a, 0.95);
+        if (a < 0.002) discard_fragment();
+        // lit from above by the tank light (with its caustics); the underside of the low cloud is in its own
+        // shade and lit by the sand's warm bounce. The cool ambient from above is taken as its brightness
+        // only (water-coloured light on a tan cloud read as grey smoke)
         float top = smoothstep(-0.6, 0.8, -in.corner.y * 0.6 + 0.3);
-        float3 sun = sl_u.key.xyz * (0.30 + 0.70 * caus) * mix(0.62, 1.0, top) * mix(0.8, 1.0, smoothstep(0.0, 6.0, hgt));
-        float3 amb = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, 0.45 + 0.4 * top);
-        // coarse sand is the bed's own colour; the fine silt a touch greyer and paler
-        float3 alb = kind > 0.5 ? float3(0.74, 0.66, 0.52) : float3(0.82, 0.72, 0.55);
-        float3 col = alb * (sun * sl_u.silt.w * 1.25 + amb * 1.1) * a;
+        float3 sun = sl_u.key.xyz * (0.30 + 0.85 * caus) * mix(0.62, 1.0, top) * mix(0.8, 1.0, smoothstep(0.0, 6.0, hgt));
+        float3 ambC = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, 0.30 + 0.35 * top);
+        float3 amb = dot(ambC, float3(0.2126, 0.7152, 0.0722)) * float3(1.06, 0.98, 0.86);
+        // the bed's colours: coarse sand a warm tan, the fine silt a little paler; each grain varies a touch
+        float3 alb = kind > 0.5 ? float3(0.80, 0.67, 0.47) : float3(0.78, 0.67, 0.50);
+        alb *= 0.86 + 0.28 * speck2;
+        float3 col = alb * (sun * sl_u.silt.w * 1.1 + amb * 1.0) * a;
         col = sl_medium(col, a, in.world, cam, sl_u);
         return float4(col, a);
     }

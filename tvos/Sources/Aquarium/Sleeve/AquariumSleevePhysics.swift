@@ -35,8 +35,12 @@ public struct AquariumSleevePhysics {
     public static let lpSide: Float = 31.4
     /// Size of the sleeve relative to a real LP jacket (one knob: the mesh, the sticker, the contacts and
     /// the mass all follow). 1.3 (about 41 cm) reads better in a 144 cm tank on a 65 inch screen.
-    public var scale: Float = 1.3
+    public var scale: Float = AquariumSleevePhysics.defaultScale
     public var side: Float { AquariumSleevePhysics.lpSide * scale }
+    /// The default size (Justin 2026-11-11: 1.3, to be judged against 1.5). `AquariumOptions.sleeveScale`
+    /// starts here; the scene resolves its landing spots and plant clear zones for that size, and
+    /// `AquariumSleeveDrop` builds its sleeves at it (one source of truth).
+    public static let defaultScale: Float = 1.3
     public var thickness: Float = 0.4
     /// Grams heavier than the water the jacket displaces once flooded: a 180 g LP (density 1.38: 50 g
     /// excess), soaked board and inner sleeve.
@@ -72,9 +76,10 @@ public struct AquariumSleevePhysics {
     public var sandYield: Float = 0.05
     public var frictionSand: Float = 0.7
     public var frictionRock: Float = 0.6
-    public var frictionSleeve: Float = 0.35
+    public var frictionSleeve: Float = 0.5    // wet board on shrink wrap (0.35 let a stacked sleeve skid down to 45 degrees)
     public var frictionGlass: Float = 0.25
     public init() {}
+    public init(scale: Float) { self.scale = scale }
 
     /// Override tunables from "name=value,name=value" (look development: AQ_SLEEVE_PHYS).
     public mutating func apply(overrides: String) {

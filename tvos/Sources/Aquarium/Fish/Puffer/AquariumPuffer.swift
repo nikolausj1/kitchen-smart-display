@@ -83,7 +83,18 @@ public final class AquariumPuffer: AquariumAnimals {
         var lastPOI = -1
         var glassYaw: Float = -Float.pi / 2
         var yawnWait: Float = 90
+        /// When the current inspection began (s): one look at a thing lasts at most `inspectCap`.
+        var inspectStart: Double = -1
+        /// The point it lost interest in, and until when it stays away from it.
+        var boredOf: (p: SIMD3<Float>, until: Double)?
+        /// Seconds an angelfish has sat on top of it on screen while it holds station.
+        var crowded: Float = 0
+        var stalled: Float = 0
     }
+
+    /// The longest one inspection lasts, going there included (s): a new sleeve gets a good look, then the
+    /// puffer loses interest and wanders off (it may come back to it later, as to any other point).
+    public var inspectCap: Float = 13
 
     private let templates: [PufferTemplate]
     private let tank: AquariumTankSpec
@@ -439,7 +450,7 @@ public final class AquariumPuffer: AquariumAnimals {
             if case .startled = f.act { busy = true }
             if !busy {
                 pendingSleeveInspect = nil
-                f.act = .inspect(poi: pi.poi, stage: 0); f.actLeft = 26; f.actTime = 0; f.lastPOI = pi.poi
+                f.act = .inspect(poi: pi.poi, stage: 0); f.actLeft = 8; f.actTime = 0; f.lastPOI = pi.poi; f.inspectStart = now
             }
         }
 
@@ -477,7 +488,9 @@ public final class AquariumPuffer: AquariumAnimals {
             cmd.target = goal
             cmd.speed = spec.cruiseBL * L * (0.85 + 0.3 * AQNoise.fbm(Float(now) * 0.2, 3, octaves: 2, seed: 41))
             lookAbout(&f, &cmd, now)
-            if simd_length(goal - m.pos) < 3 || f.actLeft <= 0 { nextAct(&f, after: f.act) }
+            // a goal it cannot reach (a sleeve or a stone in the way): give up rather than hang there
+            if simd_length(m.vel) < 0.12 * L && f.actTime > 3 { f.stalled += dt } else { f.stalled = 0 }
+            if simd_length(goal - m.pos) < 3 || f.actLeft <= 0 || f.stalled > 2.5 { f.stalled = 0; nextAct(&f, after: f.act) }
             else if f.actTime > 2.5 && rng.unit() < dt * 0.06 {
                 // stop to look at something on the way
                 f.act = .look(station: m.pos, yaw: m.yaw); f.actLeft = rng.range(1.5, 4); f.actTime = 0
@@ -526,7 +539,10 @@ public final class AquariumPuffer: AquariumAnimals {
                 cmd.speed = spec.cruiseBL * L
                 let d = simd_length(poi.stand - m.pos)
                 if d < 6 { cmd.faceYaw = yawTo }
-                if d < 1.6 || f.actLeft <= 0 { f.act = .inspect(poi: pi, stage: 1); f.actLeft = rng.range(3.5, 7.5); f.actTime = 0; f.station = m.pos }
+                if d < 1.6 || f.actLeft <= 0 {
+                    let left = inspectCap - Float(now - f.inspectStart)
+                    f.act = .inspect(poi: pi, stage: 1); f.actLeft = max(2.5, min(rng.range(3.5, 7.5), left)); f.actTime = 0; f.station = m.pos
+                }
             default:  // study it: face it, nose toward it, tiny repositioning, maybe a peck
                 cmd.faceYaw = yawTo
                 cmd.facePitch = poi.low ? pitchTo * 0.85 : pitchTo * 0.4
@@ -543,7 +559,11 @@ public final class AquariumPuffer: AquariumAnimals {
                 if f.actLeft <= 0 {
                     f.focus = poi.point
                     f.act = .back(goal: clampStation(m.pos - m.forward * rng.range(3, 6) + SIMD3(0, 1.5, 0), L), yaw: m.yaw)
-                    f.actLeft = 4; f.actTime = 0
+                    f.actLeft = 2.5; f.actTime = 0
+                    // it has seen enough: it goes elsewhere for a while (a sleeve becomes an ordinary, rarely
+                    // chosen point it may come back to later)
+                    f.boredOf = (poi.point, now + Double(rng.range(40, 90)))
+                    if poi.name == "sleeve" { pois[pi].weight = 0.35 }
                 }
             }
         case .follow(let si, let k):
@@ -561,6 +581,29 @@ public final class AquariumPuffer: AquariumAnimals {
             cmd.faceYaw = atan2(-toP.z, toP.x)
             cmd.lookRight = p; cmd.lookLeft = p
             if f.actLeft <= 0 || simd_length(toP) > 50 { nextAct(&f, after: f.act) }
+        }
+        // room from the angelfish on the TV (FishSociety.screen): a goal that would put it on top of one is
+        // moved aside, and if one sits over it while it holds station for a few seconds it moves on
+        if let so = society, !so.angelfish.isEmpty, !m.puffing {
+            var push = SIMD3<Float>.zero
+            for a in so.angelfish {
+                push += FishSociety.screenPush(cmd.target ?? m.pos, 0.5 * L, from: a.position, a.radius, margin: 8)
+                push += FishSociety.screenPush(m.pos, 0.5 * L, from: a.position, a.radius, margin: 4) * 0.6
+            }
+            if simd_length(push) > 1e-3 {
+                if var tg = cmd.target {
+                    tg += push * 1.6 * L
+                    tg.y = min(spec.heightBand.upperBound, tg.y)
+                    cmd.target = clampStation(tg, L)
+                }
+                switch f.act {
+                case .look, .faceGlass, .pivot, .inspect: f.crowded += dt
+                default: break
+                }
+                if f.crowded > 1.5 { f.crowded = 0; nextAct(&f, after: .look(station: m.pos, yaw: m.yaw)) }
+            } else {
+                f.crowded = max(0, f.crowded - dt)
+            }
         }
         // route the goal around wood, rock and sleeves (and out of a falling sleeve's way)
         if let fl = field, let tgt = cmd.target {
@@ -614,6 +657,10 @@ public final class AquariumPuffer: AquariumAnimals {
         let floor = (sandHeight?(s.x, s.z) ?? 3) + 0.35 * L
         s.y = min(tank.waterline - 0.4 * L, max(floor, s.y))
         if let hs = scene?.hardscape { for _ in 0..<10 where hs.distance(to: s) < 0.45 * L { s += SIMD3(0, 1.5, 1.5) } }
+        // never a station inside or right against a sleeve: out in front of it
+        for o in scene?.movingObstacles ?? [] where !o.falling {
+            for _ in 0..<12 where o.distance(to: s) < 0.6 * L { s += SIMD3(0, 0.8, 2.0) }
+        }
         s.z = min(-0.32 * L, s.z)
         return s
     }
@@ -632,6 +679,16 @@ public final class AquariumPuffer: AquariumAnimals {
             } else {
                 f.act = .back(goal: clampStation(m.pos - m.forward * rng.range(2.5, 5), L), yaw: m.yaw); f.actLeft = 4
             }
+            return
+        }
+        // just lost interest in something: swim off to the other side of the tank first
+        if let b = f.boredOf, case .back = prev, simTime < b.until {
+            let away: Float = m.pos.x > 0 ? -1 : 1
+            let L2 = tank.width / 2 - 1.2 * L
+            let x = max(-L2, min(L2, m.pos.x + away * rng.range(35, 60)))
+            let y = rng.range(spec.heightBand.lowerBound, spec.heightBand.upperBound)
+            let z = rng.range(spec.frontBand.lowerBound, spec.frontBand.upperBound)
+            f.act = .cruise(goal: clampStation(SIMD3(x, y, z), L)); f.actLeft = 14
             return
         }
         // a strong interest nearby: follow it
@@ -660,14 +717,15 @@ public final class AquariumPuffer: AquariumAnimals {
             var ws = [Float]()
             for (k, p) in pois.enumerated() {
                 let d = simd_length(p.stand - m.pos)
-                let w = k == f.lastPOI ? 0 : p.weight / (1 + d / 35)
+                var w = k == f.lastPOI ? 0 : p.weight / (1 + d / 35)
+                if let b = f.boredOf, simTime < b.until, simd_length(p.point - b.p) < 25 { w = 0 }
                 ws.append(w); wsum += w
             }
             var pick = rng.unit() * wsum
             var k = 0
             for (j, w) in ws.enumerated() { if pick < w { k = j; break }; pick -= w; k = j }
             f.lastPOI = k
-            f.act = .inspect(poi: k, stage: 0); f.actLeft = 22
+            f.act = .inspect(poi: k, stage: 0); f.actLeft = 8; f.inspectStart = simTime
         } else {
             let g = SIMD3<Float>(rng.range(-tank.width / 2 + 25, tank.width / 2 - 25), rng.range(22, 52), rng.range(-34, -18))
             f.act = .cruise(goal: clampStation(g, L)); f.actLeft = 18

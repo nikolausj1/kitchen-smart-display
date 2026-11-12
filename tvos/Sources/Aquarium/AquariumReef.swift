@@ -571,7 +571,7 @@ public final class AquariumReef {
                 let dist = simd_distance(d.position, c.centre)
                 let arrive = d.time + Double(dist / 200 + c.latency)
                 if time >= arrive && time < arrive + Double(h) * 1.5 {
-                    let sgain: Float = c.kind == .worm ? 1.6 : 1.0
+                    let sgain: Float = c.kind == .worm ? 3.2 : 1.0   // (worms snap shut at 0.35, see below)
                     let s = d.strength * exp(-dist / 55) * sgain
                     stim = max(stim, s)
                     dirSum += (d.position - c.centre) / max(dist, 1) * s
@@ -580,7 +580,13 @@ public final class AquariumReef {
             for p in pushers {
                 let dist = simd_distance(p.position, c.centre) - p.radius
                 let reach: Float = (c.kind == .worm ? 7 : 9) * c.size + simd_length(p.velocity) * 0.15
-                if dist < reach { stim = max(stim, 0.25 + 0.75 * (1 - max(0, dist) / reach)) }
+                // graded by how close and how big: a tetra flicking past gives a twitch, a big fish brushing the
+                // tips a small flinch, a body pressing into it (a sleeve, the puffer nosing in) the full retract
+                if dist < reach {
+                    let prox = 1 - max(0, dist) / reach
+                    let big = aqSmoothstep(3, 12, p.radius)
+                    stim = max(stim, prox * prox * (0.12 + 0.88 * big))
+                }
             }
             switch c.kind {
             case .anemone:
@@ -589,12 +595,17 @@ public final class AquariumReef {
                 let k: Float = target > c.r ? 5.5 : 0.11
                 c.r += (target - c.r) * min(1, k * h)
             case .worm:
-                if stim > 0.06 { c.hold = c.holdDur }
+                // a strong stimulus snaps the crown into the tube and holds it there; a light one is a partial
+                // flinch that opens again within a second or two
+                if stim > 0.35 { c.hold = c.holdDur }
+                c.memory = max(c.memory * exp(-h / 0.7), stim > 0.35 ? 0 : min(0.6, stim * 1.8))
                 if c.hold > 0 {
                     c.r += (1 - c.r) * min(1, 18 * h)
                     c.hold -= h
+                } else if c.r < c.memory {
+                    c.r += (c.memory - c.r) * min(1, 18 * h)
                 } else {
-                    c.r = max(0, c.r - h / c.openDur)
+                    c.r = max(c.memory, c.r - h / c.openDur)
                 }
             case .urchin:
                 if simd_length(dirSum) > 0.05 { c.toward = simd_normalize(dirSum) * min(1, simd_length(dirSum) * 2) }

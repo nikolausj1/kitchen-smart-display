@@ -124,7 +124,7 @@ extension FishSpecies {
         s.gillS = 0.19
         s.mouthS = 0.035
         s.eye = SIMD4(0.084, 0.012, 0.027, 0.034)
-        s.depthBand = 26...64
+        s.depthBand = 34...64   // the upper water (round 2): the puffer keeps low, below 38 cm
         s.cruiseBL = 0.45
         s.escapeSpeedBL = 3
         s.sectionPow = SIMD3(0.7, 0.66, 0.8)
