@@ -208,8 +208,23 @@ func runAppBench() {
     }
     stage.profile?.reset()
     var gpu = [Double](), upd = [Double](), enc = [Double]()
+    // AQ_DROP_EVERY=s: a new song every s seconds through the window (memory over many songs: the footprint is
+    // printed every 30 s of scene time)
+    let dropEvery = Double(ProcessInfo.processInfo.environment["AQ_DROP_EVERY"] ?? "") ?? 0
+    let coverNames = ["cover_night_city", "cover_warm_abstract", "cover_pale_sky", "cover_busy_pattern"]
+    var nextDrop = t + 1, songs = 0
     for i in 0..<frames {
-        let r = frame(t + Double(i) / 30)
+        let ft = t + Double(i) / 30
+        if dropEvery > 0, ft >= nextDrop {
+            nextDrop += dropEvery; songs += 1
+            let u = root.appendingPathComponent("Resources/Aquarium/demo/\(coverNames[songs % 4]).jpg")
+            let img = CGImageSourceCreateWithURL(u as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+            stage.sleeve.drop(AquariumSleeveDrop.Track(cover: img, title: "Song \(songs)", artist: "Demo"), at: ft + 0.05)
+        }
+        if dropEvery > 0 || ProcessInfo.processInfo.environment["AQ_MEM"] != nil, i % 900 == 0 { print(String(format: "memory: t=%.0f s, %d songs, footprint %.0f MB", ft, songs, footprintMB())) }
+        // drained every frame, as the app's render thread does (without it SceneKit's autoreleased geometry data
+        // piles up here and looks like a leak)
+        let r = autoreleasepool { frame(ft) }
         gpu.append(r.gpu); upd.append(r.update); enc.append(r.encode)
     }
     let tEnd = t + Double(frames - 1) / 30

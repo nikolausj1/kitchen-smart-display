@@ -172,7 +172,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     final class Sleeve {
         let id: Int
-        let track: Track
+        var track: Track
         var model: AquariumSleeveModel?
         let body: AquariumSleeveBody
         var arrival: Arrival = .lean
@@ -317,6 +317,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Schedule a drop of `track` at scene time `time` (seconds). The art is prepared now, so the sleeve
     /// is ready the moment it enters. `arrival` nil chooses by the track's hash.
     public func drop(_ track: Track, at time: TimeInterval, arrival: Arrival? = nil) {
+        if ProcessInfo.processInfo.environment["AQ_SLEEVE_MEMLOG"] != nil {
+            print("sleeves: " + sleeves.map { "\($0.id):\($0.state)\($0.model == nil ? "" : "+m")" }.joined(separator: " "))
+        }
         let s = makeSleeve(track)
         s.dropTime = Float(time)
         if let a = arrival { s.arrival = a; s.spot = -2 } // -2: arrival forced, spot chosen at entry
@@ -475,7 +478,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 else if simd_dot(s.body.normal, cd) > -0.02 { s.hiddenTime = -1 } else if s.hiddenTime < 0 { s.hiddenTime = t }
             }
             guard let m = s.model else { continue }
-            if s.state == .buried { if m.node.parent != nil { m.node.removeFromParentNode() }; continue }
+            if s.state == .buried {
+                // integration, round 3: a buried sleeve lets go of its model (geometry, art textures) and its cover
+                // image; before, every song's sleeve stayed in memory (the app grew by about 45 MB a song)
+                if m.node.parent != nil { m.node.removeFromParentNode() }
+                s.model = nil; s.track.cover = nil
+                continue
+            }
             m.node.simdPosition = s.body.x
             m.node.simdOrientation = s.body.q
             m.setBed(baseSand.height(s.body.x.x, s.body.x.z))
