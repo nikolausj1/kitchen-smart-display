@@ -31,7 +31,8 @@ enum AQPlantShaders {
                 float fall = 1.0 - smoothstep(R * 0.45, R * 2.0, dist);
                 // part sideways and up/down more than in depth (what the viewer sees), a little downward bias
                 float3 dir = normalize(float3(d.x, d.y * 0.8, d.z * 0.55) + float3(0.0, -0.08, 0.0));
-                push += (dir * max(0.0, R * 1.3 - dist * 0.5) * aq_pv\(i).w + aq_pv\(i).xyz) * fall;
+                // (the spring overshoots when it lets go: never more than a little past rest, never past held)
+                push += (dir * max(0.0, R * 1.3 - dist * 0.5) * clamp(aq_pv\(i).w, -0.35, 1.05) + aq_pv\(i).xyz) * fall;
             }
 
             """
@@ -77,8 +78,12 @@ enum AQPlantShaders {
         """ + "\n" + pushBody + """
             // a stem pushed at mid height bends from near its base: everything above the root moves
             float flex = smoothstep(0.0, 0.3, h) * clamp(0.55 + amp * 0.35, 0.55, 1.25);
+            // a leaf parts and swings back; it never folds flat or loops: the push is capped by how far up the
+            // blade this vertex is (at most about a 30 degree lean of the part below it) and at 8 cm, whatever the
+            // size of the fish (the 1.8x cast pushed ribbons into hoops and short stems flat)
             float pl = length(push);
-            push *= min(1.0, 14.0 / max(pl, 0.001));
+            float capL = min(8.0, 0.55 * L);
+            push *= min(1.0, capL / max(pl, 0.001));
             off += push * flex;
             P += off;
             P.y -= dot(off.xz, off.xz) / (2.0 * L) * h;
