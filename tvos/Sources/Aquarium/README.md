@@ -281,7 +281,11 @@ tank (`--bare`) gets `AquariumOpenSandGround` (sand only).
 
 **Size.** `AquariumSleevePhysics.scale` (default 1.3, about 41 cm; a real jacket is 31.4 cm) is the one knob: mesh,
 sticker, contacts, mass (excess mass grows with the area, so it falls like the real one) and the steering gains
-(`forceGain`) all follow. The scape's own spots are resolved for a 31.4 cm sleeve; the planner adapts them (below).
+(`forceGain`) all follow. One source of truth (round 2 integration): `AquariumOptions.sleeveScale` (default
+`AquariumSleevePhysics.defaultScale`, 1.3) is set before the scene is built; the scape resolves its landing spots, plant
+clear zones, `inSleeveVolume` and `inFrontOfSleeve` for `AquariumScape.sleeveSide` = 31.4 x that scale, and
+`AquariumSleeveDrop` with no physics given builds its sleeves at the same scale (it warns if they differ). The render
+tool's `--sleeve-scale` and `--sleeve-side` set the scene's option.
 
 | File | What it does |
 |------|--------------|
@@ -316,7 +320,25 @@ planner has checked; if a style finds no readable pose it falls back (stack, the
 | `fork` | Forced only (`--arrival fork`): comes down through the driftwood to lean at the foot of its fork. Not drawn by the hash: the way down passes close to branches |
 
 Three in view at most: when a fourth arrives, the oldest (a propped one first) is laid down by the landing's jolt
-(guided to a flat pose beside), then buried by silt and removed, as before.
+(guided to a flat pose beside for up to 8 s). Then the burial (`planBurial`): silt covers it while it sinks, slowly and
+without a stop, down its own plane (straight down if it lies flat, so one whose slide stalled against a stone never
+cuts into it) until every point of the board is 0.6 cm under the bed; only then is it removed. No pop.
+
+**Per layout mix** (`AquariumSleeveDrop.excludedArrivals`, from `--sleeve-check` at 41 cm, 10 seeds a cell; a style
+under 9 of 10 readable is left out of the hash draw on that layout, but still runs when forced, and stack is still the
+fallback when no lean spot is free):
+
+| style | A | C | D | E |
+|---|---|---|---|---|
+| lean | 10 | 10 | 10 | 10 |
+| stack (the new sleeve) | 8 | 6 | 7 | 8 |
+| glide | 7 | 10 | 10 | 10 |
+| tumble | 9 | 10 | 8 | 10 |
+| dive | 3 | 4 | 10 | 7 |
+
+So the hash draws lean, glide and tumble on C and E (plus dive on D, minus tumble there); A gets lean and tumble. The
+dive's misses are a rock poking through the board after its hard landing (the contacts use the baked field); the
+stack's are the new sleeve sliding down the one in front to 45 to 55 degrees.
 
 ### Resting poses
 
@@ -331,6 +353,17 @@ Three in view at most: when a fourth arrives, the oldest (a propped one first) i
   layout work with any sleeve size; it costs about 0.3 to 0.7 s once.
 - **Exact contact check.** `solveLean` samples the back face every 2 cm and refines against the exact surface
   (the baked 1.5 cm grid let rock bumps sit inside the board).
+- **The way down is checked.** Each candidate release is predicted (as before) and now also checked against the
+  hardscape: the predicted plate's room from wood and stone (twigs included) above its last 10 cm, and its attitude
+  error on arrival. A release whose path comes within 2.5 cm, or arrives more than 20 degrees off, is penalised; if the
+  best one still comes within 1 cm or 30 degrees, that spot is banned and the drop planned again (twice at most). This
+  removed the sleeves that hung in layout D's arch or slid behind C's centre stone.
+- **Found spots keep their distance.** A scanned spot must leave a whole sleeve's width to every authored spot and to
+  the other found ones (half a sleeve let a found spot take the places of two authored ones).
+- **Steering reads as water.** The position hand in the last 18 cm and after touchdown is a soft spring under heavy
+  damping, capped at 10 percent of the plate's weight in water before touchdown and 15 percent after. A braced, nearly
+  still plate already standing readable (63 degrees or steeper, facing the room) is put to rest where it is instead of
+  being righted toward the plan for seconds.
 - **Hold until settled.** The steering no longer lets go the moment the plate is braced (on a rounded rock or a soft
   foot it then slid out to 50 degrees): it holds until the plate sleeps, and a braced, slow plate within 5 degrees
   of the planned attitude is put to sleep.
@@ -372,11 +405,21 @@ Cost (M1 Pro, macOS; the machine was shared with three other render jobs, so GPU
 
 The Apple TV is several times slower: expect the silt near 1 to 3 ms at 1080p at its peak; measure on the device.
 
-`--sleeve-check` outcomes (scale 1.3, 10 seeds each, layout A and B, 16 to 22 s each; readable = at rest, 60 degrees or
-steeper, cover facing the room, nothing in front of the art): see the round 2 hand-back for the tables. Summary: lean
-18/20 (A 8, B 10), stack 17/20 for the new sleeve (the one in front), glide 17/20, tumble 17/20, dive 13/20 (B 9, A 4).
-Layout A's two authored spots are tight for a 41 cm sleeve; the misses are almost all there. A five-song playlist
-(styles drawn by the hash, 76 s) ends with 53 of 73 standing sleeves readable: crowded spots and retirements cost more.
+`--sleeve-check` outcomes: the table under Arrivals (round 2 integration). The check scenes build without a Metal
+device (no caustics or mirrors to wait on): about 2.5 s for a 24 s drop.
+
+**Silt colour (round 2 integration).** It read as grey smoke over dark covers. Now: the bed's warm tan (coarse a little
+darker than fine), each grain varying, a fine speckle fixed to each sprite, the cool ambient from above taken as
+brightness only, the tank light and its caustics on top, and the densest part at the bed (opacity 1.3x at the bed down
+to 0.55x 9 cm up). Same sprites, same count. The silt stays out of the mirror passes.
+
+**Live mode (`AquariumScene.live`, set by `AquariumStageConfig.live` in the app).** `drop()` returns at once: the art,
+mesh, sticker and materials are built on a serial background queue (and compiled for the mirror renderers and the view,
+`AquariumScene.prepare`), the drop is planned there too against a copy of the sleeves as they were at the drop time,
+with the sleeve's own random stream, and the update lets it go when it is ready (a fraction of a second to a second
+after its time). `place()` likewise (the first sleeve appears when ready). The spot scan runs once at scene build. A
+sleeve lying under the sand for the first 3 s and one invisible sprite per particle program get every pipeline
+compiled before the first song. Offline (the render tool) everything stays in the update, synchronous and deterministic.
 
 ## In the app
 

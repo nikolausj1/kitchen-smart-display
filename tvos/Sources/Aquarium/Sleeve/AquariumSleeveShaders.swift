@@ -245,7 +245,7 @@ enum AQSleeveShaders {
         float3 ambC = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, 0.30 + 0.35 * top);
         float3 amb = dot(ambC, float3(0.2126, 0.7152, 0.0722)) * float3(1.06, 0.98, 0.86);
         // the bed's colours: coarse sand a warm tan, the fine silt a little paler; each grain varies a touch
-        float3 alb = kind > 0.5 ? float3(0.80, 0.67, 0.47) : float3(0.78, 0.67, 0.50);
+        float3 alb = kind > 0.5 ? float3(0.80, 0.64, 0.42) : float3(0.79, 0.65, 0.45);
         alb *= 0.86 + 0.28 * speck2;
         float3 col = alb * (sun * sl_u.silt.w * 1.1 + amb * 1.0) * a;
         col = sl_medium(col, a, in.world, cam, sl_u);

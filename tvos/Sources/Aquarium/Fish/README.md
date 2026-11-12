@@ -2,7 +2,7 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-11
-version: 2.0
+version: 2.1
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -427,3 +427,23 @@ Known limits (angelfish):
   hard turn the dorsal tip can pass through the caudal plane.
 - Hardscape avoidance is look-ahead only; the pair can brush the driftwood. Hiding points are the
   plant bed's cover points, mostly at the back and the sides, so a hidden fish is truly hidden.
+
+## Round 2 integration: the big fish share the tank
+
+- **Room on the TV.** `FishSociety.screen(_:)` projects a point onto the front glass as the fixed camera sees it (350 cm
+  back, depth compressed to 0.75). Two fish whose screen discs overlap read as one blob however far apart they are in
+  depth, so the puffer and the angelfish keep apart in that plane: the angelfish push up or aside out of the puffer's
+  disc (`screenPush`, 3x, margin 8 cm), `pickSpot` refuses goals over the puffer on screen, and the puffer moves a goal
+  that would put it on top of an angelfish and leaves a station an angelfish has sat over for 1.5 s.
+- **Different water.** The angelfish own the upper water (`depthBand` 34 to 64 cm), the puffer keeps low
+  (`PufferSpec.heightBand` 12 to 38 cm), still mostly along the front glass.
+- **Measured** (`--react-check 180 --cast`, three drops, seconds of screen overlap per 60 s, before / after):
+  A 48.3 / 10.0, C 11.8 / 5.6, D 14.6 / 9.9, E 37.9 / 25.2. E is still too high (a long hover with the pair over the
+  puffer near the ledge).
+- **Inspections end.** `AquariumPuffer.inspectCap` (13 s, going there included): at most 8 s to reach the stand, the
+  study takes what is left, then it backs off, swims to the other half of the tank, and leaves that point alone for 40
+  to 90 s; a sleeve becomes an ordinary point (weight 0.35) it may come back to. A cruise goal it cannot reach (a sleeve
+  in the way) is given up after 2.5 s stalled, and no station is ever placed inside or against a sleeve. The longest
+  stay within 20 cm of a new sleeve went from 21 to 38 s per drop to 2 to 19 s, with one 37 s case left in layout C
+  (it cruises along the glass in front of the sleeve rather than inspecting it).
+- `--react-check` prints both numbers (`big fish:` and `puffer:` lines).

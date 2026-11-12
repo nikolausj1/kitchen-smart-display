@@ -38,7 +38,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Arrivals left out of the random mix per layout: the ones that did not come to rest readable on 9 of 10
     /// seeds in `--sleeve-check` at the default 41 cm sleeve (round 2 integration; see the README). They
     /// still run when forced (`drop(_:at:arrival:)`).
-    public static var excludedArrivals: [AquariumLayoutChoice: Set<Arrival>] = [:]
+    /// Measured 2026-11-11 (10 seeds per cell; stack is still used as the fallback when no lean spot is free).
+    public static var excludedArrivals: [AquariumLayoutChoice: Set<Arrival>] = [
+        .a: [.dive, .glide, .stack],
+        .c: [.dive, .stack],
+        .d: [.tumble, .stack],
+        .e: [.dive, .stack],
+    ]
 
     /// How a sleeve flies on the way down (set from the arrival).
     struct FallStyle {
