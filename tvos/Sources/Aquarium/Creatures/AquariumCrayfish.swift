@@ -1,0 +1,1078 @@
+import Foundation
+import SceneKit
+import simd
+
+// The electric blue crayfish: one articulated animal on a small CPU controller (fixed 60 Hz steps from t = 0,
+// seeded, so the same scene time gives the same pose).
+//
+// - Walking: four pairs of walking legs in a metachronal gait (a wave runs from the back pair to the front on
+//   each side, the two sides half a cycle apart, duty factor 0.72, so never more than two feet in the air). A
+//   planted foot keeps its world position until it lifts; a swinging foot is aimed at where its rest position
+//   will be at touchdown, a little ahead, and set on the ground (sand, or the top of a low stone) found under
+//   it. Two-bone IK per leg (knee high and out), the dactyl to the foot. The body rides on the planted feet:
+//   height and pitch and roll from them, a little bob from the steps.
+// - The chelipeds are posed forward (FK): carried low and ahead, raised, spread and opened in threat, held
+//   together in a tail-flip, lowered to grip in a haul. The fingers open and close.
+// - Antennae: verlet chains in water (stiff near the base, whippy at the tip), their bases swept on slow
+//   rhythms and turned toward whatever the animal attends to; they trail when it moves and stream forward
+//   in a tail-flip. Antennules flick, the third maxillipeds flutter, the abdomen breathes.
+// - Behaviour: forage (walk a little, stop, pick at the sand with the first walking legs and lift the bits
+//   to the mouth), face and threaten a fish that comes close (big fish fully, tetras a little), escape a
+//   startle with a backward tail-flip (several fast flips, silt), run to the den, hide, re-emerge cautiously
+//   later than the fish; and, some songs, haul the retired sleeve out of view (AquariumSleeveHauling).
+
+public final class AquariumCrayfish: AquariumAnimals {
+    public let node = SCNNode()
+    let skeleton: SCNNode
+    let bones: [SCNNode]
+    let rig: CrayfishRig
+    /// Rig cm to true cm (1 at 1.8x life).
+    public let k: Float
+    weak var scene: AquariumScene?
+    let seed: UInt64
+    public var society: FishSociety?
+    public var triangleCount: Int { rig.triangles }
+    /// Hauling of the retired sleeve: chance per sleeve (seeded per sleeve id), and the wait after calm.
+    public var haulChance: Float = 0.5
+    public var haulDelay: ClosedRange<Float> = 14...26
+    /// Look development: force the haul whatever the dice say.
+    public var forceHaul = false
+    /// Log behaviour changes (AQ_CRAY_LOG).
+    public var log = ProcessInfo.processInfo.environment["AQ_CRAY_LOG"] != nil
+
+    // ---- state
+    enum Mode: String { case forage, pick, pause, threat, flip, flee, den, emerge, haulApproach, haulGrip, haul, haulRelease }
+    struct Leg {
+        var foot = SIMD3<Float>.zero          // world
+        var swing = false
+        var lift = SIMD3<Float>.zero
+        var target = SIMD3<Float>.zero
+        var phase: Float = 0
+    }
+    struct State {
+        var pos = SIMD3<Float>.zero
+        var yaw: Float = 0
+        var pitch: Float = 0, roll: Float = 0
+        var vel = SIMD3<Float>.zero           // world
+        var vf: Float = 0                     // forward speed (cm/s), negative backwards
+        var yawRate: Float = 0
+        var gait: Float = 0
+        var legs = [Leg](repeating: Leg(), count: 8)
+        var mode: Mode = .forage
+        var modeT: Float = 0
+        var goal = SIMD3<Float>.zero
+        var faceTarget: SIMD3<Float>?
+        var clawRaise: Float = 0, clawSpread: Float = 0, clawOpen: Float = 0.1, clawLow: Float = 0
+        var clawRaiseT: Float = 0, clawSpreadT: Float = 0, clawOpenT: Float = 0.1, clawLowT: Float = 0
+        var tuck: Float = 0
+        var flex = [Float](repeating: 0, count: 7)
+        var fan: Float = 0
+        var airborne = false
+        var flipsLeft = 0, flipT: Float = 0, flipPeriod: Float = 0.26, flipDir = SIMD3<Float>(1, 0, 0)
+        var lastDisturb: Double = -1
+        var calmSince: Double = 0
+        var hideUntil: Double = 0
+        var pickT: Float = -1, pickSide = 0, picksLeft = 0, pickSpot = SIMD3<Float>.zero
+        var antennae: [[SIMD3<Float>]] = []
+        var antennaePrev: [[SIMD3<Float>]] = []
+        var antennuleFlick: [Float] = [0, 0], antennuleNext: [Float] = [0.5, 0.9]
+        var attend: SIMD3<Float>?
+        var haulId: Int?, haulDest = SIMD3<Float>.zero, haulTug: Float = 0, haulDir = SIMD3<Float>(1, 0, 0)
+        var haulDecided: [Int: Bool] = [:]
+        var haulStart: Double = 0
+        var gripWorld = SIMD3<Float>.zero, gripPrev = SIMD3<Float>.zero
+        var lastBig: Double = -100
+        var breath: Float = 0
+    }
+    var s = State()
+    var frozen = false
+    var rng: AquariumRandom
+    var simTime: Double = 0
+    var started = false
+    let h: Float = 1.0 / 60
+    var den: (mouth: SIMD3<Float>, inside: SIMD3<Float>, facing: SIMD3<Float>, cave: Bool) = (.zero, .zero, SIMD3(0, 0, 1), false)
+    var hidden: [SIMD3<Float>] = []           // sand spots the camera cannot see (behind the hardscape)
+    var start = SIMD3<Float>.zero
+    var startYaw: Float = 0
+    var tank: AquariumTankSpec
+    var sandHeight: ((Float, Float) -> Float)?
+    var hardscape: AquariumHardscape? { scene?.hardscape }
+    /// Rest foot positions (body space, rig cm) per leg (side * 4 + pair).
+    var rest = [SIMD3<Float>](repeating: .zero, count: 8)
+    let duty: Float = 0.72
+    var phaseOffset = [Float](repeating: 0, count: 8)
+    /// What the render tool follows.
+    public var position: SIMD3<Float> { s.pos }
+    public var modeName: String { s.mode.rawValue }
+    public private(set) var bodyHeight: Float = 0
+
+    public init?(scene: AquariumScene, scale: Float, seed: UInt64, startAt: SIMD3<Float>? = nil) {
+        self.scene = scene
+        self.seed = seed
+        self.tank = scene.tank
+        self.k = scale / 1.8
+        rng = scene.random.fork("crayfish.\(seed)")
+        let built = CrayfishModel.build(medium: scene.medium, seed: UInt32(truncatingIfNeeded: seed &* 2654435761 &+ 7))
+        skeleton = built.skeleton; bones = built.bones; rig = built.rig
+        node.name = "crayfish"
+        skeleton.addChildNode(built.node)
+        node.addChildNode(skeleton)
+        skeleton.simdScale = SIMD3(repeating: k)
+        sandHeight = { [weak scene] x, z in scene?.sandHeight(x: x, z: z) ?? 2 }
+        // legs: rest spread, and the gait's phase offsets (back to front wave, sides half a cycle apart)
+        for si in 0..<2 {
+            let sg: Float = si == 0 ? -1 : 1
+            for i in 0..<4 {
+                let hip = rig.legs[si][i].hip
+                let fwd: [Float] = [1.7, 0.7, -0.5, -1.9]
+                let out: [Float] = [3.9, 4.5, 4.6, 4.2]
+                rest[si * 4 + i] = SIMD3(hip.x + fwd[i], 0, sg * (abs(hip.z) + out[i]))
+                phaseOffset[si * 4 + i] = (Float(3 - i) * 0.25 + Float(si) * 0.5).truncatingRemainder(dividingBy: 1)
+            }
+        }
+        findDen()
+        var r = rng
+        let st = startAt ?? (den.cave ? den.mouth + den.facing * 16 : SIMD3(r.range(-30, 30), 0, r.range(-30, -16)))
+        self.start = st
+        self.startYaw = den.cave ? atan2(-den.facing.z, den.facing.x) : r.range(-3, 3)
+        // look development: AQ_CRAY_START=x,z,yaw places it; AQ_CRAY_FREEZE=1 keeps it standing (no brain)
+        if let v = ProcessInfo.processInfo.environment["AQ_CRAY_START"] {
+            let p = v.split(separator: ",").compactMap { Float($0) }
+            if p.count >= 2 { self.start = SIMD3(p[0], 0, p[1]) }
+            if p.count >= 3 { self.startYaw = p[2] }
+        }
+        frozen = ProcessInfo.processInfo.environment["AQ_CRAY_FREEZE"] != nil
+        rng = r
+        reset()
+    }
+
+    // MARK: - World <-> body
+
+    var orientation: simd_quatf {
+        simd_quatf(angle: s.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: s.pitch, axis: SIMD3(0, 0, 1)) * simd_quatf(angle: s.roll, axis: SIMD3(1, 0, 0))
+    }
+    var forward: SIMD3<Float> { SIMD3(cos(s.yaw), 0, -sin(s.yaw)) }
+    var right: SIMD3<Float> { SIMD3(sin(s.yaw), 0, cos(s.yaw)) }
+    func toWorld(_ b: SIMD3<Float>, q: simd_quatf? = nil) -> SIMD3<Float> { s.pos + (q ?? orientation).act(b * k) }
+    func toBody(_ w: SIMD3<Float>, q: simd_quatf? = nil) -> SIMD3<Float> { (q ?? orientation).inverse.act(w - s.pos) / k }
+    /// Yaw-only frame (for feet targets and the brain).
+    func flatWorld(_ b: SIMD3<Float>, pos: SIMD3<Float>, yaw: Float) -> SIMD3<Float> {
+        let f = SIMD3<Float>(cos(yaw), 0, -sin(yaw)), r = SIMD3<Float>(sin(yaw), 0, cos(yaw))
+        return pos + (f * b.x + SIMD3(0, b.y, 0) + r * b.z) * k
+    }
+
+    // MARK: - Ground and space
+
+    func sand(_ x: Float, _ z: Float) -> Float { sandHeight?(x, z) ?? 2 }
+
+    /// The surface under (x, z): the sand, or the top of a low stone or a log within `reach` above the probe.
+    func ground(_ x: Float, _ z: Float, from y0: Float? = nil) -> Float {
+        let sy = sand(x, z)
+        guard let hs = hardscape else { return sy }
+        var y = (y0 ?? sy + 6) + 1
+        if hs.distance(to: SIMD3(x, y, z)) < 0.3 { return sy }   // inside a stone at the probe: no foothold here
+        var steps = 0
+        while y > sy && steps < 24 {
+            let d = hs.distance(to: SIMD3(x, y, z))
+            if d < 0.25 { return y }
+            y -= max(0.35, d * 0.8); steps += 1
+        }
+        return sy
+    }
+
+    /// Room around a point at body height: hardscape distance (true cm).
+    func room(_ p: SIMD3<Float>) -> Float { hardscape?.distance(to: p) ?? 99 }
+
+    /// The camera cannot see this point (a straight line to it passes through wood or stone).
+    func occluded(_ p: SIMD3<Float>) -> Bool {
+        guard let hs = hardscape else { return false }
+        let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
+        let dir = simd_normalize(cam - p)
+        var t: Float = 1.5
+        while t < 80 {
+            let q = p + dir * t
+            if q.z > 0 { return false }
+            let d = hs.distance(to: q)
+            if d < 0.3 { return true }
+            t += max(0.5, d * 0.9)
+        }
+        return false
+    }
+
+    func findDen() {
+        let sx = { (x: Float, z: Float) in self.sand(x, z) }
+        if let sc = scene?.scape, sc.cave.width > 0 {
+            let c = sc.cave
+            var facing = SIMD3<Float>(c.mouth.x - c.inside.x, 0, c.mouth.z - c.inside.z)
+            if simd_length(facing) < 0.5 { facing = SIMD3(0, 0, 1) }
+            den = (SIMD3(c.mouth.x, sx(c.mouth.x, c.mouth.z), c.mouth.z), SIMD3(c.inside.x, sx(c.inside.x, c.inside.z), c.inside.z), simd_normalize(facing), true)
+        }
+        // hidden sand behind the hardscape, with room for the animal (for dens without a cave, and the haul)
+        var spots = [SIMD3<Float>]()
+        var x: Float = -62
+        while x <= 62 {
+            var z: Float = -48
+            while z <= -12 {
+                let g = sx(x, z)
+                let p = SIMD3<Float>(x, g + 2.5, z)
+                if room(p) > 5, room(p) < 14, occluded(p), occluded(p + SIMD3(0, 2, 0)) { spots.append(SIMD3(x, g, z)) }
+                z += 3
+            }
+            x += 3
+        }
+        hidden = spots
+        if !den.cave {
+            // the hidden spot nearest the middle of the front sand, nose out
+            let pick = spots.min { simd_length(SIMD2($0.x, $0.z + 20)) < simd_length(SIMD2($1.x, $1.z + 20)) }
+            if let p = pick {
+                // face the way out: toward the nearest open, visible sand
+                let out = simd_normalize(SIMD3<Float>(-p.x * 0.3, 0, 22) + SIMD3(0, 0, 1e-3))
+                den = (p + out * 6, p, out, false)
+            } else {
+                den = (SIMD3(-50, sx(-50, -40), -40), SIMD3(-55, sx(-55, -45), -45), SIMD3(0.6, 0, 0.8), false)
+            }
+        }
+        if log { print(String(format: "crayfish: den %@ mouth (%.1f %.1f %.1f) inside (%.1f %.1f %.1f), %d hidden spots", den.cave ? "cave" : "behind hardscape",
+                              den.mouth.x, den.mouth.y, den.mouth.z, den.inside.x, den.inside.y, den.inside.z, hidden.count)) }
+    }
+
+    func reset() {
+        s = State()
+        rng = (scene?.random ?? AquariumRandom(seed: seed)).fork("crayfish.\(seed)")
+        s.pos = start; s.yaw = startYaw
+        s.pos.y = ground(start.x, start.z) + 1.45 * k
+        for i in 0..<8 {
+            var f = flatWorld(rest[i], pos: s.pos, yaw: s.yaw)
+            f.y = ground(f.x, f.z)
+            s.legs[i].foot = f
+        }
+        s.goal = s.pos
+        s.antennae = []
+        for si in 0..<2 {
+            s.antennae.append(rig.antennaRest[si].map { toWorld($0) })
+        }
+        s.antennaePrev = s.antennae
+        siltNode?.reset()
+        s.flex = [0.04, 0.05, 0.05, 0.06, 0.07, 0.09, 0.06]
+        simTime = 0
+        started = true
+    }
+
+    // MARK: - Update
+
+    public func update(context: AquariumContext) {
+        if context.time + 1e-9 < simTime || !started { reset() }
+        sandHeight = context.sandHeight
+        tank = context.tank
+        var steps = 0
+        while simTime + Double(h) <= context.time + 1e-9 {
+            simTime += Double(h)
+            step(context, brain: steps % 3 == 0)
+            steps += 1
+            if steps > 60 * 600 { break }
+        }
+        apply()
+        siltNode?.rebuild()
+        publish()
+        feedHaul(dt: Float(context.dt))
+    }
+
+    func say(_ m: String) { if log { print(String(format: "crayfish t=%6.2f %@", simTime, m)) } }
+
+    func setMode(_ m: Mode) {
+        if s.mode != m { say("\(s.mode.rawValue) -> \(m.rawValue)") }
+        s.mode = m; s.modeT = 0
+    }
+
+    func step(_ ctx: AquariumContext, brain: Bool) {
+        s.modeT += h
+        s.breath += h
+        reactToDisturbances(ctx)
+        if brain && !frozen { think(ctx) }
+        if s.mode == .flip { stepFlip(ctx) } else { stepWalk(ctx) }
+        stepAppendages(ctx)
+        siltNode?.step(dt: h, flow: { ctx.flow.flow(at: $0, time: self.simTime) }, sand: { self.sand($0, $1) })
+    }
+
+    // MARK: Disturbances
+
+    func reactToDisturbances(_ ctx: AquariumContext) {
+        for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
+            s.lastDisturb = d.time
+            let dist = simd_length(d.position - s.pos)
+            // the wave reaches it (2 m/s) after the event; stronger and nearer is scarier
+            let fear = d.strength * max(0, 1 - dist / 95)
+            s.calmSince = simTime
+            if fear < 0.12 { continue }
+            if s.mode == .den { s.hideUntil = max(s.hideUntil, simTime + Double(rng.range(28, 44))); continue }
+            if case .haul = s.mode { endHaul(outOfView: false) }
+            if s.mode == .haulGrip || s.mode == .haulApproach { endHaul(outOfView: false) }
+            if fear < 0.3 && dist > 30 {
+                // far off: freeze with claws up for a moment, then go home
+                s.faceTarget = d.position; s.clawRaiseT = 0.8; s.clawSpreadT = 0.7
+                s.hideUntil = simTime + Double(rng.range(20, 30))
+                setMode(.flee)
+                continue
+            }
+            // the tail flip: away from the disturbance, toward the den where possible
+            var away = s.pos - d.position; away.y = 0
+            if simd_length(away) < 1e-3 { away = -forward }
+            away = simd_normalize(away)
+            var toDen = den.mouth - s.pos; toDen.y = 0
+            if simd_length(toDen) > 1 { toDen = simd_normalize(toDen); if simd_dot(toDen, away) > -0.2 { away = simd_normalize(away * 0.6 + toDen * 0.4) } }
+            s.flipDir = away
+            s.flipsLeft = Int(3 + min(2, fear * 3)) + (rng.unit() < 0.4 ? 1 : 0)
+            s.flipT = -rng.range(0.04, 0.12)     // latency
+            s.flipPeriod = rng.range(0.22, 0.29)
+            s.hideUntil = simTime + Double(rng.range(32, 50))
+            setMode(.flip)
+        }
+    }
+
+    // MARK: Brain
+
+    func think(_ ctx: AquariumContext) {
+        let now = simTime
+        // fish close to the claws: face them; big fish get the full display
+        var threat: (SIMD3<Float>, Float)?
+        if let so = society, s.mode != .flip, s.mode != .den {
+            let head = toWorld(SIMD3(8, 0, 0))
+            for b in so.angelfish + so.puffers where b.position != s.pos {
+                let d = simd_length(b.position - head) - b.radius
+                if d < 16 * k && b.position.y < s.pos.y + 26 { if threat == nil || d < threat!.1 { threat = (b.position, d) } }
+            }
+            if threat == nil {
+                for b in so.tetras {
+                    let d = simd_length(b.position - head)
+                    if d < 7 * k && b.position.y < s.pos.y + 10 { threat = (b.position, d + 100); break }
+                }
+            }
+        }
+        switch s.mode {
+        case .flip: return
+        case .flee:
+            // run home to the den
+            if s.modeT < 0.6 { s.vf = 0; return }
+            walkToward(den.cave ? den.mouth + den.facing * 1 : den.inside, speed: 7.5 * k.squareRoot(), arrive: 3) {
+                self.s.faceTarget = nil; self.setMode(.den)
+            }
+            return
+        case .den:
+            settleInDen()
+            if now > s.hideUntil, now - s.calmSince > 18 { setMode(.emerge); s.goal = emergeGoal() }
+            return
+        case .emerge:
+            // creep out: short legs, long stops, antennae forward
+            let leg = Int(s.modeT / 2.2) % 2
+            if leg == 1 && s.modeT < 14 { s.vf = 0; s.yawRate = 0 }
+            else { walkToward(s.goal, speed: 2.2 * k.squareRoot(), arrive: 3) { self.setMode(.forage) } }
+            if s.modeT > 18 { setMode(.forage) }
+            return
+        case .haulApproach, .haulGrip, .haul, .haulRelease:
+            stepHaulBrain(ctx); return
+        default: break
+        }
+        if let (p, d) = threat {
+            if s.mode != .threat { setMode(.threat) }
+            s.faceTarget = p
+            let big = d < 100
+            s.clawRaiseT = big ? 1 : 0.45; s.clawSpreadT = big ? 0.95 : 0.4; s.clawOpenT = big ? 0.75 : 0.35
+            if big { s.lastBig = now }
+            s.vf = big && d < 9 * k ? -1.5 : 0
+            return
+        }
+        if s.mode == .threat {
+            if s.modeT < 1.5 { return }   // holds the pose a moment after the fish passes
+            s.faceTarget = nil
+            s.clawRaiseT = 0; s.clawSpreadT = 0; s.clawOpenT = 0.1
+            setMode(.pause)
+        }
+        // the haul: a retired sleeve lies loose, things have been calm long enough, and the dice say yes
+        if let hl = scene?.sleeveHauling, let rs = hl.retiredSleeve, rs.buried < 0.6 {
+            var decided = false
+            if let d = s.haulDecided[rs.id] { decided = d } else {
+                var r = AquariumRandom(seed: seed &+ UInt64(truncatingIfNeeded: rs.id) &* 0x9E37)
+                decided = forceHaul || r.unit() < haulChance
+                s.haulDecided[rs.id] = decided
+                say("retired sleeve \(rs.id): \(decided ? "will haul it" : "leaves it")")
+            }
+            var wr = AquariumRandom(seed: seed &+ UInt64(truncatingIfNeeded: rs.id))
+            let wait = Double(haulDelay.lowerBound + (haulDelay.upperBound - haulDelay.lowerBound) * wr.unit())
+            if decided, now - s.calmSince > wait, s.mode == .forage || s.mode == .pause || s.mode == .pick {
+                if beginHaulApproach(rs) { return }
+            }
+        }
+        switch s.mode {
+        case .forage:
+            walkToward(s.goal, speed: 3.6 * k.squareRoot(), arrive: 2.5) {
+                if self.rng.unit() < 0.6 { self.startPick() } else { self.setMode(.pause); self.s.modeT = -self.rng.range(1, 4) }
+            }
+            if s.modeT > 25 { s.goal = forageGoal() ; s.modeT = 0 }
+        case .pause:
+            s.vf = 0; s.yawRate = 0
+            if s.modeT > 2 { s.goal = forageGoal(); setMode(.forage) }
+        case .pick:
+            s.vf = 0; s.yawRate = 0
+            if s.pickT < 0 {
+                if s.picksLeft > 0 { s.picksLeft -= 1; s.pickT = 0; s.pickSide = 1 - s.pickSide }
+                else { s.goal = forageGoal(); setMode(rng.unit() < 0.3 ? .pause : .forage) }
+            }
+        default: break
+        }
+    }
+
+    func startPick() {
+        setMode(.pick)
+        s.picksLeft = Int(rng.range(2, 6))
+        s.pickT = 0; s.pickSide = rng.unit() < 0.5 ? 0 : 1
+    }
+
+    func forageGoal() -> SIMD3<Float> {
+        for _ in 0..<20 {
+            var g = s.pos + SIMD3(rng.range(-28, 28), 0, rng.range(-14, 14))
+            g.x = min(58, max(-58, g.x)); g.z = min(-9, max(-44, g.z))
+            g.y = sand(g.x, g.z)
+            let r = room(g + SIMD3(0, 3, 0))
+            if r > 6 && !blockedByObstacles(g) { return g }
+        }
+        return s.pos
+    }
+
+    func emergeGoal() -> SIMD3<Float> {
+        var g = den.mouth + den.facing * rng.range(14, 22)
+        g.z = min(-9, max(-44, g.z)); g.x = min(58, max(-58, g.x))
+        g.y = sand(g.x, g.z)
+        return g
+    }
+
+    func blockedByObstacles(_ p: SIMD3<Float>) -> Bool {
+        for o in scene?.movingObstacles ?? [] where o.half.x > 10 && o.distance(to: p + SIMD3(0, 2, 0)) < 4 { return true }
+        return false
+    }
+
+    func settleInDen() {
+        if den.cave {
+            // back into the cave: turn to face out, then walk backwards in until the head is in the mouth
+            let target = den.inside
+            var toIn = target - s.pos; toIn.y = 0
+            let faceOut = den.facing
+            let ang = angleDiff(atan2(-faceOut.z, faceOut.x), s.yaw)
+            if abs(ang) > 0.2 { s.yawRate = max(-1.2, min(1.2, ang * 2)); s.vf = 0; return }
+            s.yawRate = ang * 2
+            let d = simd_dot(toIn, -faceOut)
+            s.vf = d > 1 ? -2.4 * k.squareRoot() : 0
+        } else {
+            var toIn = den.inside - s.pos; toIn.y = 0
+            if simd_length(toIn) > 2 { steerTo(den.inside, speed: 3); return }
+            let ang = angleDiff(atan2(-den.facing.z, den.facing.x), s.yaw)
+            s.yawRate = max(-1, min(1, ang * 2)); s.vf = 0
+        }
+    }
+
+    // MARK: Steering
+
+    func angleDiff(_ a: Float, _ b: Float) -> Float {
+        var d = a - b
+        while d > .pi { d -= 2 * .pi }
+        while d < -.pi { d += 2 * .pi }
+        return d
+    }
+
+    func walkToward(_ g: SIMD3<Float>, speed: Float, arrive: Float, done: () -> Void) {
+        var to = g - s.pos; to.y = 0
+        if simd_length(to) < arrive { s.vf = 0; s.yawRate = 0; done(); return }
+        steerTo(g, speed: speed)
+    }
+
+    /// Head for a point, slowing to turn, sliding round stone, wood, sleeves and firm stems.
+    func steerTo(_ g: SIMD3<Float>, speed: Float) {
+        var want = g - s.pos; want.y = 0
+        let dist = simd_length(want)
+        if dist < 1e-3 { s.vf = 0; return }
+        want /= dist
+        // obstacles at body height ahead
+        let gy = s.pos.y
+        for (ahead, w) in [(Float(7), Float(1)), (11, 0.6), (4, 1)] {
+            let p = s.pos + forward * ahead * k + SIMD3(0, 0.6 * k, 0)
+            let probe = SIMD3(p.x, max(gy, ground(p.x, p.z) + 1.4 * k), p.z)
+            let d = room(probe)
+            if d < 3.5 * k, let hs = hardscape as? AquariumScape {
+                var n = hs.normal(at: probe); n.y = 0
+                if simd_length(n) > 1e-3 {
+                    n = simd_normalize(n)
+                    want = want - n * min(0, simd_dot(want, n)) + n * (1 - d / (3.5 * k)) * w * 1.4
+                }
+            }
+            for o in scene?.movingObstacles ?? [] where o.half.x > 10 {
+                let dd = o.distance(to: probe)
+                if dd < 4 {
+                    let e: Float = 0.5
+                    var n = SIMD3(o.distance(to: probe + SIMD3(e, 0, 0)) - o.distance(to: probe - SIMD3(e, 0, 0)), 0,
+                                  o.distance(to: probe + SIMD3(0, 0, e)) - o.distance(to: probe - SIMD3(0, 0, e)))
+                    if simd_length(n) > 1e-4 { n = simd_normalize(n); want += n * (1 - dd / 4) * 1.5 }
+                }
+            }
+        }
+        if let stems = scene?.stemObstacles {
+            for st in stems where st.softness < 0.5 {
+                let off = SIMD2(s.pos.x - st.base.x, s.pos.z - st.base.z)
+                let d = simd_length(off) - st.radius
+                if d < 6 * k && d > 1e-3 { want += SIMD3(off.x, 0, off.y) / (d + st.radius) * (1 - d / (6 * k)) * 0.8 }
+            }
+        }
+        // glass
+        let mx = tank.width / 2 - 12 * k
+        if s.pos.x > mx { want.x -= (s.pos.x - mx) * 0.3 }
+        if s.pos.x < -mx { want.x += (-mx - s.pos.x) * 0.3 }
+        if s.pos.z > -7 * k { want.z -= 0.6 }
+        if s.pos.z < -tank.depth + 10 * k { want.z += 0.6 }
+        if simd_length(want) < 1e-4 { want = forward }
+        let wy = atan2(-want.z, want.x)
+        let ang = angleDiff(wy, s.yaw)
+        s.yawRate = max(-0.9, min(0.9, ang * 1.6))
+        s.vf = speed * max(0.0, cos(min(abs(ang), 1.5))) * min(1, dist / 6 + 0.3)
+    }
+
+    // MARK: Walking
+
+    func stepWalk(_ ctx: AquariumContext) {
+        // turn toward a face target
+        if let ft = s.faceTarget, s.mode == .threat || s.mode == .flee || s.mode == .haulRelease {
+            var to = ft - s.pos; to.y = 0
+            if simd_length(to) > 0.5 { s.yawRate = max(-1.6, min(1.6, angleDiff(atan2(-to.z, to.x), s.yaw) * 2.5)) }
+        }
+        // speed with a little hesitation: a walking crayfish surges with its power strokes
+        let surge: Float = 0.8 + 0.2 * sin(s.gait * 4 * .pi)
+        let vfE = s.vf * surge
+        let curV = simd_length(SIMD2(s.vel.x, s.vel.z)) * (simd_dot(s.vel, forward) < 0 ? -1 : 1)
+        let accel: Float = 10 * k
+        let v = curV + max(-accel * h, min(accel * h, vfE - curV))
+        s.vel = forward * v
+        s.yaw += s.yawRate * h
+        var np = s.pos + s.vel * h
+        // never into stone or wood: slide out along the surface
+        if let hs = hardscape {
+            for b in [SIMD3<Float>(5.5, 0.4, 0), SIMD3(0, 0.4, 0), SIMD3(-6.5, 0.2, 0)] {
+                let p = flatWorld(b, pos: np, yaw: s.yaw)
+                let d = hs.distance(to: p)
+                let r: Float = 1.7 * k
+                if d < r, let sc = hs as? AquariumScape {
+                    var n = sc.normal(at: p); n.y = 0
+                    if simd_length(n) > 1e-3 && n.y < 0.8 { np += simd_normalize(n) * (r - d) * 0.5 }
+                }
+            }
+        }
+        np.x = min(tank.width / 2 - 9 * k, max(-tank.width / 2 + 9 * k, np.x))
+        np.z = min(-5 * k, max(-tank.depth + 9 * k, np.z))
+        s.pos.x = np.x; s.pos.z = np.z
+        // legs
+        let speed = abs(v) + abs(s.yawRate) * 4.5 * k
+        let stride: Float = 2.7 * k
+        var rate = speed / stride * (1 - duty) * 2.2
+        var maxErr: Float = 0
+        var anySwing = false
+        for i in 0..<8 {
+            let restW = flatWorld(rest[i], pos: s.pos, yaw: s.yaw)
+            maxErr = max(maxErr, simd_length(SIMD2(restW.x - s.legs[i].foot.x, restW.z - s.legs[i].foot.z)))
+            anySwing = anySwing || s.legs[i].swing
+        }
+        if rate < 0.05 && (anySwing || maxErr > 1.6 * k) { rate = max(rate, 0.55) }
+        if s.mode == .pick || s.tuck > 0.05 { rate = max(rate, anySwing ? 0.6 : 0) }
+        s.gait += rate * h
+        let swingTime = (1 - duty) / max(rate, 0.3)
+        for i in 0..<8 {
+            var L = s.legs[i]
+            let ph = (s.gait + phaseOffset[i]).truncatingRemainder(dividingBy: 1)
+            let inSwing = ph >= duty && rate > 0.01
+            if inSwing && !L.swing { L.swing = true; L.lift = L.foot }
+            if L.swing {
+                let u = rate > 0.01 ? min(1, max(0, (ph - duty) / (1 - duty))) : 1
+                // where the rest position will be at touchdown, plus a little lead
+                let tLeft = swingTime * (1 - u) + 0.35 * duty / max(rate, 0.3) * 0.5
+                let py = s.yaw + s.yawRate * tLeft
+                let pp = s.pos + s.vel * tLeft
+                var tg = flatWorld(rest[i], pos: pp, yaw: py)
+                tg.y = ground(tg.x, tg.z, from: s.pos.y)
+                L.target = tg
+                let e = u * u * (3 - 2 * u)
+                var f = L.lift + (tg - L.lift) * e
+                f.y += sin(u * .pi) * (0.9 + 0.3 * Float(i % 4 == 0 ? 1 : 0)) * k
+                L.foot = f
+                if !inSwing || u >= 1 { L.swing = false; L.foot = tg }
+            }
+            s.legs[i] = L
+        }
+        // body: height and attitude from the planted feet
+        var fy: [Float] = [0, 0], fz: [Float] = [0, 0]
+        var ly: Float = 0, ry: Float = 0
+        for i in 0..<8 {
+            let f = s.legs[i].foot.y
+            if i % 4 < 2 { fy[0] += f / 4 } else { fy[1] += f / 4 }
+            if i < 4 { ly += f / 4 } else { ry += f / 4 }
+            _ = fz
+        }
+        let meanY = (fy[0] + fy[1]) / 2
+        let centreG = ground(s.pos.x, s.pos.z, from: s.pos.y)
+        var targetY = max(meanY + 1.45 * k, centreG + 1.05 * k)
+        // the steps lift the body a hair at each power stroke; picking dips the front
+        targetY += 0.06 * k * sin(s.gait * 4 * .pi)
+        if s.mode == .den && den.cave { targetY = min(targetY, centreG + 1.55 * k) }
+        s.pos.y += (targetY - s.pos.y) * min(1, h * 8)
+        let pitchT = atan2(fy[0] - fy[1], 2.6 * k) * 0.8 - (s.mode == .pick ? 0.08 : 0) + s.clawRaise * 0.06
+        let rollT = atan2(ly - ry, 8 * k) * 0.8
+        s.pitch += (pitchT - s.pitch) * min(1, h * 6)
+        s.roll += (rollT - s.roll) * min(1, h * 6)
+        s.airborne = false
+        s.tuck += (0 - s.tuck) * min(1, h * 3)
+        s.fan += (0 - s.fan) * min(1, h * 4)
+        // abdomen: resting curve, a slow breath, flexes a little with the walk
+        let base: [Float] = [0.04, 0.05, 0.05, 0.06, 0.07, 0.09, 0.06]
+        for j in 0..<7 {
+            let br = 0.015 * sin(s.breath * 1.3 + Float(j) * 0.5)
+            s.flex[j] += (base[j] + br - s.flex[j]) * min(1, h * 5)
+        }
+    }
+
+    // MARK: The tail flip
+
+    func stepFlip(_ ctx: AquariumContext) {
+        s.flipT += h
+        s.tuck += (1 - s.tuck) * min(1, h * 14)
+        s.clawRaiseT = 0.15; s.clawSpreadT = 0; s.clawOpenT = 0; s.clawLowT = 0
+        let P = s.flipPeriod
+        let backDir = s.flipDir                     // the way it shoots (tail first)
+        if s.flipT >= 0 {
+            let cyc = s.flipT.truncatingRemainder(dividingBy: P)
+            let n = Int(s.flipT / P)
+            let u = cyc / P
+            // power stroke: the abdomen snaps under (35% of the cycle), then re-extends
+            let curl: Float = u < 0.33 ? sin(u / 0.33 * .pi / 2) : 0.5 + 0.5 * cos((u - 0.33) / 0.67 * .pi)
+            let amp: Float = n < s.flipsLeft ? 1 : 0
+            for j in 0..<7 { s.flex[j] = 0.05 + amp * curl * [0.42, 0.5, 0.5, 0.48, 0.42, 0.36, 0.3][j] }
+            s.fan = amp * (u < 0.4 ? 1 : 1 - (u - 0.4) / 0.6)
+            if amp > 0 && u < 0.33 {
+                // thrust: tail first, a little up
+                let fade = 1 - Float(n) * 0.12
+                s.vel += (backDir * 520 + SIMD3(0, 95, 0)) * k.squareRoot() * fade * h
+                // face away from where it is going (it swims backwards)
+                let want = atan2(backDir.z, -backDir.x)
+                s.yaw += angleDiff(want, s.yaw) * min(1, h * 10)
+                if !s.airborne || u < 0.05 { kickSilt() }
+            }
+            if n >= s.flipsLeft && s.pos.y <= ground(s.pos.x, s.pos.z) + 1.9 * k + 0.05 && simd_length(s.vel) < 6 {
+                // landed: on its feet, run home
+                for i in 0..<8 { var f = flatWorld(rest[i], pos: s.pos, yaw: s.yaw); f.y = ground(f.x, f.z); s.legs[i].foot = f; s.legs[i].swing = false }
+                s.vf = 0
+                setMode(.flee); s.modeT = 0.3
+                return
+            }
+        }
+        // water: heavy drag, negative buoyancy
+        s.vel *= exp(-h / 0.16)
+        s.vel.y -= 38 * h
+        s.airborne = true
+        var np = s.pos + s.vel * h
+        let g = ground(np.x, np.z, from: s.pos.y)
+        if np.y < g + 1.6 * k { np.y = g + 1.6 * k; if s.vel.y < 0 { s.vel.y = 0 }; s.vel.x *= 0.9; s.vel.z *= 0.9 }
+        if let hs = hardscape as? AquariumScape {
+            for b in [SIMD3<Float>(0, 0, 0), SIMD3(-8, 0, 0), SIMD3(6, 0, 0)] {
+                let p = np + orientation.act(b * k)
+                let d = hs.distance(to: p)
+                if d < 2.2 * k { let n = hs.normal(at: p); np += n * (2.2 * k - d); let vn = simd_dot(s.vel, n); if vn < 0 { s.vel -= n * vn * 1.3 } }
+            }
+        }
+        np.x = min(tank.width / 2 - 9 * k, max(-tank.width / 2 + 9 * k, np.x))
+        np.z = min(-5 * k, max(-tank.depth + 9 * k, np.z))
+        s.pos = np
+        // nose rises as the tail drives it backwards
+        s.pitch += ((s.flex[2] - 0.05) * 0.5 - s.pitch) * min(1, h * 10)
+        s.roll += (0 - s.roll) * min(1, h * 6)
+        // feet ride with the body (tucked)
+        for i in 0..<8 { s.legs[i].foot = toWorld(tuckPose(i)); s.legs[i].swing = false }
+    }
+
+    func tuckPose(_ i: Int) -> SIMD3<Float> {
+        let si = i / 4, p = i % 4
+        let sg: Float = si == 0 ? -1 : 1
+        let hip = rig.legs[si][p].hip
+        return SIMD3(hip.x + 2.4 - Float(p) * 0.2, -1.9, sg * (abs(hip.z) + 1.4))
+    }
+
+    // MARK: Silt (a few grains kicked up by the flips)
+
+    public var siltHook: ((SIMD3<Float>, SIMD3<Float>, Float) -> Void)?
+    var siltNode: CrayfishSilt?
+    func kickSilt() {
+        guard s.pos.y < ground(s.pos.x, s.pos.z) + 6 else { return }
+        let tail = toWorld(SIMD3(-8.5, -1.2, 0))
+        siltNode?.puff(at: SIMD3(tail.x, sand(tail.x, tail.z) + 0.3, tail.z), push: -s.flipDir * 30 + SIMD3(0, 8, 0), strength: 1, time: simTime)
+    }
+
+    // MARK: Appendages
+
+    func stepAppendages(_ ctx: AquariumContext) {
+        let t = Float(simTime)
+        let rate = min(1, h * 5)
+        s.clawRaise += (s.clawRaiseT - s.clawRaise) * min(1, h * (s.clawRaiseT > s.clawRaise ? 7 : 2.5))
+        s.clawSpread += (s.clawSpreadT - s.clawSpread) * rate
+        s.clawOpen += (s.clawOpenT - s.clawOpen) * min(1, h * 9)
+        s.clawLow += (s.clawLowT - s.clawLow) * rate
+        if s.mode == .forage || s.mode == .pause || s.mode == .pick || s.mode == .emerge {
+            // the claws are never still: small independent drifts, a nip now and then
+            s.clawOpenT = 0.1 + 0.08 * max(0, sin(t * 0.7 + 1.3)) + (sin(t * 2.9) > 0.97 ? 0.3 : 0)
+            s.clawLowT = s.mode == .pick ? 0.5 : 0.15 + 0.1 * sin(t * 0.31)
+            s.clawRaiseT = 0
+            s.clawSpreadT = 0.05 + 0.05 * sin(t * 0.23)
+        }
+        // picking with the first walking legs
+        if s.mode == .pick && s.pickT >= 0 {
+            s.pickT += h / 1.6
+            if s.pickT >= 1 {
+                s.pickT = -1
+                let i = s.pickSide * 4
+                var f = flatWorld(rest[i], pos: s.pos, yaw: s.yaw); f.y = ground(f.x, f.z)
+                s.legs[i].foot = f; s.legs[i].swing = false
+            }
+        }
+        // antennules: flick down fast, recover slowly
+        for a in 0..<2 {
+            s.antennuleNext[a] -= h
+            if s.antennuleNext[a] <= 0 { s.antennuleFlick[a] = 1; s.antennuleNext[a] = rng.range(0.25, 1.4) * (s.mode == .den || s.mode == .emerge ? 0.6 : 1) }
+            s.antennuleFlick[a] = max(0, s.antennuleFlick[a] - h * 5)
+        }
+        stepAntennae(ctx)
+    }
+
+    /// Where the antenna bases point (body space): a slow sweep, wider when calm, toward what it attends to.
+    func antennaAim(_ si: Int) -> SIMD3<Float> {
+        let t = Float(simTime)
+        let sg: Float = si == 0 ? -1 : 1
+        var yaw = 0.32 + 0.3 * sin(t * 0.37 + Float(si) * 2.1) + 0.12 * sin(t * 1.13 + Float(si))
+        var elev: Float = 0.16 + 0.08 * sin(t * 0.29 + Float(si) * 1.3)
+        switch s.mode {
+        case .flip: yaw = 0.2; elev = 0.1
+        case .threat: yaw = 0.55 + 0.1 * sin(t * 2 + Float(si)); elev = 0.35
+        case .den: yaw = 0.15 + 0.2 * sin(t * 0.5 + Float(si)); elev = 0.05
+        case .emerge: yaw = 0.18 + 0.15 * sin(t * 1.4 + Float(si)); elev = 0.2
+        case .pick: yaw = 0.5 + 0.25 * sin(t * 0.8 + Float(si)); elev = 0.1
+        default: break
+        }
+        if s.mode == .forage || s.mode == .pause {
+            // one antenna reaches back along the flank now and then
+            if sin(t * 0.13 + Float(si) * 3) > 0.92 { yaw = 1.6 }
+        }
+        return simd_normalize(SIMD3(cos(yaw) * cos(elev), sin(elev), sg * sin(yaw) * cos(elev)))
+    }
+
+    func stepAntennae(_ ctx: AquariumContext) {
+        let q = orientation
+        for si in 0..<2 {
+            var pts = s.antennae[si]
+            var prev = s.antennaePrev[si]
+            let restP = rig.antennaRest[si]
+            let n = pts.count
+            let aim = q.act(antennaAim(si))
+            pts[0] = toWorld(restP[0], q: q)
+            let flow = ctx.flow.flow(at: pts[n / 2], time: simTime) * 0.4
+            for j in 1..<n {
+                let len = simd_length(restP[j] - restP[j - 1]) * k
+                let v = (pts[j] - prev[j]) * 0.8
+                prev[j] = pts[j]
+                var p = pts[j] + v + (flow * h * h * 20) + SIMD3(0, -0.6, 0) * h * h
+                // bending stiffness: toward the straight continuation of the segment before (the base: the aim)
+                let dirPrev = j == 1 ? aim : simd_normalize(pts[j - 1] - pts[j - 2])
+                let stiff: Float = j <= 3 ? 0.9 : 0.12 + 0.2 * (1 - Float(j) / Float(n))
+                // the whip curves gently outward and back along its length
+                let sg: Float = si == 0 ? -1 : 1
+                let curl = q.act(simd_normalize(SIMD3<Float>(-0.35, -0.04, sg)))
+                let cont = j <= 3 ? dirPrev : simd_normalize(dirPrev + curl * 0.07)
+                let straight = pts[j - 1] + cont * len
+                p += (straight - p) * stiff
+                // length
+                let d = p - pts[j - 1]
+                let l = simd_length(d)
+                if l > 1e-5 { p = pts[j - 1] + d / l * len }
+                let gy = sand(p.x, p.z) + 0.15
+                if p.y < gy { p.y += (gy - p.y) * 0.5 }
+                pts[j] = p
+            }
+            s.antennae[si] = pts; s.antennaePrev[si] = prev
+        }
+    }
+
+    // MARK: - Pose (bones)
+
+    func apply() {
+        let q = orientation
+        node.simdPosition = s.pos
+        node.simdOrientation = q
+        bodyHeight = s.pos.y
+        let up = SIMD3<Float>(0, 1, 0)
+        var T = [simd_float4x4](repeating: matrix_identity_float4x4, count: bones.count)
+        func set(_ b: Int, _ pivot: SIMD3<Float>, _ dir: SIMD3<Float>, _ n: SIMD3<Float>) {
+            T[b] = creatureBoneTransform(pivot: pivot, bind: rig.bind[b], now: creatureFrame(dir, n))
+        }
+        func mat(_ r: simd_float3x3, _ p: SIMD3<Float>) -> simd_float4x4 {
+            simd_float4x4(columns: (SIMD4(r.columns.0, 0), SIMD4(r.columns.1, 0), SIMD4(r.columns.2, 0), SIMD4(p, 1)))
+        }
+        func rz(_ a: Float) -> simd_float3x3 { simd_float3x3(simd_quatf(angle: a, axis: SIMD3(0, 0, 1))) }
+        func ry(_ a: Float) -> simd_float3x3 { simd_float3x3(simd_quatf(angle: a, axis: SIMD3(0, 1, 0))) }
+        let t = Float(simTime)
+        // body
+        T[rig.body] = matrix_identity_float4x4
+        // abdomen chain
+        var R = matrix_identity_float3x3
+        var piv = rig.abdomenPivots[0]
+        for j in 0..<rig.abdomen.count {
+            if j > 0 { piv = piv + R * (rig.abdomenPivots[j] - rig.abdomenPivots[j - 1]) }
+            R = R * rz(s.flex[j])
+            T[rig.abdomen[j]] = mat(R, piv)
+        }
+        let Rt = R, telP = piv
+        for (si, b) in rig.uropods.enumerated() {
+            let sg: Float = si == 0 ? -1 : 1
+            let p = telP + Rt * (rig.uropodPivots[si] - rig.abdomenPivots.last!)
+            T[b] = mat(Rt * ry(sg * (0.05 + 0.4 * s.fan)), p)
+        }
+        // legs: IK in body space
+        for si in 0..<2 {
+            let sg: Float = si == 0 ? -1 : 1
+            let out = SIMD3<Float>(0, 0, sg)
+            for i in 0..<4 {
+                let leg = rig.legs[si][i]
+                let li = si * 4 + i
+                var foot = toBody(s.legs[li].foot, q: q)
+                if s.mode == .pick && s.pickT >= 0 && s.pickSide == si && i == 0 { foot = pickPose(si) }
+                let tuck = s.tuck
+                if tuck > 0.01 && s.mode != .flip { foot = foot + (tuckPose(li) - foot) * tuck }
+                let hip = leg.hip
+                let L1 = leg.lens.x, L2 = leg.lens.y, L3 = leg.lens.z
+                let ankle = foot + up * (L3 * 0.82) - out * (L3 * 0.45) + SIMD3(0, 0, 0)
+                var d = ankle - hip
+                var D = simd_length(d)
+                let maxD = (L1 + L2) * 0.995
+                if D > maxD { d *= maxD / D; D = maxD }
+                D = max(D, abs(L1 - L2) + 0.05)
+                let dn = d / max(D, 1e-4)
+                let a = (L1 * L1 - L2 * L2 + D * D) / (2 * D)
+                let hk = sqrt(max(0, L1 * L1 - a * a))
+                var pole = up * 1.0 + out * 0.12
+                pole -= dn * simd_dot(pole, dn)
+                pole = simd_length(pole) > 1e-4 ? simd_normalize(pole) : up
+                let knee = hip + dn * a + pole * hk
+                let ank = hip + dn * D
+                set(leg.upper, hip, knee - hip, pole)
+                set(leg.lower, knee, ank - knee, pole)
+                set(leg.dactyl, ank, foot - ank, pole)
+            }
+        }
+        // chelipeds (FK)
+        for si in 0..<2 {
+            let sg: Float = si == 0 ? -1 : 1
+            let c = rig.claws[si]
+            let raise = s.clawRaise, spread = s.clawSpread, low = s.clawLow
+            let wob = 0.04 * sin(t * 0.9 + Float(si) * 2.2)
+            let a1 = 0.42 + 0.55 * spread + wob, p1 = -0.12 + 0.95 * raise - 0.3 * low
+            let a2 = a1 - (1.05 - 0.35 * spread), p2 = p1 * 0.45 - 0.05 - 0.25 * low + 0.25 * raise
+            let a3 = a2 - 0.2 + 0.35 * spread, p3 = p2 - 0.1 + 0.25 * raise - 0.15 * low
+            func dir(_ a: Float, _ p: Float) -> SIMD3<Float> { SIMD3(cos(p) * cos(a), sin(p), sg * cos(p) * sin(a)) }
+            let dM = dir(a1, p1), dC = dir(a2, p2), dP = dir(a3, p3)
+            let roll = sg * 0.35 * raise
+            let upC = simd_normalize(up + SIMD3(0, 0, sg) * roll)
+            let elbow = c.hip + dM * c.lens.x
+            let wrist = elbow + dC * c.lens.y
+            set(c.merus, c.hip, dM, upC)
+            set(c.carpus, elbow, dC, upC)
+            set(c.propodus, wrist, dP, upC)
+            // the finger: the palm's frame, opened outward about the palm's up axis
+            let palm = creatureFrame(dP, upC)
+            let local = c.dactylPivot - (c.hip + SIMD3(c.lens.x + c.lens.y, 0, 0))
+            let fp = wrist + palm * local
+            let open = s.clawOpen * 0.75
+            let palmUp = palm.columns.1
+            let dD = simd_quatf(angle: -sg * open, axis: palmUp).act(dP)
+            set(c.dactyl, fp, dD, upC)
+        }
+        // antennae (from the simulation)
+        for si in 0..<2 {
+            let pts = s.antennae[si].map { toBody($0, q: q) }
+            for (j, b) in rig.antennae[si].enumerated() {
+                set(b, pts[j], pts[j + 1] - pts[j], up)
+            }
+            // antennules: peduncle sways, the whips flick down
+            let sg: Float = si == 0 ? -1 : 1
+            let base = rig.antennuleBase[si]
+            let sway = 0.12 * sin(t * 1.7 + Float(si))
+            let d0 = simd_normalize(SIMD3<Float>(1, 0.2 + sway, 0.1 * sg))
+            set(rig.antennules[si][0], base, d0, up)
+            let fl = s.antennuleFlick[si]
+            let flick = fl > 0.8 ? (1 - fl) * 5 : fl / 0.8
+            let d1 = simd_normalize(SIMD3<Float>(1, 0.35 - 0.9 * flick, 0.12 * sg))
+            set(rig.antennules[si][1], base + d0 * 1.3, d1, up)
+            // third maxillipeds: a steady flutter, faster when feeding
+            let fast: Float = s.mode == .pick ? 1.6 : 1
+            let extra: Float = s.mode == .pick ? 0.2 : 0
+            let ang: Float = 0.18 * sin(t * 9 * fast + Float(si) * 2.4) + extra
+            let dm = simd_normalize(SIMD3<Float>(1, -0.35 - ang, (0.08 + ang * 0.3) * sg))
+            set(rig.maxillipeds[si], rig.mxpPivots[si], dm, up)
+        }
+        for (i, b) in bones.enumerated() { b.simdTransform = T[i] }
+    }
+
+    /// The first walking leg reaching down to the sand in front and lifting the morsel to the mouth.
+    func pickPose(_ si: Int) -> SIMD3<Float> {
+        let sg: Float = si == 0 ? -1 : 1
+        let u = s.pickT
+        let gB = toBody(SIMD3(s.pos.x, ground(s.pos.x, s.pos.z), s.pos.z)).y
+        let sandPt = SIMD3<Float>(7.4, gB, sg * 1.6)
+        let mouth = SIMD3<Float>(6.6, -0.7, sg * 0.5)
+        let restB = SIMD3<Float>(rest[si * 4].x, gB, rest[si * 4].z)
+        func mix(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ f: Float) -> SIMD3<Float> { let e = f * f * (3 - 2 * f); return a + (b - a) * e }
+        if u < 0.25 { return mix(restB, sandPt, u / 0.25) + SIMD3(0, sin(u / 0.25 * .pi) * 0.8, 0) }
+        if u < 0.4 { return sandPt + SIMD3(0.2 * sin(u * 60), 0, 0) }
+        if u < 0.65 { return mix(sandPt, mouth, (u - 0.4) / 0.25) }
+        if u < 0.85 { return mouth + SIMD3(0, 0.1 * sin(u * 50), 0) }
+        return mix(mouth, restB, (u - 0.85) / 0.15)
+    }
+
+    // MARK: - Publishing
+
+    func publish() {
+        guard let sc = scene else { return }
+        let v = s.vel
+        // the leaves part round it
+        sc.plantPushers.append(AquariumPlantPusher(position: s.pos + forward * 2 * k, radius: 7 * k, velocity: v))
+        // the fish steer round it as round a moving box (a tiny upward velocity keeps it out of the puffer's sleeve list)
+        sc.animalObstacles.append(AquariumMovingObstacle(center: s.pos + forward * 1.5 * k, orientation: simd_quatf(angle: s.yaw, axis: SIMD3(0, 1, 0)),
+                                                         half: SIMD3(10, 2.2, 4.5) * k, velocity: v + SIMD3(0, 1e-3, 0), falling: false))
+    }
+
+    // MARK: - Haul
+
+    func beginHaulApproach(_ rs: AquariumRetiredSleeve) -> Bool {
+        // destination: hidden sand, far from the sleeve's camera line, reachable; prefer near the den
+        var best: SIMD3<Float>?, bestScore: Float = 1e9
+        for p in hidden {
+            let d = simd_length(SIMD2(p.x - rs.position.x, p.z - rs.position.z))
+            if d < 18 || d > 75 { continue }
+            let score = d + simd_length(SIMD2(p.x - den.inside.x, p.z - den.inside.z)) * 0.3
+            if score < bestScore { bestScore = score; best = p }
+        }
+        if best == nil {
+            // no hidden sand: toward the nearer end of the tank, behind
+            let x: Float = rs.position.x > 0 ? 60 : -60
+            best = SIMD3(x, sand(x, -40), -40)
+        }
+        s.haulDest = best!
+        s.haulId = rs.id
+        var dir = s.haulDest - rs.position; dir.y = 0
+        s.haulDir = simd_length(dir) > 1e-3 ? simd_normalize(dir) : SIMD3(1, 0, 0)
+        setMode(.haulApproach)
+        say(String(format: "haul: sleeve %d at (%.1f %.1f) to (%.1f %.1f)", rs.id, rs.position.x, rs.position.z, s.haulDest.x, s.haulDest.z))
+        return true
+    }
+
+    /// The point of the rim on the destination side (world), and the sleeve's local frame.
+    func rimPoint(_ rs: AquariumRetiredSleeve) -> SIMD3<Float> {
+        let inv = rs.orientation.inverse
+        let local = inv.act(s.haulDir)
+        // the square's plane: the two local axes most horizontal
+        var l = SIMD3<Float>(local.x, local.y, 0)
+        if abs(rs.orientation.act(SIMD3(0, 0, 1)).y) < 0.5 { l = SIMD3(local.x, 0, local.z) }
+        let half = rs.side / 2
+        let m = max(abs(l.x), abs(l.y), abs(l.z), 1e-4)
+        let edge = l / m * half
+        var p = rs.position + rs.orientation.act(edge)
+        p.y = max(p.y, sand(p.x, p.z) + 0.3)
+        return p
+    }
+
+    /// The claw tip (world) as the pose currently places it, roughly: the right claw's finger tips.
+    func clawTip() -> SIMD3<Float> {
+        let c = rig.claws[1]
+        let b = bones[c.propodus]
+        let tip = b.simdTransform * SIMD4(c.dactylPivot + SIMD3(2.2, -0.1, -0.2), 1)
+        return toWorld(SIMD3(tip.x, tip.y, tip.z))
+    }
+
+    func stepHaulBrain(_ ctx: AquariumContext) {
+        guard let hl = scene?.sleeveHauling, let id = s.haulId else { setMode(.forage); return }
+        let rs = hl.retiredSleeve
+        let held = s.mode == .haul || s.mode == .haulRelease
+        if !held && (rs == nil || rs!.id != id) { say("haul: the sleeve is gone"); s.haulId = nil; s.clawLowT = 0; setMode(.forage); return }
+        switch s.mode {
+        case .haulApproach:
+            guard let rs else { return }
+            let rim = rimPoint(rs)
+            // stand facing the sleeve (away from the destination), claw tip at the rim
+            let faceYaw = atan2(s.haulDir.z, -s.haulDir.x)
+            let stand = rim + s.haulDir * 11.5 * k
+            var to = stand - s.pos; to.y = 0
+            s.clawLowT = 0.6; s.clawOpenT = 0.7
+            if simd_length(to) > 2.5 {
+                // go round the sleeve, not over it
+                steerTo(stand, speed: 3.6 * k.squareRoot())
+            } else {
+                let a = angleDiff(faceYaw, s.yaw)
+                s.vf = simd_dot(to, forward) * 0.8
+                s.yawRate = max(-0.8, min(0.8, a * 2))
+                if abs(a) < 0.12 { setMode(.haulGrip) }
+            }
+            if s.modeT > 40 { say("haul: could not reach it"); s.haulId = nil; setMode(.forage) }
+        case .haulGrip:
+            guard let rs else { return }
+            s.vf = 0; s.yawRate = 0
+            s.clawLowT = 0.95; s.clawOpenT = s.modeT < 0.8 ? 0.8 : 0
+            if s.modeT > 1.3 {
+                if hl.beginHaul(id: rs.id) {
+                    s.gripWorld = rimPoint(rs); s.gripPrev = s.gripWorld; s.haulStart = simTime; s.haulTug = 0
+                    say("haul: took hold"); setMode(.haul)
+                } else { say("haul: refused"); s.haulId = nil; setMode(.forage) }
+            }
+        case .haul:
+            // tugs: a quick heave backwards, a pause, again; heading kept facing the sleeve
+            s.clawLowT = 0.95; s.clawOpenT = 0
+            s.haulTug += h * 3
+            let cyc = s.haulTug.truncatingRemainder(dividingBy: 1.6 + 0.4 * sin(s.haulTug * 0.7))
+            let pulling = cyc < 0.7
+            s.vf = pulling ? -4.2 * k.squareRoot() * sin(cyc / 0.7 * .pi) : 0
+            // steer the tail toward the destination
+            var toD = s.haulDest - s.pos; toD.y = 0
+            if simd_length(toD) > 1e-3 {
+                let wantYaw = atan2(toD.z, -toD.x)   // facing away from the destination
+                s.yawRate = max(-0.4, min(0.4, angleDiff(wantYaw, s.yaw) * 1.2))
+            }
+            if let rs, rs.id == id {
+                let hiddenNow = occluded(rs.position + SIMD3(0, 1.5, 0))
+                if hiddenNow || simd_length(SIMD2(rs.position.x - s.haulDest.x, rs.position.z - s.haulDest.z)) < 8 {
+                    endHaul(outOfView: hiddenNow || true)
+                    return
+                }
+            }
+            if simTime - s.haulStart > 90 { endHaul(outOfView: false); return }
+        case .haulRelease:
+            s.vf = 0; s.yawRate = 0
+            s.clawOpenT = 0.7; s.clawLowT = 0.3
+            if s.modeT > 1.5 { s.clawLowT = 0; s.goal = den.cave ? den.mouth + den.facing * 18 : forageGoal(); setMode(.forage) }
+        default: break
+        }
+    }
+
+    func endHaul(outOfView: Bool) {
+        guard let id = s.haulId else { return }
+        if s.mode == .haul || s.mode == .haulRelease { scene?.sleeveHauling?.endHaul(id: id, outOfView: outOfView) }
+        say("haul: let go (\(outOfView ? "out of view" : "left where it lies"))")
+        s.haulId = nil
+        s.clawLowT = 0
+        if s.mode == .haul { setMode(.haulRelease) }
+    }
+
+    /// Called after `apply` each update while hauling: tell the sleeve where the grip is (the claw as posed).
+    func feedHaul(dt: Float) {
+        guard s.mode == .haul, let id = s.haulId, let hl = scene?.sleeveHauling else { return }
+        let tip = clawTip()
+        let v = dt > 1e-4 ? (tip - s.gripPrev) / dt : .zero
+        s.gripPrev = tip
+        hl.haul(id: id, grip: tip, velocity: v)
+    }
+}

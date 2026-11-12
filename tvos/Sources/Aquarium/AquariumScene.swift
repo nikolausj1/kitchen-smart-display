@@ -50,6 +50,10 @@ public final class AquariumScene {
     /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
     /// each update, before the animals move.
     public var movingObstacles: [AquariumMovingObstacle] = []
+    /// Animals the fish steer round as moving boxes (the crayfish): components append each update; merged into
+    /// `movingObstacles` after the sleeve's update in the next frame, then cleared.
+    public var animalObstacles: [AquariumMovingObstacle] = []
+    private var mergedAnimalObstacles = 0
     /// Bodies the plants should bend away from this frame (fish, sleeves). Components append during their
     /// update; the plants receive them at the next update and the list is cleared. See `AquariumPlantPusher`.
     public var plantPushers: [AquariumPlantPusher] = []
@@ -405,7 +409,9 @@ public final class AquariumScene {
         plants?.update(context: ctx)
         mark("plants+reef")
         // the sleeve first: its disturbances and obstacles reach the fish in the same frame
+        movingObstacles.removeLast(min(mergedAnimalObstacles, movingObstacles.count))
         sleeve?.update(context: ctx)
+        movingObstacles += animalObstacles; mergedAnimalObstacles = animalObstacles.count; animalObstacles.removeAll(keepingCapacity: true)
         mark("sleeve")
         let ctxFish = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,
                                       sandHeight: { [sand] x, z in sand.height(x: x, z: z) })

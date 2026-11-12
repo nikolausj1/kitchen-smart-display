@@ -76,6 +76,8 @@ public final class AquariumStage {
     public let scene: AquariumScene
     public let sleeve: AquariumSleeveDrop
     public let cast: AquariumCast?
+    /// The bottom crew (crayfish, the progress snail): `Creatures/AquariumBottomCrew.swift`.
+    public internal(set) var bottomCrew: AquariumBottomCrew?
     public let config: AquariumStageConfig
     public let profile: AquariumUpdateProfile?
     /// Wall time of `assemble` (scene, aquascape, fish, sleeve component), seconds.
@@ -106,6 +108,8 @@ public final class AquariumStage {
             cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: config.tetraCount,
                                         wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a })
         }
+        let crew = config.fish && config.castScale > 0 ? AquariumBottomCrew.install(in: aq, scale: config.castScale, cast: cast,
+                                                                                     wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a }) : nil
         var phys = config.sleevePhysics ?? AquariumSleevePhysics()
         phys.scale = options.sleeveScale
         let drop = AquariumSleeveDrop(scene: aq, seed: config.sleeveSeed ?? config.seed, physics: phys, buildVisuals: config.sleeveVisuals)
@@ -117,8 +121,10 @@ public final class AquariumStage {
         // live: compile every material for the mirror renderers now (off the render thread), puff and all, so
         // nothing first seen later (the puffed puffer, a grain sprite) compiles inside an update
         if config.live { aq.prepare(aq.scene.rootNode) }
-        return AquariumStage(scene: aq, sleeve: drop, cast: cast, config: config, profile: profile,
-                             buildSeconds: Date().timeIntervalSince(t0))
+        let stage = AquariumStage(scene: aq, sleeve: drop, cast: cast, config: config, profile: profile,
+                                  buildSeconds: Date().timeIntervalSince(t0))
+        stage.bottomCrew = crew
+        return stage
     }
 }
 
