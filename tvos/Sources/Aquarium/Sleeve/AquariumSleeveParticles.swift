@@ -239,12 +239,16 @@ final class AquariumSleeveParticles {
         var out: [Bubble] = []
         out.reserveCapacity(bubbles.count)
         var spawned: [Bubble] = []
+        // (round 3: per host, not per bubble: the water speed past each plate, and the falling plates whose
+        // wake drags bubbles; the per-bubble array and flow lookups were most of the entry's cost)
+        let hostRel: [Float] = hosts.map { h in h.map { simd_length($0.v - flow($0.x)) } ?? 0 }
+        let wakes = hosts.compactMap { $0 }.filter { !$0.asleep }
         for var b in bubbles {
             b.age += dt
             if b.host >= 0 {
                 guard b.host < hosts.count, let h = hosts[b.host] else { b.host = -1; out.append(b); continue }
                 let wp = h.world(b.local)
-                let rel = simd_length(h.v - flow(h.x))
+                let rel = hostRel[b.host]
                 // shed by the shear of the water running past the face, edges first
                 let edge = max(abs(b.local.x), abs(b.local.y)) / half
                 let rate = (0.05 + 0.10 * rel * (0.5 + edge)) / b.stick
@@ -267,7 +271,7 @@ final class AquariumSleeveParticles {
                 target += SIMD3(cos(b.age * f + b.phase), 0, sin(b.age * f * 0.8 + b.phase)) * vt * 0.28
             }
             // the wake of a falling plate drags young bubbles along for a moment
-            for h in hosts.compactMap({ $0 }) where !h.asleep {
+            for h in wakes where b.age < 2.5 {
                 let d = h.distance(to: b.p, half: half, halfThick: halfThick)
                 if d < 14 {
                     target += h.v * exp(-d * d / 40) * exp(-b.age / 0.5) * 0.9
