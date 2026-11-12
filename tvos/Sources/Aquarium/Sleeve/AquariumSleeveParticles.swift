@@ -326,10 +326,17 @@ final class AquariumSleeveParticles {
         let geo = AquariumSleeveFX.quads(count: nb + ng) { i in
             if i < nb {
                 let b = self.bubbles[i]
-                let wob: Float = b.r > 0.12 ? 1.25 + 0.15 * sin(b.age * 14 + b.phase) : 1
+                // round 3c: never clean identical circles. Big ones are wobbling caps (flattened, rocking), the
+                // middle sizes squash a little as they zigzag, every bubble its own brightness
+                let wob: Float
+                if b.r > 0.25 { wob = 1.55 + 0.25 * sin(b.age * 11 + b.phase) }
+                else if b.r > 0.10 { wob = 1.18 + 0.14 * sin(b.age * 15 + b.phase) }
+                else { wob = 1.0 + 0.08 * sin(b.phase * 3) }
+                let tilt: Float = b.r > 0.10 ? 0.35 * sin(b.age * 7 + b.phase * 2) : b.phase
                 let fade = min(1, b.age * 8 + (b.host >= 0 ? 1 : 0))
-                let bright: Float = b.host >= 0 ? 0.8 : 1
-                return (b.p, SIMD3(wob, 0, 0), SIMD4(b.r, 0, bright, fade), .zero)
+                let tone = 0.7 + 0.45 * (0.5 + 0.5 * sin(b.phase * 9.17))
+                let bright: Float = (b.host >= 0 ? 0.8 : 1) * tone
+                return (b.p, SIMD3(wob, tilt, 0), SIMD4(b.r, 0, bright, fade), .zero)
             }
             let g = self.grains[i - nb]
             let fade = min(1, g.age * 10)

@@ -134,7 +134,9 @@ enum AQSleeveShaders {
         if (type < 0.5) {
             // A bubble in water: a silvery rim (total internal reflection at the grazing edge), a nearly
             // clear middle, a hot highlight up-left from the bar overhead and a faint caustic glow.
-            float rim = smoothstep(0.55, 0.93, d) * (1.0 - smoothstep(0.93, 1.0, d));
+            // (a big cap's rim is thicker and brighter along its upper edge)
+            float cap = smoothstep(0.15, 0.4, in.prm.x);
+            float rim = smoothstep(0.55 - 0.15 * cap, 0.93, d) * (1.0 - smoothstep(0.93, 1.0, d)) * (1.0 + 0.6 * cap * smoothstep(-0.2, 0.8, in.corner.y));
             float2 hp = in.corner - float2(-0.32, 0.38);
             float hl = exp(-dot(hp, hp) * 26.0);
             float under = exp(-pow((d - 0.6) / 0.12, 2.0)) * smoothstep(0.0, -0.6, in.corner.y) * 0.35;

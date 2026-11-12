@@ -68,7 +68,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var roll: ClosedRange<Float> = -0.4...0.4
         /// Held roll about the normal until touchdown (corner first), and the steepest the glide may go.
         var cornerRoll: Float = 0
-        var minGlide: Float = 40 * .pi / 180
+        var minGlide: Float = 26 * .pi / 180   // (round 3c: was 40; flatter, so the board shows edge-on as it sinks)
         /// Release this far to the side of the spot (cm), and the cap on the guided mean drift (cm/s).
         var sideOffset: Float = 0
         var driftCap: Float = 10
@@ -82,6 +82,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 f.cornerRoll = 0.15; f.minGlide = 66 * .pi / 180; f.flipChance = 0
             case .tumble:
                 f.swayAmp = 0.2...0.3; f.pitch = 0.3...0.6; f.flipChance = 1
+            case .lean:
+                // (round 3c: let go nearly flat, so it sinks with its face foreshortened and planes, edge-first,
+                // pitching up into its lean only over the last 20 cm; released steep it fell face-on)
+                f.pitch = 0.22...0.55
             case .glide:
                 f.swayAmp = 0.55...0.72; f.swayPeriod = 2.3...2.9; f.pitch = 0.35...0.6
                 f.sideOffset = 30; f.driftCap = 26; f.flipChance = 0
@@ -774,11 +778,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let scoreGentle = relaxed > 0 || s.arrival == .dive || s.arrival == .glide
                 // (round 3b checks: turned or set back, a dive's hard landing beds the board into the stone's edge,
                 // the contacts' baked field, so dives and glides keep round 3a's pose)
-                let turn = brisk ? ctx.rng.range(-0.10, 0.10) * wide : toward * ctx.rng.range(0.18, 0.36) * (attempt < 8 ? 1 : 0.7)
+                // (round 3c: turned either way; toward the middle on even tries, away on odd: a stone at the end of
+                // the tank (D's feet, E's spire) often only takes a board turned away from the middle)
+                let side: Float = attempt % 2 == 0 ? toward : -toward
+                let turn = brisk ? ctx.rng.range(-0.10, 0.10) * wide : side * ctx.rng.range(0.18, 0.36) * (attempt < 8 ? 1 : 0.7)
                 let yaw = sp.yaw + turn
                 let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -(brisk ? 0 : ctx.rng.range(2, 10)) * wide
                 let base = sp.base + right * ctx.rng.range(-5, 5) * wide + back
-                guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: max(sp.reach, 16), physics: physics,
+                guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: max(sp.reach, brisk ? 16 : 22), physics: physics,
                                                            sand: { [baseSand] x, z in baseSand.height(x, z) },
                                                            support: { [weak self] p in self?.groundDistance(p) ?? 1e3 },
                                                            exact: { [weak self] p in self?.exactGroundDistance(p) ?? 1e3 }) else { continue }
@@ -1237,11 +1244,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let swoop = max(5, min(15, 0.4 * h))
             let flatW = aqSmoothstep(-swoop + 2, -swoop - 4, ahead)
             if style.minGlide < 1 { glide += (0.28 - glide) * flatW }
-            let w = aqSmoothstep(3, 12, h)
+            let w = aqSmoothstep(4, 20, h)
             att = AquariumSleevePose.leaning(lean: finalLean + (glide - finalLean) * w, yaw: yaw)
             // the falling-leaf swing of a card sinking edge-first: its descending edge tilts one way then
             // the other (in its own plane), so it swoops from side to side; fades out before it lands
-            let swing = sway.x * sin(2 * Float.pi * time / sway.y + sway.z) * aqSmoothstep(7, 22, h)
+            // round 3c: a seeded mix of pitch (the pendulum swing about the screen-horizontal axis, tilted 35 to 50
+            // degrees at the ends, edge-first) and roll (the swing in the picture plane), never the same twice
+            let pitchMix = 0.45 + 0.5 * (0.5 + 0.5 * sin(sway.z * 7.31 + sway.y * 3.7))
+            let swing = sway.x * (1 - 0.55 * pitchMix) * sin(2 * Float.pi * time / sway.y + sway.z) * aqSmoothstep(7, 22, h)
             // a dive holds its corner down until the corner is in the sand
             // (rolling back level over the last few cm: a corner planted with the full roll pivots the plate
             // sideways off its planned pose, and the rest then ends half behind the rock)
@@ -1250,7 +1260,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // so the face foreshortens and the edge and spine catch the light (fading out before it lands)
             let fade = aqSmoothstep(14, 34, h)
             let ph = 2 * Float.pi * time / sway.y + sway.z
-            let pitch = 0.22 * sway.x / 0.4 * sin(ph + 1.3) * fade
+            let pitch = (0.22 + 0.62 * pitchMix) * sway.x / 0.4 * sin(ph + 1.3) * fade
             let turn = 0.30 * sway.x / 0.4 * sin(ph * 0.77 + 0.6) * fade
             att = simd_quatf(angle: turn, axis: SIMD3(0, 1, 0)) * att * simd_quatf(angle: pitch, axis: SIMD3(1, 0, 0))
         }
@@ -1385,7 +1395,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // a clear break: three rings along the edge that hit, then the slap of the plate going under
                 // and the collapse of its cavity send out two slower, longer rings (seen in the surface
                 // mirror from below and in the caustics on everything)
-                let a0 = 0.032 * min(1.6, max(0.6, speed / 70))
+                // (round 3c: the caustics on the sand jump for a second: a harder slap)
+                let a0 = 0.05 * min(1.6, max(0.6, speed / 70))
                 for k in -1...1 {
                     let cpt = hit.p + hit.e * Float(k) * physics.half * 0.6
                     c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(cpt.x, cpt.z), t0: simTime + Float(abs(k)) * 0.05,

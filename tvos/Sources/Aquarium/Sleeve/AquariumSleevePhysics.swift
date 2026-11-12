@@ -41,7 +41,9 @@ public struct AquariumSleevePhysics {
     /// starts here; the scene resolves its landing spots and plant clear zones for that size, and
     /// `AquariumSleeveDrop` builds its sleeves at it (one source of truth).
     public static let defaultScale: Float = 1.5
-    public var thickness: Float = 0.4
+    /// A jacket with the record in it, about 5 to 6 mm at the 1.5 scale (round 3c: 4 mm read as a sheet of paper
+    /// when it turned edge-on).
+    public var thickness: Float = 0.55
     /// Grams heavier than the water the jacket displaces once flooded: a 180 g LP (density 1.38: 50 g
     /// excess), soaked board and inner sleeve.
     public var excessMass: Float = 105
