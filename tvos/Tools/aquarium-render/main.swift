@@ -609,6 +609,7 @@ if let secs = opt.reactCheck {
     // and the longest the puffer stays within 20 cm of the newest resting sleeve's surface
     var overlapFrames = 0, frames = 0, overlapRun = 0, overlapLongest = 0, artFrames = 0
     var artBy = [Int](repeating: 0, count: 4)   // puffer, angel 0, angel 1, gouramis
+    var artBottom = [Int](repeating: 0, count: 3)   // crayfish, pleco, snail (in front of the art, 2 cm or more)
     var nearRun = 0, nearLongest = 0, nearLongestAll: [Double] = []
     var lastRestCenter: SIMD3<Float>?
     func screen(_ p: SIMD3<Float>) -> (SIMD2<Float>, Float) {
@@ -651,6 +652,12 @@ if let secs = opt.reactCheck {
                 hitAny = true; artBy[min(k, 3)] += 1
             }
             if hitAny { artFrames += 1 }
+            let small: [(SIMD3<Float>, Float)?] = [crew?.crayfish.map { ($0.position + SIMD3(0, 2, 0), 6 * opt.castScale / 1.8) },
+                                                  show?.cast?.pleco.map { ($0.position, 0.4 * $0.lengthCM) },
+                                                  crew?.snail.map { ($0.position, 2) }]
+            for (k, b) in small.enumerated() {
+                if let b, FishSociety.artExit(b.0, radius: b.1, obstacles: obs, margin: 0).map({ $0.depth > 2 }) ?? false { artBottom[k] += 1 }
+            }
         }
         if let pf = puffer?.positions.first, let ap = angels?.positions {
             let Lp = puffer!.spec.lengthCM, La = FishSpecies.angelfish.scaled(by: opt.castScale).lengthCM
@@ -683,6 +690,8 @@ if let secs = opt.reactCheck {
     print(FishProfiler.report())
     if nearLongest > 0 { nearLongestAll.append(Double(nearLongest) / 30) }
     print(String(format: "big fish: puffer and an angelfish overlap on screen %.1f s per 60 s (longest %.1f s)", Double(overlapFrames) / Double(max(1, frames)) * 60, Double(overlapLongest) / 30))
+    print(String(format: "album (bottom and glass): in front of the cover art, s per 60 s: crayfish %.1f, pleco %.1f, snail %.1f",
+                 Double(artBottom[0]) / Double(max(1, frames)) * 60, Double(artBottom[1]) / Double(max(1, frames)) * 60, Double(artBottom[2]) / Double(max(1, frames)) * 60))
     print(String(format: "album: a large fish across the cover art %.1f s per 60 s (puffer %.1f, angelfish %.1f / %.1f, gouramis %.1f)", Double(artFrames) / Double(max(1, frames)) * 60,
                  Double(artBy[0]) / Double(max(1, frames)) * 60, Double(artBy[1]) / Double(max(1, frames)) * 60, Double(artBy[2]) / Double(max(1, frames)) * 60, Double(artBy[3]) / Double(max(1, frames)) * 60))
     if !nearLongestAll.isEmpty { print("puffer: longest stay within 20 cm of each new resting sleeve: " + nearLongestAll.map { String(format: "%.1f s", $0) }.joined(separator: ", ")) }

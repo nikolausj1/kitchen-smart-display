@@ -373,6 +373,11 @@ public final class AquariumCrayfish: AquariumAnimals {
         case .den:
             settleInDen()
             if now > s.hideUntil, now - s.calmSince > 18 { setMode(.emerge); s.goal = emergeGoal() }
+            // hiding in the open in front of the album on show (the new sleeve landed behind it): once things calm,
+            // it creeps off to one side instead (integration, round 3: one album in view)
+            else if denHere, s.modeT > 8, now - lastArtCheck > 1, ({ lastArtCheck = now; return true })(), inFrontOfArt(s.pos) {
+                denHere = false; setMode(.forage); s.goal = forageGoal(); say("creeps out from in front of the album")
+            }
             return
         case .emerge:
             // creep out: short legs, long stops, antennae forward
@@ -445,12 +450,35 @@ public final class AquariumCrayfish: AquariumAnimals {
     }
 
     func forageGoal() -> SIMD3<Float> {
-        for _ in 0..<20 {
+        // in front of the album on show: out past the art's nearest side edge first
+        if let ex = FishSociety.artExit(s.pos + SIMD3(0, 2, 0), radius: 7 * k, obstacles: scene?.sleeveObstacles ?? [], margin: 0) {
+            var d = ex.dir; d.y = 0
+            if simd_length(d) < 1e-3 { d = SIMD3(s.pos.x >= 0 ? 1 : -1, 0, 0) }
+            d = simd_normalize(d)
+            for extra: Float in [10, 16, 24] {
+                var g = s.pos + d * (ex.depth + extra)
+                g.x = min(58, max(-58, g.x)); g.z = min(-9, max(-44, g.z)); g.y = sand(g.x, g.z)
+                if room(g + SIMD3(0, 3, 0)) > 6 && !blockedByObstacles(g) && !inFrontOfArt(g) { return g }
+            }
+        }
+        for _ in 0..<40 {
             var g = s.pos + SIMD3(rng.range(-28, 28), 0, rng.range(-14, 14))
             g.x = min(58, max(-58, g.x)); g.z = min(-9, max(-44, g.z))
             g.y = sand(g.x, g.z)
             let r = room(g + SIMD3(0, 3, 0))
-            if r > 6 && !blockedByObstacles(g) { return g }
+            // one album in view (integration, round 3): no goal in front of the resting cover's art
+            if r > 6 && !blockedByObstacles(g) && !inFrontOfArt(g) { return g }
+        }
+        for _ in 0..<10 {
+            var g = s.pos + SIMD3(rng.range(-28, 28), 0, rng.range(-14, 14))
+            g.x = min(58, max(-58, g.x)); g.z = min(-9, max(-44, g.z)); g.y = sand(g.x, g.z)
+            if room(g + SIMD3(0, 3, 0)) > 6 && !blockedByObstacles(g) { return g }
+        }
+        // a cramped corner (between stones, nothing open within reach): anywhere open in the tank, so it does not
+        // pick and pause on one spot for minutes (integration, round 3)
+        for _ in 0..<30 {
+            var g = SIMD3<Float>(rng.range(-56, 56), 0, rng.range(-42, -10)); g.y = sand(g.x, g.z)
+            if room(g + SIMD3(0, 3, 0)) > 5 && !blockedByObstacles(g) && !inFrontOfArt(g) { if log { say("forage: far goal") }; return g }
         }
         return s.pos
     }
@@ -460,6 +488,10 @@ public final class AquariumCrayfish: AquariumAnimals {
         g.z = min(-9, max(-44, g.z)); g.x = min(58, max(-58, g.x))
         g.y = sand(g.x, g.z)
         return g
+    }
+
+    func inFrontOfArt(_ p: SIMD3<Float>) -> Bool {
+        FishSociety.artExit(p + SIMD3(0, 2, 0), radius: 7 * k, obstacles: scene?.sleeveObstacles ?? [], margin: 0) != nil
     }
 
     func blockedByObstacles(_ p: SIMD3<Float>) -> Bool {
@@ -1119,6 +1151,7 @@ public final class AquariumCrayfish: AquariumAnimals {
     var threatCalmUntil: Double = 0
     var haulEffort: Float = 0
     var fleeWedges = 0
+    var lastArtCheck: Double = -1e9
     /// Rim points of the towed board already in stone when it took hold (see the haul's stone guard).
     var haulStoneBase: UInt8 = 0
     var approachingDen = false
