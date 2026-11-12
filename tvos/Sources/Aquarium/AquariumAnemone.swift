@@ -46,10 +46,10 @@ extension AquariumReef {
             switch n {
             case "bta_green":
                 // olive tan with pink nipples (reference 01, 04)
-                return AnemoneLook(stalk: SIMD3(0.08, 0.075, 0.03), body: SIMD3(0.22, 0.22, 0.09), band: SIMD3(0.30, 0.30, 0.14),
+                return AnemoneLook(stalk: SIMD3(0.055, 0.045, 0.015), body: SIMD3(0.15, 0.13, 0.045), band: SIMD3(0.26, 0.25, 0.15),
                                    tip: SIMD3(0.85, 0.32, 0.12), disc: SIMD3(0.14, 0.12, 0.05), mouth: SIMD3(0.40, 0.16, 0.20),
-                                   column: SIMD3(0.26, 0.20, 0.10), form: .bubble, count: 230, length: 0.15...0.24, radius: 0.019,
-                                   bulbs: 0.88, glow: 0.4, trans: SIMD3(0.35, 0.25, 0.10))
+                                   column: SIMD3(0.26, 0.20, 0.10), form: .bubble, count: 190, length: 0.15...0.24, radius: 0.017,
+                                   bulbs: 0.88, glow: 0.22, trans: SIMD3(0.28, 0.2, 0.08))
             case "magnifica":
                 // long blunt fingers, yellow green with pale tips, the magenta column showing under the rim (07, 08)
                 return AnemoneLook(stalk: SIMD3(0.20, 0.18, 0.07), body: SIMD3(0.42, 0.46, 0.14), band: SIMD3(0.60, 0.62, 0.28),
@@ -66,7 +66,7 @@ extension AquariumReef {
                 // rose bubble tip: red rose, paler bulbs, a pale band under a whitish tip (02, 03, 05)
                 return AnemoneLook(stalk: SIMD3(0.40, 0.12, 0.14), body: SIMD3(0.78, 0.38, 0.42), band: SIMD3(0.86, 0.58, 0.60),
                                    tip: SIMD3(0.97, 0.88, 0.88), disc: SIMD3(0.30, 0.07, 0.06), mouth: SIMD3(0.20, 0.05, 0.05),
-                                   column: SIMD3(0.38, 0.11, 0.09), form: .bubble, count: 230, length: 0.15...0.24, radius: 0.019,
+                                   column: SIMD3(0.38, 0.11, 0.09), form: .bubble, count: 190, length: 0.15...0.24, radius: 0.017,
                                    bulbs: 0.88, glow: 0.45, trans: SIMD3(0.60, 0.42, 0.16))
             }
         }
@@ -83,7 +83,7 @@ extension AquariumReef {
         let discY: Float = 0.05 * D, Rd: Float = 0.30 * D
         let seed = UInt32(truncatingIfNeeded: rng.next())
         // the disc margin undulates (strongly on the magnificent: its crown folds like a skirt); r: 0 centre, 1 rim
-        let foldAmp: Float = (st.form == .finger ? 0.07 : 0.025) * D
+        let foldAmp: Float = (st.form == .finger ? 0.11 : 0.025) * D
         func fold(_ a: Float, _ r: Float) -> Float { foldAmp * sin(a * 3 + Float(seed % 11)) * r * r }
 
         // the column: a knobbly flared cylinder from well inside the rock up to the disc
@@ -166,8 +166,8 @@ extension AquariumReef {
             switch form {
             case .bubble:
                 let inflate = rng.range(0.8, 1.0) * rng.range(0.9, 1.12)
-                let rTop = r0 * rng.range(0.95, 1.1)
-                let Rb = max(rTop * 1.5, r0 * rng.range(1.8, 2.3) * inflate)
+                let rTop = r0 * rng.range(0.85, 1.0)
+                let Rb = max(rTop * 2.0, r0 * rng.range(2.1, 2.6) * inflate)
                 let nip = r0 * rng.range(0.24, 0.32)
                 let nipLen = r0 * rng.range(0.3, 0.6)
                 L = max(L, Rb * 2.6 + nipLen)
