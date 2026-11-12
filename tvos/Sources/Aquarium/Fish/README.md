@@ -2,7 +2,7 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-11
-version: 2.2
+version: 2.3
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -575,3 +575,71 @@ So about +0.15 to +0.3 ms GPU and +0.08 ms update for both, inside the 0.8 / 0.5
   boundary with the flank shows a stepped edge at a 9x crop; plants pushed by a gourami at the surface can fold into odd
   loops (the plant shader's pushers near the floating leaves).
 - Spiny eel: not attempted (the stretch item).
+
+## Round 3, second pass (`aq3/midwater`): the fish up close, the album rule, the return
+
+### The puffer up close (`PufferModel.swift`, `PufferShader.swift`)
+
+- **No cut-out behind the gill.** Round 2 cut the mesh's pectoral stub out of the body and hid the hole with a patch of
+  photo skin under the surface; at 1.8x the cut read as a pale, torn, see-through patch with jagged triangle edges. Now
+  the stub (and the mesh's own pectoral group, which closes the hole) is pressed onto the ring outline's flank with a soft
+  falloff, and the photo-on-mesh bake paints the pressed shape as flank. `AQ_PUFFER_STUB=cut` restores the old way.
+- **No torn flap under the tail.** The mesh's anal-fin root left a crumpled sheet near the midline under the rear belly
+  (triangles facing up on a convex underside, or standing out past the flank): removed; the median-fin roots above and
+  below the outline are pressed onto it.
+- **Fins.** D now draws painted, rayed membranes with soft alpha edges for the dorsal, the anal and the caudal (the
+  photo plate's anal fin brought a saw-toothed white strip of belly, its caudal a square of flank); the caudal's root
+  starts inside the peduncle and is denser there. The pectoral fans grow from the mesh's own flank (the ring outline is
+  thinner than the mesh: the fans had been inside the body, seen only through the old cut-out); they still fan and
+  scull as before.
+- **Skin, not glaze.** The mesh's glossy roughness map and the clear coat made a hard white hot spot on the back:
+  roughness 0.64, clear coat 0.05 (roughness 0.6), a broad soft sheen.
+- **Puffed.** The prickle bumps and their pale tips are gentler (at 1.8x they read as a perforated ball).
+- **Proportions.** The generated mesh drawn 0.92 long and 1.05 deep and wide (it read long, like a trout, at 1.8x); the
+  brain and the motor keep the nominal length. Dynamic scaling does not stretch it (lengths scale uniformly).
+- Checked, unchanged: the built eyes (dark pupil, bright iris ring, cornea glint) turn to what it watches; mouth and gill
+  breathing run as in round 2.
+
+### The gourami up close
+
+- **Feelers.** One long fine thread per side, grown from the throat: procedural ventrals (`FishScullSpec.meshProceduralVentrals`,
+  `ventralBend`, `ventralZ0`, `ventralTint`), driven by the angelfish's two-link pendulum and the gourami's reaching
+  (`ventReach`, `ventSide`). The mesh's own threads (four, loose below the chin) are no longer drawn, nor the generated
+  pelvic stubs. A small pale stub of the mesh still shows at the root (I could not find which triangles draw it).
+- **Fins.** `pack_fish_assets.py` now bakes `mesh_fin_albedo.png` for the gourami and the angelfish: the albedo with an
+  alpha that fades to zero over the outer 1.8 percent of a length inside a smoothed side-view outline of the whole fish
+  (the saw teeth of the generated rims fall outside it, and where a fin meets the body there is no edge), the atlas
+  padding filled from the nearest fin texel. The gourami's fins are drawn in the body's own silvery skin
+  (`FishScullSpec.meshFinSkin`), so the notch where the fin was split from the flank no longer shows.
+
+### The angelfish up close
+
+The same soft-edged fin texture on its translucent membranes (the rims were saw-toothed at 1.8x). The trailing caudal
+streamers fade out with the rim. Still visible: small triangular teeth where the body group meets the dorsal and anal
+roots, and the pectorals' spiky rays head-on.
+
+### The album rule (`FishSociety.artExit`, `artRect`, `lowArtWidth`)
+
+The cover art is the focus of the show: no large fish hovers across its face. `artExit` projects a resting sleeve's real
+box (its eight corners, whatever its lean and yaw; a sleeve lying flat has no art to the room) onto the TV and, for a fish
+in front of it whose screen disc reaches into the rectangle, gives the shortest way out (left, right or over the top,
+only ways the fish can take: under its ceiling, inside the side walls).
+
+- **Puffer:** a new sleeve is inspected from beside the art's edge (on the side toward the middle, below its top), for
+  2.5 to 4 s, then it moves on; no goal of its is ever behind or across the art (`freeGoal`); if it finds itself in front
+  of the art for a second it leaves past the nearest edge (by a planned way if the straight one is shut), and after 3 s
+  it slips out along the board (a sleeve that came down in front of it traps it against the glass). When the album
+  stands in the puffer's half, the territories swap (`FishSociety.artFlip`).
+- **Angelfish and gouramis:** out of the art's way at once, and no spot picked across it.
+- **Measured** (`album:` line of `--react-check`, seconds per 60 s a large fish is at least 4 cm into the art): with one
+  standing sleeve (the product after the sleeve worker's change) A 1.8 / 4.2, C 0.6 / 0.0, D 0.2 / 0.0, E 0.0 / 0.0
+  (seeds 1 / 3). With three standing sleeves (the old stress case) the lower half of the picture is nearly all art and the
+  figure rises to 10 to 40 s on C, D and E (the angelfish's whole band is within a disc of a sleeve top).
+
+### The return after a drop (tetras)
+
+School alarm decays in 6 s (was 9), the refuge holds the school only while it is above 0.45, the flee radius is 70 cm (it
+was 70 x the size scale: the whole tank at 1.8x), the boldness spread is wider (fear time constants 2.2 to 18 s), and a fish
+over its fright goes to look on its own while others still hide (a scout creeps up and stops short). Layout E, drop at
+10 s (landing 12 s): the first two scouts within 25 cm of the sleeve 12 s after the landing, 9 to 12 fish by 24 to 27 s,
+then normal life spreads them out again; the angelfish and the gouramis come back later.
