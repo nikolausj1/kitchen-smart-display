@@ -56,7 +56,7 @@ final class AquariumSleeveSticker {
 
         let img = AquariumSleeveSticker.render(style: style, title: title, artist: artist, size: size)
         material.lightingModel = .physicallyBased
-        material.diffuse.contents = img
+        material.diffuse.contents = AQSleeveTexture.contents(img)   // a texture, not an image: see AQSleeveTexture
         material.diffuse.mipFilter = .linear
         material.diffuse.maxAnisotropy = 8
         material.roughness.contents = NSNumber(value: 0.9)

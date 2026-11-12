@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.2
+version: 2.3
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -363,56 +363,21 @@ The tetras are 108k triangles and 75 of the 157 draw calls (three elements per f
   (crayfish 0 on A, D, E and 10 on C after a flee into the open; pleco under 0.5; snail 9 to 16, see Known limits).
 - **The reef's keep-out discs** (`AquariumReef.keepOut`: anemones 8 cm, urchins 7, feather dusters 3): the corydoras
   walk round them, no shrimp perch is inside one.
-- **Memory.** A buried sleeve lets go of its model, its cover and every image in its materials. The footprint still
-  grows by about 30 MB a song (`AQ_DROP_EVERY=8 aquarium-render --app-bench ...` prints it every 30 s; 924 MB to 1958 MB
-  over 30 songs on the M1 Pro). What is held: CPU copies of the sticker and print images (11 to 18 MB each, allocated in
-  `AquariumSleeveSticker.render` through `AQBitmap.image`, per `malloc_history`) and a rising count of `CGImage`s; the
-  GPU textures and the malloc heap otherwise stay flat. Not yet found. The bench drains an autorelease pool per frame,
-  as the app's render thread does (without it SceneKit's per-frame geometry data piles up and looks like a leak).
-
-### The frame governor (`AquariumFrameGovernor.swift`)
-
-The Apple TV's real speed is unknown, so the live app adapts. The director feeds it every delivered frame interval
-(the render loop's own clock) and the CPU's frame work. Over a rolling 4 s window: under 27 fps (at the 30 fps cap)
-for 4 s steps one tier down and judges the new tier on its own frames; a step back up needs 120 s since the last change,
-no slow window for 60 s and the CPU's frame work under 45 percent of the budget, and an undone step up blocks the next
-for 10 minutes (then 20, 40 ...). Tiers, cheapest loss first:
-
-| Tier | Change | Saves (M1 Pro, TV preset, 1080p) |
-|---|---|---|
-| 0 | the preset | |
-| 1 | mirrors every 3rd frame (from every 2nd) | update about 1.0 ms mean |
-| 2 | half the shaft sheets (the rest twice as bright), shadow maps half size | GPU |
-| 3 | mirrors every 4th frame, shrimp and corydoras out of the mirrors | update |
-| 4 | 900p drawable | GPU, about 30 percent of the pixels |
-| 5 | 720p drawable | GPU |
-
-`AquariumScene.applyPerformanceTier` applies 0 to 3 on the render thread between updates (reversible); 4 and 5 are
-the SCNView's `contentScaleFactor` (`AquariumHost.setRenderScale`, main thread). The HUD shows the tier and the 4 s
-p95; every 10 s one line goes to the Logger and to stdout (`xcrun devicectl device process launch --console`):
-`aquarium perf: fps, frame p95, update, cpu, tier`. `debug.aquariumTier N` pins a tier, `debug.aquariumSlowMs N` sleeps
-in every update. On the Mac: `AQ_GOVERNOR=80 AQ_GPU_X=4 aquarium-render --app-bench --layout A --at 1 --frames 1` runs
-it on the live path at wall clock with a 30 Hz vsync emulated and the main pass drawn 4 times (a slower GPU); it stepped
-down one tier every 4 to 5 s and held 29.1 to 29.3 fps at tier 4. SceneKit does not expose the main pass's command
-buffer, so the app's HUD has no GPU time (the bench has).
-
-Cost on the M1 Pro, `--app-bench`, TV preset 1080p, live, full cast and crew, a lean drop at 20.5 s inside the 6 s
-window (180 frames, `AQ_REPEAT=3`):
-
-| Layout | GPU mean / p95 | update mean / p95 / worst | footprint |
-|---|---|---|---|
-| A | 6.35 / 7.12 ms | 7.60 / 9.10 / 9.73 ms | 1249 MB |
-| C | 5.71 / 6.49 ms | 7.47 / 9.59 / 10.72 ms | 1207 MB |
-| D | 5.61 / 6.22 ms | 7.35 / 9.45 / 10.37 ms | 1134 MB |
-| E | 5.47 / 6.02 ms | 7.92 / 9.62 / 10.50 ms | 1150 MB |
-
-The worst updates are the frames where a side mirror encodes while the sleeve lands (mirrors 3.7 to 5.9 ms, sleeve
-1.8 to 3.1 ms). Mac preset at 4K: GPU 26.3 ms mean, update 12.9 ms.
+- **Memory.** Fixed. The footprint grew by about 30 MB a song (924 MB to 1958 MB over 30 songs on the M1 Pro). The
+  cause: SceneKit keeps every `CGImage` it is given as material contents alive after the material and node are gone
+  (`leaks` showed each dead sleeve's front, back, rim, coat, normal and sticker images as root leaks, 11 to 18 MB for a
+  sticker alone). A sleeve's images now go in as Metal textures this library owns (`AQSleeveTexture` in
+  `Sleeve/AquariumSleeveModel.swift`), which a material only retains. Measured after the fix, a new song every 8 s:
+  1015 to 1065 MB from song 4 to song 37, flat, and `leaks` reports none. The picture is the same to within 6/255
+  (`AQ_SLEEVE_CGIMAGE=1` goes back to images to compare). One quirk kept on purpose: SceneKit colour-matches the
+  linear-tagged normal maps from `AQBitmap.dataImage` into sRGB bytes, and the sleeve's look was tuned on that, so
+  `AQSleeveTexture` applies the same curve to the two normal maps. A buried sleeve still lets go of its model and cover.
+  To check: `AQ_DROP_EVERY=8 aquarium-render --app-bench --layout A --at 1 --frames 9000` prints the footprint every
+  30 s. The bench drains an autorelease pool per frame, as the app's render thread does (without it SceneKit's
+  per-frame geometry data piles up and looks like a leak).
 
 ## Known limits
 
-- The footprint grows by about 30 MB a song (see "Round 3 integration", Memory): the Apple TV will close the app after
-  a few hours of music until that is found.
 - The snail on the front glass passes in front of the album's bottom edge for about a third of each song.
 
 - The sand grain texture is generated on the CPU at scene build (1024 x 1024 Voronoi): fast in

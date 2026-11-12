@@ -2,6 +2,7 @@ import Foundation
 import SceneKit
 import CoreGraphics
 import CoreText
+import Metal
 import simd
 
 /// Drawing helpers shared by the sleeve art and the hype sticker (CoreGraphics and CoreText only, so the
@@ -122,7 +123,14 @@ final class AquariumSleeveModel {
         let wrinklesB = AquariumSleeveArt.wrapNormal(seed: seed &+ 7, record: true)
         let card = AquariumSleeveArt.cardNormal(seed: seed)
 
-        func setup(_ m: SCNMaterial, diffuse: CGImage?, coat: CGImage?, wrinkles: CGImage?, paperRoughness: Float) {
+        // (Metal textures, not images: see AQSleeveTexture; each image is uploaded once and shared by the
+        // properties that read it)
+        let cardT = AQSleeveTexture.contents(card, .normal)
+        func setup(_ m: SCNMaterial, diffuse diffuseImage: CGImage?, coat coatImage: CGImage?, wrinkles wrinklesImage: CGImage?, paperRoughness: Float) {
+            let diffuse = AQSleeveTexture.contents(diffuseImage)
+            let coat = AQSleeveTexture.contents(coatImage, .mask)
+            let wrinkles = AQSleeveTexture.contents(wrinklesImage, .normal)
+            let card = cardT
             m.lightingModel = .physicallyBased
             m.diffuse.contents = diffuse
             m.diffuse.mipFilter = .linear
@@ -140,7 +148,7 @@ final class AquariumSleeveModel {
             m.clearCoatNormal.contents = wrinkles
             m.clearCoatNormal.intensity = 0.3   // (round 3b: 0.55 drew the record's ring as a bright hoop at grazing angles)
             scene.medium.apply(to: m, extra: [.surface: AQSleeveShaders.sleeveSurface])
-            m.setValue(SCNMaterialProperty(contents: coat as Any), forKey: "sl_coat")
+            m.setValue(SCNMaterialProperty(contents: (coat ?? AquariumSleeveArt.black1x1()) as Any), forKey: "sl_coat")
             m.setValue(NSNumber(value: 0), forKey: "sl_silt")
             m.setValue(NSNumber(value: 0.07), forKey: "sl_pocketGain")   // round 3b: the record ring under the wrap read as a big silver hoop
             m.setValue(NSNumber(value: 0), forKey: "sl_clip")
@@ -370,11 +378,74 @@ final class AquariumSleeveModel {
     }
 }
 
+/// A sleeve's images go to SceneKit as Metal textures this library owns, never as `CGImage`s.
+///
+/// SceneKit keeps a `CGImage` it was given as material contents alive after the material and its node are
+/// gone (seen in `leaks`: every dead sleeve's front, back, rim, coat, normal and sticker images stayed, with
+/// nothing pointing at them, 11 to 18 MB for a sticker alone; about 30 MB a song, 450 MB an hour). A Metal
+/// texture set as contents is only retained by the material, so it goes when the buried sleeve lets go of its
+/// model. It also means one copy of each image, not a CPU copy beside the GPU one.
+/// `AQ_SLEEVE_CGIMAGE=1` goes back to images (to compare: the two render the same picture to within 6/255).
+enum AQSleeveTexture {
+    /// How SceneKit read the image this texture replaces.
+    enum Kind {
+        /// Printed colour (sRGB bytes).
+        case color
+        /// Masks read by channel (the coat's strength, roughness and pocket): the bytes as they are.
+        case mask
+        /// A normal map from `AQBitmap.dataImage`. SceneKit colour-matches that linear-tagged image into sRGB
+        /// bytes even in a normal slot, and the sleeve's look (the film's broad sheen, the faint paper tooth)
+        /// was tuned on the result, so the same curve is applied here to keep the picture identical.
+        case normal
+    }
+
+    static let device: MTLDevice? = MTLCreateSystemDefaultDevice()
+    static let queue: MTLCommandQueue? = device?.makeCommandQueue()
+    static let enabled = ProcessInfo.processInfo.environment["AQ_SLEEVE_CGIMAGE"] == nil
+    private static let srgbEncode: [UInt8] = (0..<256).map { i in
+        let v = Float(i) / 255
+        return UInt8((v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055) * 255 + 0.5)
+    }
+
+    /// `image` (RGBA8 from `AQBitmap`) as material contents: a mipmapped texture holding what SceneKit would
+    /// have uploaded. Falls back to the image itself when there is no device or the layout is unexpected.
+    static func contents(_ image: CGImage?, _ kind: Kind = .color) -> Any? {
+        guard let image else { return nil }
+        guard enabled, let device, let queue, image.bitsPerComponent == 8, image.bitsPerPixel == 32,
+              let bytes = image.dataProvider?.data, CFDataGetLength(bytes) >= image.bytesPerRow * image.height,
+              let base = CFDataGetBytePtr(bytes) else { return image }
+        let w = image.width, h = image.height, row = image.bytesPerRow
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: kind == .color ? .rgba8Unorm_srgb : .rgba8Unorm,
+                                                         width: w, height: h, mipmapped: w > 1 || h > 1)
+        d.usage = [.shaderRead]
+        guard let tex = device.makeTexture(descriptor: d) else { return image }
+        let region = MTLRegionMake2D(0, 0, w, h)
+        if kind == .normal {
+            var px = [UInt8](repeating: 0, count: row * h)
+            let lut = srgbEncode
+            for i in 0..<px.count { px[i] = (i & 3) == 3 ? base[i] : lut[Int(base[i])] }
+            tex.replace(region: region, mipmapLevel: 0, withBytes: px, bytesPerRow: row)
+        } else {
+            tex.replace(region: region, mipmapLevel: 0, withBytes: base, bytesPerRow: row)
+        }
+        if tex.mipmapLevelCount > 1, let cb = queue.makeCommandBuffer(), let blit = cb.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: tex)
+            blit.endEncoding()
+            cb.commit()
+            cb.waitUntilCompleted()
+        }
+        return tex
+    }
+
+    /// One black pixel, shared by every sleeve (it used to be a new image per material).
+    static let black: Any? = contents(AQBitmap.image(width: 1, height: 1, rgba: [0, 0, 0, 255]), .mask)
+}
+
 /// Procedural textures for the sleeve.
 enum AquariumSleeveArt {
     static let size = 1024
 
-    static func black1x1() -> CGImage? { AQBitmap.image(width: 1, height: 1, rgba: [0, 0, 0, 255]) }
+    static func black1x1() -> Any? { AQSleeveTexture.black }
 
     /// The cover as printed on board: the art, a faint paper tooth, and wear (whitened card where the
     /// print has rubbed through along the edges and at the corners). No art (radio): a plain kraft sleeve.
