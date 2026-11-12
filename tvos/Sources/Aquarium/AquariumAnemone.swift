@@ -46,28 +46,28 @@ extension AquariumReef {
             switch n {
             case "bta_green":
                 // olive tan with pink nipples (reference 01, 04)
-                return AnemoneLook(stalk: SIMD3(0.12, 0.11, 0.035), body: SIMD3(0.30, 0.30, 0.12), band: SIMD3(0.40, 0.40, 0.20),
-                                   tip: SIMD3(0.80, 0.30, 0.22), disc: SIMD3(0.14, 0.12, 0.05), mouth: SIMD3(0.40, 0.16, 0.20),
-                                   column: SIMD3(0.26, 0.20, 0.10), form: .bubble, count: 170, length: 0.19...0.29, radius: 0.026,
-                                   bulbs: 0.85, glow: 0.22, trans: SIMD3(0.55, 0.40, 0.16))
+                return AnemoneLook(stalk: SIMD3(0.08, 0.075, 0.03), body: SIMD3(0.22, 0.22, 0.09), band: SIMD3(0.30, 0.30, 0.14),
+                                   tip: SIMD3(0.85, 0.32, 0.12), disc: SIMD3(0.14, 0.12, 0.05), mouth: SIMD3(0.40, 0.16, 0.20),
+                                   column: SIMD3(0.26, 0.20, 0.10), form: .bubble, count: 230, length: 0.15...0.24, radius: 0.019,
+                                   bulbs: 0.88, glow: 0.4, trans: SIMD3(0.35, 0.25, 0.10))
             case "magnifica":
                 // long blunt fingers, yellow green with pale tips, the magenta column showing under the rim (07, 08)
                 return AnemoneLook(stalk: SIMD3(0.20, 0.18, 0.07), body: SIMD3(0.42, 0.46, 0.14), band: SIMD3(0.60, 0.62, 0.28),
                                    tip: SIMD3(0.72, 0.80, 0.42), disc: SIMD3(0.24, 0.24, 0.08), mouth: SIMD3(0.50, 0.14, 0.22),
                                    column: SIMD3(0.22, 0.03, 0.12), form: .finger, count: 340, length: 0.17...0.26, radius: 0.0125,
-                                   glow: 0.14, trans: SIMD3(0.50, 0.36, 0.14))
+                                   glow: 0.38, trans: SIMD3(0.50, 0.36, 0.14))
             case "sebae":
                 // Heteractis crispa: cream translucent tapering tentacles with violet tips, orange column (10)
                 return AnemoneLook(stalk: SIMD3(0.42, 0.36, 0.30), body: SIMD3(0.72, 0.66, 0.58), band: SIMD3(0.78, 0.72, 0.70),
                                    tip: SIMD3(0.50, 0.28, 0.66), disc: SIMD3(0.40, 0.30, 0.22), mouth: SIMD3(0.55, 0.20, 0.10),
                                    column: SIMD3(0.75, 0.30, 0.07), form: .taper, count: 170, length: 0.26...0.38, radius: 0.019,
-                                   glow: 0.12, trans: SIMD3(0.70, 0.50, 0.20))
+                                   glow: 0.36, trans: SIMD3(0.70, 0.50, 0.20))
             default:
                 // rose bubble tip: red rose, paler bulbs, a pale band under a whitish tip (02, 03, 05)
-                return AnemoneLook(stalk: SIMD3(0.28, 0.05, 0.05), body: SIMD3(0.62, 0.17, 0.17), band: SIMD3(0.74, 0.34, 0.33),
-                                   tip: SIMD3(0.85, 0.50, 0.48), disc: SIMD3(0.30, 0.07, 0.06), mouth: SIMD3(0.20, 0.05, 0.05),
-                                   column: SIMD3(0.38, 0.11, 0.09), form: .bubble, count: 170, length: 0.19...0.29, radius: 0.026,
-                                   bulbs: 0.85, glow: 0.18, trans: SIMD3(0.60, 0.42, 0.16))
+                return AnemoneLook(stalk: SIMD3(0.40, 0.12, 0.14), body: SIMD3(0.78, 0.38, 0.42), band: SIMD3(0.86, 0.58, 0.60),
+                                   tip: SIMD3(0.97, 0.88, 0.88), disc: SIMD3(0.30, 0.07, 0.06), mouth: SIMD3(0.20, 0.05, 0.05),
+                                   column: SIMD3(0.38, 0.11, 0.09), form: .bubble, count: 230, length: 0.15...0.24, radius: 0.019,
+                                   bulbs: 0.88, glow: 0.55, trans: SIMD3(0.60, 0.42, 0.16))
             }
         }
     }
@@ -133,6 +133,10 @@ extension AquariumReef {
         let area = (D * D) / 400
         let nt = Int(st.count * area * max(0.55, min(1, density)))
         let sides = rich ? 10 : 7
+        // translucent shells over opaque cores (Mac preset; TV draws the opaque tube only)
+        let shells = rich && AquariumReef.anemoneShells
+        var sh = AQMesh(); sh.withSway = true
+        let coreK: Float = 0.62
         for t in 0..<nt {
             let id = Float(t + 1)
             // roots over the disc from just outside the mouth to the rim; more toward the rim (it has more room)
@@ -147,9 +151,11 @@ extension AquariumReef {
             // lean: inner stand, outer arch out over the rim and turn back up; every one off its radial a little
             let azi = a + rng.gauss() * 0.35
             let dirOut = SIMD3<Float>(cos(azi), 0, sin(azi))
-            let th0 = 0.08 + 0.75 * pow(rn, 1.5) + rng.gauss() * 0.12
-            let droop = rng.range(0.3, 1.0) * (0.15 + 0.85 * rn) * (form == .bubble ? 0.6 : 1)
-            let recurve = rng.range(0.1, form == .taper ? 1.1 : 0.6) * rn
+            // bubble tips are a mop: tentacles radiate from the centre in every direction, many toward the viewer
+            let mop = st.form == .bubble
+            let th0 = mop ? min(1.3, 0.45 + 0.95 * pow(rn, 1.1) + rng.gauss() * 0.22) : 0.08 + 0.75 * pow(rn, 1.5) + rng.gauss() * 0.12
+            let droop = mop ? rng.range(0.05, 0.3) * rn : rng.range(0.3, 1.0) * (0.15 + 0.85 * rn) * (form == .bubble ? 0.6 : 1)
+            let recurve = rng.range(0.1, form == .taper ? 1.1 : (mop ? 0.25 : 0.6)) * rn
             let side = simd_normalize(simd_cross(dirOut, SIMD3(0, 1, 0)))
             let wav = rng.range(0.0, form == .bubble ? 0.25 : 0.55), wp = rng.range(0, 6.28)
             let tint = SIMD3<Float>(rng.range(0.92, 1.08), rng.range(0.92, 1.08), rng.range(0.92, 1.08)) * rng.range(0.82, 1.12)
@@ -159,12 +165,12 @@ extension AquariumReef {
             var capR: Float = 0
             switch form {
             case .bubble:
-                let inflate = rng.range(0.7, 1.0) * rng.range(0.85, 1.15)
-                let rTop = r0 * rng.range(0.95, 1.15)
-                let Rb = max(rTop * 1.3, r0 * rng.range(1.4, 1.9) * inflate)
-                let nip = r0 * rng.range(0.18, 0.28)
-                let nipLen = r0 * rng.range(0.08, 0.35)
-                L = max(L, Rb * 3.2 + nipLen)
+                let inflate = rng.range(0.8, 1.0) * rng.range(0.9, 1.12)
+                let rTop = r0 * rng.range(0.95, 1.1)
+                let Rb = max(rTop * 1.5, r0 * rng.range(1.8, 2.3) * inflate)
+                let nip = r0 * rng.range(0.24, 0.32)
+                let nipLen = r0 * rng.range(0.3, 0.6)
+                L = max(L, Rb * 2.6 + nipLen)
                 let wb = Rb / L, hb = 1 - wb * 0.92 - nipLen / L
                 // the stalk widens into the bulb where the sphere's radius meets it (no neck under the bulb)
                 let phi0 = asin(min(0.98, rTop / Rb))
@@ -176,7 +182,7 @@ extension AquariumReef {
                     if h >= hb { r = max(r, nip) }
                     return max(r, nip * 0.9)
                 }
-                let ns = rich ? 5 : 3
+                let ns = rich ? 3 : 2
                 for i in 0..<ns { hs.append(stalkTop * Float(i) / Float(ns)) }
                 let nb = rich ? 8 : 6
                 for i in 0..<nb { hs.append(hb - wb * cos(phi0 + (2.72 - phi0) * Float(i) / Float(nb - 1))) }
@@ -210,10 +216,24 @@ extension AquariumReef {
                     c = simd_mix(st.stalk, st.body, SIMD3(repeating: aqSmoothstep(0.0, 0.5, h)))
                     c = simd_mix(c, st.tip, SIMD3(repeating: aqSmoothstep(0.7, 1.0, h)))
                 }
-                let ao = 0.28 + 0.72 * aqSmoothstep(0.0, 0.25 + 0.3 * (1 - rn), h)
+                let ao = 0.18 + 0.82 * aqSmoothstep(0.0, 0.4 + 0.3 * (1 - rn), h)
                 return c * tint * ao
             }
-            var rows = [UInt32]()
+            // every vertex goes to the opaque core (radius coreK, deeper colour) and, with shells on, to the
+            // translucent outer shell (full radius, paler): the core shows softened through the shell
+            var rows = [UInt32]()      // relative to the tentacle's first vertex
+            let mBase = UInt32(m.vertexCount), shBase = UInt32(sh.vertexCount)
+            var nv: UInt32 = 0
+            func emit(_ c0: SIMD3<Float>, _ off: SIMD3<Float>, _ nrm: SIMD3<Float>, _ uv: SIMD2<Float>, _ col: SIMD3<Float>, _ h: Float, _ r: Float) {
+                if shells {
+                    let cc = simd_mix(col, st.body * tint, SIMD3(repeating: aqSmoothstep(0.88, 1, h))) * 0.8
+                    m.add(c0 + off * coreK, nrm, uv, SIMD4(cc, 1), h: max(0.001, h), phase: r * coreK, root: root, amp: L)
+                    sh.add(c0 + off, nrm, uv, SIMD4(col, 1), h: max(0.001, h), phase: r, root: root, amp: L)
+                } else {
+                    m.add(c0 + off, nrm, uv, SIMD4(col, 1), h: max(0.001, h), phase: r, root: root, amp: L)
+                }
+                nv += 1
+            }
             var pos = root
             var dir = SIMD3<Float>(0, 1, 0)
             var sdT = simd_normalize(side + SIMD3(0.001, 0.002, 0))
@@ -221,19 +241,18 @@ extension AquariumReef {
             func ring(_ h: Float, _ r: Float, _ dr: Float, _ col: SIMD3<Float>) {
                 sdT = simd_normalize(sdT - dir * simd_dot(sdT, dir))
                 let bn = simd_cross(dir, sdT)
-                rows.append(UInt32(m.vertexCount))
+                rows.append(nv)
                 // the normal leans back along the tube as the radius grows (dr: d radius / d length)
                 let al = atan(dr)
                 for k in 0...sides {
                     let ak = Float(k) / Float(sides) * 2 * .pi
                     let nn = sdT * cos(ak) + bn * sin(ak)
-                    m.add(pos + nn * r, simd_normalize(nn * cos(al) - dir * sin(al)), SIMD2(id + Float(k) / Float(sides) * 0.999, h),
-                          SIMD4(col, 1), h: max(0.001, h), phase: r, root: root, amp: L)
+                    emit(pos, nn * r, simd_normalize(nn * cos(al) - dir * sin(al)), SIMD2(id + Float(k) / Float(sides) * 0.999, h), col, h, r)
                 }
             }
             for h in hs {
                 let th = th0 + droop * pow(h, 1.3) - recurve * pow(h, 3)
-                dir = simd_normalize(dirOut * sin(th) + SIMD3(0, cos(th), 0) + side * sin(h * (form == .taper ? 5 : 3) + wp) * wav + lift * (0.6 * h))
+                dir = simd_normalize(dirOut * sin(th) + SIMD3(0, cos(th), 0) + side * sin(h * (form == .taper ? 5 : 3) + wp) * wav + lift * ((mop ? 0.2 : 0.6) * h))
                 pos += dir * (L * (h - prevH))
                 prevH = h
                 let r = rad(h)
@@ -248,20 +267,26 @@ extension AquariumReef {
                 pos = capC + dir * capR * sin(ca)
                 sdT = simd_normalize(sdT - dir * simd_dot(sdT, dir))
                 let bn = simd_cross(dir, sdT)
-                rows.append(UInt32(m.vertexCount))
+                rows.append(nv)
                 for k in 0...sides {
                     let ak = Float(k) / Float(sides) * 2 * .pi
                     let nn = sdT * cos(ak) + bn * sin(ak)
-                    m.add(pos + nn * capR * cos(ca), simd_normalize(nn * cos(ca) + dir * sin(ca)), SIMD2(id + Float(k) / Float(sides) * 0.999, 1),
-                          SIMD4(tipCol, 1), h: 1, phase: capR, root: root, amp: L)
+                    emit(capC, (nn * cos(ca) + dir * sin(ca)) * capR, simd_normalize(nn * cos(ca) + dir * sin(ca)),
+                         SIMD2(id + Float(k) / Float(sides) * 0.999, 1), tipCol, 1, capR)
                 }
             }
-            let pole = m.add(capC + dir * capR, dir, SIMD2(id + 0.5, 1), SIMD4(tipCol, 1), h: 1, phase: capR, root: root, amp: L)
-            for i in 0..<(rows.count - 1) { for k in 0..<sides {
-                m.quad(rows[i] + UInt32(k), rows[i] + UInt32(k + 1), rows[i + 1] + UInt32(k), rows[i + 1] + UInt32(k + 1))
-            } }
-            let lr = rows[rows.count - 1]
-            for k in 0..<sides { m.tri(lr + UInt32(k), lr + UInt32(k + 1), pole) }
+            let pole = nv
+            emit(capC, dir * capR, dir, SIMD2(id + 0.5, 1), tipCol, 1, capR)
+            func topo(_ mesh: inout AQMesh, _ base: UInt32) {
+                for i in 0..<(rows.count - 1) { for k in 0..<sides {
+                    let a0 = base + rows[i] + UInt32(k), b0 = base + rows[i + 1] + UInt32(k)
+                    mesh.quad(a0, a0 + 1, b0, b0 + 1)
+                } }
+                let lr = base + rows[rows.count - 1]
+                for k in 0..<sides { mesh.tri(lr + UInt32(k), lr + UInt32(k + 1), base + pole) }
+            }
+            topo(&m, mBase)
+            if shells { topo(&sh, shBase) }
         }
 
         let c = attach(m, kind: .anemone, at: p - up * (discY + sink), up: up, size: D / 13, trans: st.trans, rough: 0.3,
@@ -269,15 +294,55 @@ extension AquariumReef {
                        fragment: AQAnemoneShaders.fragment, surface: AQAnemoneShaders.surface)
         c.node.name = "reef.anemone.\(species)"
         c.material.setValue(NSValue(scnVector4: SCNVector4(Rd, discY + 0.2 + D * 0.03, 0, 0)), forKey: "aq_mouth")
+        c.material.setValue(NSNumber(value: shells ? 0 : -1), forKey: "aq_shell")
+        // the white-hot nipple belongs to the bubble tips; the others' tips only glow a little
+        c.material.setValue(NSNumber(value: st.form == .bubble ? 1.2 : 0.15), forKey: "aq_tipHot")
         c.mesh = true
         c.openK = rng.range(0.13, 0.19)
-        c.material.clearCoat.contents = NSNumber(value: 0.45)
-        c.material.clearCoatRoughness.contents = NSNumber(value: 0.12)
+        c.material.clearCoat.contents = NSNumber(value: 0.05)
+        c.material.clearCoatRoughness.contents = NSNumber(value: 0.35)
+        if shells && sh.vertexCount > 0 {
+            let g = sh.geometry()
+            let mat = SCNMaterial()
+            mat.lightingModel = .physicallyBased
+            mat.diffuse.contents = AquariumPlantBed.whiteTexture ?? AQColor.white
+            mat.roughness.contents = NSNumber(value: 1.0)
+            mat.metalness.contents = NSNumber(value: 0)
+            mat.clearCoat.contents = NSNumber(value: 0.06)
+            mat.clearCoatRoughness.contents = NSNumber(value: 0.3)
+            mat.blendMode = .alpha
+            mat.writesToDepthBuffer = false
+            mat.isDoubleSided = false
+            medium.apply(to: mat, fragment: AQAnemoneShaders.shellFragment, extra: [.geometry: AQReefShaders.geometry, .surface: AQAnemoneShaders.surface])
+            mat.setValue(NSNumber(value: 1), forKey: "aq_shell")
+            for k in ["aq_trans", "aq_glow", "aq_feather", "aq_state", "aq_flowL", "aq_mouth", "aq_toward", "aq_push", "aq_kind", "aq_wband", "aq_wbandN", "aq_tipHot"] {
+                if let v = c.material.value(forKey: k) { mat.setValue(v, forKey: k) }
+            }
+            g.materials = [mat]
+            let n = SCNNode(geometry: g)
+            n.name = "reef.anemone.shell"
+            n.boundingBox = c.node.boundingBox
+            n.renderingOrder = 10
+            c.node.addChildNode(n)
+            c.extraMaterials.append(mat)
+            triangleCount += sh.triangleCount
+            drawCalls += 1
+        }
         obstacles.append(AquariumStemObstacle(base: p, height: D * 0.35, radius: D * 0.45, softness: 0.2))
     }
 }
 
 enum AQAnemoneShaders {
+    /// The translucent outer shell of each tentacle (Mac preset): the same tissue light as the core's fragment,
+    /// alpha low face on (the deeper core and tentacles behind show through, softened) and higher toward the
+    /// silhouette (frosted edge). Drawn after the opaque pass without writing depth.
+    static var shellFragment: String {
+        fragment.replacingOccurrences(of: "#pragma body", with: "#pragma transparent\n#pragma body")
+            + "\n" + """
+        _output.color.a = clamp(0.3 + 0.6 * pow(1.0 - ndvT, 1.4), 0.0, 0.9);
+        """
+    }
+
     /// Tissue: stripes along each tentacle, white flecks, radial lines and the mouth on the disc, verrucae on the
     /// column; fluorescent glow toward the tips. Locals prefixed `an` (the surface and fragment bodies share one
     /// function).
@@ -291,6 +356,8 @@ enum AQAnemoneShaders {
 
     #pragma arguments
     float aq_glow;
+    float aq_shell;
+    float aq_tipHot;
 
     #pragma body
     float2 anUV = _surface.diffuseTexcoord;
@@ -318,13 +385,30 @@ enum AQAnemoneShaders {
         float anMx = max(anC.r, max(anC.g, anC.b));
         anC = mix(anC, float3(0.95, 0.93, 0.88) * min(1.0, anMx * 1.5 + 0.12), anFl * 0.3);
         anGlow = smoothstep(0.55, 1.0, anH);
-        // glassy tissue: looking straight in you see deep, saturated colour; at the silhouette the light that went
-        // through the tissue comes out pale and bright; wet and smooth (sharp highlights)
-        float anNV = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
-        float anRim = pow(1.0 - anNV, 2.0);
-        anC *= 0.62 + 0.75 * anRim;
-        anGlow += anRim * 0.8;
-        _surface.roughness = 0.16;
+        // frosted glass, not rubber (reef photographs): the tissue scatters light, so a bulb is evenly bright with no
+        // terminator. The lighting normal is bent toward the viewer (wrap lighting); face on the core is paler and
+        // brighter, toward the silhouette the colour saturates, and a thin crisp pale outline sits on the edge.
+        // Fluorescence (emission in the tissue colour, independent of the light) makes it glow against the rock.
+        float3 anN = normalize(_surface.normal), anV = normalize(_surface.view);
+        float anNV = abs(dot(anN, anV));
+        float anEdge = pow(1.0 - anNV, 1.6);
+        float anLum = dot(anC, float3(0.299, 0.587, 0.114));
+        float3 anCore = mix(anC, float3(anLum) * 1.2 + anC * 0.35, 0.1) * 1.08;
+        float3 anSatE = max(float3(0.0), anLum + (anC - anLum) * 1.7) * 0.9;
+        anC = mix(anCore, anSatE, smoothstep(0.1, 0.85, anEdge));
+        // fine pale speckle on the swollen part
+        float2 anSG = float2(anA * 34.0, anH * 110.0);
+        float anSh = fract(sin(dot(floor(anSG) + anId * 0.13, float2(41.3, 289.1))) * 15731.743);
+        float anSp = step(0.82, anSh) * smoothstep(0.42, 0.15, length(fract(anSG) - 0.5)) * smoothstep(0.45, 0.75, anH);
+        anC = mix(anC, float3(0.92, 0.9, 0.86) * (anLum * 1.4 + 0.08), anSp * 0.4);
+        _surface.clearCoatNormal = anN;
+        _surface.normal = normalize(anN + anV * 1.6);
+        // no plastic highlight on the bent normal; the one soft wet sheen comes from the clear coat on the true normal
+        _surface.roughness = 1.0;
+        _surface.specular = float4(0.0);
+        float anOut = smoothstep(0.78, 0.96, 1.0 - anNV);
+        float anTip = smoothstep(0.965, 0.995, anH);
+        anGlow = 0.35 + 0.65 * smoothstep(0.3, 0.9, anH) + anOut * 1.6 + anTip * 2.0 * aq_tipHot;
     } else if (anUV.y > -1.5) {
         // disc: radial lines out from the mouth
         float anRd = -anUV.y;
@@ -344,6 +428,10 @@ enum AQAnemoneShaders {
     }
     _surface.diffuse.rgb = anC;
     _surface.emission.rgb += anC * anGlow * aq_glow;
+    // the white-hot tip on the outer surface only (the shell, or the tube itself without shells), and the core
+    // under a shell a little deeper in colour
+    if (anUV.y >= 0.0 && aq_shell != 0.0) { _surface.emission.rgb += float3(1.0, 0.97, 0.92) * smoothstep(0.975, 0.998, anUV.y) * aq_glow * aq_tipHot; }
+    if (anUV.y >= 0.0 && aq_shell == 0.0) { _surface.emission.rgb *= 0.6; }
     """
 
     /// Translucent tissue: backlit transmission tinted by the tissue (as the plants), a fresnel rim that glows,
@@ -356,15 +444,20 @@ enum AQAnemoneShaders {
 
     #pragma body
     """ + "\n" + AQShaders.worldPos + "\n" + """
-    float3 vn = _surface.normal;
+    // the true normal (the surface modifier bends _surface.normal toward the viewer for the wrap lighting and
+    // keeps the real one in the clear coat normal)
     float3 vv = normalize(-_surface.position);
+    float3 vn = _surface.clearCoatNormal;
+    if (dot(vn, vn) < 0.01) { vn = _surface.normal; }
+    vn = normalize(vn);
     if (dot(vn, vv) < 0.0) { vn = -vn; }
     float3 wn = normalize((scn_frame.inverseViewTransform * float4(vn, 0.0)).xyz);
     float3 alb = _surface.diffuse.rgb;
-    float ndv = abs(dot(vn, vv));
-    float rim = pow(1.0 - ndv, 2.2);
-    float tr = aq_trans.x * max(0.0, -wn.y) + aq_trans.y * max(0.0, wn.z) * 0.6 + aq_trans.z;
-    tr *= 1.0 + 1.6 * rim;
+    float ndvT = abs(dot(vn, vv));
+    float rim = pow(1.0 - ndvT, 2.2);
+    // light from the far side (the bar above and behind) comes through the tissue
+    float tr = aq_trans.x * (0.4 + 0.6 * max(0.0, -wn.y)) + aq_trans.y * max(0.0, wn.z) * 0.6 + aq_trans.z;
+    tr *= 1.0 + 1.2 * rim;
     float depthK = 0.55 + 0.45 * smoothstep(5.0, aq_waterY, aq_wp.y);
     float3 sat = alb * normalize(alb + 0.001);
     float3 transCol = mix(sat, sat * float3(1.2, 1.1, 0.7), 0.3);
@@ -372,8 +465,6 @@ enum AQAnemoneShaders {
     _output.color.rgb += transCol * 1.7 * tr * depthK * up;
     // light scattered inside the tissue: a soft glow everywhere, stronger at the silhouette, and richer colour
     _output.color.rgb += transCol * (0.2 + 0.8 * rim) * 0.35 * depthK;
-    float lumA = dot(_output.color.rgb, float3(0.2126, 0.7152, 0.0722));
-    _output.color.rgb = max(float3(0.0), lumA + (_output.color.rgb - lumA) * 1.1);
     _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
     """
 }

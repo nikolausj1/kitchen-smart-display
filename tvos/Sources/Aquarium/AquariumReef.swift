@@ -20,12 +20,14 @@ import simd
 /// the rock surfaces, never in a landing spot's sleeve, in front of a cover or in the cave mouth.
 public final class AquariumReef {
     public let node = SCNNode()
-    public private(set) var triangleCount = 0
-    public private(set) var drawCalls = 0
+    public internal(set) var triangleCount = 0
+    public internal(set) var drawCalls = 0
     /// Fraction of the creatures to build (TV preset: fewer).
     public var density: Float = 1
     /// The generated starfish (round 3; the procedural attempts were cut).
     public static var starfishEnabled = true
+    /// Translucent shells over the anemone tentacles on the Mac preset (`AQ_REEF_SHELLS=0` turns them off).
+    public static var anemoneShells = ProcessInfo.processInfo.environment["AQ_REEF_SHELLS"] != "0"
     /// Zoanthid colonies (round 3 experiment): off by default until they pass review (`AQ_REEF_ZOAS=1` turns them on).
     public static var zoanthidsEnabled = ProcessInfo.processInfo.environment["AQ_REEF_ZOAS"] == "1"
     /// What the fish should steer round (anemones and urchins are firm, worms soft).
@@ -55,6 +57,9 @@ public final class AquariumReef {
         var creepT1 = SIMD3<Float>.zero, creepT2 = SIMD3<Float>.zero
         var creepA: Float = 0, creepW = SIMD2<Float>.zero
         var baseOrient = simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
+        /// More materials driven by the same uniforms (the anemone's translucent shell)
+        var extraMaterials: [SCNMaterial] = []
+        func set(_ v: Any, _ key: String) { material.setValue(v, forKey: key); for m in extraMaterials { m.setValue(v, forKey: key) } }
         init(kind: Kind, node: SCNNode, material: SCNMaterial, centre: SIMD3<Float>, up: SIMD3<Float>, size: Float, rng: inout AquariumRandom) {
             self.kind = kind; self.node = node; self.material = material; self.centre = centre; self.up = up; self.size = size
             latency = rng.range(0.03, 0.28)
@@ -768,9 +773,9 @@ public final class AquariumReef {
         for c in creatures {
             let fl = flow.flow(at: c.centre + c.up * 4, time: time)
             let lf = c.node.simdOrientation.inverse.act(fl)
-            c.material.setValue(NSValue(scnVector4: SCNVector4(lf.x, lf.y, lf.z, 0)), forKey: "aq_flowL")
+            c.set(NSValue(scnVector4: SCNVector4(lf.x, lf.y, lf.z, 0)), "aq_flowL")
             let lt = c.node.simdOrientation.inverse.act(c.toward)
-            c.material.setValue(NSValue(scnVector4: SCNVector4(c.r, t, c.phase, c.breathe)), forKey: "aq_state")
+            c.set(NSValue(scnVector4: SCNVector4(c.r, t, c.phase, c.breathe)), "aq_state")
             if c.kind == .starfish && c.mesh, let sc = scape {
                 // the creep: a slow Lissajous wander over the stone face, turning a little with it, kept on the stone
                 let a = c.phase * 6.28
@@ -789,8 +794,8 @@ public final class AquariumReef {
                 }
                 if let (pp, pr) = best {
                     let lp = c.node.simdOrientation.inverse.act(pp - c.node.simdPosition)
-                    c.material.setValue(NSValue(scnVector4: SCNVector4(lp.x, lp.y, lp.z, max(1, pr))), forKey: "aq_push")
-                } else { c.material.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_push") }
+                    c.set(NSValue(scnVector4: SCNVector4(lp.x, lp.y, lp.z, max(1, pr))), "aq_push")
+                } else { c.set(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), "aq_push") }
             }
             if c.kind == .urchin { c.material.setValue(NSValue(scnVector4: SCNVector4(lt.x, lt.y, lt.z, 0)), forKey: "aq_toward") }
         }
