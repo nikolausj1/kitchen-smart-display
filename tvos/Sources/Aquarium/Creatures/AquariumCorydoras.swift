@@ -1,0 +1,496 @@
+import Foundation
+import SceneKit
+import simd
+
+// Corydoras, a gang of five panda corys (Corydoras panda, about 5.5 cm in life, 10 cm at 1.8x). Each fish is one
+// procedural skinned mesh (a deep armoured body with a flat belly and a sloping snout, two rows of plates, the
+// panda's black eye mask, black dorsal fin and tail-spot, translucent fins, barbels), bent by a four-bone spine.
+//
+// Behaviour (fixed 30 Hz steps from t = 0, seeded): they shuffle along the sand in a loose gang, noses down,
+// in short hops with tail beats, then stop to work the sand with their barbels (little puffs of grains); now
+// and then the gang settles in a row and rests on its fins; every minute or two one dashes straight up to the
+// surface for a gulp of air and darts back (sometimes setting off a second); a startle scatters them low and
+// fast along the sand, and they are the first back.
+
+public final class AquariumCorydoras: AquariumAnimals {
+    public let node = SCNNode()
+    weak var scene: AquariumScene?
+    let L: Float
+    let kk: Float
+    var silt: CrayfishSilt?
+
+    struct Cory {
+        let node: SCNNode
+        let bones: [SCNNode]
+        var pos = SIMD3<Float>.zero
+        var vel = SIMD3<Float>.zero
+        var yaw: Float = 0
+        var pitch: Float = 0
+        var roll: Float = 0
+        var mode = Mode.forage
+        var t: Float = 0            // time left in the current act
+        var hop: Float = 0          // > 0 while hopping
+        var target = SIMD3<Float>.zero
+        var phase: Float = 0
+        var beat: Float = 0         // tail beat amplitude
+        var bend: Float = 0
+        var pec: Float = 0
+        var dig: Float = 0
+        var nextAir: Float = 60
+        var fear: Float = 0
+        var offset = SIMD3<Float>.zero
+        var puff: Float = 0
+    }
+    enum Mode { case forage, rest, airUp, airGulp, airDown, flee, hide }
+    var fish: [Cory] = []
+    var rng: AquariumRandom
+    let seed: UInt64
+    var simTime: Double = 0
+    var patch = SIMD3<Float>(0, 0, -20)
+    var patchT: Float = 0
+    var restT: Float = 0
+    var lastDisturb: Double = -1
+    let spinePivots: [SIMD3<Float>] = [SIMD3(0.8, 0, 0), SIMD3(-0.6, 0, 0), SIMD3(-1.9, 0, 0), SIMD3(-2.85, 0, 0)]
+    let pecPivot = SIMD3<Float>(2.6, -0.9, 0.9)
+    let dorsalPivot = SIMD3<Float>(1.2, 2.0, 0)
+    public var count: Int { fish.count }
+    public var centroid: SIMD3<Float> { fish.reduce(SIMD3<Float>.zero) { $0 + $1.pos } / Float(max(1, fish.count)) }
+    public private(set) var triangleCount = 0
+    public var log = ProcessInfo.processInfo.environment["AQ_CORY_LOG"] != nil
+
+    public init(scene: AquariumScene, scale: Float, count: Int = 5, seed: UInt64) {
+        self.scene = scene
+        self.seed = seed
+        L = 5.5 * scale
+        kk = L / 10
+        rng = scene.random.fork("cory.\(seed)")
+        node.name = "corydoras"
+        let mats = AquariumCorydoras.materials(scene: scene)
+        for i in 0..<count {
+            let b = AquariumCorydoras.buildFish(seed: UInt32(i) &+ 41, bodyMat: mats.0, finMat: mats.1)
+            b.node.simdScale = SIMD3(repeating: kk)
+            node.addChildNode(b.node)
+            fish.append(Cory(node: b.node, bones: b.bones))
+            triangleCount += b.tris
+        }
+        reset()
+    }
+
+    func sand(_ x: Float, _ z: Float) -> Float { scene?.sandHeight(x: x, z: z) ?? 2 }
+
+    func reset() {
+        rng = (scene?.random ?? AquariumRandom(seed: seed)).fork("cory.\(seed)")
+        simTime = 0
+        patch = SIMD3(rng.range(-25, 25), 0, rng.range(-26, -14))
+        patch = openSpot(near: patch)
+        patchT = rng.range(20, 40)
+        restT = rng.range(70, 140)
+        for i in fish.indices {
+            var f = fish[i]
+            f.offset = SIMD3(rng.range(-16, 16), 0, rng.range(-8, 8))
+            f.pos = patch + f.offset
+            f.pos.y = sand(f.pos.x, f.pos.z) + 1.2 * kk
+            f.yaw = rng.range(-3, 3)
+            f.mode = .forage; f.t = rng.range(0.2, 2); f.hop = 0
+            f.nextAir = rng.range(25, 110) + Float(i) * 13
+            f.target = f.pos; f.fear = 0
+            fish[i] = f
+        }
+    }
+
+    /// An open patch of sand near p (room from the hardscape, not under a sleeve).
+    func openSpot(near p: SIMD3<Float>) -> SIMD3<Float> {
+        var best = p, bestRoom: Float = -1
+        var r = rng
+        for k in 0..<16 {
+            var q = k == 0 ? p : p + SIMD3(r.range(-18, 18), 0, r.range(-10, 10))
+            q.x = min(56, max(-56, q.x)); q.z = min(-8, max(-42, q.z))
+            q.y = sand(q.x, q.z)
+            let room = scene?.hardscape?.distance(to: q + SIMD3(0, 2, 0)) ?? 50
+            if room > 10 { rng = r; return q }
+            if room > bestRoom { bestRoom = room; best = q }
+        }
+        rng = r
+        return best
+    }
+
+    public func update(context: AquariumContext) {
+        if context.time + 1e-6 < simTime { reset() }
+        var n = 0
+        while simTime + 1.0 / 30 <= context.time + 1e-9 && n < 30 * 900 {
+            simTime += 1.0 / 30
+            step(context, h: 1.0 / 30)
+            n += 1
+        }
+        for i in fish.indices { pose(i) }
+        // the leaves part round them; the crayfish and the fish see nothing of them (small)
+        if let sc = scene { for f in fish { sc.plantPushers.append(AquariumPlantPusher(position: f.pos, radius: 0.45 * L, velocity: f.vel)) } }
+    }
+
+    func step(_ ctx: AquariumContext, h: Float) {
+        let now = simTime
+        // startles: scatter low and fast
+        for d in ctx.disturbances where d.time > lastDisturb && d.time <= now {
+            lastDisturb = d.time
+            for i in fish.indices {
+                let dist = simd_length(fish[i].pos - d.position)
+                let fear = d.strength * max(0, 1 - dist / 80)
+                if fear > 0.12 && fish[i].mode != .airUp && fish[i].mode != .airGulp {
+                    var away = fish[i].pos - d.position; away.y = 0
+                    away = simd_length(away) > 1e-3 ? simd_normalize(away) : SIMD3(1, 0, 0)
+                    away = simd_normalize(away + SIMD3(rng.range(-0.5, 0.5), 0, rng.range(-0.4, 0.4)))
+                    fish[i].vel = away * (26 + 14 * fear) * kk.squareRoot()
+                    fish[i].mode = .flee; fish[i].t = rng.range(0.7, 1.2)
+                    fish[i].fear = fear
+                }
+            }
+        }
+        // the gang's patch drifts over the sand
+        patchT -= h
+        if patchT <= 0 {
+            patch = openSpot(near: patch + SIMD3(rng.range(-30, 30), 0, rng.range(-10, 10)))
+            patchT = rng.range(25, 45)
+            if log { print(String(format: "cory t=%.1f patch -> (%.1f %.1f)", now, patch.x, patch.z)) }
+        }
+        restT -= h
+        if restT <= 0 && fish.allSatisfy({ $0.mode == .forage }) {
+            // settle in a row for a while
+            let line = openSpot(near: patch)
+            let dir = SIMD3<Float>(1, 0, rng.range(-0.3, 0.3))
+            let yaw = rng.range(-0.5, 0.5) + (rng.unit() < 0.5 ? 0 : .pi)
+            for i in fish.indices {
+                fish[i].mode = .rest
+                fish[i].target = line + dir * (Float(i) - 2) * 0.75 * L + SIMD3(rng.range(-1, 1), 0, rng.range(-1.5, 1.5))
+                fish[i].t = rng.range(16, 28)
+                fish[i].offset.y = yaw + rng.range(-0.3, 0.3)
+            }
+            restT = rng.range(110, 200)
+            if log { print(String(format: "cory t=%.1f rest in a row", now)) }
+        }
+        var startAir: Int?
+        for i in fish.indices {
+            var f = fish[i]
+            f.t -= h
+            f.nextAir -= h
+            var want = SIMD3<Float>.zero         // horizontal velocity wanted
+            var wantY: Float? = nil               // height above sand wanted (nil: free, air dash)
+            var pitchT: Float = 0
+            switch f.mode {
+            case .forage:
+                if f.nextAir <= 0 && f.fear < 0.05 { f.mode = .airUp; startAir = i; f.nextAir = rng.range(60, 150); break }
+                if f.hop > 0 {
+                    f.hop -= h
+                    var to = f.target - f.pos; to.y = 0
+                    let d = simd_length(to)
+                    want = d > 0.5 ? to / d * min(9 * kk.squareRoot(), d * 3) : .zero
+                    pitchT = -0.18
+                    if d < 0.6 || f.hop <= 0 { f.hop = 0; f.t = rng.range(0.8, 2.6) }
+                } else {
+                    // nose in the sand, barbels working
+                    pitchT = -0.38 - 0.08 * sin(Float(now) * 9 + Float(i))
+                    f.dig = 1
+                    f.puff -= h
+                    if f.puff <= 0 {
+                        f.puff = rng.range(0.35, 0.9)
+                        let mouth = f.pos + forward(f.yaw) * 0.45 * L
+                        silt?.puff(at: SIMD3(mouth.x, sand(mouth.x, mouth.z) + 0.15, mouth.z), push: forward(f.yaw) * 4 + SIMD3(0, 4, 0), strength: 0.25, time: now, count: 12)
+                    }
+                    if f.t <= 0 {
+                        // the next hop: toward its place in the gang, a little wander
+                        let goal = patch + f.offset * (0.7 + 0.3 * sin(Float(now) * 0.05 + Float(i)))
+                        var dir = goal - f.pos; dir.y = 0
+                        let dist = simd_length(dir)
+                        dir = dist > 1e-3 ? dir / dist : forward(f.yaw)
+                        let ang = rng.range(-0.9, 0.9)
+                        dir = simd_normalize(SIMD3(dir.x * cos(ang) - dir.z * sin(ang), 0, dir.x * sin(ang) + dir.z * cos(ang)))
+                        f.target = f.pos + dir * min(max(2.5, dist * 0.5), rng.range(3, 8)) * kk
+                        f.hop = 1.6
+                        f.dig = 0
+                    }
+                }
+                wantY = 1.2 * kk
+            case .rest:
+                var to = f.target - f.pos; to.y = 0
+                let d = simd_length(to)
+                if d > 0.8 { want = to / d * min(6 * kk.squareRoot(), d * 2.5); pitchT = -0.12 }
+                else {
+                    // resting on its fins, facing the line's way
+                    let dy = angleDiff(f.offset.y, f.yaw)
+                    f.yaw += max(-1, min(1, dy * 2)) * h
+                    pitchT = 0.05
+                }
+                wantY = 1.05 * kk
+                if f.t <= 0 { f.mode = .forage; f.t = rng.range(0.5, 2) }
+            case .airUp:
+                // straight up to the surface, hard tail beats
+                want = .zero
+                pitchT = 1.3
+                f.vel.y += (38 * kk.squareRoot() - f.vel.y) * min(1, h * 5)
+                if f.pos.y > (scene?.tank.waterline ?? 77) - 0.32 * L { f.mode = .airGulp; f.t = 0.3; f.vel.y = 0 }
+            case .airGulp:
+                pitchT = 1.35
+                f.vel.y = 0
+                if f.t <= 0 {
+                    f.mode = .airDown
+                    f.target = patch + f.offset
+                    if let c = scene?.caustics { _ = c }   // (a surface ripple would go here: AquariumCaustics.ripples)
+                }
+            case .airDown:
+                var to = f.target - f.pos; to.y = 0
+                want = simd_length(to) > 1 ? simd_normalize(to) * 8 : .zero
+                pitchT = -1.15
+                f.vel.y += (-32 * kk.squareRoot() - f.vel.y) * min(1, h * 4)
+                let floorY = sand(f.pos.x, f.pos.z) + 1.4 * kk
+                if f.pos.y < floorY + 3 { f.mode = .forage; f.t = rng.range(1, 2); f.hop = 0 }
+            case .flee:
+                want = SIMD3(f.vel.x, 0, f.vel.z)
+                pitchT = 0
+                wantY = 1.6 * kk
+                if f.t <= 0 { f.mode = .hide; f.t = rng.range(4, 8) * (0.5 + f.fear); f.vel *= 0.3 }
+            case .hide:
+                want = .zero
+                pitchT = -0.05
+                wantY = 1.1 * kk
+                if f.t <= 0 { f.mode = .forage; f.fear = 0; f.t = rng.range(0.3, 1) }
+            }
+            // separation from the others
+            for j in fish.indices where j != i {
+                var off = f.pos - fish[j].pos; off.y = 0
+                let d = simd_length(off)
+                if d < 1.0 * L && d > 1e-3 { want += off / d * (1.0 * L - d) * 3 }
+            }
+            // horizontal motion: hops accelerate with tail beats, stops brake on the fins
+            let horiz = SIMD3(f.vel.x, 0, f.vel.z)
+            let k: Float = f.mode == .flee ? 1.5 : (f.hop > 0 ? 5 : 3.5)
+            var nv = horiz + (want - horiz) * min(1, h * k)
+            // obstacles: stone and wood, the glass, the sleeves (and the crayfish, a moving box)
+            var np = f.pos + (nv + SIMD3(0, f.vel.y, 0)) * h
+            if let hs = scene?.hardscape {
+                let probe = np + forward(f.yaw) * 0.4 * L
+                let d = hs.distance(to: probe)
+                if d < 0.35 * L, let sc = hs as? AquariumScape {
+                    var nn = sc.normal(at: probe); nn.y = 0
+                    if simd_length(nn) > 1e-3 { nn = simd_normalize(nn); np += nn * (0.35 * L - d) * 0.6; let vn = simd_dot(nv, nn); if vn < 0 { nv -= nn * vn } }
+                }
+            }
+            for o in scene?.movingObstacles ?? [] {
+                let d = o.distance(to: np)
+                if d < 0.3 * L {
+                    let e: Float = 0.5
+                    var nn = SIMD3(o.distance(to: np + SIMD3(e, 0, 0)) - o.distance(to: np - SIMD3(e, 0, 0)), 0,
+                                   o.distance(to: np + SIMD3(0, 0, e)) - o.distance(to: np - SIMD3(0, 0, e)))
+                    if simd_length(nn) > 1e-4 { nn = simd_normalize(nn); np += nn * (0.3 * L - d) }
+                }
+            }
+            np.x = min(66, max(-66, np.x)); np.z = min(-0.25 * L, max(-50, np.z))
+            if let wy = wantY {
+                let gy = sand(np.x, np.z) + wy
+                np.y += (gy - np.y) * min(1, h * 6)
+                f.vel.y = 0
+            } else {
+                np.y = max(np.y, sand(np.x, np.z) + 1.0 * kk)
+            }
+            f.vel = SIMD3(nv.x, f.vel.y, nv.z)
+            f.pos = np
+            // heading follows the motion; the body wave follows the effort
+            let sp = simd_length(SIMD2(nv.x, nv.z))
+            if sp > 0.6 && f.mode != .rest {
+                let wy = atan2(-nv.z, nv.x)
+                f.yaw += max(-4, min(4, angleDiff(wy, f.yaw) * 6)) * h
+                f.bend = max(-0.5, min(0.5, angleDiff(wy, f.yaw) * 0.6))
+            } else { f.bend *= 0.9 }
+            let effort: Float = (f.mode == .airUp || f.mode == .flee) ? 1 : min(1, sp / (9 * kk.squareRoot()) + (f.hop > 0 ? 0.35 : 0))
+            f.beat += (effort - f.beat) * min(1, h * 6)
+            f.phase += h * (4 + 10 * f.beat) * 2 * .pi / sqrt(kk)
+            f.pitch += (pitchT - f.pitch) * min(1, h * 5)
+            f.pec = f.mode == .rest || f.hop <= 0 ? 0.6 : 0.2
+            fish[i] = f
+        }
+        if let a = startAir {
+            if log { print(String(format: "cory t=%.1f fish %d dashes up for air", now, a)) }
+            // sometimes another follows it up
+            if rng.unit() < 0.35, let j = fish.indices.filter({ $0 != a && fish[$0].mode == .forage }).randomElement(using: &rng) {
+                fish[j].nextAir = rng.range(0.3, 1.2)
+            }
+        }
+    }
+
+    func forward(_ yaw: Float) -> SIMD3<Float> { SIMD3(cos(yaw), 0, -sin(yaw)) }
+    func angleDiff(_ a: Float, _ b: Float) -> Float {
+        var d = a - b
+        while d > .pi { d -= 2 * .pi }
+        while d < -.pi { d += 2 * .pi }
+        return d
+    }
+
+    func pose(_ i: Int) {
+        let f = fish[i]
+        f.node.simdPosition = f.pos
+        f.node.simdOrientation = simd_quatf(angle: f.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: f.pitch, axis: SIMD3(0, 0, 1))
+        func mat(_ r: simd_float3x3, _ p: SIMD3<Float>) -> simd_float4x4 {
+            simd_float4x4(columns: (SIMD4(r.columns.0, 0), SIMD4(r.columns.1, 0), SIMD4(r.columns.2, 0), SIMD4(p, 1)))
+        }
+        func ry(_ a: Float) -> simd_float3x3 { simd_float3x3(simd_quatf(angle: a, axis: SIMD3(0, 1, 0))) }
+        func rz(_ a: Float) -> simd_float3x3 { simd_float3x3(simd_quatf(angle: a, axis: SIMD3(0, 0, 1))) }
+        func rx(_ a: Float) -> simd_float3x3 { simd_float3x3(simd_quatf(angle: a, axis: SIMD3(1, 0, 0))) }
+        let t = Float(simTime)
+        // spine: the travelling wave, larger toward the tail, plus the turn
+        let amp = 0.06 + 0.22 * f.beat
+        let digW = f.dig * 0.05 * sin(t * 13 + Float(i))
+        var R = matrix_identity_float3x3
+        var piv = spinePivots[0]
+        for j in 0..<4 {
+            if j > 0 { piv = piv + R * (spinePivots[j] - spinePivots[j - 1]) }
+            let a: Float = j == 0 ? digW * 0.5 : amp * Float(j) / 3 * sin(f.phase - Float(j) * 1.2) + f.bend * 0.35 + digW
+            R = R * ry(a)
+            f.bones[j].simdTransform = mat(R, piv)
+        }
+        // pectorals: spread when stopped or resting, folded in a hop, flicking
+        let flick = 0.15 * sin(t * 3.1 + Float(i) * 1.7) * (f.mode == .rest ? 1.5 : 1)
+        for (s, b) in [(Float(1), 4), (-1, 5)] {
+            let p = SIMD3(pecPivot.x, pecPivot.y, pecPivot.z * s)
+            let r = ry(s * (-0.4 + 0.5 * f.pec + flick)) * rx(s * 0.15 * f.pec)
+            f.bones[b].simdTransform = mat(r, p)
+        }
+        // dorsal: raised, laid back in a dash
+        let fold: Float = (f.mode == .airUp || f.mode == .flee) ? -0.5 : -0.05 * sin(t * 0.7 + Float(i))
+        f.bones[6].simdTransform = mat(rz(fold), dorsalPivot)
+    }
+
+    // MARK: - Model
+
+    static func materials(scene: AquariumScene) -> (SCNMaterial, SCNMaterial) {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.roughness.contents = NSNumber(value: 0.42)
+        m.metalness.contents = NSNumber(value: 0.15)
+        m.clearCoat.contents = NSNumber(value: 0.6)
+        m.clearCoatRoughness.contents = NSNumber(value: 0.25)
+        scene.applyWater(to: m)
+        let fm = SCNMaterial()
+        fm.lightingModel = .physicallyBased
+        fm.roughness.contents = NSNumber(value: 0.6)
+        fm.transparency = 0.38
+        fm.blendMode = .alpha
+        fm.writesToDepthBuffer = false
+        fm.isDoubleSided = true
+        return (m, fm)
+    }
+
+    static func buildFish(seed: UInt32, bodyMat: SCNMaterial, finMat: SCNMaterial) -> (node: SCNNode, bones: [SCNNode], tris: Int) {
+        var m = CreatureMesh()
+        let piv: [SIMD3<Float>] = [SIMD3(0.8, 0, 0), SIMD3(-0.6, 0, 0), SIMD3(-1.9, 0, 0), SIMD3(-2.85, 0, 0)]
+        let b0 = m.bone("front", piv[0]), b1 = m.bone("mid", piv[1]), b2 = m.bone("rear", piv[2]), b3 = m.bone("tail", piv[3])
+        let pr = m.bone("pecR", SIMD3(2.6, -0.9, 0.9)), pl = m.bone("pecL", SIMD3(2.6, -0.9, -0.9))
+        let bd = m.bone("dorsal", SIMD3(1.2, 2.0, 0))
+        func lerpT(_ x: Float, _ t: [(Float, Float)]) -> Float {
+            if x >= t[0].0 { return t[0].1 }
+            for k in 1..<t.count where x >= t[k].0 {
+                let (x0, v0) = t[k - 1], (x1, v1) = t[k]
+                let f = (x - x0) / (x1 - x0); return v0 + (v1 - v0) * f
+            }
+            return t.last!.1
+        }
+        let top: [(Float, Float)] = [(5.0, -0.05), (4.65, 0.55), (3.8, 1.35), (2.6, 1.95), (1.3, 2.15), (0.2, 1.85), (-1, 1.25), (-2, 0.72), (-2.95, 0.45)]
+        let bot: [(Float, Float)] = [(5.0, -0.42), (4.6, -0.88), (3.6, -1.12), (2.0, -1.2), (0, -1.12), (-1, -0.85), (-2, -0.5), (-2.95, -0.36)]
+        let hw: [(Float, Float)] = [(5.0, 0.12), (4.6, 0.55), (3.6, 0.95), (2.0, 1.12), (0, 0.95), (-1, 0.68), (-2, 0.38), (-2.95, 0.2)]
+        func bindAt(_ x: Float) -> (Int, Int, Float) {
+            // blended across each spine pivot (one cm either side)
+            let bs = [b0, b1, b2, b3]
+            for j in stride(from: 3, through: 1, by: -1) {
+                let p = piv[j].x
+                if x < p - 0.5 { return (bs[j], bs[j], 0) }
+                if x < p + 0.5 { return (bs[j - 1], bs[j], (p + 0.5 - x)) }
+            }
+            return (b0, b0, 0)
+        }
+        let cream = SIMD4<Float>(0.86, 0.80, 0.73, 1)
+        var rings = [CreatureMesh.Ring]()
+        var x: Float = 5.0
+        while x >= -2.96 {
+            let tp = lerpT(x, top), bt = lerpT(x, bot)
+            let b = bindAt(x)
+            rings.append(.init(c: SIMD3(x, (tp + bt) / 2, 0), side: SIMD3(0, 0, 1), up: SIMD3(0, 1, 0), rs: lerpT(x, hw), ru: (tp - bt) / 2,
+                               color: cream, b0: b.0, b1: b.1, w1: b.2, flatBelow: 0.75))
+            x -= 0.22
+        }
+        let start = m.pos.count
+        m.tube(rings, sides: 16, seed: seed)
+        // panda markings, plates, a darker back, pale belly
+        for i in start..<m.pos.count {
+            let p = m.pos[i], n = m.nrm[i]
+            var c = SIMD3<Float>(0.90, 0.80, 0.74)
+            if n.y > 0.3 { c = c * (1 - 0.25 * (n.y - 0.3)) + SIMD3(-0.02, 0, 0.02) }
+            if n.y < -0.4 { c = SIMD3(0.92, 0.88, 0.84) }
+            // the plates: two rows of scutes with dark seams; a faint pink flush on the flank
+            let seam = abs(sin(p.x / 0.42 * .pi))
+            if seam < 0.18 && abs(n.y) < 0.85 && p.x < 3.4 { c *= 0.82 }
+            let mid = (lerpT(p.x, top) + lerpT(p.x, bot)) / 2
+            if abs(p.y - mid) < 0.07 && abs(n.z) > 0.5 && p.x < 3.2 { c *= 0.8 }
+            c += SIMD3(0.05, -0.02, 0.0) * max(0, n.z * n.z - 0.4)
+            // fine pores on the plates
+            if AQNoise3.value(p * 11, seed: seed &+ 3) > 0.8 { c *= 0.9 }
+            // the eye mask: a black band over the head through the eye
+            let eyeX: Float = 3.75
+            if abs(p.x - eyeX) < 0.38 + 0.1 * max(0, p.y) && p.y > -0.25 { c = SIMD3(0.05, 0.045, 0.045) }
+            // the round spot at the base of the tail, on each flank
+            let spot = simd_length(SIMD2((p.x + 2.35) / 0.55, (p.y - 0.18) / 0.42))
+            if spot < 1 && abs(n.z) > 0.25 { c = SIMD3(0.06, 0.055, 0.05) }
+            let mot = AQNoise3.value(p * 3.2, seed: seed) - 0.5
+            c *= 1 + mot * 0.12
+            m.col[i] = SIMD4(c, 1)
+        }
+        // eyes: big, high on the head, inside the mask
+        for s: Float in [-1, 1] {
+            let e0 = SIMD3<Float>(3.75, 0.7, 0.62 * s)
+            m.limb([e0 - SIMD3(0, 0, 0.12 * s), e0 + SIMD3(0, 0, 0.12 * s), e0 + SIMD3(0, 0, 0.2 * s)],
+                   radii: [SIMD2(0.3, 0.3), SIMD2(0.34, 0.34), SIMD2(0.12, 0.12)], up: SIMD3(0, 1, 0),
+                   color: { k in k == 2 ? SIMD4(0.02, 0.02, 0.02, 1) : SIMD4(0.12, 0.11, 0.1, 1) }, bones: { _ in (b0, b0, 0) }, sides: 10)
+        }
+        // barbels: three short pairs at the mouth, pointing down and forward
+        for s: Float in [-1, 1] {
+            for (j, zz) in [Float(0.12), 0.28, 0.42].enumerated() {
+                let r0 = SIMD3<Float>(4.75 - Float(j) * 0.15, -0.45, zz * s)
+                let d = simd_normalize(SIMD3<Float>(0.5, -1, 0.35 * s))
+                m.limb([r0, r0 + d * 0.35, r0 + d * 0.62], radii: [SIMD2(0.05, 0.05), SIMD2(0.035, 0.035), SIMD2(0.01, 0.01)], up: SIMD3(1, 0, 0),
+                       color: { _ in SIMD4(0.9, 0.85, 0.78, 1) }, bones: { _ in (b0, b0, 0) }, sides: 5)
+            }
+        }
+        // fins (the translucent element)
+        m.toSecond = true
+        let black = SIMD4<Float>(0.04, 0.04, 0.045, 1), clear = SIMD4<Float>(0.92, 0.9, 0.86, 1)
+        // dorsal: black, a stiff spine at the front
+        m.membrane(base: [SIMD3(1.7, 2.05, 0), SIMD3(1.1, 2.12, 0), SIMD3(0.5, 1.98, 0), SIMD3(0.0, 1.8, 0)],
+                   tip: [SIMD3(1.2, 3.6, 0), SIMD3(0.6, 3.4, 0), SIMD3(0.05, 2.85, 0), SIMD3(-0.3, 2.15, 0)],
+                   normal: SIMD3(0, 0, 1), color: { i, f in i == 0 ? black : black * (1 - 0.15 * f) }, bones: { _, _ in (bd, bd, 0) })
+        // caudal: forked, clear with faint rays
+        var cb = [SIMD3<Float>](), ct = [SIMD3<Float>]()
+        for k in 0..<9 {
+            let f = Float(k) / 8
+            cb.append(SIMD3(-2.85, 0.38 - f * 0.76, 0))
+            let tipY: Float = 1.45 - f * 2.9
+            let notch = 1 - abs(f - 0.5) * 2
+            ct.append(SIMD3(-5.0 + notch * 0.75, tipY * (1 - 0.15 * notch), 0))
+        }
+        m.membrane(base: cb, tip: ct, normal: SIMD3(0, 0, 1), color: { i, _ in i % 2 == 0 ? clear * 0.8 : clear }, bones: { _, _ in (b3, b3, 0) })
+        // anal and adipose
+        m.membrane(base: [SIMD3(-1.0, -0.82, 0), SIMD3(-1.7, -0.6, 0)], tip: [SIMD3(-1.5, -1.6, 0), SIMD3(-2.0, -1.1, 0)],
+                   normal: SIMD3(0, 0, 1), color: { _, _ in clear }, bones: { _, _ in (b2, b2, 0) })
+        m.membrane(base: [SIMD3(-1.5, 1.05, 0), SIMD3(-2.1, 0.75, 0)], tip: [SIMD3(-1.75, 1.5, 0), SIMD3(-2.25, 1.05, 0)],
+                   normal: SIMD3(0, 0, 1), color: { _, _ in clear }, bones: { _, _ in (b2, b2, 0) })
+        // pelvics and pectorals, a pair each
+        for s: Float in [-1, 1] {
+            m.membrane(base: [SIMD3(0.8, -1.05, 0.35 * s), SIMD3(0.2, -1.02, 0.4 * s)], tip: [SIMD3(0.2, -1.4, 1.05 * s), SIMD3(-0.5, -1.3, 0.8 * s)],
+                       normal: SIMD3(0, 1, 0), color: { _, _ in clear }, bones: { _, _ in (b1, b1, 0) })
+            let pb = s > 0 ? pr : pl
+            m.membrane(base: [SIMD3(2.85, -0.9, 0.85 * s), SIMD3(2.3, -0.95, 0.95 * s)], tip: [SIMD3(1.9, -1.15, 2.5 * s), SIMD3(1.0, -1.05, 2.0 * s)],
+                       normal: SIMD3(0, 1, 0), color: { i, _ in i == 0 ? clear * 0.7 : clear }, bones: { _, _ in (pb, pb, 0) })
+        }
+        let tris = m.triangleCount
+        let built = m.build(material: bodyMat, second: finMat, name: "cory")
+        let root = SCNNode()
+        root.addChildNode(built.skeleton)
+        built.skeleton.addChildNode(built.node)
+        return (root, built.bones, tris)
+    }
+}

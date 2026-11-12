@@ -18,6 +18,9 @@ struct CreatureMesh {
     var pos = [SIMD3<Float>](), nrm = [SIMD3<Float>](), uv = [SIMD2<Float>](), col = [SIMD4<Float>]()
     var bi = [SIMD2<UInt16>](), bw = [SIMD2<Float>]()
     var idx = [UInt32]()
+    /// Second element (e.g. translucent fins), filled while `toSecond` is set.
+    var idx2 = [UInt32]()
+    var toSecond = false
     var bones = [CreatureBone]()
 
     mutating func bone(_ name: String, _ pivot: SIMD3<Float>) -> Int {
@@ -72,10 +75,11 @@ struct CreatureMesh {
             }
         }
         let rs = UInt32(sides + 1)
+        var out = [UInt32]()
         for ri in 0..<(rings.count - 1) {
             for k in 0..<UInt32(sides) {
                 let a = base + UInt32(ri) * rs + k, b = a + 1, c = a + rs, d = c + 1
-                idx += [a, c, b, b, c, d]
+                out += [a, c, b, b, c, d]
             }
         }
         func cap(_ r: Ring, ring: Int, dir: Float) {
@@ -86,11 +90,12 @@ struct CreatureMesh {
             bi.append(SIMD2(UInt16(r.b0), UInt16(r.b1))); bw.append(SIMD2(1 - r.w1, r.w1))
             let o = base + UInt32(ring) * rs
             for k in 0..<UInt32(sides) {
-                if dir > 0 { idx += [o + k, o + k + 1, ci] } else { idx += [o + k + 1, o + k, ci] }
+                if dir > 0 { out += [o + k, o + k + 1, ci] } else { out += [o + k + 1, o + k, ci] }
             }
         }
         if capStart { cap(rings[0], ring: 0, dir: 1) }
         if capEnd { cap(rings[rings.count - 1], ring: rings.count - 1, dir: -1) }
+        if toSecond { idx2 += out } else { idx += out }
     }
 
     /// A tube along a straight or polyline path with radii, one bone (or a bone per point).
@@ -110,19 +115,46 @@ struct CreatureMesh {
         tube(rings, sides: sides, seed: seed)
     }
 
-    var triangleCount: Int { idx.count / 3 }
+    var triangleCount: Int { (idx.count + idx2.count) / 3 }
+
+    /// A flat membrane (fin) from a fan of points: `base` along the body, `tip` the outer edge, both lists the same
+    /// length; two-sided, into the current element.
+    mutating func membrane(base: [SIMD3<Float>], tip: [SIMD3<Float>], normal: SIMD3<Float>, color: (Int, Float) -> SIMD4<Float>,
+                           bones: (Int, Float) -> (Int, Int, Float), steps: Int = 3) {
+        let b0 = UInt32(pos.count)
+        let n = base.count
+        for i in 0..<n {
+            for j in 0...steps {
+                let f = Float(j) / Float(steps)
+                pos.append(base[i] + (tip[i] - base[i]) * f); nrm.append(normal)
+                uv.append(SIMD2(Float(i) / Float(max(1, n - 1)), f)); col.append(color(i, f))
+                let b = bones(i, f)
+                bi.append(SIMD2(UInt16(b.0), UInt16(b.1))); bw.append(SIMD2(1 - b.2, b.2))
+            }
+        }
+        let rs = UInt32(steps + 1)
+        var out = [UInt32]()
+        for i in 0..<UInt32(n - 1) {
+            for j in 0..<UInt32(steps) {
+                let a = b0 + i * rs + j, b = a + 1, c = a + rs, d = c + 1
+                out += [a, c, b, b, c, d, a, b, c, b, d, c]
+            }
+        }
+        if toSecond { idx2 += out } else { idx += out }
+    }
 
     /// The geometry, the skeleton node (bones as its direct children, at their bind pivots) and the skinned node.
-    func build(material: SCNMaterial, name: String) -> (node: SCNNode, skeleton: SCNNode, bones: [SCNNode]) {
+    func build(material: SCNMaterial, second: SCNMaterial? = nil, name: String) -> (node: SCNNode, skeleton: SCNNode, bones: [SCNNode]) {
         let vs = SCNGeometrySource(vertices: pos.map { SCNVector3($0) })
         let ns = SCNGeometrySource(normals: nrm.map { SCNVector3($0) })
         let ts = SCNGeometrySource(textureCoordinates: uv.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) })
         let cdata = col.withUnsafeBufferPointer { Data(buffer: $0) }
         let cs = SCNGeometrySource(data: cdata, semantic: .color, vectorCount: col.count, usesFloatComponents: true,
                                    componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16)
-        let el = SCNGeometryElement(indices: idx, primitiveType: .triangles)
-        let g = SCNGeometry(sources: [vs, ns, ts, cs], elements: [el])
-        g.materials = [material]
+        var els = [SCNGeometryElement(indices: idx, primitiveType: .triangles)]
+        if !idx2.isEmpty { els.append(SCNGeometryElement(indices: idx2, primitiveType: .triangles)) }
+        let g = SCNGeometry(sources: [vs, ns, ts, cs], elements: els)
+        g.materials = idx2.isEmpty ? [material] : [material, second ?? material]
         let skeleton = SCNNode()
         skeleton.name = name + ".skeleton"
         var boneNodes = [SCNNode]()

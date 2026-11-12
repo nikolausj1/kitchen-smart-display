@@ -23,10 +23,19 @@ public final class AquariumBottomCrew {
         public static let standard: Members = [.crayfish, .snail]
     }
     /// The default members (look development can change it before the stage is assembled).
-    public static var defaultMembers: Members = .standard
+    /// Look development and the bench: `AQ_CREW=none|crayfish,snail,cory` overrides it.
+    public static var defaultMembers: Members = {
+        guard let v = ProcessInfo.processInfo.environment["AQ_CREW"] else { return .standard }
+        var m: Members = []
+        for k in v.split(separator: ",") {
+            switch k { case "crayfish": m.insert(.crayfish); case "snail": m.insert(.snail); case "cory", "corydoras": m.insert(.corydoras); default: break }
+        }
+        return m
+    }()
 
     public let crayfish: AquariumCrayfish?
     public let snail: AquariumSnail?
+    public internal(set) var corydoras: AquariumCorydoras?
     public let scale: Float
     let silt: CrayfishSilt
 
@@ -62,6 +71,13 @@ public final class AquariumBottomCrew {
             scene.addAnimals(wrap?(s) ?? s)
             snail = s
         }
-        return AquariumBottomCrew(crayfish: cray, snail: snail, silt: silt, scale: scale)
+        let crew = AquariumBottomCrew(crayfish: cray, snail: snail, silt: silt, scale: scale)
+        if m.contains(.corydoras) {
+            let c = AquariumCorydoras(scene: scene, scale: scale, count: 5, seed: seed &+ 37)
+            c.silt = silt
+            scene.addAnimals(wrap?(c) ?? c)
+            crew.corydoras = c
+        }
+        return crew
     }
 }

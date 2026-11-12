@@ -462,6 +462,7 @@ if let c = crew?.crayfish {
 var followTarget: (() -> SIMD3<Float>)?
 if opt.followCrew == "crayfish", let c = crew?.crayfish { followTarget = { c.position + SIMD3(0, 2, 0) } }
 if opt.followCrew == "snail", let s = crew?.snail { followTarget = { s.position } }
+if opt.followCrew == "cory", let c = crew?.corydoras { followTarget = { c.centroid } }
 // --mock-retired-sleeve t: a dusty square lying face down from time t that implements AquariumSleeveHauling (the
 // crayfish's haul before the real sleeve side is merged)
 var mockSleeve: MockRetiredSleeve?
