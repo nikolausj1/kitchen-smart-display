@@ -2,7 +2,7 @@
 title: "Aquarium bottom crew: the crayfish, the progress snail, the corydoras"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.1
+version: 1.2
 author: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, animation, skinning]
 ---
@@ -130,6 +130,20 @@ the sand with small puffs; every 110 to 200 s the gang rests in a row for 16 to 
 surface every 60 to 150 s (a second follows a third of the time); a disturbance scatters them low and fast, they
 hide 2 to 12 s and come back first. The generated body replaced the procedural one in r3b (the procedural build stays behind
 `AQ_CORY_PROCEDURAL`); its fins are part of the body mesh and bend with the spine only.
+
+## Round 3c
+
+- **Shrimp** (`AquariumShrimp.swift`, member `.shrimp`, on by default): five Amano shrimp, the generated glassy body
+  (dotted flank line from the bake) on a carapace bone and three abdominal bones, procedural legs (five pairs, the
+  front two picking alternately down and to the mouth), feelers and antennules, 50 percent transparent. Perches are
+  upward-facing wood and stone in view, at least 4 cm above the sand, 7 cm clear of stem obstacles (the anemones).
+  Pick, shuffle, hover-swim arcs between perches, a backward flick on a startle (abdomen curl, a dart tail first), a
+  sink and a swim back. `--zoom shrimpN,s`, `AQ_SHRIMP_LOG`, `AQ_SHRIMP_PROCEDURAL`.
+- **Snail film**: a narrow patchy band only (the crawling height plus or minus 3.6 cm, soft edges), multiply-blended:
+  it can only tint and darken what is behind it, so it vanishes over dark rock and plants and shows as a faint
+  green-brown over lit sand. Outside the band the glass is clean. The grazed track is clean glass, crisp behind the
+  snail and softening (about 45 percent of the film back) toward the far end of the track. `AQ_SNAIL_FILM=0` turns it
+  off, larger values strengthen it.
 
 ## Render tool flags
 
