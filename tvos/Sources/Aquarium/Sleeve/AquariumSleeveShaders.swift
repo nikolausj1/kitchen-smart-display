@@ -282,6 +282,7 @@ enum AQSleeveShaders {
     float sl_wet;
     float sl_wetGain;
     float sl_dull;
+    float sl_bedY;
 
     #pragma body
     constexpr sampler sl_s(filter::linear, address::clamp_to_edge);
@@ -326,6 +327,19 @@ enum AQSleeveShaders {
         _surface.diffuse.rgb *= sl_ratio;
         // the film's highlights follow the same soft light (no straight caustic streaks in the gloss)
         _surface.clearCoat *= sl_ratio;
+    }
+    // Light in the water comes from above: a steep face sees less of the bright surface the lower it is, the
+    // bed beside it shades its foot, and where it meets the sand it is in the crease's shadow (round 3: the
+    // cover read as an evenly lit sticker). Weighted by how upright the face is (a board lying flat sees the sky).
+    {
+        float3 sl_wpo = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+        float3 sl_wno = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
+        float sl_h = max(0.0, sl_wpo.y - sl_bedY);
+        float sl_up = 1.0 - abs(sl_wno.y);
+        float sl_sky = mix(0.80, 1.0, smoothstep(0.0, 38.0, sl_h));
+        float sl_crease = mix(0.50, 1.0, smoothstep(0.0, 6.0, sl_h));
+        _surface.diffuse.rgb *= mix(1.0, sl_sky * sl_crease, sl_up);
+        _surface.clearCoat *= mix(1.0, sl_crease, sl_up);
     }
     float2 sl_uv = _surface.diffuseTexcoord;
     float4 sl_cm = sl_coat.sample(sl_s, sl_uv);

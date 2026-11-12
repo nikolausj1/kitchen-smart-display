@@ -21,7 +21,7 @@ final class AquariumSleeveSticker {
 
     let node = SCNNode()
     let style: Style
-    private let material = SCNMaterial()
+    let material = SCNMaterial()
     /// Sticker size (cm) and where its centre sits on the front face (local x, y).
     private(set) var size = SIMD2<Float>(10, 6)
     private(set) var center = SIMD2<Float>(0, 0)
@@ -73,6 +73,7 @@ final class AquariumSleeveSticker {
         material.setValue(NSNumber(value: 0), forKey: "sl_wet")
         material.setValue(NSNumber(value: 0.05), forKey: "sl_wetGain")
         material.setValue(NSNumber(value: 0), forKey: "sl_dull")
+        material.setValue(NSNumber(value: -100), forKey: "sl_bedY")
         material.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
         AquariumSleeveModel.setCaustic(on: material, scene: scene)
         let edge = SCNMaterial()

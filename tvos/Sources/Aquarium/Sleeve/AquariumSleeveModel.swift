@@ -144,6 +144,7 @@ final class AquariumSleeveModel {
             m.setValue(NSNumber(value: 0), forKey: "sl_wet")
             m.setValue(NSNumber(value: 0.07), forKey: "sl_wetGain")
             m.setValue(NSNumber(value: 0), forKey: "sl_dull")
+            m.setValue(NSNumber(value: -100), forKey: "sl_bedY")
             AquariumSleeveModel.setCaustic(on: m, scene: scene)
         }
         // The board is fully rough: with the key straight overhead and the face turned to the camera, a
@@ -229,6 +230,15 @@ final class AquariumSleeveModel {
     func setWet(_ amount: Float) {
         for m in [frontMaterial, backMaterial, rimMaterial] { m.setValue(NSNumber(value: amount), forKey: "sl_wet") }
         sticker?.setWet(amount)
+    }
+
+    /// The bed height under the sleeve (true cm): its foot darkens toward it (contact shade, less skylight).
+    private var bedShown: Float = -1000
+    func setBed(_ y: Float) {
+        guard abs(y - bedShown) > 0.2 else { return }
+        bedShown = y
+        for m in [frontMaterial, backMaterial, rimMaterial] { m.setValue(NSNumber(value: y), forKey: "sl_bedY") }
+        sticker?.material.setValue(NSNumber(value: y), forKey: "sl_bedY")
     }
 
     /// Retired (round 3): the print dulled to soaked card, sand creeping in from the edges with the silt.

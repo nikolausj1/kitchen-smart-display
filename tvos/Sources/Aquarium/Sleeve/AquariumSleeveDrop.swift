@@ -135,6 +135,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// update never blocks on them (the drop starts a fraction of a second to a second after its time).
     /// Offline (the render tool, default) all of it runs in the update, synchronously and deterministically.
     public var asynchronous = false
+    /// Live: `place` puts the sleeve at rest (round 2 behaviour) instead of dropping it in.
+    public var placeAtRestLive = false
     private let prepQueue = DispatchQueue(label: "aquarium.sleeve.prep", qos: .userInitiated)
     private let prepLock = NSLock()
     /// Live: a sleeve lying under the sand for the first seconds, so the sleeve's materials are compiled when
@@ -218,6 +220,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var dull: Float = 0
         var slapped = false
         var hurry = false
+        /// When the old cover stopped facing the room for good (or went under): the one-album check.
+        var hiddenTime: Float = -1
         /// Held roll about the normal while falling (radians, signed).
         var cornerRoll: Float = 0
         var wetShown: Float = -1
@@ -301,7 +305,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     public func place(_ track: Track) {
         let s = makeSleeve(track)
         if asynchronous {
-            s.placeOnly = true
+            // live (the app): the first sleeve no longer pops in at rest when its art is ready; it drops in
+            // properly a moment after the tank has faded in (round 3). `placeImmediately` keeps the old way.
+            s.placeOnly = placeAtRestLive
+            s.dropTime = simTime
             pending.insert((simTime, s), at: 0)
             return
         }
@@ -436,10 +443,16 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         }
         // visuals
         for s in sleeves {
+            if s.retireStart >= 0 {
+                let cd = simd_normalize(SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale) - s.body.x)
+                if s.state == .buried { if s.hiddenTime < 0 { s.hiddenTime = t } }
+                else if simd_dot(s.body.normal, cd) > -0.02 { s.hiddenTime = -1 } else if s.hiddenTime < 0 { s.hiddenTime = t }
+            }
             guard let m = s.model else { continue }
             if s.state == .buried { if m.node.parent != nil { m.node.removeFromParentNode() }; continue }
             m.node.simdPosition = s.body.x
             m.node.simdOrientation = s.body.q
+            m.setBed(baseSand.height(s.body.x.x, s.body.x.z))
             // (attaching the component to the scene marks it reflected, which also adds bit 0: undo that)
             if m.node.categoryBitMask != AquariumScene.sleeveCategory | AquariumScene.reflectedCategory { scene?.markSleeve(m.node) }
             m.setSilt(s.siltAmount, bottomWeighted: s.state == .resting || s.state == .propped)
@@ -449,6 +462,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let away = aqSmoothstep(0.35, -0.15, simd_dot(s.body.normal, camDir))
             let dull: Float = s.retireStart < 0 ? 0 : max(s.dull, away)
             if abs(dull - s.dull) > 0.01 { m.setDull(dull); s.dull = dull }
+
             // soaking: none while dry, then over a minute or so (placed sleeves have been in a while)
             let wet: Float = !s.entered ? 0 : (s.entryTime < 0 ? 1 : (s.fullyIn ? aqSmoothstep(0, 70, t - s.entryTime) : 0))
             if abs(wet - s.wetShown) > 0.01 { m.setWet(wet); s.wetShown = wet }
@@ -903,7 +917,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // so every arrival leans; the old spot is taken until the old sleeve has gone, so a free one is always
         // another spot (the spot changes from song to song)
         _ = standing; _ = freeSpot
-        w += [(.lean, 3), (.glide, 2), (.tumble, 2), (.dive, 2)]
+        // (tumble is out of the mix: a 47 cm board 4 mm thick has a dimensionless moment of inertia near 5e-4,
+        // deep in the fluttering regime of falling plates (Field et al., Nature 1997); it rocks and glides, it
+        // does not turn over. Forced, it still runs.)
+        w += [(.lean, 3), (.glide, 2), (.dive, 2)]
         if let layout = scene?.options.layout, let ex = AquariumSleeveDrop.excludedArrivals[layout] { w.removeAll { ex.contains($0.0) } }
         _ = hasFork   // (the fork is not drawn: see Arrival.fork)
         if w.isEmpty { return .lean }
@@ -1353,6 +1370,19 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if s.state == .falling, s.bracedTime >= 0, simTime - s.bracedTime > 0.7, !b.asleep,
            simd_length(b.v) < 1.5, simd_length(b.w) < 0.06, leanDegrees(b) >= 63, b.normal.z > 0.5 {
             b.asleep = true; b.v = .zero; b.w = .zero
+        }
+        // round 3: on the sand, nearly still, standing readable and its back within a centimetre of the stone
+        // or wood (it rests on it): let it rest. The hand used to keep righting such a plate toward the plan for
+        // seconds (5 to 6 s at 600 Hz contacts: the landing's cost, and a slow push that read as a hand)
+        if s.state == .falling, s.contactTime >= 0, simTime - s.contactTime > 0.6, !b.asleep, b.touchedSand,
+           simd_length(b.v) < 1.2, simd_length(b.w) < 0.05, leanDegrees(b) >= 63, b.normal.z > 0.5,
+           Int((simTime / physics.substep).rounded()) % 12 == 0 {
+            var gap: Float = 1e3
+            for j in 1...4 { for i in 0...4 {
+                let l = SIMD3<Float>((Float(i) / 4 - 0.5) * physics.side * 0.9, physics.half * (Float(j) / 4 - 0.1), -physics.thickness / 2)
+                gap = min(gap, groundDistance(b.world(l)))
+            } }
+            if gap < 1.0 { b.asleep = true; b.v = .zero; b.w = .zero }
         }
         if b.touchedSand && s.landTime < 0 && (s.state == .falling || s.state == .knocked) {
             s.landTime = simTime
@@ -1867,7 +1897,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             return String(format: "sleeve %d %@ state=%@ entry=%.2f land=%.2f fall=%.2fs settled=%.2f lean=%.1f normalZ=%.2f up=(%.2f,%.2f,%.2f) pos=(%.1f,%.1f,%.1f) readable=%@ spot='%@'%@",
                           s.id, s.arrival.rawValue, "\(s.state)", s.entryTime, s.landTime, s.landTime - s.entryTime, s.settledTime,
                           leanDegrees(b), b.normal.z, b.up.x, b.up.y, b.up.z, b.x.x, b.x.y, b.x.z,
-                          readable(s) ? "yes" : "NO", spotName, s.fallback ? " FALLBACK" : "")
+                          readable(s) ? "yes" : "NO", spotName, s.fallback ? " FALLBACK" : "") +
+                (s.retireStart >= 0 ? String(format: " retired=%.2f hidden=%.2f", s.retireStart, s.hiddenTime) : "")
         }
     }
 
