@@ -77,6 +77,9 @@ public final class AquariumPleco: AquariumAnimals {
     private var target: Surface?
     private var fromSurface: Surface?
     private var hideUntil: Double = -1
+    private var coveredT: Float = 0
+    /// How high it may creep on the glass here (34 cm; higher if it settled on a high side strip).
+    private var glassTop: Float = 34
     private var calmUntil: Double = -1
     // surfaces it can use
     private var glassSpots: [SIMD2<Float>] = []
@@ -179,10 +182,16 @@ public final class AquariumPleco: AquariumAnimals {
             let y = r.range(0, 1)
             glassSpots.append(SIMD2(x, y))   // y is a 0...1 fraction of the allowed band, resolved when chosen
         }
+        // and the side strips higher up, by the frame (for when albums stand in front of both lower corners); a
+        // fraction above 1 reaches up to 56 cm
+        for k in 0..<6 {
+            let side: Float = k % 2 == 0 ? -1 : 1
+            glassSpots.append(SIMD2(side * r.range(66 - 0.45 * lengthCM, 66 - 0.3 * lengthCM), r.range(1.2, 2.0)))
+        }
         // stones and wood: surfaces facing up or toward the room, low in the tank, out of the sleeves' spots
         rockSpots = []
         guard let hs = scene.hardscape else { return }
-        for _ in 0..<400 where rockSpots.count < 24 {
+        for _ in 0..<900 where rockSpots.count < 24 {
             var p = SIMD3<Float>(r.range(-62, 62), r.range(6, 38), r.range(-46, -8))
             var ok = false
             for _ in 0..<24 {
@@ -198,16 +207,19 @@ public final class AquariumPleco: AquariumAnimals {
             if let sc = scene.scape, sc.inSleeveVolume(p, margin: 6) || sc.inFrontOfSleeve(p, margin: 4) { continue }
             // not on an anemone, a worm or an urchin, nor in a stem clump
             if scene.stemObstacles.contains(where: { st in
-                simd_length(SIMD2(p.x - st.base.x, p.z - st.base.z)) < st.radius + 0.5 * lengthCM && p.y < st.base.y + st.height + 4 && p.y > st.base.y - 6
+                st.softness <= 0.3 && simd_length(SIMD2(p.x - st.base.x, p.z - st.base.z)) < st.radius + 0.35 * lengthCM
+                    && p.y < st.base.y + st.height + 4 && p.y > st.base.y - 6
             }) { continue }
             // room for the body: the water above the surface must be clear for a body length
             if hs.distance(to: p + n * 0.5 * lengthCM) < 0.3 * lengthCM { continue }
             // flat enough under the body: the surface a half length either way along it is within 2 cm
             let t = simd_normalize(simd_cross(n, abs(n.y) > 0.9 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0)))
             let a = hs.distance(to: p + t * 0.4 * lengthCM), b = hs.distance(to: p - t * 0.4 * lengthCM)
-            if abs(a) > 2.2 || abs(b) > 2.2 { continue }
+            if abs(a) > 3.5 || abs(b) > 3.5 { continue }
+            if p.y < scene.sandHeight(x: p.x, z: p.z) + 0.3 * lengthCM { continue }    // a stone face, not the sand at its foot
             rockSpots.append(Surface(point: p, normal: n, glass: false))
         }
+        if ProcessInfo.processInfo.environment["AQ_PLECO_LOG"] != nil { print("pleco: \(rockSpots.count) stone and wood spots") }
     }
 
     private func gradient(_ hs: AquariumHardscape, _ p: SIMD3<Float>) -> SIMD3<Float> {
@@ -218,11 +230,39 @@ public final class AquariumPleco: AquariumAnimals {
     }
 
     /// Whether a contact point on the glass would cover a resting sleeve on the TV.
-    private func coversSleeve(_ p: SIMD3<Float>) -> Bool {
+    private func coversSleeve(_ p: SIMD3<Float>) -> Bool { coverDepth(p) > 0 }
+
+    /// How far (cm) the pleco's disc at p reaches into a resting sleeve's box on the TV (0: clear of every album).
+    private func coverDepth(_ p: SIMD3<Float>) -> Float {
+        let q = SIMD2<Float>(p.x, p.y - 40.5)
+        let r = 0.42 * lengthCM
+        var worst: Float = 0
         for o in scene?.movingObstacles ?? [] {
-            let c = FishSociety.screen(o.center)
-            let r = max(o.half.x, o.half.y) + 0.5 * lengthCM
-            if abs(p.x - c.x) < r && abs((p.y - 40.5) - c.y) < r { return true }
+            var lo = SIMD2<Float>(repeating: 1e4), hi = SIMD2<Float>(repeating: -1e4)
+            for k in 0..<8 {
+                let c = SIMD3<Float>(k & 1 == 0 ? -1 : 1, k & 2 == 0 ? -1 : 1, k & 4 == 0 ? -1 : 1) * o.half
+                let sp = FishSociety.screen(o.center + o.orientation.act(c))
+                lo = simd_min(lo, sp); hi = simd_max(hi, sp)
+            }
+            let dx = max(lo.x - q.x, q.x - hi.x), dy = max(lo.y - q.y, q.y - hi.y)
+            let outside = max(dx, dy)            // < 0 inside the box
+            worst = max(worst, r - outside)
+        }
+        return max(0, worst)
+    }
+
+    private func coversSleeveOld(_ p: SIMD3<Float>) -> Bool {
+        // the sleeve's box as the TV shows it (its eight corners projected), against the pleco's disc
+        let q = SIMD2<Float>(p.x, p.y - 40.5)
+        let r = 0.42 * lengthCM
+        for o in scene?.movingObstacles ?? [] {
+            var lo = SIMD2<Float>(repeating: 1e4), hi = SIMD2<Float>(repeating: -1e4)
+            for k in 0..<8 {
+                let c = SIMD3<Float>(k & 1 == 0 ? -1 : 1, k & 2 == 0 ? -1 : 1, k & 4 == 0 ? -1 : 1) * o.half
+                let sp = FishSociety.screen(o.center + o.orientation.act(c))
+                lo = simd_min(lo, sp); hi = simd_max(hi, sp)
+            }
+            if q.x > lo.x - r && q.x < hi.x + r && q.y > lo.y - r && q.y < hi.y + r { return true }
         }
         return false
     }
@@ -232,9 +272,11 @@ public final class AquariumPleco: AquariumAnimals {
         for (k, g) in glassSpots.enumerated() {
             let h = SIMD3<Float>(0, 1, 0)
             let lo = glassFloor(g.x, heading: h), hi = max(lo + 1, 30)
-            let p = SIMD3(g.x, lo + (hi - lo) * g.y, AquariumPleco.glassZ)
+            let y = g.y <= 1 ? lo + (hi - lo) * g.y : hi + (56 - hi) * (g.y - 1)
+            let p = SIMD3(g.x, y, AquariumPleco.glassZ)
             var score = rng.range(0, 10) - Float(k % 3)
-            if coversSleeve(p) { score -= 100 }
+            score -= min(100, coverDepth(p) * 4) + (coversSleeve(p) ? 20 : 0)
+            if g.y > 1 { score -= 6 }      // the high strips only when the low ones are taken
             if let d = danger { score += min(80, simd_length(p - d)) * 0.5 }
             if simd_length(p - pos) < 10 { score -= 30 }
             if danger == nil { score -= simd_length(p - pos) * 0.12 }      // a near patch of glass, mostly
@@ -278,11 +320,13 @@ public final class AquariumPleco: AquariumAnimals {
         if let pg = pinGlass { surface = Surface(point: SIMD3(pg.x, pg.y, AquariumPleco.glassZ), normal: SIMD3(0, 0, -1), glass: true) }
         heading = simd_normalize(SIMD3(surface.point.x > 0 ? -0.35 : 0.35, 1, 0))
         pos = surface.point
+        glassTop = max(34, pos.y + 3)
         (fwd, up) = basis(for: surface, heading: heading)
         stayLeft = pinGlass != nil ? 1e9 : rng.range(40, 90)
         creepWait = rng.range(1, 3)
         creepLeft = 0
         hideUntil = -1; calmUntil = -1
+        coveredT = 0
         external = []
         seen = []
         started = true
@@ -325,7 +369,8 @@ public final class AquariumPleco: AquariumAnimals {
     }
 
     private func letGo(to dest: Surface?, danger: SIMD3<Float>? = nil, fast: Bool = false) {
-        let to = dest ?? pickGlass(awayFrom: danger)
+        var to = dest ?? pickGlass(awayFrom: danger)
+        if to.glass && coversSleeve(to.point), let r = pickRock(awayFrom: danger, low: false) { to = r }   // all glass taken by albums
         fromSurface = surface
         target = to
         mode = .lift
@@ -405,7 +450,7 @@ public final class AquariumPleco: AquariumAnimals {
                         // turn away from the floor band, the middle and the side frames
                         let lo = glassFloor(pos.x, heading: heading)
                         if pos.y < lo + 2 && heading.y < 0.3 { creepTurn = (heading.x > 0 ? 1 : -1) * rng.range(0.6, 1.1) }
-                        else if pos.y > 32 && heading.y > -0.3 { creepTurn = (heading.x > 0 ? -1 : 1) * rng.range(0.6, 1.1) }
+                        else if pos.y > glassTop - 2 && heading.y > -0.3 { creepTurn = (heading.x > 0 ? -1 : 1) * rng.range(0.6, 1.1) }
                         else if abs(pos.x) < 42 && heading.x * pos.x < 0 { creepTurn = (heading.y > 0 ? 1 : -1) * (pos.x > 0 ? 1 : -1) * rng.range(0.5, 1) }
                         else if abs(pos.x) > tank.width / 2 - 0.45 * L && heading.x * pos.x > 0 { creepTurn = (heading.y > 0 ? -1 : 1) * (pos.x > 0 ? 1 : -1) * rng.range(0.5, 1) }
                         else { creepTurn = rng.range(-0.45, 0.45) }
@@ -414,7 +459,7 @@ public final class AquariumPleco: AquariumAnimals {
                     var to = pos + dir * rng.range(1, 3) * ts
                     if surface.glass {
                         to.x = max(-tank.width / 2 + 0.45 * L, min(tank.width / 2 - 0.45 * L, to.x))
-                        to.y = max(glassFloor(to.x, heading: heading), min(34, to.y))
+                        to.y = max(glassFloor(to.x, heading: heading), min(glassTop, to.y))
                         if abs(to.x) < 40 { to.x = (pos.x > 0 ? 40 : -40) }
                         if coversSleeve(to) { to = pos }
                         to.z = AquariumPleco.glassZ
@@ -423,12 +468,30 @@ public final class AquariumPleco: AquariumAnimals {
                         let d = hs.distance(to: to)
                         to -= gradient(hs, to) * d
                         if abs(hs.distance(to: to + surface.normal * 0.5 * L)) < 0.25 * L { to = pos }
+                        // stay on the stone: not down onto the sand, not round onto a face turned away
+                        let sand = sandHeight?(to.x, to.z) ?? scene?.sandHeight(x: to.x, z: to.z) ?? 3
+                        if to.y < sand + 0.3 * L || simd_dot(gradient(hs, to), surface.normal) < 0.6 { to = pos; creepTurn += .pi * 0.5 }
                         surface.normal = simd_normalize(surface.normal * 0.7 + gradient(hs, to) * 0.3)
                     }
                     creepTo = to
                 }
             }
             surface.point = pos
+            // never in front of the album: a sleeve that came to rest behind it (or the first one, placed after the
+            // scene was built) sends it elsewhere after a moment
+            if surface.glass && pinGlass == nil && coversSleeve(pos) { coveredT += h } else { coveredT = 0 }
+            if coveredT > 1.5 {
+                coveredT = 0
+                var dest = pickGlass(awayFrom: nil)
+                if coversSleeve(dest.point), let r = pickRock(awayFrom: nil, low: false) { dest = r }
+                if dest.glass && coverDepth(dest.point) > coverDepth(pos) - 3 {
+                    coveredT = -40      // nowhere free (albums in front of every patch of glass it may use): stay put
+                } else {
+                    letGo(to: dest)
+                    stayLeft = rng.range(45, 120)
+                    break
+                }
+            }
             if stayLeft <= 0 && simTime > calmUntil && pinGlass == nil {
                 // time to move on: from a stone back to the glass mostly, from the glass to a stone or glass
                 if simTime < hideUntil { stayLeft = rng.range(8, 15); break }
@@ -483,6 +546,7 @@ public final class AquariumPleco: AquariumAnimals {
             if u >= 1 {
                 surface = to
                 surface.point = pos
+                glassTop = max(34, pos.y + 3)
                 mode = .cling
                 creepWait = rng.range(1.5, 4)
                 (fwd, up) = basis(for: surface, heading: heading)
