@@ -34,7 +34,9 @@ public final class PufferTemplate {
         let g = geometry.copy() as! SCNGeometry
         g.materials = geometry.materials.map { $0.copy() as! SCNMaterial }
         let n = SCNNode(geometry: g)
-        n.simdScale = SIMD3(repeating: lengthCM)
+        // round 3: a touch stubbier than the generated mesh (it read long, like a trout, at 1.8x); the length the
+        // brain and the motor use is unchanged
+        n.simdScale = method == .meshPhoto || method == .mesh ? SIMD3(lengthCM * 0.92, lengthCM * 1.05, lengthCM * 1.05) : SIMD3(repeating: lengthCM)
         n.name = "fish.puffer.\(method.rawValue)"
         return (n, g)
     }
@@ -90,9 +92,14 @@ public final class PufferTemplate {
                 var dd = ps.dorsal, aa = ps.anal
                 dd.base0.y -= 0.01; dd.base1.y -= 0.01; aa.base0.y += 0.012; aa.base1.y += 0.012
                 for f in [dd, aa] { paddle(f, o, uvPlate: nil, grow: 1, into: &b) }
-                mats["fins"] = finMaterial(finTex, c, part: .fins, medium: medium)
-                paddle(ps.caudal, o, uvPlate: info.side, grow: 1.22, into: &b, name: "caudal")
-                mats["caudal"] = finMaterial(FishPhotoSkin.finPlate(side, alphaGain: 0.85), c, part: .fins, medium: medium, clampUV: true)
+                mats["fins"] = finMaterial(PufferSkin.fin(rays: 14, baseAlpha: 0.78, tipAlpha: 0.32, membrane: SIMD3(0.6, 0.6, 0.47)), c, part: .fins, medium: medium)
+                _ = side
+                // round 3: painted too (the plate's matte left a square of flank in it); its root starts a little
+                // inside the peduncle and is denser there, so the mesh's torn tail end is covered by fin
+                var cc = ps.caudal
+                cc.base0.x -= 0.03; cc.base1.x -= 0.03
+                paddle(cc, o, uvPlate: nil, grow: 1, into: &b, name: "caudal")
+                mats["caudal"] = finMaterial(PufferSkin.fin(rays: 16, baseAlpha: 0.8, tipAlpha: 0.22, membrane: SIMD3(0.55, 0.56, 0.42)), c, part: .fins, medium: medium)
             }
         case .mesh, .meshPhoto:
             guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id) else { return nil }
@@ -106,9 +113,56 @@ public final class PufferTemplate {
                 c.eye = SIMD4(ec.x, ec.y, ec.z, r)
             }
             b.pos = md.positions; b.nrm = md.normals; b.uv = md.uvs
+            // round 3: the mesh's pectoral stub, standing proud of the flank behind the gill, is pressed flat onto
+            // the body (round 2 cut it out and covered the hole with a patch of photo skin under the surface: at
+            // 1.8x the cut showed as a pale, torn, see-through patch with jagged triangle edges). The procedural
+            // fans grow from this spot; the photo-on-mesh bake paints the flattened stub as flank.
+            let flattenStub = ProcessInfo.processInfo.environment["AQ_PUFFER_STUB"] != "cut"
+            if ProcessInfo.processInfo.environment["AQ_PUFFER_MESHDBG"] != nil, let g0 = md.groups.first {
+                for vi in Set(g0) {
+                    let q = b.pos[Int(vi)]; let s = 0.5 - q.x
+                    if s > 0.58 && s < 0.72 && q.y < -0.75 * o.bottom(s) { print(String(format: "  low vertex s %.3f y %.3f z %.3f bottom %.3f", s, q.y, q.z, -o.bottom(s))) }
+                }
+                for s0 in stride(from: Float(0.5), to: 0.8, by: 0.04) {
+                    var ys = [Float](), zs = [Float]()
+                    for vi in Set(g0) { let q = b.pos[Int(vi)]; let s = 0.5 - q.x; if s >= s0 && s < s0 + 0.04 { ys.append(q.y); zs.append(abs(q.z)) } }
+                    print(String(format: "puffer mesh s %.2f: y %.3f..%.3f outline bottom %.3f top %.3f bf %.3f", s0, ys.min() ?? 0, ys.max() ?? 0, -o.bottom(min(s0 + 0.02, bf)), o.top(min(s0 + 0.02, bf)), bf))
+                }
+            }
+            var pecVerts = Set<UInt32>()
+            if flattenStub, md.groups.count > 2 { pecVerts = Set(md.groups[2]) }
+            if flattenStub {
+                var zsCache = [Int: Float]()
+                for vi in b.pos.indices {
+                    let q = b.pos[vi]
+                    let s = 0.5 - q.x
+                    // the mesh's median-fin roots below the belly and above the back (behind the middle): pressed
+                    // onto the outline (D draws its own fins; a root left standing showed as a torn white flap)
+                    if method == .meshPhoto && s > 0.5 && s < bf - 0.03 {
+                        let bot = -o.bottom(min(s, bf)), top = o.top(min(s, bf))
+                        if q.y < bot - 0.002 { b.pos[vi].y = bot - 0.002 + (q.y - bot + 0.002) * 0.05 }
+                        if q.y > top + 0.002 && s > 0.56 { b.pos[vi].y = top + 0.002 + (q.y - top - 0.002) * 0.05 }
+                    }
+                    let isPec = pecVerts.contains(UInt32(vi))
+                    guard isPec || (s > ps.pecHinge.x - 0.08 && s < ps.pecHinge.x + 0.065 && abs(q.y - ps.pecHinge.y) < 0.07) else { continue }
+                    let key = Int((s * 400).rounded()) * 1000 + Int(((q.y + 1) * 400).rounded())
+                    let zs = zsCache[key] ?? surfaceZ(o, pw, s: s, h: max(-o.bottom(s), min(o.top(s), q.y)))
+                    zsCache[key] = zs
+                    let lim = zs + 0.002
+                    if abs(q.z) > lim {
+                        // a soft press: the farther proud, the more it is pulled in (no step at the stub's rim)
+                        let over = abs(q.z) - lim
+                        let nz = lim + over * 0.08
+                        b.pos[vi].z = q.z > 0 ? nz : -nz
+                        var n = b.nrm[vi]; n.z = q.z > 0 ? max(n.z, 0.6) : min(n.z, -0.6); b.nrm[vi] = simd_normalize(n)
+                    }
+                }
+            }
             // the mesh's own pectorals are rigid slabs: the procedural fans replace them, and a patch of
             // photo skin on the ring body's flank covers the opening they leave at the fin root
             if var bodyIdx = md.groups.first {
+                // round 3: the mesh's own pectorals, pressed flat onto the flank above, close the hole at the fin root
+                if flattenStub, md.groups.count > 2 { bodyIdx += md.groups[2] }
                 // drop the torn stub of the fin root that stands proud of the flank (the patch covers it)
                 var keep = [UInt32](); keep.reserveCapacity(bodyIdx.count)
                 let zCut = Float(ProcessInfo.processInfo.environment["AQ_PUFFER_ZCUT"] ?? "0.02") ?? 0.02
@@ -118,19 +172,42 @@ public final class PufferTemplate {
                     let cen = (b.pos[Int(t3[0])] + b.pos[Int(t3[1])] + b.pos[Int(t3[2])]) / 3
                     let s = 0.5 - cen.x
                     var drop = false
-                    if s > ps.pecHinge.x - 0.07 && s < ps.pecHinge.x + 0.055 && abs(cen.y - ps.pecHinge.y) < 0.06 {
+                    if !flattenStub && s > ps.pecHinge.x - 0.07 && s < ps.pecHinge.x + 0.055 && abs(cen.y - ps.pecHinge.y) < 0.06 {
                         let zs = surfaceZ(o, pw, s: s, h: max(-o.bottom(s), min(o.top(s), cen.y)))
                         drop = abs(cen.z) > zs + 0.004
                     }
                     // D draws the photo's fins: drop the mesh's fin roots standing above the back or below the belly
-                    if method == .meshPhoto && s > 0.58 && s < bf - 0.01 && ((abs(cen.z) < 0.012 && cen.y > o.top(s) + 0.008) || (abs(cen.z) < zCut && cen.y < -o.bottom(s) - 0.004)) { drop = true }
+                    if !flattenStub && method == .meshPhoto && s > 0.58 && s < bf - 0.01 && ((abs(cen.z) < 0.012 && cen.y > o.top(s) + 0.008) || (abs(cen.z) < zCut && cen.y < -o.bottom(s) - 0.004)) { drop = true }
+                    // round 3: a vertical sheet near the midline under the rear belly or on the rear back (the mesh's
+                    // anal and dorsal fin roots: a torn pale flap at 1.8x) goes; the painted fins replace it
+                    if flattenStub && method == .meshPhoto && s > 0.52 && s < bf {
+                        let p0 = b.pos[Int(t3[0])], p1 = b.pos[Int(t3[1])], p2 = b.pos[Int(t3[2])]
+                        let fn = simd_cross(p1 - p0, p2 - p0)
+                        let nl = simd_length(fn)
+                        let vertical = nl > 1e-9 && abs(fn.z) / nl > 0.75
+                        let mid = abs(p0.z) < 0.022 && abs(p1.z) < 0.022 && abs(p2.z) < 0.022
+                        let low = cen.y < -0.72 * o.bottom(s), high = cen.y > 0.72 * o.top(s)
+                        if vertical && mid && (low || high) { drop = true }
+                        // the anal fin root's crumpled sheet: low on the body, facing up (impossible on a convex
+                        // underside) or standing out past the flank
+                        if cen.y < -0.75 * o.bottom(s) && nl > 1e-9 {
+                            let up = fn.y / nl
+                            let zs = surfaceZ(o, pw, s: s, h: max(-o.bottom(s), cen.y))
+                            if up > 0.2 || abs(cen.z) > zs + 0.006 { drop = true }
+                        }
+                    }
+                    if ProcessInfo.processInfo.environment["AQ_PUFFER_MESHDBG"] != nil && s > 0.6 && s < 0.72 && cen.y < -0.85 * o.bottom(s) {
+                        let p0 = b.pos[Int(t3[0])], p1 = b.pos[Int(t3[1])], p2 = b.pos[Int(t3[2])]
+                        let fn = simd_normalize(simd_cross(p1 - p0, p2 - p0))
+                        print(String(format: "  tri s %.3f cen y %.3f z %.3f n %.2f %.2f %.2f drop %d", s, cen.y, cen.z, fn.x, fn.y, fn.z, drop ? 1 : 0))
+                    }
                     if !drop { keep += t3 }
                     k += 3
                 }
                 bodyIdx = keep
                 b.parts.append((.body, "body", bodyIdx))
             }
-            if let ex = ex, let patch = PufferSkin.flankPatch(info, ex, o, sp: sp, hinge: ps.pecHinge) {
+            if !flattenStub, let ex = ex, let patch = PufferSkin.flankPatch(info, ex, o, sp: sp, hinge: ps.pecHinge) {
                 for side: Float in [1, -1] {
                     let pp = patch.positions.map { SIMD3($0.x, $0.y, $0.z * side) }
                     let nn = patch.normals.map { SIMD3($0.x, $0.y, $0.z * side) }
@@ -141,6 +218,10 @@ public final class PufferTemplate {
                 cp.inflateBias = 0.03
                 let pm = skinMaterial(patch.texture, nil, cp, medium: medium, normalIntensity: 0)
                 pm.name = "patch"
+                // round 3: at 1.8x the patch read as a pale, glossy rectangle on the flank (no relief map, so one
+                // even highlight across it): rougher and a touch darker, so it sits in the skin round it
+                pm.roughness.contents = NSNumber(value: 0.68)
+                pm.multiply.contents = AQColor.aq(0.9, 0.9, 0.88)
                 mats["patch"] = pm
             }
             if md.groups.count > 1 && method == .mesh { b.parts.append((.medianFin, "fins", md.groups[1])) }
@@ -148,10 +229,23 @@ public final class PufferTemplate {
             let orm = AquariumFishAssets.image(sp.id, mi.orm)
             var bodyAlb: CGImage? = alb
             if method == .meshPhoto, let ex = ex, let a = alb {
-                bodyAlb = PufferSkin.photoOnMesh(info, ex, md, meshAlbedo: a, eye: c.eye) ?? alb
+                // round 3: bake onto the pressed shape (the flattened pectoral stub and the pressed fin roots take
+                // flank and belly from the plates, not the photo's fins), the pectoral group included
+                var md2 = md
+                if flattenStub {
+                    md2.positions = b.pos
+                    if md.groups.count > 2 { md2.groups[0] += md.groups[2] }
+                }
+                bodyAlb = PufferSkin.photoOnMesh(info, ex, md2, meshAlbedo: a, eye: c.eye) ?? alb
             }
             let body = skinMaterial(bodyAlb, nrm, c, medium: medium, normalIntensity: 0.7)
             body.roughness.contents = orm; body.roughness.textureComponents = .green
+            // round 3: skin, not glaze. The mesh's own roughness map is glossy along the back, and with the clear
+            // coat it made a hard white hot spot like glazed ceramic at 1.8x: an even, satin skin with a broad,
+            // soft sheen
+            body.roughness.contents = NSNumber(value: 0.64)
+            body.clearCoat.contents = NSNumber(value: 0.05)
+            body.clearCoatRoughness.contents = NSNumber(value: 0.6)
             mats["body"] = body
             if method == .mesh {
                 let fm = finMaterial(alb, c, part: .fins, medium: medium)
@@ -160,12 +254,31 @@ public final class PufferTemplate {
                 fm.isDoubleSided = true
                 mats["fins"] = fm
             } else if let side = AquariumFishAssets.image(sp.id, info.side.image) {
-                // D: the photo's own dorsal, anal and caudal fins (as B) on the mesh body
-                for f in [ps.dorsal, ps.anal, ps.caudal] { paddle(f, o, uvPlate: info.side, grow: 1.22, into: &b) }
-                mats["fins"] = finMaterial(FishPhotoSkin.finPlate(side, alphaGain: 0.85), c, part: .fins, medium: medium, clampUV: true)
+                // D: painted, rayed dorsal and anal membranes with soft alpha edges (round 3: the photo's anal fin
+                // brought a torn white strip of belly, saw-toothed, at 1.8x), roots sunk a little into the mesh;
+                // the photo's own caudal (its pattern), from the plate's matte
+                var dd = ps.dorsal, aa = ps.anal
+                dd.base0.y -= 0.01; dd.base1.y -= 0.01; aa.base0.y += 0.012; aa.base1.y += 0.012
+                for f in [dd, aa] { paddle(f, o, uvPlate: nil, grow: 1, into: &b) }
+                mats["fins"] = finMaterial(PufferSkin.fin(rays: 14, baseAlpha: 0.78, tipAlpha: 0.32, membrane: SIMD3(0.6, 0.6, 0.47)), c, part: .fins, medium: medium)
+                _ = side
+                // round 3: painted too (the plate's matte left a square of flank in it); its root starts a little
+                // inside the peduncle and is denser there, so the mesh's torn tail end is covered by fin
+                var cc = ps.caudal
+                cc.base0.x -= 0.03; cc.base1.x -= 0.03
+                paddle(cc, o, uvPlate: nil, grow: 1, into: &b, name: "caudal")
+                mats["caudal"] = finMaterial(PufferSkin.fin(rays: 16, baseAlpha: 0.8, tipAlpha: 0.22, membrane: SIMD3(0.55, 0.56, 0.42)), c, part: .fins, medium: medium)
             }
         }
-        pectorals(ps, hingeZ: hingeZ, into: &b)
+        var pecZ = hingeZ
+        if (method == .meshPhoto || method == .mesh) && ProcessInfo.processInfo.environment["AQ_PUFFER_STUB"] != "cut" {
+            // round 3: on the mesh the fans grow from the mesh's own flank (it is fuller than the ring outline the
+            // hinge was set on; the fans were inside the body, seen only through round 2's cut-out)
+            var mz: Float = 0
+            for q in b.pos where abs((0.5 - q.x) - ps.pecHinge.x) < 0.012 && abs(q.y - ps.pecHinge.y) < 0.015 { mz = max(mz, abs(q.z)) }
+            if mz > 0 { pecZ = mz + 0.01; c.pecHinge.z = pecZ }
+        }
+        pectorals(ps, hingeZ: pecZ, into: &b)
         mats["pecs"] = finMaterial(PufferSkin.fin(rays: 11, baseAlpha: 0.4, tipAlpha: 0.17, membrane: SIMD3(0.6, 0.6, 0.5)), c, part: .pectoral, medium: medium)
         eyes(SIMD3(c.eye.x, c.eye.y, c.eye.z), radius: c.eye.w, into: &b)
         let eyeTex = PufferSkin.eye()

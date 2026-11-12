@@ -261,7 +261,8 @@ struct PufferMotor {
         let quad: Float = 0.012
         vf -= quad * vf * abs(vf) * h
         vel = fwd * vf + rt * vs + upv * vv
-        pos += (vel + flow * (0.45 + 0.4 * infl)) * h
+        // round 3: the fins hold it in the current (a third of the drift reaches it); puffed up it is carried
+        pos += (vel + flow * (0.45 + 0.4 * infl) * (0.3 + 0.7 * infl)) * h
 
         // ---- yaw, pitch, roll
         yawAcc = yawA

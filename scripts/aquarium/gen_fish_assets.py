@@ -70,6 +70,12 @@ VIEWS = {
         "LEFT of the image and the tail to the right, body axis exactly horizontal in "
         "the frame, left-right symmetric. Pectoral fins spread out flat to each side."
     ),
+    "bottom": (
+        "Strict orthographic BOTTOM view looking straight UP at the belly (ventral view), "
+        "zero perspective, the fish perfectly straight with the head pointing to the LEFT of "
+        "the image and the tail to the right, body axis exactly horizontal, left-right "
+        "symmetric. Pectoral and pelvic fins spread out flat to each side."
+    ),
     "front": (
         "Strict orthographic FRONT view, head-on, looking straight into the face, zero "
         "perspective, the fish perfectly symmetric left to right, both eyes visible, "
@@ -121,6 +127,38 @@ SPECIES = {
         ),
         "views": ["side", "top"],
         "size": "2048x2048",  # tall fins: square frame
+    },
+    "pleco": {
+        "name": "common bristlenose pleco (Ancistrus sp.), suckermouth armoured catfish",
+        "desc": (
+            "An adult male common bristlenose pleco, Ancistrus sp.: a flattened armoured "
+            "catfish with a broad rounded flat head, a flat belly and a body that tapers to "
+            "a slender tail stalk, dark olive-brown to charcoal armour plates with many small "
+            "pale cream spots, short fleshy branched bristles (tentacles) on the snout, small "
+            "eyes high on the head with a pale iris lobe, a large round pale sucker mouth "
+            "(oral disc) on the underside of the head with fleshy lips and fine tooth combs, "
+            "big fan-like pectoral fins with a thick leading spine held flat and wide, "
+            "pelvic fins flat, a tall spotted dorsal fin folded, a dark spotted caudal fin "
+            "with a slightly concave edge. The belly is pale greyish-cream with fine dark "
+            "speckling. Matte skin, fine rough texture of bony plates."
+        ),
+        "views": ["side", "top", "bottom"],
+        "size": "1536x1024",
+    },
+    "gourami": {
+        "name": "pearl gourami (Trichopodus leerii), male",
+        "desc": (
+            "An adult male pearl gourami, Trichopodus leerii: an oval laterally compressed "
+            "body, silvery lilac-brown covered all over in a fine lace of pearly white spots, "
+            "a dark zig-zag line from the snout through the eye to the tail base ending in a "
+            "dark spot, a deep orange-red throat and breast, long rounded dorsal and very "
+            "long anal fin with the same pearl lace and orange-red edges and short trailing "
+            "filaments, a rounded caudal fin with pearl spots, and the two long thin "
+            "thread-like ventral feelers (pelvic fin filaments) as long as the body, hanging "
+            "down and forward from under the throat. Small upturned mouth, red-brown eye."
+        ),
+        "views": ["side", "top"],
+        "size": "1536x1024",
     },
 }
 

@@ -29,10 +29,112 @@ public final class FishSociety {
     public var tetras: [FishBody] = []
     public var angelfish: [FishBody] = []
     public var puffers: [FishBody] = []
+    /// Round 3: the bristlenose pleco (on the glass, a stone or swimming between them) and the pearl gouramis.
+    public var plecos: [FishBody] = []
+    public var gouramis: [FishBody] = []
+    /// Round 3: bodies other fish must never swim through, as capsules (the pleco on the glass: a tetra slipping
+    /// between it and the glass was drawn over its belly).
+    public var solids: [(a: SIMD3<Float>, b: SIMD3<Float>, r: Float)] = []
     public init() {}
 
+    /// Put a fish of body radius `radius` that got inside a solid back out; its velocity into it is removed.
+    func resolveSolids(_ p: inout SIMD3<Float>, _ v: inout SIMD3<Float>, radius: Float) {
+        for s in solids {
+            let ab = s.b - s.a
+            let t = max(0, min(1, simd_dot(p - s.a, ab) / max(simd_dot(ab, ab), 1e-6)))
+            let c = s.a + ab * t
+            let d = p - c
+            let l = simd_length(d)
+            let need = s.r + radius
+            guard l < need else { continue }
+            let n = l > 1e-4 ? d / l : SIMD3<Float>(0, 0, -1)
+            p = c + n * need
+            let vn = simd_dot(v, n)
+            if vn < 0 { v -= n * vn }
+        }
+    }
+
     /// The big fish others give room to.
-    var big: [FishBody] { angelfish + puffers }
+    var big: [FishBody] { angelfish + puffers + plecos + gouramis }
+
+    /// Round 3: territories. At 1.8x two 23 cm angelfish and a 36 cm puffer placed at random in a 144 x 81 cm
+    /// picture overlap on screen about 45 percent of the time, so the big fish split the picture: the pair owns
+    /// one half (and the upper water), the puffer the other (and the lower water). The halves swap every few
+    /// minutes (the puffer goes along the bottom while the pair cross above it). A pure function of scene time.
+    public static func angelSide(at t: Double) -> Float {
+        let period = 330.0
+        return (sin(2 * Double.pi * (t / period) + 0.7) >= 0 ? -1 : 1) * artFlip
+    }
+    /// Round 3: +1, or -1 when the album stands in the puffer's half (its lower water would be all cover art): the
+    /// halves swap so the puffer lives on the side clear of it. Set by AquariumPuffer from the resting sleeves (a
+    /// function of the scene state, so deterministic); reset when a scene is built.
+    public static var artFlip: Float = 1
+
+    /// Width (cm on the TV) of resting cover art over the lower water (y 8 to 40 cm) in each half: (left, right).
+    public static func lowArtWidth(_ obstacles: [AquariumMovingObstacle]) -> (left: Float, right: Float) {
+        var l: Float = 0, r: Float = 0
+        for o in obstacles where !o.falling {
+            guard let rc = artRect(o) else { continue }
+            guard rc.lo.y < 40 - 40.5, rc.hi.y > 8 - 40.5 else { continue }
+            l += max(0, min(rc.hi.x, 0) - max(rc.lo.x, -72))
+            r += max(0, min(rc.hi.x, 72) - max(rc.lo.x, 0))
+        }
+        return (l, r)
+    }
+    /// How far a point is into the pair's half of the picture (cm, negative: in the puffer's half).
+    public static func intoAngelHalf(_ x: Float, at t: Double) -> Float { x * angelSide(at: t) }
+
+    /// Round 3, the album rule: the cover art is the focus of the show, so no large fish hovers across its face. If a
+    /// fish at p (body radius r on screen) is in front of a resting sleeve's art and its screen disc reaches into the
+    /// art's screen rectangle (the sleeve's real box, its eight corners projected, whatever its lean and yaw), this is
+    /// the way out (true cm in x and y, the shortest of left, right or over the top) plus the depth of the overlap; nil
+    /// when it is clear (or behind the sleeve, or the sleeve lies flat).
+    /// The screen rectangle (true cm of front glass, y from the middle) of a sleeve's box, and whether its art faces
+    /// the room (nil: lying flat).
+    public static func artRect(_ o: AquariumMovingObstacle) -> (lo: SIMD2<Float>, hi: SIMD2<Float>, n: SIMD3<Float>)? {
+        var n = o.orientation.act(SIMD3<Float>(0, 0, 1))
+        if n.z < 0 { n = -n }
+        guard n.z > 0.3 else { return nil }
+        var lo = SIMD2<Float>(repeating: 1e4), hi = SIMD2<Float>(repeating: -1e4)
+        for k in 0..<8 {
+            let c = SIMD3<Float>(k & 1 == 0 ? -1 : 1, k & 2 == 0 ? -1 : 1, k & 4 == 0 ? -1 : 1) * o.half
+            let sp = screen(o.center + o.orientation.act(c))
+            lo = simd_min(lo, sp); hi = simd_max(hi, sp)
+        }
+        return (lo, hi, n)
+    }
+
+    public static func artExit(_ p: SIMD3<Float>, radius r: Float, obstacles: [AquariumMovingObstacle], margin: Float = 3,
+                               ceiling: Float = 1e4, halfWidth: Float = 1e4, includeBehind: Bool = false) -> (dir: SIMD3<Float>, depth: Float)? {
+        let q = screen(p)
+        var best: (SIMD3<Float>, Float)?
+        for o in obstacles where !o.falling {
+            var n = o.orientation.act(SIMD3<Float>(0, 0, 1))
+            if n.z < 0 { n = -n }
+            guard n.z > 0.3 else { continue }                       // lying flat: no art to the room
+            guard includeBehind || simd_dot(p - o.center, n) > -2 else { continue }   // behind it: hidden, not in the way
+            var lo = SIMD2<Float>(repeating: 1e4), hi = SIMD2<Float>(repeating: -1e4)
+            for k in 0..<8 {
+                let c = SIMD3<Float>(k & 1 == 0 ? -1 : 1, k & 2 == 0 ? -1 : 1, k & 4 == 0 ? -1 : 1) * o.half
+                let sp = screen(o.center + o.orientation.act(c))
+                lo = simd_min(lo, sp); hi = simd_max(hi, sp)
+            }
+            let R = r + margin
+            guard q.x > lo.x - R && q.x < hi.x + R && q.y > lo.y - R && q.y < hi.y + R else { continue }
+            var left = q.x - (lo.x - R), right = (hi.x + R) - q.x, top = (hi.y + R) - q.y
+            // a way out it cannot take (above its water, past a side wall) is not offered
+            let kz = 350 / (350 - p.z * 0.75)
+            if (hi.y + R) / kz + 40.5 > ceiling { top = 1e4 }
+            if (lo.x - R) / kz < -halfWidth { left = 1e4 }
+            if (hi.x + R) / kz > halfWidth { right = 1e4 }
+            var d = SIMD3<Float>(-1, 0, 0), m = left
+            if right < m { d = SIMD3(1, 0, 0); m = right }
+            if top < m { d = SIMD3(0, 1, 0); m = top }
+            if m > 1e3 { d = SIMD3(left < right ? -1 : 1, 0, 0); m = min(left, right, top, 60) }
+            if best == nil || m > best!.1 { best = (d, m) }
+        }
+        return best.map { (dir: $0.0, depth: $0.1) }
+    }
 
     /// Where a point lands on the TV, in centimetres of front glass (x right, y up from the middle): the fixed
     /// camera 350 cm back on the centre line, depth seen compressed to 0.75 (AquariumScene). Two fish whose
@@ -41,6 +143,24 @@ public final class FishSociety {
     public static func screen(_ p: SIMD3<Float>) -> SIMD2<Float> {
         let k = 350 / (350 - p.z * 0.75)
         return SIMD2(p.x * k, (p.y - 40.5) * k)
+    }
+
+    /// Round 3, the give-way rule: where `a` should head to clear `b`'s screen disc, or nil when the two discs
+    /// (`ra`, `rb` true cm, plus `margin`) are apart. The way out is along the screen line between them, turned
+    /// toward `prefer` (+1 up, -1 down, 0 either) and away from the side walls; the point is in true cm at a's depth.
+    public static func giveWay(_ a: SIMD3<Float>, _ ra: Float, from b: SIMD3<Float>, _ rb: Float, margin: Float,
+                               prefer: Float, halfWidth: Float) -> SIMD3<Float>? {
+        let d = screen(a) - screen(b)
+        let R = ra + rb + margin
+        let l = simd_length(d)
+        guard l < R else { return nil }
+        var dir = l > 1e-3 ? d / l : SIMD2<Float>(a.x >= b.x ? 1 : -1, 0)
+        dir.y += prefer * 0.6
+        if abs(a.x) > halfWidth - 1.5 * ra && dir.x * a.x > 0 { dir.x = -dir.x * 0.5 }
+        dir = simd_normalize(dir + SIMD2(1e-4, 0))
+        let k = (350 - a.z * 0.75) / 350
+        let gap = (R - l + 4) * k
+        return a + SIMD3(dir.x, dir.y, 0) * gap
     }
 
     /// Screen-plane separation of two big fish, as a push for `a` (true cm in x and y, zero when their discs,

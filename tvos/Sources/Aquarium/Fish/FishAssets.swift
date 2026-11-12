@@ -51,6 +51,8 @@ public struct FishMeshInfo: Codable {
     public var hinge: [Float]?
     public var pecRestAngle: Float
     public var groups: [Int]
+    /// Round 3: an RGBA fin texture with soft edges (the gourami), drawn by the median fins instead of `albedo`.
+    public var finAlbedo: String?
 }
 
 /// fish.json

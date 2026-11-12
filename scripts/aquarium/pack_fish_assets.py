@@ -40,8 +40,8 @@ DST = ROOT / "tvos" / "Resources" / "Aquarium" / "fish"
 
 # Longest side of the shipped photo plates, per species (a 3.5 cm tetra is under 100 px
 # long on the 4K frame; the 20 cm puffer is over 500 px).
-PLATE_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048}
-MESH_TEX_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048}
+PLATE_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048, "gourami": 1024}
+MESH_TEX_MAX = {"tetra": 1024, "puffer": 2048, "angelfish": 2048, "gourami": 1024}
 STATIONS_OUT = 48
 
 # Per-species fixes to the measured outline (body-length units, t = 0 nose ... 1 tail base).
@@ -58,7 +58,7 @@ OUTLINE_OVERRIDE = {
 # The top plate's half widths are divided by the top view's own body length. Where the top view
 # was generated too long and thin (angelfish), rescale them to the side view's body length
 # (both plates were generated at the same pixel scale).
-TOP_HALF_TO_SIDE = {"angelfish": True}
+TOP_HALF_TO_SIDE = {"angelfish": True, "gourami": True}
 
 
 # ----------------------------------------------------------------------------
@@ -232,11 +232,47 @@ def build_mesh(obj_path, outline, body_frac, species=""):
         vent_v = (s > 0.15) & (s < 0.70) & (y < -0.06) & (az > 0.011) & ~pec_v & (y < -lw * 0.92)
         # no median fin ahead of the dorsal and anal origins (the head ridge stays opaque)
         fin_v = fin_v & ~vent_v & (s > 0.27)
+    if species == "gourami":
+        # round 3: the pearl gourami's ventral feelers: two long threads from under the throat, hanging down and
+        # forward below the head (a fourth group, like the angelfish's filaments, so they can reach and sway)
+        # the body's underside per station from the mesh itself (the generated plate's outline does not match the
+        # mesh's lower edge here): the lowest flank vertex (|z| > 0.03) in each s bin; the threads hang below it
+        bins = np.clip((s / 0.02).astype(int), 0, 60)
+        under = np.full(61, -1.0)
+        for b in range(61):
+            m = (bins == b) & (az > 0.03)
+            if m.any():
+                under[b] = np.percentile(y[m], 2)
+        vent_v = None   # below, once the thickness map exists
+        over = np.full(61, 1.0)
+        for b in range(61):
+            m = (bins == b) & (az > 0.03)
+            if m.any():
+                over[b] = np.percentile(y[m], 98)
+        # median fins from the mesh's own thickness: a vertex is membrane where the body, in its little cell of
+        # s and height, is nowhere thicker than a fin (the outline-based split put patches of flank in the
+        # translucent group)
+        sb = np.clip((s / 0.015).astype(int), 0, 80)
+        yb = np.clip(((y + 0.5) / 0.012).astype(int), 0, 90)
+        thick = np.zeros((81, 91))
+        np.maximum.at(thick, (sb, yb), az)
+        from scipy.ndimage import maximum_filter
+        thick = maximum_filter(thick, size=3)
+        fin_v = (thick[sb, yb] < 0.010) & ((y > over[bins] - 0.02) | (y < under[bins] + 0.01) | (s > body_frac - 0.05))
+        # the threads: everything thin below the throat, from the root at the body down to the tips (one group, so
+        # no thread is cut between two shader parts)
+        # (measured on this mesh: the chin and the belly sit at y >= -0.02 ahead of s = 0.22; the threads splay
+        # sideways, so no width test)
+        vent_v = (s < 0.22) & (y < -0.025)
+        print("  gourami: lower outline at s 0.1/0.2/0.3:", np.interp([0.1, 0.2, 0.3], s[np.argsort(s)], lw[np.argsort(s)]).round(3),
+              "feeler vertices", int(vent_v.sum()), "y range", y.min().round(3), y.max().round(3))
+        pec_v = pec_v & ~vent_v
+        fin_v = fin_v & ~vent_v
     tri_pec = pec_v[tris].sum(1) >= 2
     tri_vent = (vent_v[tris].sum(1) >= 2) & ~tri_pec
     tri_fin = (fin_v[tris].sum(1) >= 2) & ~tri_pec & ~tri_vent
     groups = [tris[~tri_pec & ~tri_fin & ~tri_vent], tris[tri_fin], tris[tri_pec]]
-    if species == "angelfish":
+    if species in ("angelfish", "gourami"):
         groups.append(tris[tri_vent])
     hinge = None
     if tri_pec.any():
@@ -296,6 +332,59 @@ def fix_dorsal_streak(albedo, pos, uv, groups, outline):
     detail = out - blur
     out[pale, :3] = ref + detail[pale, :3] * 0.6
     return np.clip(out, 0, 255).astype(np.uint8), int(pale.sum())
+
+
+def fin_alpha_texture(dst, alb, pos, uv, tris, size, fade=0.018, res=1024, body=None):
+    """RGBA copy of the albedo whose alpha fades to 0 at the fins' side-view outline (round 3, the gourami)."""
+    # the fins' silhouette in the side view (x, y), and the distance inside it
+    lo = pos[:, :2].min(0) - 0.02
+    sc = (res - 1) / (pos[:, :2].max(0) + 0.02 - lo).max()
+    def px(p):
+        return ((p[:, :2] - lo) * sc).astype(np.float32)
+    sil = np.zeros((res, res), np.uint8)
+    allp = px(pos)
+    for t in tris:
+        cv2.fillConvexPoly(sil, np.round(allp[t]).astype(np.int32), 255)
+    # the body's silhouette too: where a fin meets the body there is no edge
+    if body is not None:
+        for t in body:
+            cv2.fillConvexPoly(sil, np.round(allp[t]).astype(np.int32), 255)
+    # a smoothed outline: the saw teeth of the generated rims fall outside it (alpha 0), the membrane edge is round
+    sg = 0.008 * sc
+    sm = cv2.GaussianBlur(sil.astype(np.float32) / 255, (0, 0), sg) > 0.62
+    dist = cv2.distanceTransform(sm.astype(np.uint8), cv2.DIST_L2, 5) / sc
+    a_img = np.full((size, size), 2.0, np.float32)    # 2: no fin texel here (filled from the nearest below)
+    rgba = np.dstack([resize_tex(alb, size), np.full((size, size), 255, np.uint8)])
+    u = uv * size
+    for t in tris:
+        a, b, c = u[t]
+        P = pos[t]
+        x0, x1 = int(max(0, np.floor(min(a[0], b[0], c[0])) - 1)), int(min(size - 1, np.ceil(max(a[0], b[0], c[0])) + 1))
+        y0, y1 = int(max(0, np.floor(min(a[1], b[1], c[1])) - 1)), int(min(size - 1, np.ceil(max(a[1], b[1], c[1])) + 1))
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-9 or x1 - x0 > 300 or y1 - y0 > 300:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        l0 = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) / den
+        l1 = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) / den
+        l2 = 1 - l0 - l1
+        m = (l0 > -0.05) & (l1 > -0.05) & (l2 > -0.05)
+        if not m.any():
+            continue
+        q = l0[..., None] * P[0] + l1[..., None] * P[1] + l2[..., None] * P[2]
+        qp = np.clip(np.round((q[..., :2] - lo) * sc).astype(int), 0, res - 1)
+        d = dist[qp[..., 1], qp[..., 0]]
+        al = np.clip(d / fade, 0, 1) ** 0.8
+        ys, xs = np.nonzero(m)
+        a_img[ys + y0, xs + x0] = np.minimum(a_img[ys + y0, xs + x0], al[ys, xs])
+    # the atlas padding takes the nearest fin texel's alpha (left at 1 it bled into the rims as hard thin lines)
+    from scipy.ndimage import distance_transform_edt
+    unset = a_img > 1.5
+    if unset.any() and (~unset).any():
+        _, (iy, ix) = distance_transform_edt(unset, return_indices=True)
+        a_img = a_img[iy, ix]
+    rgba[..., 3] = (np.clip(a_img, 0, 1) * 255).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(dst / "mesh_fin_albedo.png", optimize=True)
 
 
 def resize_tex(arr, size):
@@ -380,6 +469,12 @@ def pack(species):
         Image.fromarray(resize_tex(nm, tsz)).save(dst / "mesh_normal.png", optimize=True)
         orm = np.asarray(Image.open(od / names[2]).convert("RGB"))
         Image.fromarray(resize_tex(orm, min(tsz, 1024))).save(dst / "mesh_orm.png", optimize=True)
+        if species in ("gourami", "angelfish"):
+            # round 3: a fin texture with soft edges. Meshy's fins are closed slabs with spiky, saw-toothed rims; the
+            # fin texels fade out over the outer ~2 percent of a length from the fins' side-view silhouette, so the
+            # rim is a soft membrane edge from the texture alpha, not a cut
+            fin_alpha_texture(dst, alb, pos, uv, groups[1], min(tsz, 1024), body=groups[0])
+            minfo["finAlbedo"] = "mesh_fin_albedo.png"
         minfo.update({"file": "mesh.bin", "albedo": "mesh_albedo.png", "normal": "mesh_normal.png",
                       "orm": "mesh_orm.png", "vertices": int(len(pos)), "dorsalStreakTexelsFixed": fixed,
                       "triangles": int(sum(len(g) for g in groups)), "source": obj.name})

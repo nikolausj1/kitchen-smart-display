@@ -1,0 +1,583 @@
+import Foundation
+import SceneKit
+import simd
+
+// The bristlenose pleco (Ancistrus sp.), round 3: an armoured suckermouth catfish that clings to the inside of
+// the FRONT GLASS, so the viewer sees its pale belly, the round oral disc rasping at the glass and the gill
+// openings pumping. It creeps a few centimetres at a time; now and then it lets go and wriggles to a new place
+// (another patch of glass, a stone, the wood), where it is seen from the side or above. A sleeve landing close by
+// sends it darting to a low stone face; it comes back to the glass when the tank is calm again.
+//
+// The body is the generated mesh (Meshy multi-image-to-3D from a side, top and ventral plate), decimated to 6 k
+// triangles, with the ventral photo baked onto the belly (`scripts/aquarium/pleco_belly_bake.py`,
+// `pack_pleco.py`). One node, one draw call. Model space as every fish: nose +X, length 1, up +Y, right side +Z.
+//
+// Placement rules (the brief): the belly sits ON the glass plane exactly (the shader clamps every vertex to the
+// belly plane while it clings, so fins and lips lie flat and nothing pokes through), low or in a corner, never in
+// front of the album, and at least 12 cm above the sand line (the snail's progress bar runs along the bottom of
+// the glass).
+
+public final class AquariumPleco: AquariumAnimals {
+    public let node = SCNNode()
+    public var society: FishSociety?
+    public let lengthCM: Float
+
+    struct Landmarks: Decodable {
+        var belly: Float
+        var top: Float
+        var disc: [Float]
+        var discR: Float
+        var gillX: Float
+        var halfWidth: Float
+    }
+
+    /// A place to cling: the contact point (true cm), the surface's outward normal (into the water) and whether
+    /// it is the front glass.
+    struct Surface {
+        var point: SIMD3<Float>
+        var normal: SIMD3<Float>
+        var glass: Bool
+    }
+
+    enum Mode: Equatable { case cling, lift, swim, settle }
+
+    private weak var scene: AquariumScene?
+    private let body: SCNNode
+    private let material: SCNMaterial
+    private let marks: Landmarks
+    private var rng: AquariumRandom
+    private let rng0: AquariumRandom
+    private var tank: AquariumTankSpec
+    private var sandHeight: ((Float, Float) -> Float)?
+
+    // state (fixed steps from t = 0)
+    private static let step = 1.0 / 60
+    private var simTime = 0.0
+    private var started = false
+    private var mode: Mode = .cling
+    private var surface: Surface
+    private var startSurface: Surface
+    private var heading: SIMD3<Float> = SIMD3(0, 1, 0)       // the nose's way along the surface
+    private var pos = SIMD3<Float>.zero                       // the belly contact point
+    private var fwd = SIMD3<Float>(0, 1, 0), up = SIMD3<Float>(0, 0, -1)
+    private var vel = SIMD3<Float>.zero
+    private var cling: Float = 1
+    // creeping
+    private var creepWait: Float = 2
+    private var creepLeft: Float = 0, creepDur: Float = 1, creepFrom = SIMD3<Float>.zero, creepTo = SIMD3<Float>.zero
+    private var creepTurn: Float = 0
+    private var stayLeft: Float = 60
+    private var rasping = true
+    private var raspPhase: Float = 0, breathPhase: Float = 0, wavePhase: Float = 0
+    private var waveAmp: Float = 0, bend: Float = 0, finScull: Float = 0
+    private var tailIdle: Float = 0
+    // the swim between surfaces: a cubic Bezier
+    private var path: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>) = (.zero, .zero, .zero, .zero)
+    private var pathT: Float = 0, pathDur: Float = 1, liftT: Float = 0
+    private var target: Surface?
+    private var fromSurface: Surface?
+    private var hideUntil: Double = -1
+    private var coveredT: Float = 0
+    /// How high it may creep on the glass here (34 cm; higher if it settled on a high side strip).
+    private var glassTop: Float = 34
+    private var calmUntil: Double = -1
+    // surfaces it can use
+    private var glassSpots: [SIMD2<Float>] = []
+    private var rockSpots: [Surface] = []
+    private var seen = Set<String>()
+    private var external: [AquariumDisturbance] = []
+
+    /// Look development: hold on the glass at this contact point (x, y), heading up.
+    public var pinGlass: SIMD2<Float>?
+    /// Look development: let go at these times (s).
+    public var forcedMoves: [Double] = []
+
+    public init?(scene: AquariumScene, scale: Float, seed: String = "fish.pleco", start: SIMD2<Float>? = nil) {
+        guard let meshURL = AquariumFishAssets.url("pleco", "mesh.bin"), let data = try? Data(contentsOf: meshURL),
+              let jURL = AquariumFishAssets.url("pleco", "pleco.json"), let jd = try? Data(contentsOf: jURL),
+              let lm = try? JSONDecoder().decode(Landmarks.self, from: jd),
+              let geo = AquariumPleco.geometry(data) else { return nil }
+        self.scene = scene
+        self.tank = scene.tank
+        self.marks = lm
+        self.lengthCM = 12 * scale
+        rng = scene.random.fork(seed)
+        rng0 = rng
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = AquariumFishAssets.image("pleco", "albedo.jpg")
+        m.diffuse.mipFilter = .linear
+        m.roughness.contents = NSNumber(value: 0.55)
+        m.metalness.contents = NSNumber(value: 0.02)
+        m.clearCoat.contents = NSNumber(value: 0.18)
+        m.clearCoatRoughness.contents = NSNumber(value: 0.35)
+        m.isDoubleSided = false
+        scene.medium.apply(to: m, extra: [.geometry: PlecoShader.geometry])
+        material = m
+        geo.materials = [m]
+        body = SCNNode(geometry: geo)
+        body.castsShadow = true
+        node.name = "fish.pleco"
+        node.addChildNode(body)
+        surface = Surface(point: SIMD3(-52, 24, -0.12), normal: SIMD3(0, 0, -1), glass: true)
+        startSurface = surface
+        PlecoShader.setConstants(on: m, marks: lm)
+        buildSpots(scene)
+        if let s = start { surface.point = SIMD3(s.x, s.y, AquariumPleco.glassZ) }
+        else { surface = pickGlass(awayFrom: nil) }
+        startSurface = surface
+        reset()
+    }
+
+    /// The contact plane on the front glass (true cm): a hair inside its inner face, so the flattened belly
+    /// lies on it without z-fighting.
+    static let glassZ: Float = -0.12
+
+    // MARK: assets
+
+    private static func geometry(_ d: Data) -> SCNGeometry? {
+        d.withUnsafeBytes { raw -> SCNGeometry? in
+            guard raw.count > 20, raw[0] == 65, raw[1] == 81, raw[2] == 70, raw[3] == 77 else { return nil }
+            func u32(_ o: Int) -> Int { Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: o, as: UInt32.self))) }
+            let n = u32(8), g = u32(12)
+            guard g >= 1 else { return nil }
+            let count = u32(16)
+            var o = 16 + 4 * g
+            guard raw.count >= o + n * 32 + count * 4 else { return nil }
+            var p = [SCNVector3](), nm = [SCNVector3](), uv = [CGPoint]()
+            p.reserveCapacity(n); nm.reserveCapacity(n); uv.reserveCapacity(n)
+            for _ in 0..<n {
+                func f(_ k: Int) -> Float { raw.loadUnaligned(fromByteOffset: o + 4 * k, as: Float.self) }
+                p.append(SCNVector3(f(0), f(1), f(2))); nm.append(SCNVector3(f(3), f(4), f(5))); uv.append(CGPoint(x: CGFloat(f(6)), y: CGFloat(f(7))))
+                o += 32
+            }
+            var idx = [UInt32](repeating: 0, count: count)
+            for k in 0..<count { idx[k] = raw.loadUnaligned(fromByteOffset: o + 4 * k, as: UInt32.self) }
+            let el = SCNGeometryElement(indices: idx, primitiveType: .triangles)
+            return SCNGeometry(sources: [SCNGeometrySource(vertices: p), SCNGeometrySource(normals: nm), SCNGeometrySource(textureCoordinates: uv)],
+                               elements: [el])
+        }
+    }
+
+    public var triangleCount: Int { body.geometry?.elements.reduce(0) { $0 + $1.primitiveCount } ?? 0 }
+
+    // MARK: places
+
+    /// Lowest the contact point may sit on the glass at x for a body heading `h` (the whole fish 12 cm above the
+    /// sand line, plus a centimetre).
+    private func glassFloor(_ x: Float, heading h: SIMD3<Float>) -> Float {
+        let L = lengthCM
+        let sand = sandHeight?(x, -1) ?? scene?.sandHeight(x: x, z: -1) ?? 4
+        let reach = 0.5 * L * abs(h.y) + 0.24 * L * abs(h.x)
+        return sand + 13 + reach
+    }
+
+    private func buildSpots(_ scene: AquariumScene) {
+        // the glass: the lower corners and the low side thirds (never the middle, where the album stands)
+        var r = rng.fork("spots")
+        glassSpots = []
+        for k in 0..<10 {
+            let side: Float = k % 2 == 0 ? -1 : 1
+            let x = side * r.range(44, 66 - 0.3 * lengthCM)
+            let y = r.range(0, 1)
+            glassSpots.append(SIMD2(x, y))   // y is a 0...1 fraction of the allowed band, resolved when chosen
+        }
+        // and the side strips higher up, by the frame (for when albums stand in front of both lower corners); a
+        // fraction above 1 reaches up to 56 cm
+        for k in 0..<6 {
+            let side: Float = k % 2 == 0 ? -1 : 1
+            glassSpots.append(SIMD2(side * r.range(66 - 0.45 * lengthCM, 66 - 0.3 * lengthCM), r.range(1.2, 2.0)))
+        }
+        // stones and wood: surfaces facing up or toward the room, low in the tank, out of the sleeves' spots
+        rockSpots = []
+        guard let hs = scene.hardscape else { return }
+        for _ in 0..<900 where rockSpots.count < 24 {
+            var p = SIMD3<Float>(r.range(-62, 62), r.range(6, 38), r.range(-46, -8))
+            var ok = false
+            for _ in 0..<24 {
+                let d = hs.distance(to: p)
+                if abs(d) < 0.3 { ok = true; break }
+                let g = gradient(hs, p)
+                p -= g * d
+            }
+            guard ok else { continue }
+            let n = gradient(hs, p)
+            guard n.y > 0.35 || n.z > 0.55 else { continue }
+            guard p.y < 40, p.z < -6 else { continue }
+            if let sc = scene.scape, sc.inSleeveVolume(p, margin: 6) || sc.inFrontOfSleeve(p, margin: 4) { continue }
+            // not on an anemone, a worm or an urchin, nor in a stem clump
+            if scene.stemObstacles.contains(where: { st in
+                st.softness <= 0.3 && simd_length(SIMD2(p.x - st.base.x, p.z - st.base.z)) < st.radius + 0.35 * lengthCM
+                    && p.y < st.base.y + st.height + 4 && p.y > st.base.y - 6
+            }) { continue }
+            // room for the body: the water above the surface must be clear for a body length
+            if hs.distance(to: p + n * 0.5 * lengthCM) < 0.3 * lengthCM { continue }
+            // flat enough under the body: the surface a half length either way along it is within 2 cm
+            let t = simd_normalize(simd_cross(n, abs(n.y) > 0.9 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0)))
+            let a = hs.distance(to: p + t * 0.4 * lengthCM), b = hs.distance(to: p - t * 0.4 * lengthCM)
+            if abs(a) > 3.5 || abs(b) > 3.5 { continue }
+            if p.y < scene.sandHeight(x: p.x, z: p.z) + 0.3 * lengthCM { continue }    // a stone face, not the sand at its foot
+            rockSpots.append(Surface(point: p, normal: n, glass: false))
+        }
+        if ProcessInfo.processInfo.environment["AQ_PLECO_LOG"] != nil { print("pleco: \(rockSpots.count) stone and wood spots") }
+    }
+
+    private func gradient(_ hs: AquariumHardscape, _ p: SIMD3<Float>) -> SIMD3<Float> {
+        let e: Float = 0.6
+        let d = hs.distance(to: p)
+        let g = SIMD3(hs.distance(to: p + SIMD3(e, 0, 0)) - d, hs.distance(to: p + SIMD3(0, e, 0)) - d, hs.distance(to: p + SIMD3(0, 0, e)) - d)
+        return simd_length(g) > 1e-6 ? simd_normalize(g) : SIMD3(0, 1, 0)
+    }
+
+    /// Whether a contact point on the glass would cover a resting sleeve on the TV.
+    private func coversSleeve(_ p: SIMD3<Float>) -> Bool { coverDepth(p) > 0 }
+
+    /// How far (cm) the pleco's disc at p reaches into a resting sleeve's box on the TV (0: clear of every album).
+    private func coverDepth(_ p: SIMD3<Float>) -> Float {
+        let q = SIMD2<Float>(p.x, p.y - 40.5)
+        let r = 0.42 * lengthCM
+        var worst: Float = 0
+        for o in scene?.movingObstacles ?? [] {
+            var lo = SIMD2<Float>(repeating: 1e4), hi = SIMD2<Float>(repeating: -1e4)
+            for k in 0..<8 {
+                let c = SIMD3<Float>(k & 1 == 0 ? -1 : 1, k & 2 == 0 ? -1 : 1, k & 4 == 0 ? -1 : 1) * o.half
+                let sp = FishSociety.screen(o.center + o.orientation.act(c))
+                lo = simd_min(lo, sp); hi = simd_max(hi, sp)
+            }
+            let dx = max(lo.x - q.x, q.x - hi.x), dy = max(lo.y - q.y, q.y - hi.y)
+            let outside = max(dx, dy)            // < 0 inside the box
+            worst = max(worst, r - outside)
+        }
+        return max(0, worst)
+    }
+
+    private func coversSleeveOld(_ p: SIMD3<Float>) -> Bool {
+        // the sleeve's box as the TV shows it (its eight corners projected), against the pleco's disc
+        let q = SIMD2<Float>(p.x, p.y - 40.5)
+        let r = 0.42 * lengthCM
+        for o in scene?.movingObstacles ?? [] {
+            var lo = SIMD2<Float>(repeating: 1e4), hi = SIMD2<Float>(repeating: -1e4)
+            for k in 0..<8 {
+                let c = SIMD3<Float>(k & 1 == 0 ? -1 : 1, k & 2 == 0 ? -1 : 1, k & 4 == 0 ? -1 : 1) * o.half
+                let sp = FishSociety.screen(o.center + o.orientation.act(c))
+                lo = simd_min(lo, sp); hi = simd_max(hi, sp)
+            }
+            if q.x > lo.x - r && q.x < hi.x + r && q.y > lo.y - r && q.y < hi.y + r { return true }
+        }
+        return false
+    }
+
+    private func pickGlass(awayFrom danger: SIMD3<Float>?) -> Surface {
+        var best = surface, bestScore = -Float.infinity
+        for (k, g) in glassSpots.enumerated() {
+            let h = SIMD3<Float>(0, 1, 0)
+            let lo = glassFloor(g.x, heading: h), hi = max(lo + 1, 30)
+            let y = g.y <= 1 ? lo + (hi - lo) * g.y : hi + (56 - hi) * (g.y - 1)
+            let p = SIMD3(g.x, y, AquariumPleco.glassZ)
+            var score = rng.range(0, 10) - Float(k % 3)
+            score -= min(100, coverDepth(p) * 4) + (coversSleeve(p) ? 20 : 0)
+            if g.y > 1 { score -= 6 }      // the high strips only when the low ones are taken
+            if let d = danger { score += min(80, simd_length(p - d)) * 0.5 }
+            if simd_length(p - pos) < 10 { score -= 30 }
+            if danger == nil { score -= simd_length(p - pos) * 0.12 }      // a near patch of glass, mostly
+            if score > bestScore { bestScore = score; best = Surface(point: p, normal: SIMD3(0, 0, -1), glass: true) }
+        }
+        return best
+    }
+
+    private func pickRock(awayFrom danger: SIMD3<Float>?, low: Bool) -> Surface? {
+        guard !rockSpots.isEmpty else { return nil }
+        var best: Surface?, bestScore = -Float.infinity
+        for s in rockSpots {
+            if let sc = scene?.scape, sc.inSleeveVolume(s.point, margin: 6) { continue }
+            if (scene?.movingObstacles ?? []).contains(where: { $0.distance(to: s.point) < 0.6 * lengthCM }) { continue }
+            let dist = simd_length(s.point - pos)
+            if danger == nil && dist > 70 { continue }     // it does not cross the whole tank in open water
+            var score = rng.range(0, 12) - dist * 0.4
+            if low { score -= s.point.y * 0.8 + max(0, s.normal.z) * 10 }    // hiding: low, facing away from the room
+            if let d = danger { score += min(80, simd_length(s.point - d)) * 0.6 }
+            if score > bestScore { bestScore = score; best = s }
+        }
+        return best
+    }
+
+    // MARK: pose
+
+    private func basis(for s: Surface, heading h: SIMD3<Float>) -> (SIMD3<Float>, SIMD3<Float>) {
+        let n = s.normal
+        var f = h - n * simd_dot(h, n)
+        if simd_length(f) < 1e-3 { f = simd_cross(n, SIMD3(1, 0, 0)) }
+        return (simd_normalize(f), n)
+    }
+
+    private func reset() {
+        rng = rng0
+        _ = rng.fork("spots")
+        simTime = 0
+        mode = .cling
+        cling = 1
+        surface = startSurface
+        if let pg = pinGlass { surface = Surface(point: SIMD3(pg.x, pg.y, AquariumPleco.glassZ), normal: SIMD3(0, 0, -1), glass: true) }
+        heading = simd_normalize(SIMD3(surface.point.x > 0 ? -0.35 : 0.35, 1, 0))
+        pos = surface.point
+        glassTop = max(34, pos.y + 3)
+        (fwd, up) = basis(for: surface, heading: heading)
+        stayLeft = pinGlass != nil ? 1e9 : rng.range(40, 90)
+        creepWait = rng.range(1, 3)
+        creepLeft = 0
+        hideUntil = -1; calmUntil = -1
+        coveredT = 0
+        external = []
+        seen = []
+        started = true
+    }
+
+    // MARK: update
+
+    public func update(context: AquariumContext) {
+        sandHeight = context.sandHeight
+        if !started || context.time + 1e-6 < simTime { reset() }
+        for d in context.disturbances {
+            let key = String(format: "%.4f:%.2f:%.2f:%.2f", d.time, d.position.x, d.position.y, d.position.z)
+            if !seen.contains(key) { seen.insert(key); external.append(d) }
+        }
+        let h = Float(Self.step)
+        while simTime + Self.step <= context.time + 1e-7 {
+            external.sort { $0.time < $1.time }
+            while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
+            if let t = forcedMoves.first, t <= simTime { forcedMoves.removeFirst(); letGo(to: rng.unit() < 0.5 ? pickRock(awayFrom: nil, low: false) : nil) }
+            stepOnce(h, flow: context.flow.flow(at: pos, time: simTime))
+            simTime += Self.step
+        }
+        apply()
+    }
+
+    private func react(to d: AquariumDisturbance) {
+        let r = simd_length(d.position - pos)
+        let reach = (35 + 50 * d.strength) * sqrt(lengthCM / 12)
+        guard r < reach, mode == .cling || mode == .settle else { return }
+        calmUntil = simTime + Double(rng.range(6, 12))
+        // far away: it clamps down and keeps still; close: it lets go and darts to a low stone
+        if r < reach * 0.55 && pinGlass == nil {
+            hideUntil = simTime + Double(rng.range(25, 50))
+            letGo(to: pickRock(awayFrom: d.position, low: true), danger: d.position, fast: true)
+        } else {
+            rasping = false
+            creepLeft = 0
+            creepWait = Float(calmUntil - simTime)
+        }
+    }
+
+    private func letGo(to dest: Surface?, danger: SIMD3<Float>? = nil, fast: Bool = false) {
+        var to = dest ?? pickGlass(awayFrom: danger)
+        if to.glass && coversSleeve(to.point), let r = pickRock(awayFrom: danger, low: false) { to = r }   // all glass taken by albums
+        fromSurface = surface
+        target = to
+        mode = .lift
+        liftT = 0
+        let L = lengthCM
+        let a = pos + surface.normal * (0.35 * L)
+        let dEnd = to.point + to.normal * (0.35 * L)
+        let dist = simd_length(dEnd - a)
+        var c1 = a + surface.normal * (0.3 * L + 0.15 * dist) + SIMD3(0, 0.1 * dist, 0)
+        var c2 = dEnd + to.normal * (0.3 * L + 0.15 * dist) + SIMD3(0, 0.1 * dist, 0)
+        // lift the curve over wood, stone and sleeves
+        if let hs = scene?.hardscape {
+            for _ in 0..<5 {
+                var clear = true
+                for k in 1..<12 {
+                    let q = bez(a, c1, c2, dEnd, Float(k) / 12)
+                    if hs.distance(to: q) < 0.3 * L || (scene?.movingObstacles ?? []).contains(where: { $0.distance(to: q) < 0.3 * L }) { clear = false; break }
+                }
+                if clear { break }
+                c1 += SIMD3(0, 9, 4); c2 += SIMD3(0, 9, 4)
+            }
+        }
+        c1.z = min(c1.z, -0.4 * L); c2.z = min(c2.z, -0.4 * L)
+        path = (a, c1, c2, dEnd)
+        let speed = (fast ? 2.6 : 1.1) * L / sqrt(L / 12)     // body lengths per second, dynamically similar
+        pathDur = max(0.8, bezLength() / speed)
+        pathT = 0
+        rasping = false
+    }
+
+    private func bez(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
+        let u = 1 - t
+        return a * (u * u * u) + b * (3 * u * u * t) + c * (3 * u * t * t) + d * (t * t * t)
+    }
+
+    private func bezLength() -> Float {
+        var l: Float = 0, prev = path.0
+        for k in 1...16 { let q = bez(path.0, path.1, path.2, path.3, Float(k) / 16); l += simd_length(q - prev); prev = q }
+        return l
+    }
+
+    private func stepOnce(_ h: Float, flow: SIMD3<Float>) {
+        let L = lengthCM
+        let ts = sqrt(L / 12)
+        breathPhase += 2 * .pi * (1.1 + 0.9 * min(1, simd_length(vel) / L)) / ts * h
+        switch mode {
+        case .cling:
+            cling = min(1, cling + h * 2)
+            waveAmp += (0 - waveAmp) * min(1, h * 3)
+            finScull += (0 - finScull) * min(1, h * 3)
+            stayLeft -= h
+            if simTime > calmUntil { rasping = true }
+            // the idle tail: now and then a slow fan to one side and back
+            tailIdle += h
+            bend = 0.05 * sin(tailIdle * 0.5 / ts) * max(0, sin(tailIdle * 0.13))
+            if rasping { raspPhase += 2 * .pi * 2.4 / ts * h }
+            if creepLeft > 0 {
+                // a creep: the disc lets go and grips again a few centimetres on; the tail gives a stroke or two
+                creepLeft -= h
+                let u = 1 - max(0, creepLeft) / creepDur
+                let e = u * u * (3 - 2 * u)
+                pos = creepFrom + (creepTo - creepFrom) * e
+                let turn = creepTurn * h / creepDur
+                heading = rotate(heading, about: surface.normal, by: turn)
+                waveAmp = 0.05 * sin(.pi * u)
+                wavePhase += 2 * .pi * 1.6 / ts * h
+                rasping = false
+                if creepLeft <= 0 { rasping = simTime > calmUntil; creepWait = rng.range(2.5, 9) }
+            } else {
+                creepWait -= h
+                if creepWait <= 0 && simTime > calmUntil {
+                    creepDur = rng.range(1.2, 2.4) * ts
+                    creepLeft = creepDur
+                    creepFrom = pos
+                    var dir = heading
+                    if surface.glass {
+                        // turn away from the floor band, the middle and the side frames
+                        let lo = glassFloor(pos.x, heading: heading)
+                        if pos.y < lo + 2 && heading.y < 0.3 { creepTurn = (heading.x > 0 ? 1 : -1) * rng.range(0.6, 1.1) }
+                        else if pos.y > glassTop - 2 && heading.y > -0.3 { creepTurn = (heading.x > 0 ? -1 : 1) * rng.range(0.6, 1.1) }
+                        else if abs(pos.x) < 42 && heading.x * pos.x < 0 { creepTurn = (heading.y > 0 ? 1 : -1) * (pos.x > 0 ? 1 : -1) * rng.range(0.5, 1) }
+                        else if abs(pos.x) > tank.width / 2 - 0.45 * L && heading.x * pos.x > 0 { creepTurn = (heading.y > 0 ? -1 : 1) * (pos.x > 0 ? 1 : -1) * rng.range(0.5, 1) }
+                        else { creepTurn = rng.range(-0.45, 0.45) }
+                    } else { creepTurn = rng.range(-0.5, 0.5) }
+                    dir = rotate(heading, about: surface.normal, by: creepTurn * 0.5)
+                    var to = pos + dir * rng.range(1, 3) * ts
+                    if surface.glass {
+                        to.x = max(-tank.width / 2 + 0.45 * L, min(tank.width / 2 - 0.45 * L, to.x))
+                        to.y = max(glassFloor(to.x, heading: heading), min(glassTop, to.y))
+                        if abs(to.x) < 40 { to.x = (pos.x > 0 ? 40 : -40) }
+                        if coversSleeve(to) { to = pos }
+                        to.z = AquariumPleco.glassZ
+                    } else if let hs = scene?.hardscape {
+                        // stay on the stone: project back onto its surface
+                        let d = hs.distance(to: to)
+                        to -= gradient(hs, to) * d
+                        if abs(hs.distance(to: to + surface.normal * 0.5 * L)) < 0.25 * L { to = pos }
+                        // stay on the stone: not down onto the sand, not round onto a face turned away
+                        let sand = sandHeight?(to.x, to.z) ?? scene?.sandHeight(x: to.x, z: to.z) ?? 3
+                        if to.y < sand + 0.3 * L || simd_dot(gradient(hs, to), surface.normal) < 0.6 { to = pos; creepTurn += .pi * 0.5 }
+                        surface.normal = simd_normalize(surface.normal * 0.7 + gradient(hs, to) * 0.3)
+                    }
+                    creepTo = to
+                }
+            }
+            surface.point = pos
+            // never in front of the album: a sleeve that came to rest behind it (or the first one, placed after the
+            // scene was built) sends it elsewhere after a moment
+            if surface.glass && pinGlass == nil && coversSleeve(pos) { coveredT += h } else { coveredT = 0 }
+            if coveredT > 1.5 {
+                coveredT = 0
+                var dest = pickGlass(awayFrom: nil)
+                if coversSleeve(dest.point), let r = pickRock(awayFrom: nil, low: false) { dest = r }
+                if dest.glass && coverDepth(dest.point) > coverDepth(pos) - 3 {
+                    coveredT = -40      // nowhere free (albums in front of every patch of glass it may use): stay put
+                } else {
+                    letGo(to: dest)
+                    stayLeft = rng.range(45, 120)
+                    break
+                }
+            }
+            if stayLeft <= 0 && simTime > calmUntil && pinGlass == nil {
+                // time to move on: from a stone back to the glass mostly, from the glass to a stone or glass
+                if simTime < hideUntil { stayLeft = rng.range(8, 15); break }
+                let dest: Surface? = surface.glass ? (rng.unit() < 0.35 ? pickRock(awayFrom: nil, low: false) : nil) : nil
+                letGo(to: dest)
+                stayLeft = rng.range(45, 120)
+            }
+            (fwd, up) = basis(for: surface, heading: heading)
+        case .lift:
+            // it lets go: a wriggle, the body comes off the surface and the nose swings toward the way
+            liftT += h
+            cling = max(0, cling - h * 4)
+            waveAmp += (0.13 - waveAmp) * min(1, h * 8)
+            wavePhase += 2 * .pi * 3.2 / ts * h
+            finScull = 1
+            let u = min(1, liftT / 0.35)
+            pos = (fromSurface?.point ?? pos) + (path.0 - (fromSurface?.point ?? pos)) * u
+            let tan0 = simd_normalize(path.1 - path.0 + SIMD3(0, 1e-4, 0))
+            fwd = simd_normalize(fwd + (tan0 - fwd) * min(1, h * 5))
+            up = simd_normalize(up + (SIMD3(0, 1, 0) - up) * min(1, h * 3))
+            if liftT >= 0.35 { mode = .swim }
+        case .swim:
+            pathT += h / pathDur
+            let t = min(1, pathT)
+            let q = bez(path.0, path.1, path.2, path.3, t)
+            vel = (q - pos) / h
+            pos = q
+            let tn = simd_normalize(bez(path.0, path.1, path.2, path.3, min(1, t + 0.02)) - q + SIMD3(0, 1e-5, 0))
+            fwd = simd_normalize(fwd + (tn - fwd) * min(1, h * 6))
+            let wantUp = t > 0.7 ? (target?.normal ?? SIMD3(0, 1, 0)) : SIMD3<Float>(0, 1, 0)
+            up = simd_normalize(up + (wantUp - up) * min(1, h * 3))
+            waveAmp += (0.12 - waveAmp) * min(1, h * 6)
+            wavePhase += 2 * .pi * 3.0 / ts * h
+            bend = -0.6 * simd_dot(simd_cross(fwd, tn), up)
+            finScull = 1
+            if t >= 1 { mode = .settle; liftT = 0 }
+        case .settle:
+            // onto the new surface: belly down, the disc grips, fins flatten
+            liftT += h
+            guard let to = target else { mode = .cling; break }
+            let u = min(1, liftT / 0.6)
+            let e = u * u * (3 - 2 * u)
+            pos = path.3 + (to.point - path.3) * e
+            vel = .zero
+            heading = simd_normalize(fwd - to.normal * simd_dot(fwd, to.normal) + SIMD3(0, 1e-4, 0))
+            let (f1, u1) = basis(for: to, heading: heading)
+            fwd = simd_normalize(fwd + (f1 - fwd) * min(1, h * 6))
+            up = simd_normalize(up + (u1 - up) * min(1, h * 6))
+            cling = e
+            waveAmp += (0 - waveAmp) * min(1, h * 4)
+            finScull = 1 - e
+            if u >= 1 {
+                surface = to
+                surface.point = pos
+                glassTop = max(34, pos.y + 3)
+                mode = .cling
+                creepWait = rng.range(1.5, 4)
+                (fwd, up) = basis(for: surface, heading: heading)
+            }
+        }
+        if mode == .cling { vel = .zero }
+    }
+
+    private func rotate(_ v: SIMD3<Float>, about n: SIMD3<Float>, by a: Float) -> SIMD3<Float> {
+        simd_normalize(simd_quatf(angle: a, axis: n).act(v))
+    }
+
+    private func apply() {
+        let L = lengthCM
+        let right = simd_normalize(simd_cross(fwd, up))
+        let u = simd_normalize(simd_cross(right, fwd))
+        // node origin = model origin; the belly plane (model y = belly) on the contact point
+        let origin = pos - u * (marks.belly * L)
+        body.simdTransform = simd_float4x4(columns: (SIMD4(fwd * L, 0), SIMD4(u * L, 0), SIMD4(right * L, 0), SIMD4(origin, 1)))
+        let rasp: Float = rasping && mode == .cling ? 0.5 + 0.5 * sin(raspPhase) : 0.15
+        PlecoShader.set(on: material, wavePhase: wavePhase, waveAmp: waveAmp, cling: cling, rasp: rasp,
+                        breath: sin(breathPhase), scull: finScull * sin(wavePhase * 0.5), bend: bend, time: Float(simTime))
+        let speed = simd_length(vel)
+        society?.plecos = [FishBody(position: pos + u * (0.15 * L), velocity: vel, forward: fwd, radius: 0.45 * L, threat: 0)]
+        // its body as a solid for the other fish (a capsule along the spine, a little proud of the back)
+        let mid = pos + u * (0.11 * L)
+        society?.solids = [(mid - fwd * (0.36 * L), mid + fwd * (0.36 * L), 0.15 * L)]
+        if speed > 0.3 * L { scene?.pushPlants(at: pos + u * (0.15 * L), radius: 0.45 * L, velocity: vel) }
+    }
+
+    /// Look development: where it is (true cm), its mode and whether it is on the glass.
+    public var position: SIMD3<Float> { pos }
+    public var debugMode: String { "\(mode)\(surface.glass ? " glass" : " stone")" }
+}

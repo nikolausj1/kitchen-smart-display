@@ -44,6 +44,20 @@ public struct FishScullSpec {
     public var meshVentralSqueeze: Float = 0.22
     /// The Meshy mesh's own eye (s, h, |z| of the centre, radius), for the built eyes laid over it.
     public var meshEye = SIMD4<Float>(0.117, 0.039, 0.031, 0.027)
+    /// Round 3: lay built eyes over the mesh's painted ones (the angelfish); the gourami keeps its painted eye.
+    public var meshBuiltEyes = true
+    /// Round 3: the mesh build's median-fin opacity and body relief strength (the angelfish's 0.55 and 0.7).
+    public var meshFinOpacity: Float = 0.55
+    /// Round 3: on the mesh build, draw procedural ventral threads (from `meshVentralRoot` to `meshVentralTip`,
+    /// bending through `ventralBend`) instead of the mesh's own (the gourami's came apart from the throat).
+    public var meshProceduralVentrals = false
+    /// Round 3: with a soft-edged fin texture (`finAlbedo`), draw the fins in the body's own skin (the gourami's
+    /// dense fins) rather than as translucent membranes (the angelfish).
+    public var meshFinSkin = false
+    public var ventralBend = SIMD2<Float>(0.06, -0.26)
+    public var ventralTint = SIMD3<Float>(1, 1, 1)
+    public var ventralZ0: Float = 0.008
+    public var meshNormalIntensity: Float = 0.7
     // gait (cm, s; BL = body lengths, i.e. total lengths)
     public var pecAccelBL: Float = 0.42
     public var glideTau: Float = 2.4
@@ -67,6 +81,11 @@ public struct FishScullState {
     public var pitchBias: Float = 0
     /// Mouth gape 0...1 (a peck).
     public var gape: Float = 0
+    /// Round 3 (the gourami's feelers): an extra swing of the ventral filaments' roots (rad, + back, - forward):
+    /// the feelers reach out toward what it touches.
+    public var ventReach: Float = 0
+    /// Round 3: an extra sideways spread of the filaments (rad), the two feelers' slow exploring.
+    public var ventSide: Float = 0
 
     // ---- dynamics
     public internal(set) var finPhase: Float = 0
@@ -124,7 +143,7 @@ extension FishSpecies {
         s.gillS = 0.19
         s.mouthS = 0.035
         s.eye = SIMD4(0.084, 0.012, 0.027, 0.034)
-        s.depthBand = 34...64   // the upper water (round 2): the puffer keeps low, below 38 cm
+        s.depthBand = 44...64   // the upper water (round 2; round 3 44 cm up): the puffer keeps low, below 29 cm
         s.cruiseBL = 0.45
         s.escapeSpeedBL = 3
         s.sectionPow = SIMD3(0.7, 0.66, 0.8)
@@ -152,6 +171,7 @@ extension FishSpecies {
         switch id.lowercased() {
         case "tetra", "cardinal", "cardinaltetra": return .cardinalTetra
         case "angelfish", "angel": return .angelfish
+        case "gourami", "pearlgourami": return .pearlGourami
         default: return nil
         }
     }
@@ -239,7 +259,10 @@ extension FishMotor {
         vs *= exp(-h / sc.lateralTau)
         vu *= exp(-h / sc.verticalTau)
         vel = fwd * vf + side * vs + up * vu
-        pos += (vel + flow * 0.5) * h
+        // round 3: a hovering angelfish holds its place in the current (the sculling fins do it); only a quarter
+        // of the drift reaches it, all of it in a dart. A slow 1.8x fish with the full drift was carried for tens
+        // of centimetres between brain updates.
+        pos += (vel + flow * 0.5 * (darting ? 1 : 0.25)) * h
 
         // ---- spine: a slight bend into the turn, the tail as the rudder
         let bendT = max(-0.45, min(0.45, -yawRate * 0.32 - (yawRate - scull.prevYawRate) / h * 0.04))
@@ -299,14 +322,14 @@ extension FishMotor {
 
         // ---- ventral filaments: a two-link pendulum in two planes, light damping, the tip lagging the root
         let tw = AQNoise.value(scull.finPhase * 0.21, 5.5, seed: 31) - 0.5
-        let rootLatT = max(-0.6, min(0.6, -0.16 * aS - 0.25 * yawRate - 0.05 * yawAccNow + tw * 0.08))
+        let rootLatT = max(-0.6, min(0.6, -0.16 * aS - 0.25 * yawRate - 0.05 * yawAccNow + tw * 0.08 + scull.ventSide))
         spring(&scull.ventLat.x, &scull.ventLatV.x, rootLatT, hz: 0.9, zeta: 0.2)
         spring(&scull.ventLat.y, &scull.ventLatV.y, scull.ventLat.x, hz: 0.65, zeta: 0.16)
-        let rootForeT = max(-0.35, min(0.7, 0.5 * min(1, max(0, vf) / (2.5 * L)) + 0.2 * aF - 0.12 * aU + 0.3 * pitch))
+        let rootForeT = max(-0.7, min(0.7, 0.5 * min(1, max(0, vf) / (2.5 * L)) + 0.2 * aF - 0.12 * aU + 0.3 * pitch + scull.ventReach))
         spring(&scull.ventFore.x, &scull.ventForeV.x, rootForeT, hz: 0.8, zeta: 0.22)
         spring(&scull.ventFore.y, &scull.ventForeV.y, scull.ventFore.x, hz: 0.6, zeta: 0.18)
         scull.ventLat = simd_clamp(scull.ventLat, SIMD2(repeating: -0.7), SIMD2(repeating: 0.7))
-        scull.ventFore = simd_clamp(scull.ventFore, SIMD2(repeating: -0.45), SIMD2(repeating: 0.8))
+        scull.ventFore = simd_clamp(scull.ventFore, SIMD2(repeating: -0.75), SIMD2(repeating: 0.8))
 
         // ---- breathing and eyes (slow, calm; faster after a dart)
         exert *= exp(-h / 12)

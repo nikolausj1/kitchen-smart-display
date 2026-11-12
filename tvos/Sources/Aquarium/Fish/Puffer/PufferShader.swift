@@ -323,11 +323,12 @@ enum PufferShader {
             float3 tv = (scn_node.modelViewTransform * float4(tm, 0.0)).xyz;
             float lt = length(tv);
             if (lt > 1e-6) {
-                float slope = bumpR * (1.0 - bumpR) * 2.2 + cone * 1.6;
+                // round 3: gentler (at 1.8x full slopes and bright tips read as a perforated ball, a colander)
+                float slope = bumpR * (1.0 - bumpR) * 0.9 + cone * 0.55;
                 _surface.normal = normalize(N - tv / lt * slope * w);
             }
-            _surface.diffuse.rgb = mix(_surface.diffuse.rgb, pale * 1.25, cone * cone * w * 0.7);
-            _surface.roughness = mix(_surface.roughness, 0.25, cone * w);
+            _surface.diffuse.rgb = mix(_surface.diffuse.rgb, pale * 1.1, cone * cone * w * 0.3);
+            _surface.roughness = mix(_surface.roughness, 0.45, cone * w);
         }
         """
     }

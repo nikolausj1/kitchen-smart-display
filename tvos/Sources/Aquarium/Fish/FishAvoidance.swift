@@ -166,6 +166,12 @@ struct FishObstacleField {
         let obs = moving()
         var want = desire
         let wl = simd_length(want)
+        // round 3: the reach is a clearance, not a field: it stops growing past a few centimetres plus a third of
+        // a body (at 1.8x a 23 cm angelfish cared about everything within 28 cm, which in a planted tank is
+        // everywhere, and was pushed out of the scape against the glass and the surface); the push is in
+        // proportion to how hard the fish wants to go (a hovering fish's wish is small, the push was not)
+        let range = min(range, 6 + 0.35 * L)
+        let pushK = min(1, max(0.35, wl))
         let dir = wl > 1e-4 ? want / wl : forward
         let speed = max(0, simd_dot(velocity, forward))
         let look = 1.2 * L + speed * 0.7
@@ -175,8 +181,20 @@ struct FishObstacleField {
         for k in 0..<4 {
             let f = Float(k) / 3
             let p = position + heading * (look * f)
-            let pr = probe(p, obstacles: obs, ahead: 0.25 + 0.5 * f, normalWithin: max(range, fallingRange) + radius)
-            let r = pr.falling ? fallingRange : range
+            // round 3: wood, rock and sleeves at the full range; plant stems separately (below), at a short range
+            // and sideways only. With the stems in the same probe, a 1.8x fish (range and body radius grow with
+            // its length) felt the stem field below it as a floor 25 cm up from the stem tips and lived pinned
+            // against the surface.
+            var pr = probe(p, obstacles: obs, ahead: 0.25 + 0.5 * f, normalWithin: max(range, fallingRange) + radius, stemsToo: false)
+            let rS = min(range, 3 + 0.25 * L), radS = min(radius, 0.18 * L)
+            var r = pr.falling ? fallingRange : range
+            var rad = radius
+            if let st = stems.nearest(p, reach: rS + radS), st.d - radS < rS, st.d - radS < pr.d - radius {
+                var n = st.n; n.y = 0
+                n = simd_length(n) > 1e-3 ? simd_normalize(n) : SIMD3(1, 0, 0)
+                pr = (st.d, n, false); r = rS; rad = radS
+            }
+            let radius = rad
             let gap = pr.d - radius
             guard gap < r else { continue }
             let w = (r - max(gap, 0)) / r          // 0 at the edge of the range, 1 at contact
@@ -190,9 +208,9 @@ struct FishObstacleField {
                 var t = simd_cross(n, SIMD3(0, 1, 0))
                 if simd_length(t) < 0.2 { t = simd_cross(n, SIMD3(1, 0, 0)) }
                 t = simd_normalize(t) * side
-                push += t * w * near * 1.2
+                push += t * w * near * 1.2 * pushK
             }
-            push += n * w * w * near * (pr.falling ? 5 : 3)
+            push += n * w * w * near * (pr.falling ? 5 : 3 * pushK)
         }
         // a falling sleeve: keep out of the water column below it (it is coming down there)
         for o in obs where o.falling {
@@ -209,6 +227,22 @@ struct FishObstacleField {
             }
         }
         return want + push
+    }
+
+    /// Round 3: the way out for a wedged fish (a sleeve came down on it against a stone, and the two hard limits
+    /// cancel each other): of 26 directions, the one whose point `reach` cm away has the most room from wood,
+    /// rock and sleeves, preferring up and toward the room.
+    func escapeDirection(from p: SIMD3<Float>, reach: Float) -> SIMD3<Float> {
+        let obs = moving()
+        var best = SIMD3<Float>(0, 1, 0), bestRoom = -Float.infinity
+        for dx in -1...1 { for dy in -1...1 { for dz in -1...1 where dx != 0 || dy != 0 || dz != 0 {
+            let d = simd_normalize(SIMD3(Float(dx), Float(dy), Float(dz)))
+            let q = p + d * reach
+            var room = probe(q, obstacles: obs, normalWithin: 0, stemsToo: false).d
+            room += 0.05 * reach * d.z
+            if room > bestRoom { bestRoom = room; best = d }
+        } } }
+        return best
     }
 
     /// Put a fish that has got inside an obstacle back out along the normal; its velocity into the

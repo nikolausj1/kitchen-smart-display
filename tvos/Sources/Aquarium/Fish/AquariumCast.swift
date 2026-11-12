@@ -16,6 +16,10 @@ public final class AquariumCast {
     public let tetras: AquariumFishSchool?
     public let angelfish: AquariumAngelfishPair?
     public let puffer: AquariumPuffer?
+    /// Round 3: the bristlenose pleco on the front glass.
+    public internal(set) var pleco: AquariumPleco?
+    /// Round 3: the pearl gourami pair, near the top and in the plants.
+    public internal(set) var gouramis: AquariumGouramiPair?
     public let society: FishSociety
     public let scale: Float
 
@@ -24,6 +28,11 @@ public final class AquariumCast {
     /// onto it, D, which smears the photo's fins into the belly), the puffer with its photo skin (D).
     public static var defaultMethods: (tetra: FishMethod, angelfish: FishMethod, puffer: PufferBuild) = (.mesh, .mesh, .meshPhoto)
     public static let defaultScale: Float = 1.8   // Justin 2026-11-11 after round 2: "keep bigger fish" (was 1.5)
+    /// Round 3 additions in the default cast (see Fish/README.md, "Round 3", for the verdicts).
+    public static var plecoInDefaultCast = true
+    public static var gouramiInDefaultCast = true
+    /// The gouramis' size relative to life (their own knob: the midwater is busy at 1.8x).
+    public static var gouramiScale: Float = 1.4
 
     init(tetras: AquariumFishSchool?, angelfish: AquariumAngelfishPair?, puffer: AquariumPuffer?, society: FishSociety, scale: Float) {
         self.tetras = tetras; self.angelfish = angelfish; self.puffer = puffer; self.society = society; self.scale = scale
@@ -38,7 +47,7 @@ public final class AquariumCast {
     @discardableResult
     public static func install(in scene: AquariumScene, scale: Float = defaultScale, seed: UInt64 = 0,
                                tetraCount: Int = 25, tetraMethod: FishMethod? = nil, angelfishMethod: FishMethod? = nil,
-                               pufferBuild: PufferBuild? = nil,
+                               pufferBuild: PufferBuild? = nil, pleco: Bool? = nil, gourami: Bool? = nil,
                                wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> AquariumCast? {
         let salt = seed == 0 ? "" : ".\(seed)"
         let society = FishSociety()
@@ -62,7 +71,26 @@ public final class AquariumCast {
         if let p = puff { scene.addAnimals(wrap?(p) ?? p) }
         if let a = angels { scene.addAnimals(wrap?(a) ?? a) }
         if let t = tetra { scene.addAnimals(wrap?(t) ?? t) }
-        return AquariumCast(tetras: tetra, angelfish: angels, puffer: puff, society: society, scale: scale)
+        let cast = AquariumCast(tetras: tetra, angelfish: angels, puffer: puff, society: society, scale: scale)
+        // look development and the bench: AQ_CAST_OFF=pleco,gourami leaves those out; AQ_CAST_ON=... adds them
+        let env = ProcessInfo.processInfo.environment
+        let off = Set((env["AQ_CAST_OFF"] ?? "").split(separator: ",").map(String.init))
+        let on = Set((env["AQ_CAST_ON"] ?? "").split(separator: ",").map(String.init))
+        let plecoOn = !off.contains("pleco") && (on.contains("pleco") || (pleco ?? plecoInDefaultCast))
+        let gouramiOn = !off.contains("gourami") && (on.contains("gourami") || (gourami ?? gouramiInDefaultCast))
+        if plecoOn, let pl = AquariumPleco(scene: scene, scale: scale, seed: "fish.pleco" + salt) {
+            pl.society = society
+            scene.addAnimals(wrap?(pl) ?? pl)
+            cast.pleco = pl
+        }
+        if gouramiOn,
+           let gp = AquariumGouramiPair(scene: scene, species: FishSpecies.pearlGourami.scaled(by: gouramiScale), methods: [.mesh],
+                                        count: 2, label: "fish.gourami" + salt) {
+            gp.society = society
+            scene.addAnimals(wrap?(gp) ?? gp)
+            cast.gouramis = gp
+        }
+        return cast
     }
 
     /// All the fish positions (true cm), for framing.

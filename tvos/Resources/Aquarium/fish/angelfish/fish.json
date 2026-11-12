@@ -326,11 +326,14 @@
    2421,
    3952
   ],
+  "finAlbedo": "mesh_fin_albedo.png",
   "file": "mesh.bin",
   "albedo": "mesh_albedo.png",
   "normal": "mesh_normal.png",
   "orm": "mesh_orm.png",
   "vertices": 39208,
-  "dorsalStreakTexelsFixed": 34228
+  "dorsalStreakTexelsFixed": 34228,
+  "triangles": 30589,
+  "source": "fish.obj"
  }
 }

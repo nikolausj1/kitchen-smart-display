@@ -66,6 +66,11 @@ struct Options {
     var pufferStart: SIMD3<Float>?
     var pufferApproach: SIMD3<Float>?
     var followPuffer = false
+    /// round 3: --zoom pleco,s / gourami,s follow those; --pleco-glass x,y pins the pleco there; --pleco-move t lets go
+    var followOther: String?
+    var plecoGlass: SIMD2<Float>?
+    var plecoMoves: [Double] = []
+    var noPleco = false
     var fishAssets: String?
     var lineup = false
     var zoom: (cx: Double, cy: Double, scale: Double, follow: Bool)?
@@ -163,6 +168,11 @@ func parse() -> Options {
             let p = next().split(separator: ",").compactMap { Float($0) }
             if p.count == 3 { o.pufferApproach = SIMD3(p[0], p[1], p[2]) }
         case "--fish-assets": o.fishAssets = next()
+        case "--pleco-glass":
+            let p = next().split(separator: ",").compactMap { Float($0) }
+            if p.count == 2 { o.plecoGlass = SIMD2(p[0], p[1]) }
+        case "--pleco-move": o.plecoMoves.append(Double(next()) ?? 0)
+        case "--no-pleco": o.noPleco = true
         case "--lineup": o.lineup = true
         case "--zoom":
             let p = next().split(separator: ",").map(String.init)
@@ -170,6 +180,7 @@ func parse() -> Options {
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
             else if p[0] == "crayfish" || p[0] == "snail" || p[0] == "cory" || p[0].hasPrefix("shrimp") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followCrew = p[0] }
+            else if p[0] == "pleco" || p[0].hasPrefix("gourami") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0] }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
             else if let k = ["anemone", "urchin", "worm", "starfish", "zoanthid"].first(where: { p[0].hasPrefix($0) }) {
                 // the reef: a crop centred on that creature (AQ_OFF=dof for sharp close-ups)
@@ -393,6 +404,12 @@ for spec in opt.fish {
         guard let cast = show?.cast else { print("fish: could not build the cast from \(fishAssetsPath)"); exit(1) }
         school = cast.tetras; angels = cast.angelfish; puffer = cast.puffer
         if let p = cast.puffer { p.forcedPuffs = opt.puffs }
+        if let pl = cast.pleco {
+            if opt.noPleco { pl.node.isHidden = true }
+            pl.pinGlass = opt.plecoGlass
+            pl.forcedMoves = opt.plecoMoves
+            print("fish: pleco \(pl.triangleCount) tris, \(String(format: "%.1f", pl.lengthCM)) cm")
+        }
         if opt.puffInterval != nil { print("fish: --puff-interval applies to --fish puffer only (the cast keeps its own spacing)") }
         fishCentroid = { let ps = cast.positions; return ps.reduce(SIMD3<Float>.zero, +) / Float(max(1, ps.count)) }
         fishPositions = { cast.positions }
@@ -588,7 +605,8 @@ if let secs = opt.reactCheck {
     var stemHits = 0
     // the big fish on screen: seconds the puffer's and an angelfish's screen discs (half a body length) overlap,
     // and the longest the puffer stays within 20 cm of the newest resting sleeve's surface
-    var overlapFrames = 0, frames = 0, overlapRun = 0, overlapLongest = 0
+    var overlapFrames = 0, frames = 0, overlapRun = 0, overlapLongest = 0, artFrames = 0
+    var artBy = [Int](repeating: 0, count: 4)   // puffer, angel 0, angel 1, gouramis
     var nearRun = 0, nearLongest = 0, nearLongestAll: [Double] = []
     var lastRestCenter: SIMD3<Float>?
     func screen(_ p: SIMD3<Float>) -> (SIMD2<Float>, Float) {
@@ -618,6 +636,20 @@ if let secs = opt.reactCheck {
             }
         }
         frames += 1
+        // round 3, the album rule: frames a large fish sits in front of a resting sleeve's art on screen (beyond a
+        // quick pass: its disc at least 4 cm into the art rectangle)
+        do {
+            let obs = aq.movingObstacles
+            var big: [(SIMD3<Float>, Float)] = []
+            if let p = puffer { big += p.positions.map { ($0, 0.45 * p.spec.lengthCM) } }
+            if let a = angels { big += a.positions.map { ($0, 0.5 * FishSpecies.angelfish.scaled(by: opt.castScale).lengthCM) } }
+            if let g = show?.cast?.gouramis { big += g.positions.map { ($0, 0.5 * g.species.lengthCM) } }
+            var hitAny = false
+            for (k, b) in big.enumerated() where FishSociety.artExit(b.0, radius: b.1, obstacles: obs, margin: 0).map({ $0.depth > 4 }) ?? false {
+                hitAny = true; artBy[min(k, 3)] += 1
+            }
+            if hitAny { artFrames += 1 }
+        }
         if let pf = puffer?.positions.first, let ap = angels?.positions {
             let Lp = puffer!.spec.lengthCM, La = FishSpecies.angelfish.scaled(by: opt.castScale).lengthCM
             let (sp, kp) = screen(pf)
@@ -631,9 +663,17 @@ if let secs = opt.reactCheck {
         if t >= next - 1e-6 {
             let c = aq.movingObstacles.last(where: { $0.half.x > 12 }).map { $0.center }
             let falling = aq.movingObstacles.last(where: { $0.half.x > 12 })?.falling ?? false
-            let pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
+            var pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
+            if let pl = show?.cast?.pleco { pf += String(format: " | pleco (%.0f,%.0f,%.1f) %@", pl.position.x, pl.position.y, pl.position.z, pl.debugMode) }
+            if let g = show?.cast?.gouramis { pf += " | gouramis " + g.positions.map { String(format: "(%.0f,%.0f,%.0f)", $0.x, $0.y, $0.z) }.joined() + " " + g.debugActs }
             print(String(format: "t=%5.1f sleeve %@ | tetras %@ | angels %@%@", t, c == nil ? "none   " : (falling ? "falling" : "rest   "),
                          stats(school?.positions ?? [], c), stats(angels?.positions ?? [], c), pf))
+            // AQ_REACT_POS=1: where the big fish are (true cm) and their acts
+            if ProcessInfo.processInfo.environment["AQ_REACT_POS"] != nil {
+                func f3(_ p: SIMD3<Float>) -> String { String(format: "(%.0f,%.0f,%.0f)", p.x, p.y, p.z) }
+                print("    pos puffer " + (puffer?.positions.map(f3).joined() ?? "-") + " " + (puffer?.debugAct(0) ?? "")
+                      + " | angels " + (angels?.positions.map(f3).joined(separator: " ") ?? "-") + " " + (angels?.debugActs ?? ""))
+            }
             next += 1
         }
         t += 1.0 / 30
@@ -641,6 +681,8 @@ if let secs = opt.reactCheck {
     print(FishProfiler.report())
     if nearLongest > 0 { nearLongestAll.append(Double(nearLongest) / 30) }
     print(String(format: "big fish: puffer and an angelfish overlap on screen %.1f s per 60 s (longest %.1f s)", Double(overlapFrames) / Double(max(1, frames)) * 60, Double(overlapLongest) / 30))
+    print(String(format: "album: a large fish across the cover art %.1f s per 60 s (puffer %.1f, angelfish %.1f / %.1f, gouramis %.1f)", Double(artFrames) / Double(max(1, frames)) * 60,
+                 Double(artBy[0]) / Double(max(1, frames)) * 60, Double(artBy[1]) / Double(max(1, frames)) * 60, Double(artBy[2]) / Double(max(1, frames)) * 60, Double(artBy[3]) / Double(max(1, frames)) * 60))
     if !nearLongestAll.isEmpty { print("puffer: longest stay within 20 cm of each new resting sleeve: " + nearLongestAll.map { String(format: "%.1f s", $0) }.joined(separator: ", ")) }
     print(String(format: "closest any fish got: hardscape %.2f cm, sleeve %.2f cm, firm stem %.2f cm (centre of body; %d fish-frames within 0.5 cm of a stem)", worstHS, worstSleeve, worstStem, stemHits))
     exit(0)
@@ -686,6 +728,11 @@ func applyZoom() {
     }
     else if z.follow, let ft = followTarget { followC = ft() }
     else if z.follow, opt.followPuffer, let p = puffer { followC = p.centroid }
+    else if z.follow, opt.followOther == "pleco", let p = show?.cast?.pleco { followC = p.position }
+    else if z.follow, let fo = opt.followOther, fo.hasPrefix("gourami"), let g = show?.cast?.gouramis {
+        let k = Int(fo.dropFirst("gourami".count)) ?? 0
+        followC = g.positions.indices.contains(k) ? g.positions[k] : g.centroid
+    }
     else if z.follow, let cen = fishCentroid, let pos = fishPositions {
         followC = cen()
         if let fi = opt.followFish, pos().indices.contains(fi) { followC = pos()[fi] }
