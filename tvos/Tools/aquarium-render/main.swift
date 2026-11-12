@@ -12,6 +12,7 @@
 //              angelfish pair, puffer; default builds) and the sleeve drop, on the product scene
 //     --test-stems row|grove   synthetic firm plant stems (drawn as dark rods) for the stem-weaving test
 //     --zoom tetraN,s | angelN,s   the crop follows that tetra or angelfish
+//     --zoom anemoneN,s | urchinN,s | wormN,s | starfishN,s   a crop centred on that reef creature (AQ_OFF=dof for sharp)
 //     --zoom cx,cy,scale   crop the 4K frame around (cx, cy) (frame fractions, y down) and enlarge it;
 //     --zoom follow,scale  the crop follows the school (the product camera never moves: this is a crop)
 //     --zoom fishN,scale   the crop follows fish N
@@ -66,6 +67,7 @@ struct Options {
     var fishAssets: String?
     var lineup = false
     var zoom: (cx: Double, cy: Double, scale: Double, follow: Bool)?
+    var followReef: (kind: String, index: Int)?
     var followFish: Int?
     var disturb: [(Double, Float, Float, Float, Float)] = []
     var drops: [(String, Double)] = []
@@ -155,6 +157,10 @@ func parse() -> Options {
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
+            else if let k = ["anemone", "urchin", "worm", "starfish"].first(where: { p[0].hasPrefix($0) }) {
+                // the reef: a crop centred on that creature (AQ_OFF=dof for sharp close-ups)
+                o.zoom = (0.5, 0.5, Double(p[1]) ?? 6, true); o.followReef = (k, Int(p[0].dropFirst(k.count)) ?? 0)
+            }
             else if p[0].hasPrefix("tetra") || p[0].hasPrefix("angel") {
                 let kind = p[0].hasPrefix("tetra") ? "tetra" : "angel"
                 o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followKind = kind
@@ -573,7 +579,11 @@ func applyZoom() {
     let n = Double(baseCam.zNear), fa = Double(baseCam.zFar)
     var target = SIMD2(z.cx, z.cy)
     var followC: SIMD3<Float>?
-    if z.follow, opt.followPuffer, let p = puffer { followC = p.centroid }
+    if z.follow, let fr = opt.followReef, let reef = aq.plantBed?.reef {
+        let list = fr.kind == "anemone" ? reef.anemoneCrowns : reef.creatureCentres.filter { $0.kind == fr.kind }.map { $0.centre }
+        if list.indices.contains(fr.index) { followC = list[fr.index]; zoomCenter = nil } else { print("zoom: no \(fr.kind) \(fr.index)") }
+    }
+    else if z.follow, opt.followPuffer, let p = puffer { followC = p.centroid }
     else if z.follow, let cen = fishCentroid, let pos = fishPositions {
         followC = cen()
         if let fi = opt.followFish, pos().indices.contains(fi) { followC = pos()[fi] }
@@ -586,6 +596,7 @@ func applyZoom() {
         target = SIMD2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
     }
     var cz = zoomCenter ?? target
+    if opt.followReef != nil { cz = target }
     cz += (target - cz) * (opt.followFish != nil ? 0.25 : (opt.followPuffer ? 0.12 : 0.08))
     let half = 0.5 / z.scale
     cz.x = min(1 - half, max(half, cz.x)); cz.y = min(1 - half, max(half, cz.y))

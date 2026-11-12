@@ -1,0 +1,362 @@
+import Foundation
+import SceneKit
+import simd
+
+/// The anemones (round 3 rebuild, judged against reef-tank photographs in `art-src/aquarium/reference/anemone/`).
+///
+/// Fully procedural, one geometry and one material each (one draw call). What the reference showed and the
+/// build does:
+/// - Dense crowding: 180 to 230 tentacles for a 20 cm crown (TV density fewer), roots over the whole disc, outer
+///   ones arching over the rim so the disc edge and the gaps between tentacles are hidden, darker toward the roots.
+/// - No two tentacles alike: length, thickness, lean, curve, how inflated; bubble tips have a round bulb (a true
+///   sphere profile) under a small nipple tip of another colour, and some tentacles in every bubble tip are
+///   stringy and bulbless; magnificent anemones have long blunt fingers, sebae tapering points.
+/// - Smooth round tubes with analytic normals from the radius profile (8 or 10 sides, 12 to 17 rings), hemisphere
+///   caps; a knobbly column wedged in the rock under a disc with radial lines and a lipped mouth.
+/// - Tissue (`AQAnemoneShaders`): faint stripes along each tentacle and white flecks, translucency (backlit
+///   transmission tinted by the tissue, a fresnel rim, glow at thin tips), a wet sheen from the clear coat.
+/// - Motion in the vertex shader from the local flow (`aq_flowL`): the whole crown leans downstream and waves run
+///   through it along the flow, each tentacle lagging from root to tip with a phase of its own and a curling tip;
+///   a body close by (`aq_push`) bends them away.
+/// - Closing: every tentacle has its own threshold, so they go in unevenly, shortening, deflating and folding over
+///   the disc while the column swells into a knobbly ball; reopening runs from the highest thresholds down, a
+///   few tentacles first, over 10 to 20 s (`AquariumReef.step`).
+///
+/// Vertex attributes (read by `AQReefShaders.geometry` kind 0 and `AQAnemoneShaders.surface`):
+/// uv0 = (tentacle id + around, h) on tentacles (id from 1), (around, -r) on the disc, (around, -2 - f) on the
+/// column; texcoord1 = (h, local radius cm); texcoord2 = root x, z; texcoord3 = (length cm, root y), length 0 on
+/// the column and disc, where texcoord3.y is the height fraction on the column (1 at the disc).
+extension AquariumReef {
+    enum AnemoneForm { case bubble, finger, taper }
+
+    struct AnemoneLook {
+        var stalk: SIMD3<Float>, body: SIMD3<Float>, band: SIMD3<Float>, tip: SIMD3<Float>
+        var disc: SIMD3<Float>, mouth: SIMD3<Float>, column: SIMD3<Float>
+        var form: AnemoneForm
+        /// tentacles for a 20 cm crown (scaled with the disc area)
+        var count: Float
+        var length: ClosedRange<Float>
+        var radius: Float
+        /// bubble tips: share of tentacles with a bulb (the rest stringy)
+        var bulbs: Float = 1
+        var glow: Float
+        var trans: SIMD3<Float>
+
+        static func named(_ n: String) -> AnemoneLook {
+            switch n {
+            case "bta_green":
+                // olive tan with pink nipples (reference 01, 04)
+                return AnemoneLook(stalk: SIMD3(0.12, 0.11, 0.035), body: SIMD3(0.30, 0.30, 0.12), band: SIMD3(0.40, 0.40, 0.20),
+                                   tip: SIMD3(0.80, 0.30, 0.22), disc: SIMD3(0.14, 0.12, 0.05), mouth: SIMD3(0.40, 0.16, 0.20),
+                                   column: SIMD3(0.26, 0.20, 0.10), form: .bubble, count: 170, length: 0.19...0.29, radius: 0.026,
+                                   bulbs: 0.85, glow: 0.22, trans: SIMD3(0.55, 0.40, 0.16))
+            case "magnifica":
+                // long blunt fingers, yellow green with pale tips, the magenta column showing under the rim (07, 08)
+                return AnemoneLook(stalk: SIMD3(0.20, 0.18, 0.07), body: SIMD3(0.42, 0.46, 0.14), band: SIMD3(0.60, 0.62, 0.28),
+                                   tip: SIMD3(0.72, 0.80, 0.42), disc: SIMD3(0.24, 0.24, 0.08), mouth: SIMD3(0.50, 0.14, 0.22),
+                                   column: SIMD3(0.36, 0.03, 0.12), form: .finger, count: 230, length: 0.26...0.38, radius: 0.0135,
+                                   glow: 0.14, trans: SIMD3(0.50, 0.36, 0.14))
+            case "sebae":
+                // Heteractis crispa: cream translucent tapering tentacles with violet tips, orange column (10)
+                return AnemoneLook(stalk: SIMD3(0.42, 0.36, 0.30), body: SIMD3(0.72, 0.66, 0.58), band: SIMD3(0.78, 0.72, 0.70),
+                                   tip: SIMD3(0.50, 0.28, 0.66), disc: SIMD3(0.40, 0.30, 0.22), mouth: SIMD3(0.55, 0.20, 0.10),
+                                   column: SIMD3(0.75, 0.30, 0.07), form: .taper, count: 170, length: 0.26...0.38, radius: 0.019,
+                                   glow: 0.12, trans: SIMD3(0.70, 0.50, 0.20))
+            default:
+                // rose bubble tip: red rose, paler bulbs, a pale band under a whitish tip (02, 03, 05)
+                return AnemoneLook(stalk: SIMD3(0.30, 0.04, 0.04), body: SIMD3(0.66, 0.12, 0.11), band: SIMD3(0.78, 0.30, 0.28),
+                                   tip: SIMD3(0.85, 0.50, 0.48), disc: SIMD3(0.30, 0.07, 0.06), mouth: SIMD3(0.20, 0.05, 0.05),
+                                   column: SIMD3(0.38, 0.11, 0.09), form: .bubble, count: 170, length: 0.19...0.29, radius: 0.026,
+                                   bulbs: 0.85, glow: 0.18, trans: SIMD3(0.60, 0.42, 0.16))
+            }
+        }
+    }
+
+    /// A showpiece anemone, about `D` cm across the open crown, its foot `sink` cm into the seat.
+    func addAnemone(seat p: SIMD3<Float>, up: SIMD3<Float>, diameter D: Float, sink: Float, species: String, medium: AquariumMedium) {
+        var m = AQMesh(); m.withSway = true
+        let st = AnemoneLook.named(species)
+        let orient = frame(up, spin: rng.range(0, 6.28))
+        // tentacles reach for the light: world up in the animal's frame (a disc on a steep face still opens upward)
+        let lift = orient.inverse.act(SIMD3<Float>(0, 1, 0))
+        let rich = density >= 0.9
+        let discY: Float = 0.05 * D, Rd: Float = 0.30 * D
+        let seed = UInt32(truncatingIfNeeded: rng.next())
+
+        // the column: a knobbly flared cylinder from well inside the rock up to the disc
+        do {
+            let segs = rich ? 22 : 16, rings = 6
+            let footY = -0.2 * D
+            var rows = [UInt32]()
+            for j in 0...rings {
+                let f = Float(j) / Float(rings)
+                let y = footY + (discY + 0.2 - footY) * f
+                let rad = (0.15 * D) + (Rd - 0.15 * D) * pow(f, 2.5)
+                rows.append(UInt32(m.vertexCount))
+                for i in 0...segs {
+                    let a = Float(i) / Float(segs) * 2 * .pi
+                    let n3 = AQNoise3.value(SIMD3(cos(a) * 2.2, f * 3.1, sin(a) * 2.2), seed: seed)
+                    let wob = 1 + 0.07 * (n3 - 0.5) * 2
+                    let c = st.column * (0.35 + 0.45 * f) * (0.85 + 0.3 * n3)
+                    m.add(SIMD3(cos(a) * rad * wob, y, sin(a) * rad * wob), simd_normalize(SIMD3(cos(a), 0.35 + 0.6 * f, sin(a))),
+                          SIMD2(Float(i) / Float(segs) * 0.999, -2 - f), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, f, 0), amp: 0)
+                }
+            }
+            for j in 0..<rings { for i in 0..<segs { let a = rows[j] + UInt32(i), b = rows[j + 1] + UInt32(i); m.quad(a, a + 1, b, b + 1) } }
+        }
+        // the oral disc: a low dome, radial lines (surface shader), darker to a raised, lipped mouth
+        do {
+            let nr = rich ? 7 : 5, ns = rich ? 36 : 24
+            var rows = [UInt32]()
+            for i in 0...nr {
+                let r = 1 - Float(i) / Float(nr)            // 1 at the rim, 0 at the centre
+                rows.append(UInt32(m.vertexCount))
+                for j in 0...ns {
+                    let a = Float(j) / Float(ns) * 2 * .pi
+                    let rr = Rd * r * (1 + 0.04 * sin(a * 3 + Float(seed % 7)))
+                    let lip = exp(-pow((r - 0.1) / 0.05, 2))
+                    let y = discY + 0.2 + D * 0.03 * (1 - r * r) + D * 0.012 * lip
+                    let c = simd_mix(st.disc, st.mouth, SIMD3(repeating: aqSmoothstep(0.22, 0.06, r))) * (0.6 + 0.4 * aqSmoothstep(0.0, 0.5, r))
+                    m.add(SIMD3(cos(a) * rr, y, sin(a) * rr), simd_normalize(SIMD3(cos(a) * r * 0.4, 1, sin(a) * r * 0.4)),
+                          SIMD2(Float(j) / Float(ns) * 0.999, -max(0.001, r)), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, 1, 0), amp: 0)
+                }
+            }
+            for i in 0..<nr { for j in 0..<ns {
+                m.quad(rows[i] + UInt32(j), rows[i] + UInt32(j + 1), rows[i + 1] + UInt32(j), rows[i + 1] + UInt32(j + 1))
+            } }
+        }
+
+        // the tentacles
+        let area = (D * D) / 400
+        let nt = Int(st.count * area * max(0.55, min(1, density)))
+        let sides = rich ? 10 : 7
+        for t in 0..<nt {
+            let id = Float(t + 1)
+            // roots over the disc from just outside the mouth to the rim; more toward the rim (it has more room)
+            let rn = 0.22 + 0.78 * sqrt(rng.unit())
+            let a = Float(t) * 2.39996 + rng.gauss() * 0.12
+            let out = SIMD3<Float>(cos(a), 0, sin(a))
+            let root = SIMD3<Float>(cos(a) * Rd * rn * 0.97, discY + 0.2 + D * 0.03 * (1 - rn * rn), sin(a) * Rd * rn * 0.97)
+            var form = st.form
+            var L = D * rng.range(st.length.lowerBound, st.length.upperBound) * (0.85 + 0.25 * rn)
+            var r0 = D * st.radius * rng.range(0.78, 1.22)
+            if form == .bubble && rng.unit() > st.bulbs { form = .finger; L *= rng.range(1.0, 1.25); r0 *= 0.85 }
+            // lean: inner stand, outer arch out over the rim and turn back up; every one off its radial a little
+            let azi = a + rng.gauss() * 0.35
+            let dirOut = SIMD3<Float>(cos(azi), 0, sin(azi))
+            let th0 = 0.08 + 0.75 * pow(rn, 1.5) + rng.gauss() * 0.12
+            let droop = rng.range(0.3, 1.0) * (0.15 + 0.85 * rn) * (form == .bubble ? 0.6 : 1)
+            let recurve = rng.range(0.1, form == .taper ? 1.1 : 0.6) * rn
+            let side = simd_normalize(simd_cross(dirOut, SIMD3(0, 1, 0)))
+            let wav = rng.range(0.0, form == .bubble ? 0.25 : 0.55), wp = rng.range(0, 6.28)
+            let tint = SIMD3<Float>(rng.range(0.92, 1.08), rng.range(0.92, 1.08), rng.range(0.92, 1.08)) * rng.range(0.82, 1.12)
+            // radius profile in cm along h (0 root, 1 tip) and the rings to sample it
+            var hs: [Float] = []
+            var rad: (Float) -> Float
+            var capR: Float = 0
+            switch form {
+            case .bubble:
+                let inflate = rng.range(0.7, 1.0) * rng.range(0.85, 1.15)
+                let rTop = r0 * rng.range(1.05, 1.3)
+                let Rb = max(rTop * 1.12, r0 * rng.range(1.3, 1.75) * inflate)
+                let nip = r0 * rng.range(0.22, 0.32)
+                let nipLen = r0 * rng.range(0.15, 0.5)
+                L = max(L, Rb * 3.2 + nipLen)
+                let wb = Rb / L, hb = 1 - wb * 0.92 - nipLen / L
+                // the stalk widens into the bulb where the sphere's radius meets it (no neck under the bulb)
+                let phi0 = asin(min(0.98, rTop / Rb))
+                let stalkTop = hb - wb * cos(phi0)
+                rad = { h in
+                    if h <= stalkTop { return r0 * 0.95 + (rTop - r0 * 0.95) * aqSmoothstep(0.15, stalkTop, h) }
+                    let x = (h - hb) / wb
+                    var r: Float = abs(x) < 1 ? Rb * sqrt(1 - x * x) : 0
+                    if h >= hb { r = max(r, nip) }
+                    return max(r, nip * 0.9)
+                }
+                let ns = rich ? 5 : 3
+                for i in 0..<ns { hs.append(stalkTop * Float(i) / Float(ns)) }
+                let nb = rich ? 8 : 6
+                for i in 0..<nb { hs.append(hb - wb * cos(phi0 + (2.72 - phi0) * Float(i) / Float(nb - 1))) }
+                hs.append(min(0.985, hb + wb * 0.93 + (1 - hb - wb * 0.93) * 0.5))
+                capR = nip
+            case .finger:
+                let swell = rng.range(0.05, 0.25)
+                rad = { h in r0 * (1.08 - 0.18 * h) * (1 + swell * exp(-pow((h - 0.88) / 0.08, 2))) }
+                let n = rich ? 13 : 8
+                for i in 0..<n { hs.append(0.97 * Float(i) / Float(n - 1)) }
+                capR = r0 * 0.9 * (1 + swell * 0.5)
+            case .taper:
+                rad = { h in r0 * (0.24 + 0.86 * (1 - pow(h, 1.7))) }
+                let n = rich ? 12 : 8
+                for i in 0..<n { hs.append(0.985 * Float(i) / Float(n - 1)) }
+                capR = r0 * 0.24
+            }
+            // colours along h: dark at the roots (crowded, shaded), stalk to body, a band, the tip
+            func colour(_ h: Float) -> SIMD3<Float> {
+                var c: SIMD3<Float>
+                switch form {
+                case .bubble:
+                    let r = rad(h) / r0
+                    c = simd_mix(st.stalk, st.body, SIMD3(repeating: aqSmoothstep(0.15, 0.6, h) * 0.6 + aqSmoothstep(1.0, 1.6, r) * 0.4))
+                    c = simd_mix(c, st.band, SIMD3(repeating: aqSmoothstep(0.84, 0.95, h) * 0.6))
+                    c = simd_mix(c, st.tip, SIMD3(repeating: aqSmoothstep(0.96, 0.99, h)))
+                case .finger:
+                    c = simd_mix(st.stalk, st.body, SIMD3(repeating: aqSmoothstep(0.0, 0.55, h)))
+                    c = simd_mix(c, st.form == .bubble ? st.band : st.tip, SIMD3(repeating: aqSmoothstep(st.form == .bubble ? 0.9 : 0.78, 1.0, h)))
+                case .taper:
+                    c = simd_mix(st.stalk, st.body, SIMD3(repeating: aqSmoothstep(0.0, 0.5, h)))
+                    c = simd_mix(c, st.tip, SIMD3(repeating: aqSmoothstep(0.7, 1.0, h)))
+                }
+                let ao = 0.28 + 0.72 * aqSmoothstep(0.0, 0.25 + 0.3 * (1 - rn), h)
+                return c * tint * ao
+            }
+            var rows = [UInt32]()
+            var pos = root
+            var dir = SIMD3<Float>(0, 1, 0)
+            var sdT = simd_normalize(side + SIMD3(0.001, 0.002, 0))
+            var prevH: Float = 0
+            func ring(_ h: Float, _ r: Float, _ dr: Float, _ col: SIMD3<Float>) {
+                sdT = simd_normalize(sdT - dir * simd_dot(sdT, dir))
+                let bn = simd_cross(dir, sdT)
+                rows.append(UInt32(m.vertexCount))
+                // the normal leans back along the tube as the radius grows (dr: d radius / d length)
+                let al = atan(dr)
+                for k in 0...sides {
+                    let ak = Float(k) / Float(sides) * 2 * .pi
+                    let nn = sdT * cos(ak) + bn * sin(ak)
+                    m.add(pos + nn * r, simd_normalize(nn * cos(al) - dir * sin(al)), SIMD2(id + Float(k) / Float(sides) * 0.999, h),
+                          SIMD4(col, 1), h: max(0.001, h), phase: r, root: root, amp: L)
+                }
+            }
+            for h in hs {
+                let th = th0 + droop * pow(h, 1.3) - recurve * pow(h, 3)
+                dir = simd_normalize(dirOut * sin(th) + SIMD3(0, cos(th), 0) + side * sin(h * (form == .taper ? 5 : 3) + wp) * wav + lift * (0.6 * h))
+                pos += dir * (L * (h - prevH))
+                prevH = h
+                let r = rad(h)
+                let dr = (rad(min(1, h + 0.01)) - rad(max(0, h - 0.01))) / (0.02 * L)
+                ring(h, r, max(-3, min(3, dr)), colour(h))
+            }
+            // hemisphere cap on the last ring
+            capR = rad(hs.last ?? 1)
+            let capC = pos
+            let tipCol = colour(1)
+            for ca in [Float(0.55), 1.05] {
+                pos = capC + dir * capR * sin(ca)
+                sdT = simd_normalize(sdT - dir * simd_dot(sdT, dir))
+                let bn = simd_cross(dir, sdT)
+                rows.append(UInt32(m.vertexCount))
+                for k in 0...sides {
+                    let ak = Float(k) / Float(sides) * 2 * .pi
+                    let nn = sdT * cos(ak) + bn * sin(ak)
+                    m.add(pos + nn * capR * cos(ca), simd_normalize(nn * cos(ca) + dir * sin(ca)), SIMD2(id + Float(k) / Float(sides) * 0.999, 1),
+                          SIMD4(tipCol, 1), h: 1, phase: capR, root: root, amp: L)
+                }
+            }
+            let pole = m.add(capC + dir * capR, dir, SIMD2(id + 0.5, 1), SIMD4(tipCol, 1), h: 1, phase: capR, root: root, amp: L)
+            for i in 0..<(rows.count - 1) { for k in 0..<sides {
+                m.quad(rows[i] + UInt32(k), rows[i] + UInt32(k + 1), rows[i + 1] + UInt32(k), rows[i + 1] + UInt32(k + 1))
+            } }
+            let lr = rows[rows.count - 1]
+            for k in 0..<sides { m.tri(lr + UInt32(k), lr + UInt32(k + 1), pole) }
+        }
+
+        let c = attach(m, kind: .anemone, at: p - up * (discY + sink), up: up, size: D / 13, trans: st.trans, rough: 0.3,
+                       feather: -2, glow: st.glow, medium: medium, orientation: orient,
+                       fragment: AQAnemoneShaders.fragment, surface: AQAnemoneShaders.surface)
+        c.node.name = "reef.anemone.\(species)"
+        c.material.setValue(NSValue(scnVector4: SCNVector4(Rd, discY + 0.2 + D * 0.03, 0, 0)), forKey: "aq_mouth")
+        c.mesh = true
+        c.openK = rng.range(0.13, 0.19)
+        c.material.clearCoat.contents = NSNumber(value: 0.45)
+        c.material.clearCoatRoughness.contents = NSNumber(value: 0.12)
+        obstacles.append(AquariumStemObstacle(base: p, height: D * 0.35, radius: D * 0.45, softness: 0.2))
+    }
+}
+
+enum AQAnemoneShaders {
+    /// Tissue: stripes along each tentacle, white flecks, radial lines and the mouth on the disc, verrucae on the
+    /// column; fluorescent glow toward the tips. Locals prefixed `an` (the surface and fragment bodies share one
+    /// function).
+    static let surface = """
+    #pragma arguments
+    float aq_glow;
+
+    #pragma body
+    float2 anUV = _surface.diffuseTexcoord;
+    float anId = floor(anUV.x);
+    float anA = fract(anUV.x);
+    float3 anC = _surface.diffuse.rgb;
+    float anGlow = 0.0;
+    if (anUV.y >= 0.0) {
+        float anH = anUV.y;
+        float anR = fract(anId * 0.618034);
+        // faint stripes along the tentacle, stronger up the tentacle
+        float anSt = 0.5 + 0.5 * cos(anA * 6.2832 * (4.0 + floor(anR * 3.0)) + anR * 20.0);
+        anC *= 0.9 + 0.16 * anSt * smoothstep(0.05, 0.5, anH);
+        // white flecks (nematocyst clusters), a few per tentacle
+        float2 anG = float2(anA * 18.0, anH * 60.0);
+        float2 anCell = floor(anG);
+        float anHs = fract(sin(dot(anCell + float2(anId * 1.37, anId * 0.71), float2(12.9898, 78.233))) * 43758.5453);
+        float2 anOff = fract(anG) - 0.5 - (float2(fract(anHs * 7.1), fract(anHs * 13.7)) - 0.5) * 0.4;
+        float anFl = step(0.965, anHs) * smoothstep(0.32, 0.18, length(anOff * float2(1.0, 0.8))) * smoothstep(0.25, 0.6, anH);
+        float anMx = max(anC.r, max(anC.g, anC.b));
+        anC = mix(anC, float3(0.95, 0.93, 0.88) * min(1.0, anMx * 1.5 + 0.12), anFl * 0.3);
+        anGlow = smoothstep(0.55, 1.0, anH);
+        // glassy tissue: looking straight in you see deep, saturated colour; at the silhouette the light that went
+        // through the tissue comes out pale and bright; wet and smooth (sharp highlights)
+        float anNV = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
+        float anRim = pow(1.0 - anNV, 2.0);
+        anC *= 0.62 + 0.75 * anRim;
+        anGlow += anRim * 0.8;
+        _surface.roughness = 0.16;
+    } else if (anUV.y > -1.5) {
+        // disc: radial lines out from the mouth
+        float anRd = -anUV.y;
+        float anLn = 0.5 + 0.5 * cos(anA * 6.2832 * 40.0);
+        anC *= 0.8 + 0.35 * smoothstep(0.55, 1.0, anLn) * smoothstep(0.12, 0.3, anRd);
+    } else {
+        // column: pale verrucae speckle
+        float anF = -anUV.y - 2.0;
+        float2 anG = float2(anA * 40.0, anF * 12.0);
+        float anHs = fract(sin(dot(floor(anG), float2(12.9898, 78.233))) * 43758.5453);
+        float anV = step(0.6, anHs) * smoothstep(0.42, 0.2, length(fract(anG) - 0.5));
+        anC = mix(anC, anC * 1.4 + 0.01, anV * 0.35);
+        anC *= 0.7;
+        _surface.roughness = 0.45;
+    }
+    _surface.diffuse.rgb = anC;
+    _surface.emission.rgb += anC * anGlow * aq_glow;
+    """
+
+    /// Translucent tissue: backlit transmission tinted by the tissue (as the plants), a fresnel rim that glows,
+    /// thin parts glowing more; then the water.
+    static let fragment = AQShaders.mediumFunctions + "\n" + """
+
+    #pragma arguments
+    """ + "\n" + AQShaders.mediumArguments + "\n" + """
+    float3 aq_trans;
+
+    #pragma body
+    """ + "\n" + AQShaders.worldPos + "\n" + """
+    float3 vn = _surface.normal;
+    float3 vv = normalize(-_surface.position);
+    if (dot(vn, vv) < 0.0) { vn = -vn; }
+    float3 wn = normalize((scn_frame.inverseViewTransform * float4(vn, 0.0)).xyz);
+    float3 alb = _surface.diffuse.rgb;
+    float ndv = abs(dot(vn, vv));
+    float rim = pow(1.0 - ndv, 2.2);
+    float tr = aq_trans.x * max(0.0, -wn.y) + aq_trans.y * max(0.0, wn.z) * 0.6 + aq_trans.z;
+    tr *= 1.0 + 1.6 * rim;
+    float depthK = 0.55 + 0.45 * smoothstep(5.0, aq_waterY, aq_wp.y);
+    float3 sat = alb * normalize(alb + 0.001);
+    float3 transCol = mix(sat, sat * float3(1.2, 1.1, 0.7), 0.3);
+    float up = 0.6 + 0.4 * max(0.0, wn.y);
+    _output.color.rgb += transCol * 1.7 * tr * depthK * up;
+    // light scattered inside the tissue: a soft glow everywhere, stronger at the silhouette, and richer colour
+    _output.color.rgb += transCol * (0.2 + 0.8 * rim) * 0.35 * depthK;
+    float lumA = dot(_output.color.rgb, float3(0.2126, 0.7152, 0.0722));
+    _output.color.rgb = max(float3(0.0), lumA + (_output.color.rgb - lumA) * 1.2);
+    _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
+    """
+}
