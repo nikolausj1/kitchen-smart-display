@@ -478,7 +478,21 @@ the ground lookup (a protocol cast on every query: now resolved once) and the th
 The dent texture uploads only the rectangle that changed. The biggest single stall was not the physics: when no sleeve
 was in the mirror passes SceneKit dropped their compiled sleeve pipelines, and the next sleeve to appear stalled the
 mirrors 0.3 to 0.8 s at its entry (live); the primer now stays, shrunk under the sand, and the air copy is prepared off
-the render thread and left out of the mirrors.
+the render thread and left out of the mirrors. The entry's bubble step looked the plate's flow up once per attached
+bubble and built an array of plates per bubble; now once per plate (the entry frame's sleeve update 12.9 to 3.1 ms).
+
+App bench, TV preset, 1080p, live, a lean drop at 5 s, window 5 to 25 s (`--drop 5 --at 25 --frames 600`, `AQ_REPEAT=4`),
+paired runs of the round 2 build and this one, late evening with other render jobs on the GPU (load average 16 to 36,
+GPU 77 to 95 percent busy before each run; GPU numbers are noise-bound):
+
+| | round 2 build | round 3 |
+|---|---|---|
+| update mean | 6.5 to 7.0 ms | 6.0 to 6.1 ms |
+| update p95 | 11.2 to 11.4 ms | 8.3 to 8.6 ms |
+| update max | 198 to 317 ms (the mirror stall at entry, 4 runs of 5) | 18 to 28 ms (mirror passes, not the sleeve) |
+| sleeve share of the update | 1.2 ms | 0.7 ms |
+| worst single sleeve update | not instrumented (round 2 report: 11 to 15 ms at the landing) | 6.5 ms at the landing, 3.1 ms at the entry |
+| GPU main pass mean | 5.5 to 8.2 ms | 6.2 to 10.3 ms (same within the noise in the quietest pair: 6.0 against 6.2) |
 
 `--sleeve-check` outcomes: the table under Arrivals (round 2 integration). The check scenes build without a Metal
 device (no caustics or mirrors to wait on): about 2.5 s for a 24 s drop.
