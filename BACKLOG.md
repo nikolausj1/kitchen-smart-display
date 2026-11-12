@@ -1,8 +1,8 @@
 ---
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
-modified: 2026-11-11
-version: 9.13
+modified: 2026-11-12
+version: 9.14
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -117,13 +117,40 @@ the tvOS app with a 1080p preset that meets the frame budget on the Mac. Review
 page: `_review/aquarium/round2/index.html`. Numbers and the open list are in the
 design doc under "Round 2 results".
 
-Next: **Justin chooses** sleeve size (1.3x or 1.5x), fish size (1.5x or 1.8x), and
-how many sleeves stand at once (three hide the reef). Then the **first run on the
-Apple TV**, which needs Music Videos on `main` first so the TV build keeps it (see
-the two-stream plan in the Decisions Log). Then the rest of the cast: the crayfish
-that drags old sleeves away, the snail progress bar, discus, gouramis, corydoras,
-pleco, shrimp. Open look items: stack and dive landings, the knock arrival, the
-puffer and angelfish crowding in layout E, anemones up close.
+**Round 3 is built and on the TV (2026-11-12)**, from Justin's round 2 notes. One
+album in view (the old sleeve topples face down and is buried in 22 s), three
+arrivals kept (lean, glide, dive; 10 of 10 readable except glide on layout A, which
+is excluded), rebuilt anemones, urchin and feather dusters, fish at 1.8x and the
+sleeve at 1.5x, and a bigger cast: crayfish, a snail on the front glass as the
+progress bar, corydoras, Amano shrimp, a pleco on the glass, a pearl gourami pair.
+A frame governor steps quality down if the TV cannot hold 30 fps, and TV Settings
+has an "Aquarium Stats" row. A memory leak of about 30 MB a song was found and fixed
+(SceneKit keeps images given to materials; the sleeve now uses its own textures). An
+optimized build was installed on the Living Room Apple TV at 04:11, not launched.
+Review page: `_review/aquarium/round3/index.html`. Numbers and the still-fake list
+are in the design doc under "Round 3 results".
+
+Next: **Justin reviews round 3 on the TV** (open Kitchen Display, press the centre
+button on the Music view until the tank shows) and reads the frame rate and memory
+off the Aquarium Stats row; that is the first real measurement on the device.
+**Justin chooses**: the snail against the album (keep, move its path, or pause behind
+the album's edge), the crayfish haul (keep rare, allow drags behind the album, or
+drop it), and whether sleeves show in the surface reflection. Open build items:
+- Redeploy the hub from a branch that knows backdrop 10, so the `/admin` picker
+  lists Aquarium (until then the dashboard shows it as Smoke; do not touch that
+  dropdown while the TV is on Aquarium).
+- The retired board: a pale slab until buried, can rest on a stone, the crayfish
+  stands on it.
+- Crayfish: stiff up close, wedges on slopes (worst on layout E), creeps into the
+  open in front of the album on layout C after a flee.
+- One anemone sits behind the resting album on every layout.
+- Fins up close (angelfish streamers fade, gourami feeler root stub), pleco bristles.
+- Big fish overlap on layout D's arch on some seeds.
+- Update time has 0.1 to 0.6 ms of headroom on the Mac stand-in budget; mirror
+  refresh every 3rd frame saves 1.0 ms if the TV needs it.
+- Not built: discus, the eel, zoanthids.
+- Web reference photos saved by two workers under `art-src/aquarium/reference/`
+  (gitignored, Wikimedia Commons): keep or delete, Justin's call.
 
 ### Panels and controls (all five chunks BUILT 2026-09-26/27; the first real Home Assistant action waits on Justin)
 
@@ -967,6 +994,16 @@ Append-only, newest first. Locked product decisions also live in
 `PRD - Smart Displays.md` ("Decisions Made") and `docs/Apple-TV-Display-PRD.md`; this log
 captures decisions made during working sessions.
 
+- **2026-11-12 - Apple TV installs are optimized builds by default.**
+  `tvos/deploy-device.sh` builds Release unless `CONFIG=Debug` is set, builds into
+  `tvos/build/dd-device`, installs exactly that app and stops on any error. The
+  Aquarium simulates fish, plants and caustics on the CPU every frame and its frame
+  budget was only ever measured optimized; a Debug build would run it several times
+  slower. Nothing in the app depends on a Debug build.
+- **2026-11-12 - Aquarium per-song images are Metal textures the app owns, never
+  `CGImage`s.** SceneKit keeps a `CGImage` given as material contents after the
+  material is gone (about 30 MB a song leaked). Anything created per song goes in as
+  an `MTLTexture` (`AQSleeveTexture`). Scene-lifetime textures may stay images.
 - **2026-11-11 - Aquarium picks after the round 2 review (round 3 starts).** One album
   in view at a time: when a new sleeve arrives the old one falls flat, face down, and
   is buried by the new one's silt (sometimes the crayfish drags it away); stack and

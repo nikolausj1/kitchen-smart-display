@@ -1,8 +1,8 @@
 ---
 title: "Aquarium - A Living Tank Now Playing"
 created: 2026-11-11
-modified: 2026-11-11
-version: 1.8
+modified: 2026-11-12
+version: 1.9
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
 ---
@@ -463,6 +463,95 @@ went from about 1.2 s to a worst frame of 11 to 15 ms. Nothing is measured on th
   the TV.
 
 **Spend so far**: OpenAI about $10, Meshy 210 credits, against a stated cap of about $25.
+
+## Round 3 results (2026-11-12)
+
+Round 3 answered Justin's five notes from the round 2 review (arrivals must look real,
+realistic anemones, one album in view, keep the bigger fish and album, keep building the
+cast). Four workers built in parallel (`aq3/sleeve`, `aq3/reef`, `aq3/bottom`,
+`aq3/midwater`), an integration worker merged them (`aq3/integrate`), and the result is on
+`feature/aquarium`. Review page: `_review/aquarium/round3/index.html`. Code notes:
+`tvos/Sources/Aquarium/README.md` (v2.3) and the READMEs under `Fish/`, `Creatures/`.
+
+**Locked for now**: fish 1.8x (`AquariumCast.defaultScale`), sleeve 1.5x, 47 cm
+(`AquariumSleevePhysics.defaultScale`). Each is a one-line default.
+
+**One album in view.** When a new sleeve enters the water the old one topples face down,
+dulls and is buried in 22 s. Checked over 180 s runs with two songs on four layouts: no
+moment with two covers readable.
+
+**Arrivals.** Three kept: lean, glide, dive. Tumble, stack and knock are out. The board
+falls with a pitch and roll flutter, the cover takes the tank's light (no self-lit look),
+entry bubbles and ripples vary, silt is a coarse hop plus a fine cloud that hangs 15 to
+25 s. A resting sleeve leans back 14 to 26 degrees and is turned 10 to 21 degrees.
+
+| Readable landings out of 10 seeds | A | C | D | E |
+|---|---|---|---|---|
+| Lean | 10 | 10 | 10 | 10 |
+| Glide | excluded (9) | 10 | 10 | 10 |
+| Dive | 10 | 10 | 10 | 10 |
+
+**Reef.** Anemones rebuilt (rose and green bubble tip, magnificent, sebae): wrap lighting,
+fluorescent tips, a translucent shell over an opaque core on the Mac preset, uneven close
+and reopen when a sleeve lands. Urchin and feather dusters rebuilt, starfish matte. Plants
+no longer fold or loop when a 1.8x fish pushes through.
+
+**Cast added.** Crayfish (Meshy body on an 80-bone rig, planted feet), a snail on the
+front glass that is the song's progress bar (it grazes a track through a faint algae
+film), five corydoras, five Amano shrimp, a pleco on the glass, a pearl gourami pair. The
+puffer still puffs. Left out: discus (the tank is full at 1.8x), the eel.
+
+**Album rule.** No large fish parks across the cover: 0 to 1.9 s a minute in front of the
+art for the big fish, 0.5 s or less for the pleco. First tetra scouts return about 12 s
+after a landing, most of the school by 30 s.
+
+**Performance** (M1 Pro, `.appleTV` preset, 1080p, full cast, a lean drop in the window).
+Targets on the Mac are GPU under 9 ms and update under 8 ms, standing in for 30 fps on
+the A15.
+
+| Layout | GPU mean / p95 (ms) | Update mean / p95 / worst (ms) |
+|---|---|---|
+| A | 6.35 / 7.12 | 7.60 / 9.10 / 9.73 |
+| C | 5.71 / 6.49 | 7.47 / 9.59 / 10.72 |
+| D | 5.61 / 6.22 | 7.35 / 9.45 / 10.37 |
+| E | 5.47 / 6.02 | 7.92 / 9.62 / 10.50 |
+
+The update mean has only 0.1 to 0.6 ms of headroom. A frame governor
+(`AquariumFrameGovernor.swift`) is the safety net: under 27 fps for 4 s steps down one
+tier (mirrors every 3rd frame; half the shafts and half-size shadows; mirrors every 4th
+frame; 900p; 720p) and it steps back up only after 120 s steady. TV Settings has an
+"Aquarium Stats" row (local, not synced to the hub) that shows fps, p95, tier and memory.
+
+**Memory leak found and fixed.** The app grew about 30 MB a song (924 MB to 1958 MB over
+30 songs). Cause: SceneKit keeps every `CGImage` given to a material after the material
+is gone. Fix: a sleeve's images go in as Metal textures the library owns
+(`AQSleeveTexture`). After: 1015 to 1065 MB from song 4 to song 37, no leaks reported,
+same picture to within 6/255.
+
+**On the TV.** An optimized (Release) build of `feature/aquarium` was installed on the
+Living Room Apple TV on 2026-11-12 at 04:11, not launched. `tvos/deploy-device.sh` now
+builds into `tvos/build/dd-device`, installs exactly that app, stops on errors and
+defaults to Release. The hub still holds backdrop 9 (Music Videos) and its `/admin`
+picker does not list Aquarium until the hub is redeployed from this branch. Frame rate
+and memory on the device are not measured yet.
+
+**Still fake, most damaging first** (full list on the review page):
+
+- The snail passes in front of the album's bottom edge for about a third of each song.
+- One anemone sits behind the resting album on every layout.
+- The face-down old board reads as a pale slab until it is buried, and can come to rest
+  on a stone; the crayfish can stand on it.
+- The crayfish is stiff up close and wedges on slopes (worst on E).
+- The crayfish haul almost never happens under the one-album rule (0 of 26 seeded runs).
+- Fins up close: angelfish streamers fade out, a pale stub at the gourami's feeler root.
+- Big fish still overlap on some seeds on D's arch.
+
+**Open choices for Justin**: the snail against the album (keep, move its path, or pause
+behind the album's edge); the haul (keep rare, allow drags behind the album, or drop it);
+whether sleeves show in the surface reflection.
+
+**Spend**: round 3 about $0.53 OpenAI and 180 Meshy credits. Running total about $10.50
+OpenAI and 390 Meshy credits (about $7.80), roughly $18 of the $25 cap.
 
 ## Phases
 
