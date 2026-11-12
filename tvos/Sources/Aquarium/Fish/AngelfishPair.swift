@@ -487,6 +487,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     spot.x = min(tank.width / 2 - 0.7 * L, max(-tank.width / 2 + 0.7 * L, spot.x))
                     f.target = spot
                 }
+                // round 3: normal life is in its own water (a glide "home" to where a fright found it could be low)
+                f.target.y = max(f.target.y, species.depthBand.lowerBound + 3)
                 let to = f.target - me.pos
                 let dist = simd_length(to)
                 it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))

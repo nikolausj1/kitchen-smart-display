@@ -91,6 +91,8 @@ public final class AquariumPuffer: AquariumAnimals {
         var crowdT: Float = 0
         var escapes = 0
         var commitT: Float = 0
+        var patchT: Float = 0
+        var patchAnchor = SIMD3<Float>.zero
         var commitGoal = SIMD3<Float>.zero
         var yawnWait: Float = 90
         /// When the current inspection began (s): one look at a thing lasts at most `inspectCap`.
@@ -751,6 +753,11 @@ public final class AquariumPuffer: AquariumAnimals {
         // anywhere, a fresh goal in open water toward the middle of the tank
         var cruising = false
         if case .cruise = f.act { cruising = true }
+        // round 3: dithering in one patch of water (perched on a stone, its goals below it) counts as stuck too:
+        // less than a third of a body in 6 s while cruising
+        f.patchT += dt
+        if simd_length(m.pos - f.patchAnchor) > 0.33 * L { f.patchAnchor = m.pos; f.patchT = 0 }
+        if cruising && f.patchT > 6 { f.patchT = 0; f.stuck = max(f.stuck, 3.01) }
         if !m.puffing, let tg = cmd.target, simd_length(tg - m.pos) > (cruising ? 0.08 : 0.3) * L, simd_length(m.vel) < 0.08 * L {
             f.stuck += dt
         } else { f.stuck = max(0, f.stuck - dt * 2); if simd_length(m.vel) > 0.2 * L { f.escapes = 0 } }
