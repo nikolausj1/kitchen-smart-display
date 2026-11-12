@@ -347,19 +347,42 @@ def pack(species):
             "outline": outline, "side": side, "top": top}
 
     obj = src / "mesh" / "obj" / "fish.obj"
+    # the school's fish ship a decimated mesh (scripts/aquarium/decimate_fish_mesh.py) when one exists
+    lod = src / "mesh" / "obj" / "fish_lod.obj"
+    if lod.exists():
+        obj = lod
     if obj.exists():
         pos, nrm, uv, groups, minfo = build_mesh(obj, outline, body_frac, species)
         write_mesh(dst / "mesh.bin", pos, nrm, uv, groups)
         tsz = MESH_TEX_MAX.get(species, 2048)
-        alb = np.asarray(Image.open(src / "mesh" / "obj" / "Image_0.png").convert("RGB"))
-        alb, fixed = fix_dorsal_streak(alb, pos, uv, groups, outline)
+        od = src / "mesh" / "obj"
+        # the decimated mesh has its own atlas, re-baked from the full one (decimate_fish_mesh.py)
+        lodtex = obj == lod and (od / "fish_lod_albedo.png").exists()
+        names = ("fish_lod_albedo.png", "fish_lod_normal.png", "fish_lod_orm.png") if lodtex else ("Image_0.png", "normal.png", "Image_1.png")
+        alb = np.asarray(Image.open(od / names[0]).convert("RGB"))
+        fixed = 0
+        if not lodtex:
+            alb, fixed = fix_dorsal_streak(alb, pos, uv, groups, outline)
         Image.fromarray(resize_tex(alb, tsz)).save(dst / "mesh_albedo.png", optimize=True)
-        nm = np.asarray(Image.open(src / "mesh" / "obj" / "normal.png").convert("RGB"))
+        if lodtex:
+            # a baked tangent-space normal map does not match the app's tangents (it shades in blotches), so
+            # the decimated mesh gets fine relief from its own albedo instead: the scales and the lateral
+            # line as a high-passed height
+            lum = cv2.cvtColor(alb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
+            hp = lum - cv2.GaussianBlur(lum, (0, 0), 3)
+            gx = cv2.Sobel(hp, cv2.CV_32F, 1, 0, ksize=3) * 1.8
+            gy = cv2.Sobel(hp, cv2.CV_32F, 0, 1, ksize=3) * 1.8
+            n = np.dstack([-gx, gy, np.ones_like(gx)])
+            n /= np.linalg.norm(n, axis=2, keepdims=True)
+            nm = ((n * 0.5 + 0.5) * 255).clip(0, 255).astype(np.uint8)
+        else:
+            nm = np.asarray(Image.open(od / names[1]).convert("RGB"))
         Image.fromarray(resize_tex(nm, tsz)).save(dst / "mesh_normal.png", optimize=True)
-        orm = np.asarray(Image.open(src / "mesh" / "obj" / "Image_1.png").convert("RGB"))
+        orm = np.asarray(Image.open(od / names[2]).convert("RGB"))
         Image.fromarray(resize_tex(orm, min(tsz, 1024))).save(dst / "mesh_orm.png", optimize=True)
         minfo.update({"file": "mesh.bin", "albedo": "mesh_albedo.png", "normal": "mesh_normal.png",
-                      "orm": "mesh_orm.png", "vertices": int(len(pos)), "dorsalStreakTexelsFixed": fixed})
+                      "orm": "mesh_orm.png", "vertices": int(len(pos)), "dorsalStreakTexelsFixed": fixed,
+                      "triangles": int(sum(len(g) for g in groups)), "source": obj.name})
         info["mesh"] = minfo
     (dst / "fish.json").write_text(json.dumps(info, indent=1))
     print(species, "bodyFrac %.4f" % body_frac, "->", dst)

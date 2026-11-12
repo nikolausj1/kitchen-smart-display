@@ -267,9 +267,12 @@ enum PufferSkin {
         let eyeC = SIMD3<Float>(eye.x, eye.y, eye.z)
         func shade(_ p: SIMD3<Float>, _ nIn: SIMD3<Float>, _ meshC: SIMD3<Float>) -> SIMD3<Float> {
             // p in (s, h, z); n in model (x forward)
-            let s = p.x, n = simd_normalize(nIn)
+            let n = simd_normalize(nIn)
+            // the left flank through its own warp and mottle (one photo, mirrored, would show the same maze)
+            let fw = FishPhotoSkin.flankWarp(s: p.x, h: p.y, z: p.z, seed: 23)
+            let s = max(0.002, p.x + fw.ds * 1.4)
             let inset: Float = 0.985 - 0.02 * (1 - abs(n.z))
-            var hs = p.y * inset
+            var hs = (p.y + fw.dh * 1.4) * inset
             if p.y < 0 { hs = max(hs, -o.bottom(min(s, bf)) * 0.8) }
             let cs = FishPhotoSkin.sample(side, info.side.uv(s: s, h: hs, bodyFrac: bf))
             let ct = FishPhotoSkin.sample(top, info.top.uv(s: s, h: p.z * 0.985, bodyFrac: bf))
@@ -281,7 +284,7 @@ enum PufferSkin {
             if cs.w < 0.4 { wT += 0.3 }
             let sum = max(1e-4, wS + wT + wF)
             var c = (SIMD3<Float>(cs.x, cs.y, cs.z) * wS + SIMD3<Float>(ct.x, ct.y, ct.z) * wT + SIMD3<Float>(cf.x, cf.y, cf.z) * wF) / sum
-            c *= 0.95 + 0.05 * (1 - abs(n.y))
+            c *= (0.95 + 0.05 * (1 - abs(n.y))) * fw.gain
             // keep the mesh's own lips and the skin round its eye
             let pe = SIMD3<Float>(s, p.y, abs(p.z))
             let keep = max(sstep(0.05, 0.025, s), sstep(eye.w * 1.9, eye.w * 1.3, simd_length(pe - eyeC)))

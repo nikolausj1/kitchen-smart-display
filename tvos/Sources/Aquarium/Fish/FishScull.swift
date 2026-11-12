@@ -248,7 +248,7 @@ extension FishMotor {
         headLift += (0 - headLift) * min(1, h * 4)
 
         // ---- stays upright; a slight lean in a fast turn and in the dart
-        let rollT = max(-0.18, min(0.18, -yawRate * max(0, vf) / L * 0.05))
+        let rollT = max(-0.18, min(0.18, -yawRate * max(0, vf) / L * 0.05)) + rollBias
         roll += (rollT - roll) * min(1, h * 3)
 
         // ---- accelerations in the body frame (smoothed a little: the strokes jitter)
@@ -265,8 +265,10 @@ extension FishMotor {
         if darting { base = 0.18; pa = 0.04 }
         scull.pecAmp += (pa - scull.pecAmp) * min(1, h * 4)
         let asym = max(-0.3, min(0.3, yawRate * 0.35))
-        let tR = base + scull.pecAmp * sin(pecPhase) + max(0, asym)
-        let tL = base + scull.pecAmp * sin(pecPhase + .pi) + max(0, -asym)
+        var yo: Float = 0
+        if yawnT >= 0 { yawnT += h; yo = yawnOpen; if yawnT > 1.1 * sp.timeScale { yawnT = -1 } }
+        let tR = base + scull.pecAmp * sin(pecPhase) + max(0, asym) + 0.6 * yo
+        let tL = base + scull.pecAmp * sin(pecPhase + .pi) + max(0, -asym) + 0.6 * yo
         let pk = min(1, h * (darting ? 20 : 14))
         pecR += (tR - pecR) * pk; pecL += (tL - pecL) * pk
         flutter += h * 2 * .pi * (1.6 + 0.6 * scull.effort + 1.5 * drive)
@@ -280,12 +282,15 @@ extension FishMotor {
         scull.ripple += (ripT - scull.ripple) * min(1, h * 2)
 
         // ---- the tall fins as damped springs: tips trail the body's rotation and acceleration
+        let tsc = sp.timeScale
         func spring(_ x: inout Float, _ v: inout Float, _ target: Float, hz: Float, zeta: Float) {
-            let w = 2 * Float.pi * hz
+            let w = 2 * Float.pi * hz / tsc
             v += (w * w * (target - x) - 2 * zeta * w * v) * h
             x += v * h
         }
-        let latT = max(-0.14, min(0.14, -0.075 * yawRate - 0.02 * yawAccNow - 0.14 * aS))
+        // (capped below the gap between the dorsal tip and the caudal lobe: in a hard turn the tip used to
+        // swing across the tail's plane)
+        let latT = max(-0.085, min(0.085, -0.075 * yawRate - 0.02 * yawAccNow - 0.14 * aS))
         spring(&scull.lat, &scull.latV, latT, hz: 1.5, zeta: 0.32)
         let sweepT = max(-0.25, min(0.75, 0.32 * min(1, max(0, vf) / (2.2 * L)) + 0.16 * aF + (1 - erect) * sc.dorsalFold))
         spring(&scull.sweep, &scull.sweepV, sweepT, hz: 1.1, zeta: 0.4)
@@ -307,7 +312,7 @@ extension FishMotor {
         exert *= exp(-h / 12)
         breath += 2 * .pi * sp.breathHz * (1 + 1.0 * exert) * h
         eyeWait -= h
-        if eyeWait <= 0 { eyeTarget = SIMD2(rng.range(-0.3, 0.3), rng.range(-0.15, 0.12)); eyeWait = rng.range(0.6, 2.6) }
+        if eyeWait <= 0 { eyeTarget = SIMD2(rng.range(-0.3, 0.3), rng.range(-0.15, 0.12)); eyeWait = rng.range(0.6, 2.6) * sp.timeScale }
         let lead = max(-0.35, min(0.35, yawRate * 0.25))
         eyeYaw += (eyeTarget.x + lead - eyeYaw) * min(1, h * 25)
         eyePitch += (eyeTarget.y - eyePitch) * min(1, h * 25)
@@ -318,7 +323,7 @@ extension FishMotor {
     var scullUniforms: FishSwimUniforms {
         var u = uniforms
         u.life.w = scull.finPhase
-        u.fins.w = max(u.fins.w * 0.5, scull.gape)
+        u.fins.w = max(u.fins.w * 0.5, max(scull.gape, gapeBias))
         return u
     }
 }

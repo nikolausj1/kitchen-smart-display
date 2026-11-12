@@ -37,6 +37,8 @@ public final class AquariumPuffer: AquariumAnimals {
     public var approach: SIMD3<Float>? { didSet { reset() } }
     public var approachYaw: Float = -Float.pi / 2 { didSet { reset() } }
 
+    /// The other species (set by AquariumCast): the puffer publishes itself here and watches the others.
+    public var society: FishSociety?
     public private(set) var centroid = SIMD3<Float>(0, 35, -10)
     public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
     public var inflation: [Float] { fish.map { $0.motor.inflate } }
@@ -80,6 +82,7 @@ public final class AquariumPuffer: AquariumAnimals {
         var peckLeft: Float = 0
         var lastPOI = -1
         var glassYaw: Float = -Float.pi / 2
+        var yawnWait: Float = 90
     }
 
     private let templates: [PufferTemplate]
@@ -152,6 +155,7 @@ public final class AquariumPuffer: AquariumAnimals {
             f.actLeft = rng.range(1.5, 3)
             f.nextPuff = Double(rng.range(spec.puffInterval.lowerBound, spec.puffInterval.upperBound))
             f.cruiseDir = yaw0 < 1 ? 1 : -1
+            f.yawnWait = rng.range(40, 160)
             if let a = approach, lineup == nil { f.act = .approach(goal: a); f.actLeft = 30 }
             fish.append(f)
         }
@@ -164,8 +168,9 @@ public final class AquariumPuffer: AquariumAnimals {
     private func buildPOIs(_ scene: AquariumScene) {
         pois.removeAll()
         let sh: (Float, Float) -> Float = { x, z in scene.sandHeight(x: x, z: z) }
+        let sk = spec.lengthCM / 20      // stand-off distances were set for a 20 cm puffer
         func stand(_ p: SIMD3<Float>, from dir: SIMD3<Float>, dist: Float) -> SIMD3<Float> {
-            var s = p + simd_normalize(dir) * dist
+            var s = p + simd_normalize(dir) * dist * (0.5 + 0.5 * sk)
             s.z = min(-6, max(-tank.depth + 9, s.z))
             s.y = max(sh(s.x, s.z) + 7, s.y)
             return s
@@ -195,7 +200,7 @@ public final class AquariumPuffer: AquariumAnimals {
                 for k in 0..<3 {
                     let x = os.x + (os.y - os.x) * (0.2 + 0.3 * Float(k)), z = (os.z + os.w) / 2 + 3
                     let p = SIMD3<Float>(x, sh(x, z), z)
-                    pois.append(POI(point: p, stand: p + SIMD3(0, 9, 4), low: true, weight: 1.0, name: "sand"))
+                    pois.append(POI(point: p, stand: p + SIMD3(0, 9, 4) * (0.4 + 0.6 * sk), low: true, weight: 1.0, name: "sand"))
                 }
             }
             let a = sc.comp.airstone
@@ -205,7 +210,7 @@ public final class AquariumPuffer: AquariumAnimals {
         // the front glass itself (it noses the glass, watching the room)
         for x: Float in [-40, 0, 40] {
             let p = SIMD3<Float>(x, 36, -0.3)
-            pois.append(POI(point: p, stand: SIMD3(x, 36, -7.5), low: false, weight: 0.6, name: "glass"))
+            pois.append(POI(point: p, stand: SIMD3(x, 36, -7.5 * (0.5 + 0.5 * sk)), low: false, weight: 0.6, name: "glass"))
         }
         // keep stands out of the hardscape
         if let hs = scene.hardscape {
@@ -247,7 +252,11 @@ public final class AquariumPuffer: AquariumAnimals {
                 external.sort { $0.time < $1.time }
                 while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
             }
+            let tb = FishProfiler.now()
             if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
+            FishProfiler.add(.pufferBrain, since: tb)
+            let tm = FishProfiler.now()
+            defer { FishProfiler.add(.pufferMotor, since: tm) }
             for i in fish.indices {
                 let flow = context.flow.flow(at: fish[i].motor.pos, time: simTime)
                 fish[i].motor.step(h, cmd: fish[i].cmd, flow: lineup == nil ? flow : .zero,
@@ -258,6 +267,8 @@ public final class AquariumPuffer: AquariumAnimals {
             simTime += Self.step
             stepIndex += 1
         }
+        let ta = FishProfiler.now()
+        defer { FishProfiler.add(.pufferApply, since: ta) }
         var c = SIMD3<Float>.zero
         for f in fish {
             let m = f.motor
@@ -270,6 +281,11 @@ public final class AquariumPuffer: AquariumAnimals {
             pu.eyeR = SIMD2(m.eyeR.yaw, m.eyeR.pitch); pu.eyeL = SIMD2(m.eyeL.yaw, m.eyeL.pitch)
             pu.inflate = m.inflate; pu.spines = m.spines
             pu.apply(to: f.geometry)
+            if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * (0.45 + 0.25 * m.inflate), velocity: m.vel) }
+        }
+        society?.puffers = fish.map { f in
+            FishBody(position: f.motor.pos, velocity: f.motor.vel, forward: f.motor.forward, radius: f.motor.L * (0.45 + 0.2 * f.motor.inflate),
+                     threat: f.motor.inflate)
         }
         centroid = c / Float(max(1, fish.count))
     }
@@ -361,6 +377,11 @@ public final class AquariumPuffer: AquariumAnimals {
         for (si, src) in interestSources.enumerated() {
             for (k, it) in src().enumerated() { out.append((it.0, it.1, si, k)) }
         }
+        // the other fish (FishSociety): every fifth tetra, both angelfish (sources 100 and 101)
+        if let so = society {
+            for (k, b) in so.tetras.enumerated() where k % 5 == 0 { out.append((b.position, 0.3, 100, k)) }
+            for (k, b) in so.angelfish.enumerated() { out.append((b.position, 0.18, 101, k)) }   // a glance, not a shadow
+        }
         for (k, it) in timedInterests.enumerated() { out.append((it.p, it.salience, -1, k)) }
         return out
     }
@@ -406,6 +427,12 @@ public final class AquariumPuffer: AquariumAnimals {
             }
         }
 
+        // now and then a yawn, while it is just looking about
+        f.yawnWait -= dt
+        if f.yawnWait <= 0 {
+            f.yawnWait = rng.range(60, 200)
+            switch f.act { case .look, .faceGlass, .pivot: f.motor.yawn(); default: break }
+        }
         // a new sleeve has come to rest: go and inspect it (unless puffed up or still startled)
         if let pi = pendingSleeveInspect, pi.time <= now, !m.puffing {
             var busy = false

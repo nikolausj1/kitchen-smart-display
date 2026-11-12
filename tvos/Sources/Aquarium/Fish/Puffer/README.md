@@ -2,7 +2,7 @@
 title: "Aquarium fish: the puffer"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.0
+version: 1.1
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, fish, puffer, animation, look-development]
 ---
@@ -119,7 +119,13 @@ the node reflected; the instances copy the mask).
   is low, with pecks, then back off; explore mid-water; follow an interest; between acts often a
   turn on the spot or a little backing. A close disturbance: back off from it (or a tail burst away
   if it is behind), watch it, sometimes puff.
-- **Inflation** (`fs_life.z`, 0...1): three gulps over about a second, the body pushed out toward
+- **Inflation, round 2** (see `../README.md` "Round 2"): gulp by gulp with the mouth, prickled bumps and
+  a tight white belly, frantic fin flurries, an awkward bob and roll, a staged deflation in spurts with the
+  water jolting it backwards; the flank patch inflates a hair proud of the mesh (`inflateBias`); the left
+  flank of the D skin is warped differently (`FishPhotoSkin.flankWarp`); `PufferSpec.scaled(by:)`; the
+  puffer publishes itself to `FishSociety` (others give it room, more when puffed) and watches tetras and
+  angelfish through it; it pushes the leaves aside and yawns now and then.
+- **Inflation** (Phase 0, superseded in detail above, `fs_life.z`, 0...1): three gulps over about a second, the body pushed out toward
   an ellipsoid (belly and flanks most, the head a little, the peduncle not at all), fins and eyes
   carried out with the skin, the skin paling and going glossy as it stretches, tiny spines rising
   on the belly (a normal and colour pattern in the surface modifier), the fins sticking out and
@@ -162,9 +168,9 @@ are 6.3 k vertices, C and D 29.5 k. Build: A 0.35 s (skin painting), B 0.5 s, C 
 - D: a small pale flap of the mesh's anal-fin root stays under the belly in front of the anal fin
   (the trim keeps the belly whole); the belly underside of B and D shows soft banding (no plate
   sees the belly from below).
-- Both flanks are the same photo, mirrored (as the tetra).
-- The inflated body is a smooth ellipsoid: no creases at the fin bases, and the spines are a
-  surface pattern (normal and colour), only visible close up.
+- Both flanks come from one photo; since round 2 the left one is warped and mottled differently.
+- The inflated body has prickled bumps since round 2, but no creases at the fin bases; up close the
+  prickle cells read a little regular.
 - A: the maze fragments in places and the colours are flatter than the photo.
 - The cornea glint comes from a fixed direction (the light bar), not the real key light.
 - Plants are not obstacles (it passes through stems); hardscape is avoided through the SDF.

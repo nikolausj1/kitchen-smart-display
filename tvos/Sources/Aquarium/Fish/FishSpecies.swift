@@ -18,6 +18,9 @@ public enum FishMethod: String, CaseIterable {
     case photo = "B"
     /// C: the generated (Meshy) mesh with its PBR maps, swum by the same shader.
     case mesh = "C"
+    /// D: the generated mesh with the photo plates re-projected onto it and baked into its own UV atlas
+    /// (the puffer's recipe, FishPhotoSkin.photoOnMesh), the two flanks made to differ a little.
+    case meshPhoto = "D"
 }
 
 /// Gaits. Tetras burst-and-coast; `steady` is continuous undulation. The two hooks are for
@@ -141,8 +144,45 @@ public struct FishSpecies {
     /// Sculling species (angelfish): tall-fin, ventral-filament and scull-gait constants (FishScull.swift).
     public var scull: FishScullSpec?
 
+    /// Size relative to life size (1 = the numbers above; `scaled(by:)` sets it). Brains scale their
+    /// absolute margins (glass, floor, reaction reach) with it.
+    public var sizeScale: Float = 1
+    /// Time stretch of the motor's fixed-duration events (C-start stages, flicks, saccade waits): sqrt of
+    /// the size scale, as everything else (`scaled(by:)`).
+    public var timeScale: Float = 1
+
     public init(id: String, lengthCM: Float, lengthSpread: Float, pectoral: FishPectoralSpec) {
         self.id = id; self.lengthCM = lengthCM; self.lengthSpread = lengthSpread; self.pectoral = pectoral
+    }
+
+    /// The species at `k` times life size, dynamically similar (Froude scaling): a fish k times longer
+    /// moves sqrt(k) times faster in cm/s but sqrt(k) times slower in body lengths per second, beats its
+    /// tail and fins sqrt(k) times slower, glides sqrt(k) times longer and turns sqrt(k) times slower, so
+    /// a big fish reads as a big fish, not a sped-up small one. Lengths in body lengths (school spacing,
+    /// separation, avoidance look-ahead) follow the body automatically.
+    public func scaled(by k: Float) -> FishSpecies {
+        guard k > 0, abs(k - 1) > 1e-4 else { return self }
+        var s = self
+        let ts = sqrt(k)
+        s.lengthCM *= k
+        s.sizeScale *= k
+        s.timeScale *= ts
+        s.beatF0 /= ts; s.beatF1 /= ts; s.beatFMax /= ts
+        s.pecHz /= ts; s.breathHz /= ts
+        s.thrustBL /= k                      // BL / s^2
+        s.glideTau *= ts; s.slipTau *= ts
+        s.quadDrag /= k                      // (cm/s)^2 term: cm/s grow by sqrt(k)
+        s.turnBeat /= ts; s.turnCoast /= ts; s.turnHover /= ts; s.turnEscape /= ts
+        s.cruiseBL /= ts; s.escapeSpeedBL /= ts
+        if var sc = s.scull {
+            sc.pecAccelBL /= k
+            sc.glideTau *= ts; sc.lateralTau *= ts; sc.verticalTau *= ts
+            sc.yawAccel /= k
+            sc.rippleHz /= ts
+            sc.dartTime = (sc.dartTime.lowerBound * ts)...(sc.dartTime.upperBound * ts)
+            s.scull = sc
+        }
+        return s
     }
 
     /// Cardinal tetra, Paracheirodon axelrodi. Measurements read off the side and top plates

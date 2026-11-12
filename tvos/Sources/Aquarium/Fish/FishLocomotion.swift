@@ -92,6 +92,14 @@ public struct FishMotor {
     var rng: AquariumRandom
     /// The scull gait's own state (FishScull.swift).
     var scull = FishScullState()
+    // ---- idle life set by the brain (round 2)
+    /// Mouth open 0...1 on top of the breathing (a peck).
+    public var gapeBias: Float = 0
+    /// Extra roll (rad): lying over to scratch a flank on the sand.
+    public var rollBias: Float = 0
+    /// A yawn in progress (s since it began; < 0 none): the jaw drops wide, the gill covers flare, the
+    /// fins spread, then everything snaps shut.
+    var yawnT: Float = -1
 
     public init(species: FishSpecies, length: Float, position: SIMD3<Float>, yaw: Float, rng: AquariumRandom) {
         sp = species; L = length; pos = position; self.yaw = yaw; self.rng = rng
@@ -104,6 +112,16 @@ public struct FishMotor {
     public var forward: SIMD3<Float> { SIMD3(cos(yaw) * cos(pitch), sin(pitch), -sin(yaw) * cos(pitch)) }
 
     /// Start a C-start toward `awayYaw` (world yaw to flee along). Ignored while one is running.
+    /// Start a yawn (ignored while one runs).
+    mutating func yawn() { if yawnT < 0 { yawnT = 0 } }
+    /// 0...1 how wide the current yawn is.
+    var yawnOpen: Float {
+        guard yawnT >= 0 else { return 0 }
+        let T = 1.1 * sp.timeScale, x = yawnT / T
+        // a slow opening, a held stretch, a quick snap shut
+        return x < 0.45 ? aqSstep(0, 0.45, x) : (x < 0.75 ? 1 : 1 - aqSstep(0.75, 0.88, x))
+    }
+
     mutating func startle(awayYaw: Float, strength: Float) {
         if let e = escape, e.t < 0.2 { return }
         var turn = aqWrap(awayYaw - yaw)
@@ -131,7 +149,7 @@ public struct FishMotor {
         var escaping = false
         var cstartT: Float = 0
         if var e = escape {
-            let T1: Float = 0.06, T2: Float = 0.15
+            let T1: Float = 0.06 * sp.timeScale, T2: Float = 0.15 * sp.timeScale
             e.t += h
             let kc = -(e.turn >= 0 ? 1 : -1) * min(2.7, 1.1 + abs(e.turn) * 1.1) * (0.6 + 0.4 * e.strength)
             if e.t < T1 {
@@ -148,7 +166,7 @@ public struct FishMotor {
                 driveTarget = sp.maxDrive
                 escaping = true
             }
-            if e.t >= T2 + 0.25 { escape = nil } else { escape = e }
+            if e.t >= T2 + 0.25 * sp.timeScale { escape = nil } else { escape = e }
             if e.t >= T2 { escaping = false }
         }
 
@@ -244,7 +262,8 @@ public struct FishMotor {
 
         // ---- banking into turns; the escape roll flashes the flank
         var rollT = max(-0.45, min(0.45, -yawRate * max(0, vf) / L * 0.03))
-        if let e = escape, e.t < 0.35 { rollT += (e.turn >= 0 ? 1 : -1) * 0.65 * sin(Float.pi * min(1, e.t / 0.35)) }
+        if let e = escape, e.t < 0.35 * sp.timeScale { rollT += (e.turn >= 0 ? 1 : -1) * 0.65 * sin(Float.pi * min(1, e.t / (0.35 * sp.timeScale))) }
+        rollT += rollBias
         roll += (rollT - roll) * min(1, h * 10)
         flash *= exp(-h * 3)
 
@@ -262,13 +281,21 @@ public struct FishMotor {
             sculR = 0.08 * sin(pecPhase); sculL = 0.08 * sin(pecPhase + 1.9)
         }
         flickWait -= h
-        if flickWait <= 0 && !beating { flick = 0.14; flickWait = rng.range(0.4, 2.2) }
-        if flick > 0 { flick -= h; let f = sin(Float.pi * max(0, flick) / 0.14) * 0.45; sculR += f; sculL += f }
+        let flickT = 0.14 * sp.timeScale
+        if flickWait <= 0 && !beating { flick = flickT; flickWait = rng.range(0.4, 2.2) * sp.timeScale }
+        if flick > 0 { flick -= h; let f = sin(Float.pi * max(0, flick) / flickT) * 0.45; sculR += f; sculL += f }
+        if yawnT >= 0 {
+            yawnT += h
+            let y = yawnOpen
+            sculR += 0.7 * y; sculL += 0.7 * y
+            if yawnT > 1.1 * sp.timeScale { yawnT = -1 }
+        }
         let turnIn = max(-0.4, min(0.4, yawRate * 0.12))
         let tR = base + sculR + max(0, -turnIn), tL = base + sculL + max(0, turnIn)
         let pk = min(1, h * (drive > 1.2 ? 18 : 12))
         pecR += (tR - pecR) * pk; pecL += (tL - pecL) * pk
         erect += ((1 - 0.7 * aqSstep(1.0, 3.5, drive)) - erect) * min(1, h * 7)
+        erect = max(erect, yawnOpen)
         flutter += h * 2 * .pi * (2.2 + 0.4 * drive)
 
         // ---- breathing and eyes
@@ -276,7 +303,7 @@ public struct FishMotor {
         if beating { exert = min(1, exert + h * 0.05 * drive) }
         breath += 2 * .pi * sp.breathHz * (1 + 1.2 * exert) * h
         eyeWait -= h
-        if eyeWait <= 0 { eyeTarget = SIMD2(rng.range(-0.32, 0.32), rng.range(-0.12, 0.12)); eyeWait = rng.range(0.35, 2.0) }
+        if eyeWait <= 0 { eyeTarget = SIMD2(rng.range(-0.32, 0.32), rng.range(-0.12, 0.12)); eyeWait = rng.range(0.35, 2.0) * sp.timeScale }
         let lead = max(-0.35, min(0.35, yawRate * 0.08))
         eyeYaw += (eyeTarget.x + lead - eyeYaw) * min(1, h * 30)
         eyePitch += (eyeTarget.y - eyePitch) * min(1, h * 30)
@@ -288,8 +315,9 @@ public struct FishMotor {
         u.wave = SIMD4(phase, amp, 2 * .pi / sp.wavelength, sp.caudalLag)
         u.bend = SIMD4(bend + cstart, headLift, flutter, erect)
         let gill = 0.5 + 0.5 * sin(breath)
-        let gape = max(0, sin(breath - 1.0)) * (0.25 + 0.5 * exert)
-        u.fins = SIMD4(pecR, pecL, gill * (0.6 + 0.6 * exert), gape)
+        let yo = yawnOpen
+        let gape = max(max(0, sin(breath - 1.0)) * (0.25 + 0.5 * exert), max(gapeBias, yo * 1.6))
+        u.fins = SIMD4(pecR, pecL, gill * (0.6 + 0.6 * exert) + 1.4 * yo, gape)
         u.life = SIMD4(eyeYaw, eyePitch, 0, 0)
         u.flash = flash
         return u

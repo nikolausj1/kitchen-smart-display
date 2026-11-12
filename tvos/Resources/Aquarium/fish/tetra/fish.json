@@ -315,21 +315,23 @@
  },
  "mesh": {
   "hinge": [
-   0.241643628318584,
-   -0.07751803740481576,
-   0.06713254867256634
+   0.2751751615900937,
+   -0.06448571528571927,
+   0.05950672610505908
   ],
-  "pecRestAngle": 1.436620695456162,
+  "pecRestAngle": 1.1994801638998456,
   "groups": [
-   12359,
-   13526,
-   5074
+   1851,
+   1838,
+   644
   ],
   "file": "mesh.bin",
   "albedo": "mesh_albedo.png",
   "normal": "mesh_normal.png",
   "orm": "mesh_orm.png",
-  "vertices": 25913,
-  "dorsalStreakTexelsFixed": 23513
+  "vertices": 3729,
+  "dorsalStreakTexelsFixed": 0,
+  "triangles": 4333,
+  "source": "fish_lod.obj"
  }
 }

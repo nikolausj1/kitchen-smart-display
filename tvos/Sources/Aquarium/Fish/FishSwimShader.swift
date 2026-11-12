@@ -53,6 +53,54 @@ public struct FishSwimUniforms {
             m.setValue(fl, forKey: "fs_flash")
         }
     }
+
+    /// The per-frame set, but only the uniforms each material's shaders actually read (`masks[i]` for
+    /// `g.materials[i]`, from `FishUniformMask.masks(for:)`). Setting a SceneKit uniform costs about a
+    /// microsecond, and most parts read two or three of the five, so this is the cheap path every frame.
+    func apply(to g: SCNGeometry, masks: [FishUniformMask], extra: [(FishUniformMask, String, NSValue)] = []) {
+        let mats = g.materials
+        var w: NSValue?, b: NSValue?, f: NSValue?, l: NSValue?, fl: NSNumber?
+        for (i, m) in mats.enumerated() {
+            let k = i < masks.count ? masks[i] : .all
+            if k.contains(.wave) { if w == nil { w = NSValue(scnVector4: SCNVector4(wave)) }; m.setValue(w, forKey: "fs_wave") }
+            if k.contains(.bend) { if b == nil { b = NSValue(scnVector4: SCNVector4(bend)) }; m.setValue(b, forKey: "fs_bend") }
+            if k.contains(.fins) { if f == nil { f = NSValue(scnVector4: SCNVector4(fins)) }; m.setValue(f, forKey: "fs_fins") }
+            if k.contains(.life) { if l == nil { l = NSValue(scnVector4: SCNVector4(life)) }; m.setValue(l, forKey: "fs_life") }
+            if k.contains(.flash) { if fl == nil { fl = NSNumber(value: flash) }; m.setValue(fl, forKey: "fs_flash") }
+            for (bit, key, v) in extra where k.contains(bit) { m.setValue(v, forKey: key) }
+        }
+    }
+}
+
+/// Which per-frame uniforms a fish material's shader modifiers read (after `#pragma body`; the argument
+/// declarations do not count).
+public struct FishUniformMask: OptionSet {
+    public let rawValue: UInt16
+    public init(rawValue: UInt16) { self.rawValue = rawValue }
+    static let wave = FishUniformMask(rawValue: 1), bend = FishUniformMask(rawValue: 2), fins = FishUniformMask(rawValue: 4)
+    static let life = FishUniformMask(rawValue: 8), flash = FishUniformMask(rawValue: 16)
+    static let scull = FishUniformMask(rawValue: 32), vent = FishUniformMask(rawValue: 64)
+    static let inflate = FishUniformMask(rawValue: 128), pfFin = FishUniformMask(rawValue: 256), pfPec = FishUniformMask(rawValue: 512)
+    static let all = FishUniformMask(rawValue: 0xFFFF)
+
+    static let keys: [(FishUniformMask, String)] = [(.wave, "fs_wave"), (.bend, "fs_bend"), (.fins, "fs_fins"), (.life, "fs_life"),
+                                                     (.flash, "fs_flash"), (.scull, "fs_scull"), (.vent, "fs_vent"),
+                                                     (.inflate, "pf_inflate"), (.pfFin, "pf_fin"), (.pfPec, "pf_pec")]
+
+    static func masks(for g: SCNGeometry) -> [FishUniformMask] {
+        g.materials.map { m in
+            var k = FishUniformMask()
+            for src in (m.shaderModifiers ?? [:]).values {
+                // every name read after #pragma body, or in the global functions before #pragma arguments
+                let body = src.components(separatedBy: "#pragma body").dropFirst().joined()
+                let pre = src.components(separatedBy: "#pragma arguments").first ?? ""
+                for (bit, key) in keys where body.contains(key) || pre.contains(key) { k.insert(bit) }
+            }
+            // the shared pose code reads the spine for every part: never skip it
+            if !k.isEmpty { k.insert([.wave, .bend]) }
+            return k
+        }
+    }
 }
 
 extension SCNVector4 {

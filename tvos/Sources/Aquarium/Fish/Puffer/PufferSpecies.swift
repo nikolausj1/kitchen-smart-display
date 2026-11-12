@@ -118,6 +118,27 @@ public struct PufferSpec {
     /// Where it likes to be: the front glass band (true z) and the height band (true y).
     public var frontBand: ClosedRange<Float> = -16 ... -6.5
     public var heightBand: ClosedRange<Float> = 14...58
+    /// sqrt of the size scale (`scaled(by:)`): stretches the motor's fixed timings (gulps, flurries).
+    public var timeScale: Float = 1
 
     public init() {}
+
+    /// The puffer at `k` times life size, dynamically similar like `FishSpecies.scaled(by:)`: speeds in
+    /// body lengths per second and fin beat rates sqrt(k) times lower, accelerations in body lengths per
+    /// second squared k times lower, drag times sqrt(k) longer; the front band moves back with the body.
+    public func scaled(by k: Float) -> PufferSpec {
+        guard k > 0, abs(k - 1) > 1e-4 else { return self }
+        var s = self
+        let ts = sqrt(k)
+        s.lengthCM *= k
+        s.timeScale *= ts
+        s.accelForward /= k; s.accelBack /= k; s.accelSide /= k; s.accelVertical /= k
+        s.yawAccel /= k; s.yawRateMax /= ts
+        s.dragForward *= ts; s.dragSide *= ts; s.dragVertical *= ts
+        s.cruiseBL /= ts; s.burstBL /= ts
+        s.medianHz = (medianHz.lowerBound / ts)...(medianHz.upperBound / ts)
+        s.pecHz = (pecHz.lowerBound / ts)...(pecHz.upperBound / ts)
+        s.frontBand = (frontBand.lowerBound * ts)...(frontBand.upperBound * k)
+        return s
+    }
 }

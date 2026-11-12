@@ -137,7 +137,9 @@ public final class PufferTemplate {
                     let idx = side < 0 ? patch.indices : stride(from: 0, to: patch.indices.count, by: 3).flatMap { [patch.indices[$0], patch.indices[$0 + 2], patch.indices[$0 + 1]] }
                     b.add(.body, "patch", positions: pp, normals: nn, uvs: patch.uvs, indices: idx)
                 }
-                let pm = skinMaterial(patch.texture, nil, c, medium: medium, normalIntensity: 0)
+                var cp = c
+                cp.inflateBias = 0.03
+                let pm = skinMaterial(patch.texture, nil, cp, medium: medium, normalIntensity: 0)
                 pm.name = "patch"
                 mats["patch"] = pm
             }

@@ -27,13 +27,21 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     public private(set) var centroid = SIMD3<Float>(0, 40, -25)
     public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
 
-    enum Act: Int { case hover, glide, peck, face, flee, hide, peek, creep }
+    enum Act: Int { case hover, glide, peck, face, flee, hide, peek, creep, chase, posture }
+
+    /// The other species (set by AquariumCast). The pair publishes itself here.
+    public var society: FishSociety?
 
     private struct Fish {
         var motor: FishMotor
         let node: SCNNode
         let geometry: SCNGeometry
+        let masks: [FishUniformMask]
         let id: Int
+        var flow = SIMD3<Float>.zero
+        var yawnWait: Float = 120
+        var loiter: Float = 0           // how long a tetra has hung about in front of it
+        var chaseTarget = SIMD3<Float>.zero
         var act: Act = .hover
         var actLeft: Float = 3
         var target = SIMD3<Float>(0, 40, -25)
@@ -64,8 +72,13 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     private var sandHeight: ((Float, Float) -> Float)?
     private let obstacle: ((SIMD3<Float>) -> Float)?
     private let field: FishObstacleField
-    /// Look development: body size relative to life size (`--cast-scale`).
+    private weak var scene: AquariumScene?
+    private var flowField: AquariumFlowField?
+    private var postureWait: Float = 40
+    /// Body size relative to life size, on top of the species' own (`FishSpecies.scaled(by:)`).
     public let scale: Float
+    /// The absolute margins scale with the fish.
+    private var K: Float { species.sizeScale * scale }
     /// Tall-plant cover (above the mid-ground) and leaves to peck at.
     private var tallCover: [(position: SIMD3<Float>, radius: Float)] = []
     private var leaves: [SIMD3<Float>] = []
@@ -78,6 +91,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         self.species = species
         self.scale = scale
         tank = scene.tank
+        self.scene = scene
         self.count = count
         start = center
         baseRandom = scene.random.fork(label)
@@ -114,13 +128,15 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             let (n, g) = tp.instance(lengthCM: L)
             node.addChildNode(n)
             let m = FishMotor(species: species, length: L, position: p, yaw: yaw0, rng: rng.fork("angel\(i)"))
-            var f = Fish(motor: m, node: n, geometry: g, id: i)
+            var f = Fish(motor: m, node: n, geometry: g, masks: tp.uniformMasks, id: i)
+            f.yawnWait = rng.range(50, 200)
             f.target = p
             f.actLeft = rng.range(2, 5)
             f.tiltSeed = UInt32(101 + i * 17)
             f.dartWait = rng.range(14, 34)
             fish.append(f)
         }
+        postureWait = rng.range(25, 70)
         let mask = node.categoryBitMask
         for f in fish { f.node.categoryBitMask = mask }
     }
@@ -129,7 +145,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
 
     /// A startle: each fish in reach darts for the nearest tall-plant cover away from it, after a latency.
     public func react(to d: AquariumDisturbance) {
-        let reach = 45 + 60 * d.strength
+        let reach = (45 + 60 * d.strength) * sqrt(K)
         for i in fish.indices {
             let m = fish[i].motor
             let r = simd_length(m.pos - d.position)
@@ -161,6 +177,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
 
     public func update(context: AquariumContext) {
         sandHeight = context.sandHeight
+        flowField = context.flow
         if context.time + 1e-6 < simTime { reset() }
         for d in context.disturbances {
             let key = String(format: "%.4f:%.2f:%.2f:%.2f", d.time, d.position.x, d.position.y, d.position.z)
@@ -172,7 +189,11 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 external.sort { $0.time < $1.time }
                 while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
             }
+            let tb = FishProfiler.now()
             if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
+            FishProfiler.add(.angelBrain, since: tb)
+            let tm = FishProfiler.now()
+            defer { FishProfiler.add(.angelMotor, since: tm) }
             for i in fish.indices {
                 if let p = fish[i].pendingFlee, p.time <= simTime {
                     fish[i].pendingFlee = nil
@@ -183,6 +204,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     fish[i].fear = min(1, fish[i].fear + p.strength)
                     fish[i].faceYaw = nil
                     fish[i].leaf = nil
+                    fish[i].motor.rollBias = 0
                     fish[i].motor.scull.dartRequest = p.strength
                     var it = FishIntent()
                     it.direction = simd_normalize(p.cover - fish[i].motor.pos + SIMD3(0, 1e-3, 0))
@@ -203,9 +225,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     fish[i].motor.pos = lu[i]
                     continue
                 }
-                let flow = context.flow.flow(at: fish[i].motor.pos, time: simTime)
                 fish[i].motor.scull.faceYaw = fish[i].faceYaw
-                fish[i].motor.step(h, intent: fish[i].intent, flow: flow)
+                fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
                 constrain(&fish[i].motor)
                 // a tall, thin disc: keep a body's half height off wood, rock and sleeves
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
@@ -215,17 +236,24 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             simTime += Self.step
             stepIndex += 1
         }
+        let ta = FishProfiler.now()
+        defer { FishProfiler.add(.angelApply, since: ta) }
         var c = SIMD3<Float>.zero
+        var bodies: [FishBody] = []
         for f in fish {
             let m = f.motor
             c += m.pos
             f.node.simdPosition = m.pos
             f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
-            m.scullUniforms.apply(to: f.geometry)
             let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
-            for mat in f.geometry.materials { mat.setValue(fu, forKey: "fs_scull"); mat.setValue(vu, forKey: "fs_vent") }
+            m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
+            bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.55,
+                                   threat: f.act == .chase ? 1 : 0))
+            // tall fins part the leaves on both sides
+            if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * 0.7, velocity: m.vel) }
         }
+        society?.angelfish = bodies
         centroid = c / Float(max(1, fish.count))
     }
 
@@ -272,7 +300,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                           rng.range(-34, -12))
             }
             g.z = min(-9, max(-tank.depth + 10, g.z))
-            if let ob = obstacle, ob(g) < 9 + species.lengthCM * (scale - 1) { continue }
+            if let ob = obstacle, ob(g) < 9 + species.lengthCM / species.sizeScale * (K - 1) { continue }
             if let s = sleeveNear(g, within: 14) { _ = s; continue }
             if let n = near, simd_length(g - n) > 55 && attempt < 20 { continue }
             if let a = avoid, simd_length(g - a) < 25 && attempt < 25 { continue }
@@ -283,14 +311,22 @@ public final class AquariumAngelfishPair: AquariumAnimals {
 
     private func think(_ dt: Float) {
         let t = Float(simTime)
+        field.refreshStems()
+        socialLife(dt)
         for i in fish.indices {
             var f = fish[i]
             let me = f.motor
             let L = me.L
+            if let ff = flowField { f.flow = ff.flow(at: me.pos, time: simTime) }
             let partner = fish.count > 1 ? fish[(i + 1) % fish.count].motor : nil
             let leader = i == 0
             f.actLeft -= dt
-            f.fear *= exp(-dt / 25)
+            f.fear *= exp(-dt / 14)
+            f.yawnWait -= dt
+            if f.yawnWait <= 0 {
+                f.yawnWait = rng.range(70, 240)
+                if f.act == .hover || f.act == .face { f.motor.yawn() }
+            }
             var it = FishIntent()
             it.gait = .scull
             // the slow tilt of a hovering angelfish
@@ -303,8 +339,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 it.urgency = 0.8
                 if simd_length(to) < 6 || f.actLeft <= 0 {
                     f.act = .hide
-                    // angelfish are shy: they stay in the stems well after the tetras are back out
-                    f.actLeft = rng.range(12, 20) * (0.6 + 0.5 * f.fear)
+                    // angelfish are shy: they stay in the stems after the tetras are back out (but not for ever)
+                    f.actLeft = rng.range(8, 13) * (0.6 + 0.5 * f.fear)
                 }
             case .hide:
                 // tucked into the stems, facing out (toward the front glass), barely moving
@@ -325,29 +361,52 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 it.speed = min(0.3 * L, simd_length(to) * 0.4)
                 f.faceYaw = atan2(-(f.home - me.pos).z, (f.home - me.pos).x)
                 if f.actLeft <= 0 {
-                    if rng.unit() < 0.3 * (0.5 + f.fear) {
-                        f.act = .hide; f.actLeft = rng.range(3, 6)        // not yet: back into the plants
+                    if rng.unit() < 0.22 * (0.4 + f.fear) {
+                        f.act = .hide; f.actLeft = rng.range(2.5, 4.5)    // not yet: back into the plants
                         f.faceYaw = nil
                     } else {
                         f.act = .creep; f.actLeft = rng.range(3, 6)
                         let step = f.home - me.pos
-                        f.target = me.pos + step * min(1, 14 / max(1, simd_length(step)))
+                        f.target = me.pos + step * min(1, 20 * K / max(1, simd_length(step)))
                     }
                 }
             case .creep:
                 // the cautious return: short, slow legs with pauses
                 let to = f.target - me.pos
                 it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
-                it.speed = min(0.28 * L, simd_length(to) * 0.35)
+                it.speed = min(0.4 * L, simd_length(to) * 0.35)
                 f.faceYaw = nil
-                if simd_length(to) < 3 || f.actLeft <= 0 {
-                    if simd_length(f.home - me.pos) < 10 || f.fear < 0.2 {
+                if simd_length(to) < 3 * K || f.actLeft <= 0 {
+                    if simd_length(f.home - me.pos) < 12 * K || f.fear < 0.25 {
                         f.act = .hover; f.actLeft = rng.range(3, 6); f.target = me.pos
                     } else {
-                        f.act = .peek; f.actLeft = rng.range(1.2, 3)
+                        f.act = .peek; f.actLeft = rng.range(0.8, 2)
                         f.target = me.pos
                     }
                 }
+            case .chase:
+                // off its patch with that tetra: a short rush with a few real tail beats, then back
+                let to = f.chaseTarget - me.pos
+                it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
+                it.speed = 1.6 * L
+                it.urgency = 0.6
+                f.faceYaw = nil
+                if f.actLeft <= 0 || simd_length(to) < 0.4 * L {
+                    f.act = .glide; f.actLeft = rng.range(5, 9); f.target = f.home
+                }
+            case .posture:
+                // the pair square up: side by side, a body length apart, facing each other at an angle, fins
+                // spread, nodding head down and shimmying (the roll twitches); then they part
+                if let p = partner {
+                    let d = p.pos - me.pos
+                    f.faceYaw = atan2(-d.z, d.x) + (i == 0 ? 0.5 : -0.5)
+                    let dist = simd_length(d)
+                    it.direction = simd_normalize(d + SIMD3(0, 1e-3, 0)) * (dist > 1.4 * L ? 1 : -1)
+                    it.speed = min(0.3 * L, abs(dist - 1.2 * L) * 0.4)
+                    f.motor.scull.pitchBias += -0.12 - 0.1 * max(0, sin(t * 2.4 + Float(i) * 1.7))
+                    f.motor.rollBias = 0.1 * sin(t * 11 + Float(i) * 2) * max(0, sin(t * 1.3 + Float(i)))
+                }
+                if f.actLeft <= 0 { f.act = .hover; f.actLeft = rng.range(3, 6); f.motor.rollBias = 0; f.target = me.pos }
             case .hover, .face, .glide, .peck:
                 // ---- normal life
                 if f.actLeft <= 0 {
@@ -435,7 +494,14 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 }
             }
             // glass, floor, surface; then wood, rock and sleeves (slide along them, never through); the depth band
-            let push = avoid(me)
+            var push = avoid(me)
+            // the puffer gets room (a lot of it when it has puffed up)
+            for b in society?.puffers ?? [] {
+                let off = me.pos - b.position
+                let d = simd_length(off)
+                let R = b.radius * 1.3 + 0.9 * L + b.threat * b.radius
+                if d < R && d > 1e-3 { push += off / d * pow(1 - d / R, 1.5) * (1.5 + 2 * b.threat) }
+            }
             var want = it.direction * max(0.2, it.speed / max(L, 1e-3)) + push
             want = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: want, length: L,
                                radius: L * 0.42, range: 0.8 * L, side: i % 2 == 0 ? 1 : -1, fallingRange: 30)
@@ -451,6 +517,48 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             it.direction = simd_normalize(it.direction)
             f.intent = it
             fish[i] = f
+        }
+    }
+
+    /// Between the two of them and the tetras: now and then the pair posture to each other; a fish with a
+    /// tetra hanging about in front of it for a while chases it off.
+    private func socialLife(_ dt: Float) {
+        let calmActs: Set<Act> = [.hover, .face, .glide]
+        postureWait -= dt
+        if fish.count >= 2 && postureWait <= 0 {
+            postureWait = rng.range(45, 120)
+            let a = fish[0], b = fish[1]
+            if calmActs.contains(a.act) && calmActs.contains(b.act) && a.fear < 0.1 && b.fear < 0.1
+                && simd_length(a.motor.pos - b.motor.pos) < 3.5 * a.motor.L {
+                let dur = rng.range(3, 5.5)
+                for i in 0..<2 { fish[i].act = .posture; fish[i].actLeft = dur; fish[i].faceYaw = nil }
+            }
+        }
+        let tetras = society?.tetras ?? []
+        guard !tetras.isEmpty else { return }
+        for i in fish.indices {
+            let m = fish[i].motor
+            guard calmActs.contains(fish[i].act), fish[i].fear < 0.1 else { fish[i].loiter = min(0, fish[i].loiter); continue }
+            var near: FishBody?, nd = 1.8 * m.L
+            for b in tetras {
+                let off = b.position - m.pos
+                let d = simd_length(off)
+                if d < nd && simd_dot(off, m.forward) > 0.3 * d { nd = d; near = b }
+            }
+            if let b = near {
+                fish[i].loiter += dt
+                if fish[i].loiter > 2.2 && rng.unit() < dt * 0.6 {
+                    fish[i].act = .chase
+                    fish[i].actLeft = 1.4 * species.timeScale
+                    fish[i].home = m.pos
+                    fish[i].chaseTarget = b.position + b.velocity * 0.4 + simd_normalize(b.position - m.pos + SIMD3(0, 1e-3, 0)) * m.L * 0.6
+                    fish[i].motor.scull.dartRequest = 0.45
+                    fish[i].faceYaw = nil
+                    fish[i].loiter = -10     // not again straight away
+                }
+            } else {
+                fish[i].loiter = fish[i].loiter > 0 ? max(0, fish[i].loiter - dt) : fish[i].loiter + dt
+            }
         }
     }
 
