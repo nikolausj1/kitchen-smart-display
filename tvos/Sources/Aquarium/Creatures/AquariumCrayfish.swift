@@ -127,7 +127,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             for i in 0..<4 {
                 let hip = rig.legs[si][i].hip
                 let fwd: [Float] = [1.7, 0.7, -0.5, -1.9]
-                let out: [Float] = [3.9, 4.5, 4.6, 4.2]
+                let wfr = rig.hybrid ? Float(1.25) : 1
+                let out: [Float] = [3.9 * wfr, 4.5 * wfr, 4.6 * wfr, 4.2 * wfr]
                 rest[si * 4 + i] = SIMD3(hip.x + fwd[i], 0, sg * (abs(hip.z) + out[i]))
                 phaseOffset[si * 4 + i] = (Float(3 - i) * 0.25 + Float(si) * 0.5).truncatingRemainder(dividingBy: 1)
             }
@@ -242,7 +243,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         s = State()
         rng = (scene?.random ?? AquariumRandom(seed: seed)).fork("crayfish.\(seed)")
         s.pos = start; s.yaw = startYaw
-        s.pos.y = ground(start.x, start.z) + 1.45 * k
+        s.pos.y = ground(start.x, start.z) + rig.rideHeight * k
         for i in 0..<8 {
             var f = flatWorld(rest[i], pos: s.pos, yaw: s.yaw)
             f.y = ground(f.x, f.z)
@@ -255,7 +256,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
         s.antennaePrev = s.antennae
         siltNode?.reset()
-        s.flex = [0.02, 0.025, 0.03, 0.03, 0.035, 0.04, -0.06]
+        s.flex = rig.hybrid ? [Float](repeating: 0, count: 7) : [0.02, 0.025, 0.03, 0.03, 0.035, 0.04, -0.06]
         simTime = 0
         started = true
     }
@@ -633,7 +634,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
         let meanY = (fy[0] + fy[1]) / 2
         let centreG = ground(s.pos.x, s.pos.z, from: s.pos.y)
-        var targetY = max(meanY + 1.45 * k, centreG + 1.05 * k)
+        var targetY = max(meanY + rig.rideHeight * k, centreG + (rig.rideHeight - 0.4) * k)
         // the steps lift the body a hair at each power stroke; picking dips the front
         targetY += 0.06 * k * sin(s.gait * 4 * .pi)
         if s.mode == .den && den.cave { targetY = min(targetY, centreG + 1.55 * k) }
@@ -648,7 +649,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         s.tuck += (0 - s.tuck) * min(1, h * 3)
         s.fan += (0 - s.fan) * min(1, h * 4)
         // abdomen: resting curve, a slow breath, flexes a little with the walk
-        let base: [Float] = [0.02, 0.025, 0.03, 0.03, 0.035, 0.04, -0.06]
+        let base: [Float] = rig.hybrid ? [-0.01, -0.01, -0.01, -0.01, 0, 0, 0] : [0.02, 0.025, 0.03, 0.03, 0.035, 0.04, -0.06]
         for j in 0..<7 {
             let br = 0.015 * sin(s.breath * 1.3 + Float(j) * 0.5)
             s.flex[j] += (base[j] + br + haulEffort * 0.07 - s.flex[j]) * min(1, h * 5)
@@ -899,6 +900,30 @@ public final class AquariumCrayfish: AquariumAnimals {
         for si in 0..<2 {
             let sg: Float = si == 0 ? -1 : 1
             let c = rig.claws[si]
+            if c.rigid {
+                // the generated claw: one rigid arm swung at the shoulder (spread out, raised), the finger opening
+                let raise = s.clawRaise, spread = s.clawSpread, low = s.clawLow
+                let wob = 0.04 * sin(t * 0.9 + Float(si) * 2.2) + 0.03 * sin(t * 2.3 + Float(si))
+                let yaw = sg * (-0.12 + 0.5 * spread + wob)          // outward
+                var pitch = 0.75 * raise - 0.18 * low + 0.03 * sin(t * 0.7 + Float(si) * 1.3)
+                var R = matrix_identity_float3x3
+                for _ in 0..<5 {
+                    let qy = simd_quatf(angle: -yaw, axis: SIMD3(0, 1, 0))
+                    let side = simd_normalize(simd_cross(qy.act(c.axis), up))
+                    let qp = simd_quatf(angle: -pitch, axis: side)
+                    R = simd_float3x3(qp * qy)
+                    let tw = toWorld(c.hip + R * (c.tip - c.hip), q: q)
+                    let gap = tw.y - (sand(tw.x, tw.z) + 0.35)
+                    if gap >= 0 { break }
+                    pitch += min(0.4, -gap / (8 * k))
+                }
+                T[c.merus] = mat(R, c.hip)
+                let fp = c.hip + R * (c.dactylPivot - c.hip)
+                let open = s.clawOpen * 0.55
+                let Rd = R * simd_float3x3(simd_quatf(angle: -sg * open, axis: SIMD3(0, 1, 0)))
+                T[c.dactyl] = mat(Rd, fp)
+                continue
+            }
             let raise = s.clawRaise, spread = s.clawSpread, low = s.clawLow
             let wob = 0.04 * sin(t * 0.9 + Float(si) * 2.2)
             let a1 = 0.42 + 0.55 * spread + wob
@@ -1089,7 +1114,9 @@ public final class AquariumCrayfish: AquariumAnimals {
     func clawTip() -> SIMD3<Float> {
         let c = rig.claws[1]
         let b = bones[c.propodus]
-        let tip = b.simdTransform * SIMD4(c.dactylPivot + SIMD3(2.2, -0.1, -0.2), 1)
+        let bindPivot = rig.pivots[c.propodus]
+        let local = (c.rigid ? c.tip : c.dactylPivot + SIMD3(2.2, -0.1, -0.2)) - bindPivot
+        let tip = b.simdTransform * SIMD4(local, 1)
         return toWorld(SIMD3(tip.x, tip.y, tip.z))
     }
 

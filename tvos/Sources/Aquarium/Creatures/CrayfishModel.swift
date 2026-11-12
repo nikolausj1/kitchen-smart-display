@@ -15,7 +15,9 @@ import simd
 struct CrayfishRig {
     struct Leg { var upper: Int; var lower: Int; var dactyl: Int; var hip: SIMD3<Float>; var lens: SIMD3<Float> }
     struct Claw { var merus: Int; var carpus: Int; var propodus: Int; var dactyl: Int; var hip: SIMD3<Float>
-                  var lens: SIMD4<Float>; var dactylPivot: SIMD3<Float> }  // merus, carpus, palm (to finger pivot), finger
+                  var lens: SIMD4<Float>; var dactylPivot: SIMD3<Float>   // merus, carpus, palm (to finger pivot), finger
+                  /// The generated claw: one rigid arm from `hip` along `axis` to `tip` (the movable finger on `dactyl`).
+                  var rigid = false; var axis = SIMD3<Float>(1, 0, 0); var tip = SIMD3<Float>.zero }
     var body = 0
     var abdomen = [Int]()          // six segments, then the telson
     var abdomenPivots = [SIMD3<Float>]()
@@ -34,6 +36,10 @@ struct CrayfishRig {
     var bind = [simd_float3x3]()
     var pivots = [SIMD3<Float>]()
     var triangles = 0
+    /// Built on the generated shell (CreatureAsset), not the procedural one.
+    var hybrid = false
+    /// Body height above the feet line (rig cm) the controller keeps.
+    var rideHeight: Float = 1.45
 }
 
 enum CrayfishModel {
@@ -49,6 +55,17 @@ enum CrayfishModel {
     static func build(medium: AquariumMedium, seed: UInt32) -> (node: SCNNode, skeleton: SCNNode, bones: [SCNNode], rig: CrayfishRig) {
         var m = CreatureMesh()
         var rig = CrayfishRig()
+        let asset = ProcessInfo.processInfo.environment["AQ_CRAY_PROCEDURAL"] != nil ? nil : CreatureAsset.load("crayfish")
+        var blue = Self.blue, deep = Self.deep, pale = Self.pale, joint = Self.joint
+        var wf: Float = 1      // body width relative to the procedural one (legs move out with it)
+        if let a = asset, let c = a.color("meanColor"), let dk = a.color("darkColor") {
+            // the shell's own colour, held saturated (the mean pulls in the pale underside)
+            blue = c * 0.4 + Self.blue * 0.6; blue.w = 1
+            deep = dk * 0.5 + Self.deep * 0.5; deep.w = 1
+            pale = blue + (SIMD4(1, 1, 1, 1) - blue) * 0.25; pale.w = 1
+            joint = blue + (SIMD4(1, 1, 1, 1) - blue) * 0.5; joint.w = 1
+            wf = min(1.6, max(1, (a.num("carapaceHalfWidth") ?? 1.78) / 1.78))
+        }
         func addBone(_ name: String, _ pivot: SIMD3<Float>, _ d: SIMD3<Float>, _ n: SIMD3<Float> = SIMD3(0, 1, 0)) -> Int {
             let i = m.bone(name, pivot)
             rig.bind.append(creatureFrame(d, n)); rig.pivots.append(pivot)
@@ -69,13 +86,53 @@ enum CrayfishModel {
             return SIMD4(k.x, k.y, k.z, 1)
         }
 
-        // ---- body (carapace with rostrum)
         rig.body = addBone("body", .zero, SIMD3(1, 0, 0))
+        var start = 0
+        if let a = asset {
+            // ---- the generated shell: carapace and head, the abdomen in six bands, the tail fan, the claws
+            rig.hybrid = true
+            let fronts: [Float] = { var f: [Float] = [-0.25]; for L in [Float(1.3), 1.38, 1.38, 1.32, 1.22, 1.15] { f.append(f.last! - L) }; return f }()
+            // each band's hinge at its own top front, from the mesh
+            var tops = [Float](repeating: -9, count: 8)
+            for i in a.pos.indices { let l = Int(a.lab[i].x); if l >= 1 && l <= 7 { tops[l] = max(tops[l], a.pos[i].y) } }
+            for k in 0..<7 {
+                let px = k < 6 ? fronts[k] : fronts[6] + 0.1
+                let py = (tops[k + 1] > -9 ? tops[k + 1] : 0.5) - 0.15
+                let b = addBone(k < 6 ? "abd\(k)" : "telson", SIMD3(px, py, 0), SIMD3(-1, 0, 0))
+                rig.abdomen.append(b); rig.abdomenPivots.append(SIMD3(px, py, 0))
+                if k == 6 { rig.telson = b }
+            }
+            let tp = rig.abdomenPivots[6]
+            for (si, sg) in [Float(-1), 1].enumerated() {
+                let up = tp + SIMD3(0, -0.2, 0.5 * sg)
+                rig.uropods.append(addBone(si == 0 ? "uroL" : "uroR", up, simd_normalize(SIMD3(-1, 0, 0.35 * sg))))
+                rig.uropodPivots.append(up)
+            }
+            let claws = a.rig["claws"] as? [Any] ?? []
+            for (si, sg) in [Float(-1), 1].enumerated() {
+                let cj = si < claws.count ? claws[si] as? [String: Any] : nil
+                let base = a.vec(cj?["base"]) ?? SIMD3(4.4, -0.45, 1.05 * sg)
+                let axis = simd_normalize(a.vec(cj?["axis"]) ?? SIMD3(1, 0, 0))
+                let fp = a.vec(cj?["fingerPivot"]) ?? base + axis * 6
+                let tip = a.vec(cj?["tip"]) ?? base + axis * 9
+                let L = Float((cj?["length"] as? Double) ?? 9)
+                let bm = addBone(si == 0 ? "merusL" : "merusR", base, axis)
+                let bd = addBone(si == 0 ? "dactL" : "dactR", fp, axis)
+                rig.claws.append(.init(merus: bm, carpus: bm, propodus: bm, dactyl: bd, hip: base, lens: SIMD4(L * 0.35, L * 0.15, L * 0.2, L * 0.3),
+                                       dactylPivot: fp, rigid: true, axis: axis, tip: tip))
+            }
+            let map: [Int] = [rig.body] + Array(rig.abdomen.prefix(7)) + rig.uropods + [rig.claws[0].merus, rig.claws[0].dactyl, rig.claws[1].merus, rig.claws[1].dactyl]
+            m.addImported(a) { $0 < map.count ? map[$0] : rig.body }
+            // the generated body sits lower than the procedural one: ride a little higher on the legs
+            rig.rideHeight = max(1.45, -(a.num("bodyBottom") ?? -0.9) + 0.55)
+            m.toSecond = true
+        } else {
+        // ---- body (carapace with rostrum)
         let cara: [(x: Float, w: Float, h: Float, cy: Float)] = [
             (-0.45, 1.28, 0.98, 0.15), (-0.25, 1.5, 1.2, 0.22), (0.1, 1.62, 1.33, 0.27), (0.6, 1.72, 1.42, 0.32), (1.6, 1.78, 1.48, 0.36), (2.6, 1.70, 1.42, 0.35),
             (3.15, 1.56, 1.32, 0.33), (3.4, 1.60, 1.36, 0.34), (4.3, 1.42, 1.22, 0.30), (5.2, 1.18, 1.02, 0.28),
             (6.0, 0.86, 0.78, 0.32), (6.7, 0.48, 0.42, 0.42), (7.4, 0.24, 0.22, 0.52), (8.0, 0.12, 0.11, 0.58), (8.5, 0.03, 0.03, 0.62)]
-        var start = m.pos.count
+        start = m.pos.count
         m.tube(cara.map { s in CreatureMesh.Ring(c: SIMD3(s.x, s.cy, 0), side: SIMD3(0, 0, 1), up: SIMD3(0, 1, 0), rs: s.w, ru: s.h,
                                                   color: blue, b0: rig.body, b1: rig.body, flatBelow: 0.55) }, sides: 22, capStart: false, seed: seed)
         shade(from: start, chitin)
@@ -184,6 +241,7 @@ enum CrayfishModel {
                    color: { i in i >= 3 ? SIMD4(0.85, 0.9, 1.0, 1) : blue }, bones: { _ in (bd, bd, 0) }, sides: 10, bumps: 0.05, seed: seed &+ 24)
             shade(from: start, chitin)
         }
+        }   // procedural body
 
         // ---- walking legs: four pairs, front to back
         let hipX: [Float] = [3.45, 2.35, 1.25, 0.2]
@@ -191,8 +249,9 @@ enum CrayfishModel {
         rig.legs = [[], []]
         for (si, s) in [Float(-1), 1].enumerated() {
             for i in 0..<4 {
-                let hip = SIMD3<Float>(hipX[i], -0.72, 0.92 * s)
-                let L = legLens[i]
+                let hip = SIMD3<Float>(hipX[i], rig.hybrid ? -0.55 : -0.72, 0.92 * s * wf)
+                let L = legLens[i] * (rig.hybrid ? 1.15 : 1)
+                let lt: Float = rig.hybrid ? 1.35 : 1
                 let out = SIMD3<Float>(0, 0, s)
                 let knee = hip + out * L.x, ankle = knee + out * L.y, tip = ankle + out * L.z
                 let tag = (si == 0 ? "L" : "R") + "\(i)"
@@ -200,13 +259,13 @@ enum CrayfishModel {
                 rig.legs[si].append(.init(upper: bu, lower: bl, dactyl: bd, hip: hip, lens: L))
                 start = m.pos.count
                 m.limb([hip, hip + out * 0.5, hip + out * (L.x * 0.55), knee - out * 0.12, knee + out * 0.06],
-                       radii: [SIMD2(0.26, 0.3), SIMD2(0.24, 0.28), SIMD2(0.21, 0.26), SIMD2(0.18, 0.2), SIMD2(0.14, 0.15)], up: SIMD3(0, 1, 0),
+                       radii: [SIMD2(0.26, 0.3), SIMD2(0.24, 0.28), SIMD2(0.21, 0.26), SIMD2(0.18, 0.2), SIMD2(0.14, 0.15)].map { $0 * lt }, up: SIMD3(0, 1, 0),
                        color: { k in k >= 3 ? joint : blue }, bones: { _ in (bu, bu, 0) }, sides: 7)
                 m.limb([knee - out * 0.04, knee + out * 0.4, knee + out * (L.y * 0.5), ankle - out * 0.1, ankle + out * 0.05],
-                       radii: [SIMD2(0.15, 0.16), SIMD2(0.17, 0.18), SIMD2(0.15, 0.15), SIMD2(0.12, 0.12), SIMD2(0.1, 0.1)], up: SIMD3(0, 1, 0),
+                       radii: [SIMD2(0.15, 0.16), SIMD2(0.17, 0.18), SIMD2(0.15, 0.15), SIMD2(0.12, 0.12), SIMD2(0.1, 0.1)].map { $0 * lt }, up: SIMD3(0, 1, 0),
                        color: { k in k >= 4 ? joint : blue }, bones: { _ in (bl, bl, 0) }, sides: 6)
                 m.limb([ankle - out * 0.04, ankle + out * (L.z * 0.5), tip],
-                       radii: [SIMD2(0.1, 0.1), SIMD2(0.07, 0.07), SIMD2(0.02, 0.02)], up: SIMD3(0, 1, 0),
+                       radii: [SIMD2(0.1, 0.1), SIMD2(0.07, 0.07), SIMD2(0.02, 0.02)].map { $0 * lt }, up: SIMD3(0, 1, 0),
                        color: { _ in joint }, bones: { _ in (bd, bd, 0) }, sides: 5)
                 shade(from: start, chitin)
             }
@@ -276,8 +335,27 @@ enum CrayfishModel {
 
         rig.triangles = m.triangleCount
         let mat = material(medium: medium, seed: seed)
-        let built = m.build(material: mat, name: "crayfish")
+        let built: (node: SCNNode, skeleton: SCNNode, bones: [SCNNode])
+        if let a = asset {
+            built = m.build(material: shellMaterial(a, medium: medium, seed: seed), second: mat, name: "crayfish")
+        } else {
+            built = m.build(material: mat, name: "crayfish")
+        }
         return (built.node, built.skeleton, built.bones, rig)
+    }
+
+    /// The generated shell: its baked albedo, a fine pitted relief, hard and wet.
+    static func shellMaterial(_ a: CreatureAsset, medium: AquariumMedium, seed: UInt32) -> SCNMaterial {
+        let m = material(medium: medium, seed: seed)
+        m.diffuse.contents = a.albedo
+        m.diffuse.contentsTransform = SCNMatrix4Identity
+        m.diffuse.wrapS = .clamp; m.diffuse.wrapT = .clamp
+        m.normal.contentsTransform = SCNMatrix4MakeScale(6, 6, 1)
+        m.normal.intensity = 0.35
+        m.roughness.contents = NSNumber(value: 0.4)
+        m.clearCoat.contents = NSNumber(value: 0.45)
+        m.clearCoatRoughness.contents = NSNumber(value: 0.2)
+        return m
     }
 
     /// Wet chitin: vertex colour times a fine grain, glossy with a clear coat; a little light comes through the
