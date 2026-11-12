@@ -360,9 +360,12 @@ crosses the art, or it never settles). Round 2's 41 cm table is in `docs/designs
 | style | A | C | D | E |
 |---|---|---|---|---|
 | lean | 10 | 10 | 10 | 10 |
-| glide | 9 (out) | 10 | 10 | 10 |
-| dive | 10 | 8 (out) | 10 | 10 |
-| tumble (before the weak-spot rule; out everywhere) | 9 | 6 | 7 | 7 |
+| glide | 10 | 9 (out) | 10 | 10 |
+| dive | 10 | 10 | 10 | 10 |
+| tumble (round 3a run; out everywhere) | 9 | 6 | 7 | 7 |
+
+(Round 3b final run, 2026-11-12, turned and set-back lean poses, gentle dive and glide poses, the ease-off at rest. Round
+3a's table before the turned poses: glide out on A, dive out on C.)
 
 ### One album in view (round 3)
 
@@ -408,8 +411,15 @@ let go in view).
   penalty under 0.15 rad of turn. Readability is still the exact ray test (cover and sticker to the room).
 - **Flutter.** A 47 cm board with a record in it flutters slowly: the pendulum-like estimate 2 pi sqrt(L / g'), g' about
   265 cm/s2, gives about 2.6 s (period now 2.2 to 2.8 s, was 1.4 to 2), with the glide angle pitching and the board turning
-  about the vertical as it rocks (`steerFall`), so the face foreshortens; the attitude hand for lean comes in only from 34 cm
-  above the pose (dive and glide keep 48: they are too quick or come from too far off).
+  about the vertical as it rocks (`steerFall`), so the face foreshortens. The attitude hand still comes in from 48 cm above
+  the pose, but the attitude it leads to is itself the fluttering one (swing, pitch and turn fade out only over the last
+  14 to 34 cm). Bringing the hand in later (34 cm) was tried: some lean releases then arrived up to 90 degrees off and
+  ended behind the stone.
+- **Dive and glide** keep round 3a's gentle resting pose (turn within 0.1 rad, no set-back): turned and set back, a dive's
+  hard landing bedded the board into the stone's edge. The planner's last four tries per spot are gentle too, and if no
+  spot has a pose it plans again with gentle poses, then with the weak spots, so a song never fails to arrive. A board
+  that settles with the exact stone surface through it (the contacts use the baked field) is eased off along its normal,
+  0.25 to 3 cm, at the moment it comes to rest.
 - **The print in the water.** No saturation boost, the wet laminate's albedo gain 0.70 (`AQ_SLEEVE_PRINT`), the soft caustic
   dapple at about stone strength (0.55, `AQ_SLEEVE_CAUS`, was 0.30), the clear coat's sheen only toward grazing (Fresnel), the
   record ring under the wrap no longer a bright hoop (pocket gain 0.07, wrap normal 0.3), darker toward the bed, and a contact

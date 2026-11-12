@@ -40,8 +40,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// one enters). Stack and knock are retired everywhere (one album in view); tumble is out everywhere (a thin
     /// board flutters, it does not turn over; see `chooseArrival`). They still run when forced.
     public static var excludedArrivals: [AquariumLayoutChoice: Set<Arrival>] = [
-        .a: [.glide, .tumble, .stack, .knock],
-        .c: [.dive, .tumble, .stack, .knock],
+        // (round 3b, 2026-11-12, turned and set-back poses, the ease-off at rest: lean, glide and dive 10 of 10
+        // everywhere except glide on C, 9: one still settling at 14 s)
+        .a: [.tumble, .stack, .knock],
+        .c: [.glide, .tumble, .stack, .knock],
         .d: [.tumble, .stack, .knock],
         .e: [.tumble, .stack, .knock],
     ]
