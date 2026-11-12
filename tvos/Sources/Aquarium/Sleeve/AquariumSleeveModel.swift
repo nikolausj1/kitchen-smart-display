@@ -143,6 +143,7 @@ final class AquariumSleeveModel {
             m.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
             m.setValue(NSNumber(value: 0), forKey: "sl_wet")
             m.setValue(NSNumber(value: 0.07), forKey: "sl_wetGain")
+            m.setValue(NSNumber(value: 0), forKey: "sl_dull")
             AquariumSleeveModel.setCaustic(on: m, scene: scene)
         }
         // The board is fully rough: with the key straight overhead and the face turned to the camera, a
@@ -228,6 +229,12 @@ final class AquariumSleeveModel {
     func setWet(_ amount: Float) {
         for m in [frontMaterial, backMaterial, rimMaterial] { m.setValue(NSNumber(value: amount), forKey: "sl_wet") }
         sticker?.setWet(amount)
+    }
+
+    /// Retired (round 3): the print dulled to soaked card, sand creeping in from the edges with the silt.
+    func setDull(_ amount: Float) {
+        for m in [frontMaterial, backMaterial, rimMaterial] { m.setValue(NSNumber(value: amount), forKey: "sl_dull") }
+        sticker?.setDull(amount)
     }
 
     /// Silt film over the faces (0 clean ... 1 buried); `bottomWeighted` concentrates it on the lower edge

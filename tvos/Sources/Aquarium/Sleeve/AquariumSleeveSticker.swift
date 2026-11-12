@@ -72,6 +72,7 @@ final class AquariumSleeveSticker {
         material.setValue(NSNumber(value: 0), forKey: "sl_clip")
         material.setValue(NSNumber(value: 0), forKey: "sl_wet")
         material.setValue(NSNumber(value: 0.05), forKey: "sl_wetGain")
+        material.setValue(NSNumber(value: 0), forKey: "sl_dull")
         material.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
         AquariumSleeveModel.setCaustic(on: material, scene: scene)
         let edge = SCNMaterial()
@@ -88,6 +89,7 @@ final class AquariumSleeveSticker {
     }
 
     func setWet(_ amount: Float) { material.setValue(NSNumber(value: amount), forKey: "sl_wet") }
+    func setDull(_ amount: Float) { material.setValue(NSNumber(value: amount), forKey: "sl_dull") }
 
     func setSilt(_ amount: Float, bottomWeighted: Bool) {
         material.setValue(NSNumber(value: amount), forKey: "sl_silt")

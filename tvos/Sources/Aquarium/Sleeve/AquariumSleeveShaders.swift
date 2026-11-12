@@ -281,6 +281,7 @@ enum AQSleeveShaders {
     float sl_waterline;
     float sl_wet;
     float sl_wetGain;
+    float sl_dull;
 
     #pragma body
     constexpr sampler sl_s(filter::linear, address::clamp_to_edge);
@@ -336,6 +337,16 @@ enum AQSleeveShaders {
     float sl_n = sl_vnoise(sl_uv * 23.0) * 0.55 + sl_vnoise(sl_uv * 71.0) * 0.30 + sl_vnoise(sl_uv * 6.0) * 0.15;
     float sl_lower = mix(1.0, smoothstep(0.55, 1.0, sl_uv.y), sl_siltBottom);
     float sl_cov = saturate((sl_silt * sl_lower * 1.35 - (1.0 - sl_n) * 0.75) * 2.2);
+    // a retired sleeve (round 3): the board soaked through and dull, its print sunk into wet grey-brown card
+    // (it must never read as a second album), and sand creeping in over it from the edges as it goes under
+    if (sl_dull > 0.0) {
+        float sl_dl = dot(_surface.diffuse.rgb, float3(0.2126, 0.7152, 0.0722));
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.34, 0.30, 0.25) * (0.75 + 0.5 * sl_dl), sl_dull * 0.85);
+        _surface.clearCoat *= 1.0 - sl_dull * 0.8;
+        float sl_edge = min(min(sl_uv.x, 1.0 - sl_uv.x), min(sl_uv.y, 1.0 - sl_uv.y));
+        float sl_creep = saturate((sl_silt * 0.62 - sl_edge + (sl_n - 0.5) * 0.10) * 16.0);
+        sl_cov = max(sl_cov, sl_creep * sl_dull);
+    }
     _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.52, 0.47, 0.39) * (0.85 + 0.3 * sl_n), sl_cov);
     _surface.roughness = mix(_surface.roughness, 0.95, sl_cov);
     _surface.metalness *= 1.0 - sl_cov;

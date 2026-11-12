@@ -500,10 +500,38 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
 
     /// For contacts (the sleeves): the baked grid, sharpened near the wood by the exact distance to the
     /// thin segments, so a sleeve cannot settle through a twig.
+    /// The thin segments binned in 4 cm cells (each in every cell within its radius plus 2.5 cm), so a contact
+    /// query near the hardscape tests a handful of twigs instead of all of them (round 3: this loop was most
+    /// of the landing's physics cost). Same result as testing every one.
+    private lazy var thinBins: (lo: SIMD3<Float>, n: SIMD3<Int>, cells: [[Int32]]) = {
+        let cell: Float = 4
+        guard !thinSegs.isEmpty else { return (.zero, SIMD3(1, 1, 1), [[]]) }
+        var lo = SIMD3<Float>(repeating: 1e9), hi = SIMD3<Float>(repeating: -1e9)
+        for s in thinSegs { let r = max(s.ra, s.rb) + 2.6; lo = simd_min(lo, simd_min(s.a, s.b) - r); hi = simd_max(hi, simd_max(s.a, s.b) + r) }
+        let n = SIMD3<Int>(Int(((hi.x - lo.x) / cell).rounded(.up)) + 1, Int(((hi.y - lo.y) / cell).rounded(.up)) + 1, Int(((hi.z - lo.z) / cell).rounded(.up)) + 1)
+        var cells = [[Int32]](repeating: [], count: n.x * n.y * n.z)
+        for (k, s) in thinSegs.enumerated() {
+            let r = max(s.ra, s.rb) + 2.6
+            let a = simd_min(s.a, s.b) - r - lo, b = simd_max(s.a, s.b) + r - lo
+            for z in max(0, Int(a.z / cell))...min(n.z - 1, Int(b.z / cell)) {
+                for y in max(0, Int(a.y / cell))...min(n.y - 1, Int(b.y / cell)) {
+                    for x in max(0, Int(a.x / cell))...min(n.x - 1, Int(b.x / cell)) { cells[(z * n.y + y) * n.x + x].append(Int32(k)) }
+                }
+            }
+        }
+        return (lo, n, cells)
+    }()
+
     public func contactDistance(to p: SIMD3<Float>) -> Float {
         var d = distance(to: p)
         if d > 2.5 { return d }
-        for s in thinSegs {
+        let bins = thinBins
+        let c = (p - bins.lo) / 4
+        let ci = Int(floor(c.x)), cj = Int(floor(c.y)), ck = Int(floor(c.z))
+        guard ci >= 0, cj >= 0, ck >= 0, ci < bins.n.x, cj < bins.n.y, ck < bins.n.z else { return d }
+        let segsHere = thinSegs
+        for k in bins.cells[(ck * bins.n.y + cj) * bins.n.x + ci] {
+            let s = segsHere[Int(k)]
             let pa = p - s.a, ba = s.b - s.a
             let h = max(0, min(1, simd_dot(pa, ba) / max(simd_dot(ba, ba), 1e-6)))
             let e = simd_length(pa - ba * h) - (s.ra + (s.rb - s.ra) * h)
