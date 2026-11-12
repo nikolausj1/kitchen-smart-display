@@ -582,7 +582,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             }
         }
         np.x = min(tank.width / 2 - 9 * k, max(-tank.width / 2 + 9 * k, np.x))
-        np.z = min(-5 * k, max(-tank.depth + 9 * k, np.z))
+        np.z = min(-6.5 * k, max(-tank.depth + 9 * k, np.z))
         s.pos.x = np.x; s.pos.z = np.z
         // legs
         let speed = abs(v) + abs(s.yawRate) * 4.5 * k
@@ -611,6 +611,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                 let py = s.yaw + s.yawRate * tLeft
                 let pp = s.pos + s.vel * tLeft
                 var tg = flatWorld(rest[i], pos: pp, yaw: py)
+                tg.z = min(tg.z, -0.8)   // never through the front glass
                 tg.y = ground(tg.x, tg.z, from: s.pos.y)
                 L.target = tg
                 let e = u * u * (3 - 2 * u)
@@ -722,9 +723,10 @@ public final class AquariumCrayfish: AquariumAnimals {
     public var siltHook: ((SIMD3<Float>, SIMD3<Float>, Float) -> Void)?
     var siltNode: CrayfishSilt?
     func kickSilt() {
-        guard s.pos.y < ground(s.pos.x, s.pos.z) + 6 else { return }
+        guard s.pos.y < ground(s.pos.x, s.pos.z) + 6 else { if log { say("silt: too high") }; return }
+        if log { say("silt puff, \(siltNode?.count ?? -1) grains") }
         let tail = toWorld(SIMD3(-8.5, -1.2, 0))
-        siltNode?.puff(at: SIMD3(tail.x, sand(tail.x, tail.z) + 0.3, tail.z), push: -s.flipDir * 30 + SIMD3(0, 8, 0), strength: 1, time: simTime)
+        siltNode?.puff(at: SIMD3(tail.x, sand(tail.x, tail.z) + 0.3, tail.z), push: -s.flipDir * 30 + SIMD3(0, 8, 0), strength: 1, time: simTime, count: 45)
     }
 
     // MARK: Appendages

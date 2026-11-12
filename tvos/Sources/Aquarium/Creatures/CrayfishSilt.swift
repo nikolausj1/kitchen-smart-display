@@ -27,7 +27,7 @@ final class CrayfishSilt {
             let dx = (Float(x) + 0.5) / Float(n) * 2 - 1, dy = (Float(y) + 0.5) / Float(n) * 2 - 1
             let a = max(0, 1 - (dx * dx + dy * dy))
             let o = (y * n + x) * 4
-            px[o] = 255; px[o + 1] = 255; px[o + 2] = 255; px[o + 3] = UInt8(min(255, a * a * 255))
+            let av = UInt8(min(255, a * a * 255)); px[o] = av; px[o + 1] = av; px[o + 2] = av; px[o + 3] = av   // premultiplied
         } }
         m.diffuse.contents = AQBitmap.image(width: n, height: n, rgba: px)
         m.roughness.contents = NSNumber(value: 1)
@@ -42,6 +42,7 @@ final class CrayfishSilt {
         node.renderingOrder = 5
     }
 
+    var count: Int { ps.count }
     func reset() { ps.removeAll(); clock = 0; node.geometry = nil }
 
     /// Throw up sand at `p` with the water's push `push` (cm/s).
@@ -51,8 +52,8 @@ final class CrayfishSilt {
             let dir = push * rng.range(0.4, 1.1) + SIMD3(rng.gauss() * 6, rng.range(2, 9), rng.gauss() * 6)
             ps.append(P(p: p + SIMD3(rng.gauss() * 1.2, rng.range(0, 0.6), rng.gauss() * 1.2), v: dir * (fine ? 0.7 : 1),
                         age: 0, life: fine ? rng.range(3, 6) : rng.range(0.8, 1.8),
-                        r: fine ? rng.range(0.5, 1.0) : rng.range(0.12, 0.3), fall: fine ? rng.range(0.4, 1.2) : rng.range(3, 6),
-                        a: fine ? rng.range(0.1, 0.22) : rng.range(0.45, 0.8)))
+                        r: fine ? rng.range(0.8, 1.8) : rng.range(0.15, 0.35), fall: fine ? rng.range(0.4, 1.2) : rng.range(3, 6),
+                        a: fine ? rng.range(0.18, 0.35) : rng.range(0.5, 0.9)))
         }
     }
 
