@@ -769,6 +769,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let lean = gentle ? ctx.rng.range(lo, hi) : ctx.rng.range(lo3, max(lo3 + 0.02, hi3))
                 // (a dive lands hard and a glide comes in wide: they end on a gentler turn, nearer the support's front)
                 let brisk = gentle
+                // (the penalties that keep a lean turned, set back and off-centre still score the gentle fallback
+                // tries of a lean, so they win only when no turned pose does)
+                let scoreGentle = relaxed > 0 || s.arrival == .dive || s.arrival == .glide
                 // (round 3b checks: turned or set back, a dive's hard landing beds the board into the stone's edge,
                 // the contacts' baked field, so dives and glides keep round 3a's pose)
                 let turn = brisk ? ctx.rng.range(-0.10, 0.10) * wide : toward * ctx.rng.range(0.18, 0.36) * (attempt < 8 ? 1 : 0.7)
@@ -788,11 +791,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 nSolved += 1; nReadable += readable ? 1 : 0; nClear += corridor >= 1.5 ? 1 : 0
                 var score = abs(lean * 180 / .pi - 73) * 0.12 + 0 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
                 // set back from the glass (its foot 10 cm or more behind it) and turned off it
-                score += brisk ? 0 : max(0, r.base.z + 11) * 0.35
+                score += scoreGentle ? 0 : max(0, r.base.z + 11) * 0.35
                 let ry = abs(atan2(r.q.act(SIMD3(0, 0, 1)).x, r.q.act(SIMD3(0, 0, 1)).z))
-                score += brisk ? 0 : max(0, 0.15 - ry) * 25
+                score += scoreGentle ? 0 : max(0, 0.15 - ry) * 25
                 // composed off-centre like a photograph (a third of the way in, not dead centre)
-                score += brisk ? 0 : max(0, 22 - abs(r.center.x)) * 0.12
+                score += scoreGentle ? 0 : max(0, 22 - abs(r.center.x)) * 0.12
                 if corridor < 1.5 { score += 6 + (1.5 - corridor) * 2 }
                 if !readable { score += 50 }
                 if best == nil || score < best!.score { best = (score, i, r.center, r.q, readable) }
