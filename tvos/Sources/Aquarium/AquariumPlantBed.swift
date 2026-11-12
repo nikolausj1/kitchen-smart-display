@@ -64,7 +64,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let clear = scape?.clearZones() ?? []
         carpetClear = scape?.clearZones(includeLeans: false) ?? []
         var meshes: [String: AQMesh] = [:]
-        func mesh(_ k: String) -> AQMesh { var m = meshes[k] ?? AQMesh(); m.withSway = true; return m }
+        // take the mesh out of the dictionary while it grows (a copy left behind made every append copy it all)
+        func mesh(_ k: String) -> AQMesh { var m = meshes.removeValue(forKey: k) ?? AQMesh(); m.withSway = true; return m }
         for zone in comp.plants {
             let pts = scatter(zone, clear: clear)
             for (i, p) in pts.enumerated() {
