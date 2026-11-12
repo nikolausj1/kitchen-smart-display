@@ -285,4 +285,5 @@ The Apple TV is several times slower: expect the silt near 1 to 3 ms at 1080p at
 `--sleeve-check` outcomes (scale 1.3, 10 seeds each, layout A and B, 16 to 22 s each; readable = at rest, 60 degrees or
 steeper, cover facing the room, nothing in front of the art): see the round 2 hand-back for the tables. Summary: lean
 18/20 (A 8, B 10), stack 17/20 for the new sleeve (the one in front), glide 17/20, tumble 17/20, dive 13/20 (B 9, A 4).
-Layout A's two authored spots are tight for a 41 cm sleeve; the misses are almost all there.
+Layout A's two authored spots are tight for a 41 cm sleeve; the misses are almost all there. A five-song playlist
+(styles drawn by the hash, 76 s) ends with 53 of 73 standing sleeves readable: crowded spots and retirements cost more.
