@@ -550,6 +550,8 @@ if show != nil || !opt.drops.isEmpty || !opt.resting.isEmpty {
     }
     aq.sleeve = d
     sleeveDrop = d
+    // the crayfish hauls the real retired sleeve (the mock stands in only when asked for)
+    if mockSleeve == nil, show == nil { aq.sleeveHauling = d }
 }
 /// --haul: the scripted grip (state carried between frames)
 var haulID: Int?
@@ -628,7 +630,7 @@ if let secs = opt.reactCheck {
         let all = (school?.positions ?? []) + (angels?.positions ?? []) + (puffer?.positions ?? [])
         for p in all {
             if let h = aq.scape { worstHS = min(worstHS, h.distance(to: p)) }
-            for o in aq.movingObstacles { worstSleeve = min(worstSleeve, o.distance(to: p)) }
+            for o in aq.sleeveObstacles { worstSleeve = min(worstSleeve, o.distance(to: p)) }
             for st in FishStemIndex.testStems + aq.stemObstacles where st.softness < 0.3 && p.y > st.base.y && p.y < st.base.y + st.height {
                 let d = simd_length(SIMD2(p.x - st.base.x, p.z - st.base.z)) - st.radius
                 worstStem = min(worstStem, d)
@@ -639,7 +641,7 @@ if let secs = opt.reactCheck {
         // round 3, the album rule: frames a large fish sits in front of a resting sleeve's art on screen (beyond a
         // quick pass: its disc at least 4 cm into the art rectangle)
         do {
-            let obs = aq.movingObstacles
+            let obs = aq.sleeveObstacles
             var big: [(SIMD3<Float>, Float)] = []
             if let p = puffer { big += p.positions.map { ($0, 0.45 * p.spec.lengthCM) } }
             if let a = angels { big += a.positions.map { ($0, 0.5 * FishSpecies.angelfish.scaled(by: opt.castScale).lengthCM) } }
@@ -656,13 +658,13 @@ if let secs = opt.reactCheck {
             let hit = ap.contains { a in let (sa, ka) = screen(a); return simd_length(sa - sp) < 0.5 * Lp * kp + 0.5 * La * ka }
             if hit { overlapFrames += 1; overlapRun += 1; overlapLongest = max(overlapLongest, overlapRun) } else { overlapRun = 0 }
         }
-        if let pf = puffer?.positions.first, let o = aq.movingObstacles.last(where: { $0.half.x > 12 }), !o.falling, o.velocity == .zero {
+        if let pf = puffer?.positions.first, let o = aq.sleeveObstacles.last, !o.falling, o.velocity == .zero {
             if lastRestCenter == nil || simd_length(lastRestCenter! - o.center) > 3 { lastRestCenter = o.center; if nearLongest > 0 { nearLongestAll.append(Double(nearLongest) / 30) }; nearRun = 0; nearLongest = 0 }
             if o.distance(to: pf) < 20 { nearRun += 1; nearLongest = max(nearLongest, nearRun) } else { nearRun = 0 }
         }
         if t >= next - 1e-6 {
-            let c = aq.movingObstacles.last(where: { $0.half.x > 12 }).map { $0.center }
-            let falling = aq.movingObstacles.last(where: { $0.half.x > 12 })?.falling ?? false
+            let c = aq.sleeveObstacles.last.map { $0.center }
+            let falling = aq.sleeveObstacles.last?.falling ?? false
             var pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
             if let pl = show?.cast?.pleco { pf += String(format: " | pleco (%.0f,%.0f,%.1f) %@", pl.position.x, pl.position.y, pl.position.z, pl.debugMode) }
             if let g = show?.cast?.gouramis { pf += " | gouramis " + g.positions.map { String(format: "(%.0f,%.0f,%.0f)", $0.x, $0.y, $0.z) }.joined() + " " + g.debugActs }

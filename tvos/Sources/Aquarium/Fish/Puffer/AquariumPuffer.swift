@@ -320,7 +320,7 @@ public final class AquariumPuffer: AquariumAnimals {
                         }
                         // only when truly wedged (deep in contact); a plain stall gets a new goal from the brain
                         // pinned in front of (or under) a sleeve's art: it slips out sideways along it
-                        if fish[i].pinT > 2.5, let obs = scene?.movingObstacles,
+                        if fish[i].pinT > 2.5, let obs = scene?.sleeveObstacles,
                            let ex = FishSociety.artExit(fish[i].motor.pos, radius: 0.45 * L, obstacles: obs) {
                             fish[i].ghostDir = simd_normalize(ex.dir + SIMD3(0, 0, -0.15))
                             fish[i].ghost = min(3, (ex.depth + 4) / (0.35 * L) + 0.3)
@@ -418,7 +418,7 @@ public final class AquariumPuffer: AquariumAnimals {
     private func think(_ dt: Float) {
         let now = simTime
         // round 3: the album rule and the territories: if the resting album covers the puffer's half, swap halves
-        if let obs = scene?.movingObstacles {
+        if let obs = scene?.sleeveObstacles {
             let w = FishSociety.lowArtWidth(obs)
             let mySide = -FishSociety.angelSide(at: now)       // +1: the puffer's half is the right one
             let mine = mySide > 0 ? w.right : w.left, other = mySide > 0 ? w.left : w.right
@@ -435,7 +435,7 @@ public final class AquariumPuffer: AquariumAnimals {
     /// The sleeves: a falling one holds its eyes (it watches it come down); a new one at rest is the first
     /// thing it goes to inspect, a few seconds after it lands, before the other fish have dared come back.
     private func watchSleeves(_ now: Double) {
-        guard let obs = scene?.movingObstacles else { return }
+        guard let obs = scene?.sleeveObstacles else { return }
         for o in obs where !o.falling && o.velocity == .zero {
             if inspectedSleeves.contains(where: { simd_length($0 - o.center) < 6 }) { continue }
             inspectedSleeves.append(o.center)
@@ -469,7 +469,7 @@ public final class AquariumPuffer: AquariumAnimals {
 
     private func dynamicInterests() -> [(SIMD3<Float>, Float, Int, Int)] {
         var out: [(SIMD3<Float>, Float, Int, Int)] = []
-        if let obs = scene?.movingObstacles {
+        if let obs = scene?.sleeveObstacles {
             for (k, o) in obs.enumerated() where o.falling { out.append((o.center, 1.5, -2, k)) }
         }
         for (si, src) in interestSources.enumerated() {
@@ -821,7 +821,7 @@ public final class AquariumPuffer: AquariumAnimals {
             cmd.target = freeGoal(g, L)
         }
         // round 3, the album rule: never a goal across the cover art, and out of it at once if it finds itself there
-        if !m.puffing, let obs = scene?.movingObstacles {
+        if !m.puffing, let obs = scene?.sleeveObstacles {
             var sleeveLook2 = false
             if case .inspect(let pi, _) = f.act { sleeveLook2 = pois[pi].name == "sleeve" }
             if !sleeveLook2, var tg = cmd.target, let ex = FishSociety.artExit(tg, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 10, halfWidth: tank.width / 2 - 0.6 * L, includeBehind: true) {
@@ -854,7 +854,7 @@ public final class AquariumPuffer: AquariumAnimals {
         // a breadth-first path through a 5 cm free-water grid, then the farthest waypoint it can see
         f.planAge += dt
         if let grid = pathGrid, let tg = cmd.target, !m.puffing, simd_length(tg - m.pos) > 0.5 * L {
-            let obs = scene?.movingObstacles.filter { !$0.falling } ?? []
+            let obs = scene?.sleeveObstacles.filter { !$0.falling } ?? []
             let clr = 0.22 * L
             if !grid.clear(m.pos, tg, obstacles: obs, clearance: clr) {
                 if simd_length(tg - f.planGoal) > 6 || f.planAge > 2 || f.plan.isEmpty {
@@ -870,7 +870,7 @@ public final class AquariumPuffer: AquariumAnimals {
         }
         // round 3, the album rule, last word: in front of the cover art for more than a second, it leaves past the
         // nearest edge, by a planned way if the straight one is shut (between the sleeve and a stone)
-        if !m.puffing, let obs = scene?.movingObstacles, let ex = FishSociety.artExit(m.pos, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 10, halfWidth: tank.width / 2 - 0.6 * L) {
+        if !m.puffing, let obs = scene?.sleeveObstacles, let ex = FishSociety.artExit(m.pos, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 10, halfWidth: tank.width / 2 - 0.6 * L) {
             if Self.flowDebug && stepIndex % 240 == 0 { print(String(format: "pufferart t=%.0f pos %.0f %.0f %.0f exit %.0f %.0f depth %.1f artT %.1f tgt %@ act %@ vel %.1f", simTime, m.pos.x, m.pos.y, m.pos.z, ex.dir.x, ex.dir.y, ex.depth, f.artT, cmd.target.map { String(format: "%.0f %.0f %.0f", $0.x, $0.y, $0.z) } ?? "-", String(describing: f.act).components(separatedBy: "(").first ?? "", simd_length(m.vel))) }
             f.artT += dt
             if f.artT > 1.0 {
@@ -952,7 +952,7 @@ public final class AquariumPuffer: AquariumAnimals {
         var c = clampStation(g, L)
         c.y = min(c.y, spec.heightBand.upperBound + 2)
         // not behind (or in front of) a standing sleeve's art: it would press against the board to get there
-        if let obs = scene?.movingObstacles, let ex = FishSociety.artExit(c, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 2,
+        if let obs = scene?.sleeveObstacles, let ex = FishSociety.artExit(c, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 2,
                                                                           halfWidth: tank.width / 2 - 0.6 * L, includeBehind: true) {
             c += ex.dir * (ex.depth + 2)
             c = clampStation(c, L)
@@ -978,7 +978,7 @@ public final class AquariumPuffer: AquariumAnimals {
         s.y = min(tank.waterline - 0.4 * L, max(floor, s.y))
         if let hs = scene?.hardscape { for _ in 0..<10 where hs.distance(to: s) < 0.45 * L { s += SIMD3(0, 1.5, 1.5) } }
         // never a station inside or right against a sleeve: out in front of it
-        for o in scene?.movingObstacles ?? [] where !o.falling {
+        for o in scene?.sleeveObstacles ?? [] where !o.falling {
             for _ in 0..<12 where o.distance(to: s) < 0.6 * L { s += SIMD3(0, 0.8, 2.0) }
         }
         s.z = min(-0.32 * L, s.z)

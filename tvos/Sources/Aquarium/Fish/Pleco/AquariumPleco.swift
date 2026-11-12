@@ -237,7 +237,7 @@ public final class AquariumPleco: AquariumAnimals {
         let q = SIMD2<Float>(p.x, p.y - 40.5)
         let r = 0.42 * lengthCM
         var worst: Float = 0
-        for o in scene?.movingObstacles ?? [] {
+        for o in scene?.sleeveObstacles ?? [] {
             var lo = SIMD2<Float>(repeating: 1e4), hi = SIMD2<Float>(repeating: -1e4)
             for k in 0..<8 {
                 let c = SIMD3<Float>(k & 1 == 0 ? -1 : 1, k & 2 == 0 ? -1 : 1, k & 4 == 0 ? -1 : 1) * o.half
@@ -255,7 +255,7 @@ public final class AquariumPleco: AquariumAnimals {
         // the sleeve's box as the TV shows it (its eight corners projected), against the pleco's disc
         let q = SIMD2<Float>(p.x, p.y - 40.5)
         let r = 0.42 * lengthCM
-        for o in scene?.movingObstacles ?? [] {
+        for o in scene?.sleeveObstacles ?? [] {
             var lo = SIMD2<Float>(repeating: 1e4), hi = SIMD2<Float>(repeating: -1e4)
             for k in 0..<8 {
                 let c = SIMD3<Float>(k & 1 == 0 ? -1 : 1, k & 2 == 0 ? -1 : 1, k & 4 == 0 ? -1 : 1) * o.half
@@ -290,7 +290,7 @@ public final class AquariumPleco: AquariumAnimals {
         var best: Surface?, bestScore = -Float.infinity
         for s in rockSpots {
             if let sc = scene?.scape, sc.inSleeveVolume(s.point, margin: 6) { continue }
-            if (scene?.movingObstacles ?? []).contains(where: { $0.distance(to: s.point) < 0.6 * lengthCM }) { continue }
+            if (scene?.sleeveObstacles ?? []).contains(where: { $0.distance(to: s.point) < 0.6 * lengthCM }) { continue }
             let dist = simd_length(s.point - pos)
             if danger == nil && dist > 70 { continue }     // it does not cross the whole tank in open water
             var score = rng.range(0, 12) - dist * 0.4
@@ -387,7 +387,7 @@ public final class AquariumPleco: AquariumAnimals {
                 var clear = true
                 for k in 1..<12 {
                     let q = bez(a, c1, c2, dEnd, Float(k) / 12)
-                    if hs.distance(to: q) < 0.3 * L || (scene?.movingObstacles ?? []).contains(where: { $0.distance(to: q) < 0.3 * L }) { clear = false; break }
+                    if hs.distance(to: q) < 0.3 * L || (scene?.sleeveObstacles ?? []).contains(where: { $0.distance(to: q) < 0.3 * L }) { clear = false; break }
                 }
                 if clear { break }
                 c1 += SIMD3(0, 9, 4); c2 += SIMD3(0, 9, 4)

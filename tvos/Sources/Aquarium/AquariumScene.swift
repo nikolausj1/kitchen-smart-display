@@ -53,6 +53,9 @@ public final class AquariumScene {
     /// Animals the fish steer round as moving boxes (the crayfish): components append each update; merged into
     /// `movingObstacles` after the sleeve's update in the next frame, then cleared.
     public var animalObstacles: [AquariumMovingObstacle] = []
+    /// The sleeves only (`movingObstacles` without the animals' boxes), for everything that means "the album":
+    /// the puffer's inspection and album rule, the pleco's cover outlines, the crayfish's own sleeve tests.
+    public private(set) var sleeveObstacles: [AquariumMovingObstacle] = []
     private var mergedAnimalObstacles = 0
     /// Bodies the plants should bend away from this frame (fish, sleeves). Components append during their
     /// update; the plants receive them at the next update and the list is cleared. See `AquariumPlantPusher`.
@@ -411,6 +414,7 @@ public final class AquariumScene {
         // the sleeve first: its disturbances and obstacles reach the fish in the same frame
         movingObstacles.removeLast(min(mergedAnimalObstacles, movingObstacles.count))
         sleeve?.update(context: ctx)
+        sleeveObstacles = movingObstacles.filter { !$0.animal }
         movingObstacles += animalObstacles; mergedAnimalObstacles = animalObstacles.count; animalObstacles.removeAll(keepingCapacity: true)
         mark("sleeve")
         let ctxFish = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,

@@ -343,7 +343,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         var threat: (SIMD3<Float>, Float)?
         if let so = society, s.mode != .flip, s.mode != .den, now > threatCalmUntil {
             let head = toWorld(SIMD3(8, 0, 0))
-            for b in so.angelfish + so.puffers where b.position != s.pos {
+            for b in so.angelfish + so.puffers + so.gouramis where b.position != s.pos {
                 let d = simd_length(b.position - head) - b.radius
                 if d < 20 * k && b.position.y < s.pos.y + 30 { if threat == nil || d < threat!.1 { threat = (b.position, d) } }
             }
@@ -367,7 +367,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             }
             if log && Int(s.modeT * 20) % 60 == 0 { say(String(format: "flee: at (%.1f %.1f %.1f) den mouth (%.1f %.1f %.1f)", s.pos.x, s.pos.y, s.pos.z, den.mouth.x, den.mouth.y, den.mouth.z)) }
             // cannot get home (blocked, or too far): press down where it is, claws up, and wait it out
-            if s.mode == .flee && s.modeT > 22 { denHere = true; s.faceTarget = nil; setMode(.den); say("hides where it is") }
+            // (or wedged twice on the way: the slope up to layout E's ledge den can hold it; integration, round 3)
+            if s.mode == .flee && (s.modeT > 22 || fleeWedges >= 2) { fleeWedges = 0; denHere = true; s.faceTarget = nil; setMode(.den); say("hides where it is") }
             return
         case .den:
             settleInDen()
@@ -462,7 +463,7 @@ public final class AquariumCrayfish: AquariumAnimals {
     }
 
     func blockedByObstacles(_ p: SIMD3<Float>) -> Bool {
-        for o in scene?.movingObstacles ?? [] where o.half.x > 10 && o.distance(to: p + SIMD3(0, 2, 0)) < 4 { return true }
+        for o in scene?.sleeveObstacles ?? [] where o.half.x > 10 && o.distance(to: p + SIMD3(0, 2, 0)) < 4 { return true }
         return false
     }
 
@@ -525,7 +526,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                     want = want - n * min(0, simd_dot(want, n)) * nearGoal + n * (1 - d / (3.5 * k)) * w * 1.4 * nearGoal
                 }
             }
-            for o in scene?.movingObstacles ?? [] where o.half.x > 10 && !overSleeves {
+            for o in scene?.sleeveObstacles ?? [] where o.half.x > 10 && !overSleeves {
                 let dd = o.distance(to: probe)
                 if dd < 4 {
                     let e: Float = 0.5
@@ -1014,11 +1015,13 @@ public final class AquariumCrayfish: AquariumAnimals {
     func publish() {
         guard let sc = scene else { return }
         let v = s.vel
+        society?.bottom = [FishBody(position: s.pos + forward * 1.5 * k + SIMD3(0, 2, 0), velocity: v, forward: forward,
+                                    radius: 9 * k, threat: 0.3)]
         // the leaves part round it
         sc.plantPushers.append(AquariumPlantPusher(position: s.pos + forward * 2 * k, radius: 7 * k, velocity: v))
-        // the fish steer round it as round a moving box (a tiny upward velocity keeps it out of the puffer's sleeve list)
+        // the fish steer round it as round a moving box; flagged as an animal so nothing reads it as a sleeve
         sc.animalObstacles.append(AquariumMovingObstacle(center: s.pos + forward * 1.5 * k, orientation: simd_quatf(angle: s.yaw, axis: SIMD3(0, 1, 0)),
-                                                         half: SIMD3(10, 2.2, 4.5) * k, velocity: v + SIMD3(0, 1e-3, 0), falling: false))
+                                                         half: SIMD3(10, 2.2, 4.5) * k, velocity: v + SIMD3(0, 1e-3, 0), falling: false, animal: true))
     }
 
     // MARK: - Haul
@@ -1026,10 +1029,25 @@ public final class AquariumCrayfish: AquariumAnimals {
     func beginHaulApproach(_ rs: AquariumRetiredSleeve) -> Bool {
         // where it would like the sleeve to go: hidden sand behind the hardscape (the nearest with a clear run), else
         // the nearer end of the tank
-        var dest = SIMD3<Float>(rs.position.x > 0 ? 62 : -62, 0, rs.position.z)
+        // (integration, round 3: never toward the album on show, the newest sleeve that is not this one)
+        let album = (scene?.sleeveObstacles ?? []).last { simd_length(SIMD2($0.center.x - rs.position.x, $0.center.z - rs.position.z)) > 6 }
+        func awayFromAlbum(_ p: SIMD3<Float>) -> Bool {
+            guard let lv = album else { return true }
+            let d0 = simd_length(SIMD2(rs.position.x - lv.center.x, rs.position.z - lv.center.z))
+            let d1 = simd_length(SIMD2(p.x - lv.center.x, p.z - lv.center.z))
+            return d1 > d0 + 5 && (p.x - lv.center.x) * (rs.position.x - lv.center.x) >= 0
+        }
+        var endX: Float = rs.position.x > 0 ? 62 : -62
+        if let lv = album { endX = rs.position.x >= lv.center.x ? 62 : -62 }
+        var dest = SIMD3<Float>(endX, 0, rs.position.z)
+        // the back of the tank behind it, when the end is too close to stand in
+        if abs(endX - rs.position.x) < rs.side / 2 + 24 * k {
+            let back = SIMD3<Float>(rs.position.x, 0, max(-tank.depth + 6, rs.position.z - 30))
+            if clearPath(rs.position, back, minRoom: 4) { dest = back }
+        }
         var toHidden = false
         var bestD: Float = 1e9
-        for p in hidden {
+        for p in hidden where awayFromAlbum(p) {
             let d = simd_length(SIMD2(p.x - rs.position.x, p.z - rs.position.z))
             if d > 12 && d < 70 && d < bestD && clearPath(rs.position, p, minRoom: 4) { bestD = d; dest = p; toHidden = true }
         }
@@ -1058,6 +1076,14 @@ public final class AquariumCrayfish: AquariumAnimals {
             dest.x = min(62, max(-62, dest.x)); dest.z = min(-8, max(-46, dest.z))
             toHidden = false
         }
+        // one album in view (integration, round 3): never drag the old board toward the album on show (the newest
+        // sleeve that is not this one) or across the middle when there is none; it stays and buries instead
+        // AQ_HAUL_ANY_WAY=1 (look development only): skip this rule, to film the haul itself
+        let towardAlbum = ProcessInfo.processInfo.environment["AQ_HAUL_ANY_WAY"] == nil
+            && (album != nil ? !awayFromAlbum(dest) : abs(dest.x) < abs(rs.position.x) - 2)
+        if towardAlbum {
+            say(String(format: "haul: the only way drags it toward the album; leaves it (board %.0f %.0f, dest %.0f %.0f, album %.0f %.0f)", rs.position.x, rs.position.z, dest.x, dest.z, album?.center.x ?? 0, album?.center.z ?? 0)); s.haulDecided[rs.id] = false; return false
+        }
         s.haulDest = SIMD3(dest.x, sand(dest.x, dest.z), dest.z)
         s.haulToHidden = toHidden
         s.haulId = rs.id
@@ -1082,6 +1108,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                 escapeUntil = simTime + Double(rng.range(1.2, 2.2))
                 escapeTurn = (rng.unit() < 0.5 ? -1 : 1) * rng.range(0.5, 0.9)
                 if s.mode == .forage { s.goal = forageGoal() }
+                if s.mode == .flee { fleeWedges += 1 } else { fleeWedges = 0 }
                 say("wedged: backing off")
             }
             stuckCheck = (simTime, s.pos, 0)
@@ -1091,6 +1118,9 @@ public final class AquariumCrayfish: AquariumAnimals {
     var denHere = false
     var threatCalmUntil: Double = 0
     var haulEffort: Float = 0
+    var fleeWedges = 0
+    /// Rim points of the towed board already in stone when it took hold (see the haul's stone guard).
+    var haulStoneBase: UInt8 = 0
     var approachingDen = false
 
     func clearPath(_ a: SIMD3<Float>, _ b: SIMD3<Float>, minRoom: Float) -> Bool {
@@ -1164,6 +1194,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                     s.gripWorld = rimPoint(rs); s.gripPrev = s.gripWorld; s.haulStart = simTime; s.haulTug = 0
                     s.haulEst = rs.position; s.haulReach = simd_length(SIMD2(rs.position.x - s.gripWorld.x, rs.position.z - s.gripWorld.z))
                     s.haulDecided[rs.id] = false   // once per sleeve
+                    haulStoneBase = 0
                     say("haul: took hold"); setMode(.haul)
                 } else { say("haul: refused"); s.haulId = nil; setMode(.forage) }
             }
@@ -1189,10 +1220,29 @@ public final class AquariumCrayfish: AquariumAnimals {
                 if l > s.haulReach && l > 1e-3 { s.haulEst = tip + off / l * s.haulReach }
                 let est = s.haulEst
                 let hiddenNow = occluded(est + SIMD3(0, 1.5, 0))
+                // the dragged board does not collide with stone or wood: let go before its far rim would push
+                // into the hardscape (eight points round the rim, a little ahead of where the board trails)
+                // (only rim points that were clear when it took hold count: a board that toppled against a
+                // stone may start with an edge under it)
+                var intoStone = false
+                do {
+                    let rr = 0.85 * s.haulReach
+                    let mv = simd_length(off) > 1e-3 ? -off / max(simd_length(off), 1e-3) : SIMD3<Float>.zero
+                    let c = est + mv * 2
+                    var blocked: UInt8 = 0
+                    for i in 0..<8 {
+                        let a = Float(i) * .pi / 4
+                        let q = c + SIMD3(cos(a), 0, sin(a)) * rr
+                        if room(SIMD3(q.x, sand(q.x, q.z) + 1.2, q.z)) < 0.5 { blocked |= 1 << UInt8(i) }
+                    }
+                    if simTime - s.haulStart < 0.5 { haulStoneBase |= blocked }
+                    else if blocked & ~haulStoneBase != 0 { intoStone = true }
+                }
                 let arrived = simd_length(SIMD2(est.x - s.haulDest.x, est.z - s.haulDest.z)) < 8
                 // or the crayfish itself cannot back any further (glass or stone behind it)
                 let stuck = simTime - s.haulStart > 20 && simd_length(SIMD2(s.pos.x - s.haulDest.x, s.pos.z - s.haulDest.z)) < 14
-                if hiddenNow || arrived || stuck {
+                if hiddenNow || arrived || stuck || intoStone {
+                    if intoStone && !hiddenNow { say("haul: the board would run into stone; lets go") }
                     endHaul(outOfView: hiddenNow || (arrived && s.haulToHidden))
                     return
                 }

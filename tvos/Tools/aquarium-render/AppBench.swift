@@ -2,7 +2,7 @@
 // frame by frame for the frame budget (docs/designs/aquarium.md, "Apple TV frame budget").
 //
 //   aquarium-render --app-bench [--quality appletv|tv|mac] [--size 1920x1080] [--aa 1|2|4] [--frames 90]
-//                   [--at 24] [--drop 12] [--seed N] [--nofish] [--still out.jpg] [--upscale 3840x2160]
+//                   [--at 24] [--drop 12] [--seed N] [--nofish] [--still out.jpg] [--upscale 3840x2160] [--layout A..E]
 //
 // GPU time is the main pass's command buffer (gpuEndTime - gpuStartTime): SceneKit encodes the whole frame
 // (shadows, opaque, transparent, SSAO, DOF, bloom, tone map) into the buffer it is handed. The mirror passes
@@ -74,7 +74,7 @@ func benchQuality(_ name: String) -> AquariumScene.Quality {
 func runAppBench() {
     var a = Array(CommandLine.arguments.dropFirst()).filter { $0 != "--app-bench" }
     var qname = "appletv", w = 1920, h = 1080, aa = 1, frames = 90, at = 24.0, seed: UInt64 = 20261111
-    var drop: Double?, fish = true, still: String?, upscale: (Int, Int)?
+    var drop: Double?, fish = true, still: String?, upscale: (Int, Int)?, layout: AquariumLayoutChoice?
     func next() -> String { a.isEmpty ? "" : a.removeFirst() }
     func size(_ s: String) -> (Int, Int) { let p = s.split(separator: "x").compactMap { Int($0) }; return p.count == 2 ? (p[0], p[1]) : (1920, 1080) }
     while !a.isEmpty {
@@ -89,6 +89,7 @@ func runAppBench() {
         case "--nofish": fish = false
         case "--still": still = next()
         case "--upscale": upscale = size(next())
+        case "--layout": layout = AquariumLayoutChoice(rawValue: next().uppercased())   // A..E instead of the seeded pick
         default: print("app-bench: unknown argument"); exit(2)
         }
     }
@@ -104,6 +105,7 @@ func runAppBench() {
     cfg.seed = seed
     cfg.fish = fish
     cfg.profile = true
+    if let l = layout { var o = cfg.resolvedOptions; o.layout = l; cfg.options = o; print("layout: \(l.rawValue)") }
     // live like the app (the sleeve prepares and plans off this thread, GPU work queued without waits);
     // AQ_LIVE=0 runs it the offline way (everything inside update, as the render tool does)
     cfg.live = ProcessInfo.processInfo.environment["AQ_LIVE"] != "0"

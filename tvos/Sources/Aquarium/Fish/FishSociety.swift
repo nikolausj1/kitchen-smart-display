@@ -35,6 +35,9 @@ public final class FishSociety {
     /// Round 3: bodies other fish must never swim through, as capsules (the pleco on the glass: a tetra slipping
     /// between it and the glass was drawn over its belly).
     public var solids: [(a: SIMD3<Float>, b: SIMD3<Float>, r: Float)] = []
+    /// Round 3 integration: the bottom crew on the sand (the crayfish), so the fish give it room like a big fish
+    /// and its threat display has someone to face. Rewritten by the crayfish every update.
+    public var bottom: [FishBody] = []
     public init() {}
 
     /// Put a fish of body radius `radius` that got inside a solid back out; its velocity into it is removed.
@@ -55,7 +58,7 @@ public final class FishSociety {
     }
 
     /// The big fish others give room to.
-    var big: [FishBody] { angelfish + puffers + plecos + gouramis }
+    var big: [FishBody] { angelfish + puffers + plecos + gouramis + bottom }
 
     /// Round 3: territories. At 1.8x two 23 cm angelfish and a 36 cm puffer placed at random in a 144 x 81 cm
     /// picture overlap on screen about 45 percent of the time, so the big fish split the picture: the pair owns

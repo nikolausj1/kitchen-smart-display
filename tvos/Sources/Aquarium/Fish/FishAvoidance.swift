@@ -23,8 +23,12 @@ public struct AquariumMovingObstacle {
     public var velocity: SIMD3<Float>
     /// Still falling: fish keep well clear of it and of the water below it.
     public var falling: Bool
-    public init(center: SIMD3<Float>, orientation: simd_quatf, half: SIMD3<Float>, velocity: SIMD3<Float>, falling: Bool) {
+    /// An animal's body (the crayfish), not a sleeve. Code that means "the album" reads
+    /// `AquariumScene.sleeveObstacles`, which leaves these out.
+    public var animal: Bool
+    public init(center: SIMD3<Float>, orientation: simd_quatf, half: SIMD3<Float>, velocity: SIMD3<Float>, falling: Bool, animal: Bool = false) {
         self.center = center; self.orientation = orientation; self.half = half; self.velocity = velocity; self.falling = falling
+        self.animal = animal
     }
 
     /// Signed distance from p to the box (cm, positive outside), the box moved on by `ahead` seconds.
