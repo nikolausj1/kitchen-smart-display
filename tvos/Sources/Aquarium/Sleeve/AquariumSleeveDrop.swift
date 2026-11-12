@@ -35,15 +35,23 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         case fork
     }
 
-    /// Arrivals left out of the random mix per layout: the ones that did not come to rest readable on 9 of 10
-    /// seeds in `--sleeve-check` at the default 41 cm sleeve (round 2 integration; see the README). They
-    /// still run when forced (`drop(_:at:arrival:)`).
-    /// Measured 2026-11-11 (10 seeds per cell; stack is still used as the fallback when no lean spot is free).
+    /// Arrivals left out of the random mix per layout: anything that did not end readable on 10 of 10 seeds in
+    /// `--sleeve-check` at the 47 cm sleeve with a sleeve already standing (round 3, 2026-11-11; it retires as the new
+    /// one enters). Stack and knock are retired everywhere (one album in view); tumble is out everywhere (a thin
+    /// board flutters, it does not turn over; see `chooseArrival`). They still run when forced.
     public static var excludedArrivals: [AquariumLayoutChoice: Set<Arrival>] = [
-        .a: [.dive, .glide, .stack],
-        .c: [.dive, .stack],
-        .d: [.tumble, .stack],
-        .e: [.dive, .stack],
+        .a: [.glide, .tumble, .stack, .knock],
+        .c: [.dive, .tumble, .stack, .knock],
+        .d: [.tumble, .stack, .knock],
+        .e: [.tumble, .stack, .knock],
+    ]
+
+    /// Authored spots that do not hold the 47 cm sleeve readable (round 3, `--sleeve-check`, 10 seeds): the plate
+    /// beds in a few degrees flatter and a few cm deeper than planned and a twig or the anubias crosses the art
+    /// (A's wood), or it never settles against the stone (E's centre stone). Used only while another spot is free.
+    public static var weakSpots: [AquariumLayoutChoice: Set<String>] = [
+        .a: ["lean on wood"],
+        .e: ["lean on the centre stone"],
     ]
 
     /// How a sleeve flies on the way down (set from the arrival).
@@ -719,6 +727,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private func planLean(ctx: PlanContext, for s: Sleeve, preferFree: Bool, only: Int? = nil, kinds: Set<AquariumLandingKind>? = nil, ignore: [Sleeve] = []) -> (Int, (center: SIMD3<Float>, q: simd_quatf))? {
         let allowed = kinds ?? [.leanOnRock, .leanOnWood]
         var cands = spots.enumerated().filter { $0.element.kind.leans && allowed.contains($0.element.kind) }.map(\.offset)
+        // spots that do not hold a 47 cm sleeve readable (round 3 checks): left out while another is left
+        if let layout = scene?.options.layout, let bad = AquariumSleeveDrop.weakSpots[layout] {
+            let kept = cands.filter { !bad.contains(spots[$0].name) }
+            if !kept.isEmpty { cands = kept }
+        }
         if let o = only { cands = [o] }
         // a lean at a spot that already has a sleeve would go through it: that is a stack, not a lean
         if preferFree && only == nil { cands = cands.filter { ctx.occupants($0).isEmpty } }
@@ -1397,7 +1410,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let l = SIMD3<Float>((Float(i) / 4 - 0.5) * physics.side * 0.9, physics.half * (Float(j) / 4 - 0.1), -physics.thickness / 2)
                 gap = min(gap, groundDistance(b.world(l)))
             } }
-            if gap < 1.0 { b.asleep = true; b.v = .zero; b.w = .zero }
+            // ...where it was meant to stand (a glide that came in wide is still carried to its spot) and with
+            // nothing in front of its art (resting a few cm deeper than planned can put a twig across it)
+            if gap < 1.0, let tg = s.target, simd_length(SIMD2(b.x.x - tg.center.x, b.x.z - tg.center.z)) < 4,
+               simd_length(AquariumSleeveDrop.rotationError(tg.q, b.q)) < 10 * .pi / 180, !coverHidden(center: b.x, q: b.q) {
+                b.asleep = true; b.v = .zero; b.w = .zero
+            }
         }
         if b.touchedSand && s.landTime < 0 && (s.state == .falling || s.state == .knocked) {
             s.landTime = simTime
@@ -1467,7 +1485,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // whether it lies flat or its slide stalled against a stone)
         if s.state == .flat {
             let age = simTime - s.flatTime
-            s.siltAmount = min(1.05, s.deposit + (s.retireStart >= 0 ? 0.3 : 0) + age / burialTime)
+            s.siltAmount = min(1.05, s.deposit + (s.retireStart >= 0 ? 0.08 : 0) + age / burialTime)
             let sink = s.sinkNeed * aqSmoothstep(0.2, 1.03, s.siltAmount)
             b.x = s.sinkFrom + s.sinkDir * sink
             s.sunk = sink

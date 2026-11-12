@@ -355,13 +355,15 @@ enum AQSleeveShaders {
     // (it must never read as a second album), and sand creeping in over it from the edges as it goes under
     if (sl_dull > 0.0) {
         float sl_dl = dot(_surface.diffuse.rgb, float3(0.2126, 0.7152, 0.0722));
-        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.34, 0.30, 0.25) * (0.75 + 0.5 * sl_dl), sl_dull * 0.85);
+        // soaked board is dark (wet card is a fraction as bright as dry); the print barely shows through
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.105, 0.088, 0.07) * (0.9 + 0.2 * sl_dl), sl_dull);
+        _surface.roughness = mix(_surface.roughness, 0.6, sl_dull);
         _surface.clearCoat *= 1.0 - sl_dull * 0.8;
         float sl_edge = min(min(sl_uv.x, 1.0 - sl_uv.x), min(sl_uv.y, 1.0 - sl_uv.y));
         float sl_creep = saturate((sl_silt * 0.62 - sl_edge + (sl_n - 0.5) * 0.10) * 16.0);
         sl_cov = max(sl_cov, sl_creep * sl_dull);
     }
-    _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.52, 0.47, 0.39) * (0.85 + 0.3 * sl_n), sl_cov);
+    _surface.diffuse.rgb = mix(_surface.diffuse.rgb, mix(float3(0.52, 0.47, 0.39), float3(0.40, 0.36, 0.30), sl_dull) * (0.85 + 0.3 * sl_n), sl_cov);
     _surface.roughness = mix(_surface.roughness, 0.95, sl_cov);
     _surface.metalness *= 1.0 - sl_cov;
     _surface.clearCoat *= 1.0 - sl_cov;
