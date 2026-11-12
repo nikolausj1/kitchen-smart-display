@@ -38,7 +38,8 @@ public final class AquariumCast {
     @discardableResult
     public static func install(in scene: AquariumScene, scale: Float = defaultScale, seed: UInt64 = 0,
                                tetraCount: Int = 25, tetraMethod: FishMethod? = nil, angelfishMethod: FishMethod? = nil,
-                               pufferBuild: PufferBuild? = nil) -> AquariumCast? {
+                               pufferBuild: PufferBuild? = nil,
+                               wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> AquariumCast? {
         let salt = seed == 0 ? "" : ".\(seed)"
         let society = FishSociety()
         let tetra = tetraCount > 0
@@ -57,9 +58,10 @@ public final class AquariumCast {
         angels?.society = society
         puff?.society = society
         // the big fish first, so the tetras see where they are this frame
-        if let p = puff { scene.addAnimals(p) }
-        if let a = angels { scene.addAnimals(a) }
-        if let t = tetra { scene.addAnimals(t) }
+        // (`wrap`: the bench's timers)
+        if let p = puff { scene.addAnimals(wrap?(p) ?? p) }
+        if let a = angels { scene.addAnimals(wrap?(a) ?? a) }
+        if let t = tetra { scene.addAnimals(wrap?(t) ?? t) }
         return AquariumCast(tetras: tetra, angelfish: angels, puffer: puff, society: society, scale: scale)
     }
 

@@ -85,6 +85,9 @@ enum FramedBackdrop: Int, CaseIterable {
                         // stirred paint (the most aggressive)
     case mixtape  = 8   // full-screen cassette deck (MixtapeView); replaces
                         // the mat entirely, see docs/designs/mixtape.md
+    // 9 is reserved for Music Videos (another branch); do not reuse it.
+    case aquarium = 10  // full-screen SceneKit tank (AquariumView); replaces
+                        // the mat entirely, see docs/designs/aquarium.md
 
     var label: String {
         switch self {
@@ -97,6 +100,7 @@ enum FramedBackdrop: Int, CaseIterable {
         case .bars:     return "Bars"
         case .marble:   return "Marble"
         case .mixtape:  return "Mixtape"
+        case .aquarium: return "Aquarium"
         }
     }
 }
@@ -325,9 +329,11 @@ final class TVSettings: ObservableObject {
     var framedBackdropLabel: String { framedBackdrop.label }
 
     // Step Still -> Drift -> Lava. Left/right clamps; play/pause wraps.
+    // Steps by position in allCases, not raw value: the raw values have a gap
+    // (9 is reserved), so raw value is not an index.
     func stepFramedBackdrop(_ dir: Int, wrap: Bool = false) {
         let all = FramedBackdrop.allCases
-        let i = framedBackdrop.rawValue
+        let i = all.firstIndex(of: framedBackdrop) ?? 0
         let next = wrap
             ? (i + dir + all.count) % all.count
             : min(all.count - 1, max(0, i + dir))

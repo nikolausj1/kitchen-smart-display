@@ -95,6 +95,9 @@ struct NowPlayingView: View {
                     if tvSettings.framedBackdrop == .mixtape {
                         // Mixtape replaces the mat: the deck is its own frame.
                         MixtapeView(state: s, remote: mixtapeRemote)
+                    } else if tvSettings.framedBackdrop == .aquarium {
+                        // Aquarium replaces the mat: the tank's glass is its own frame.
+                        AquariumView(state: s)
                     } else {
                         framed(geo.size)
                     }
@@ -304,8 +307,8 @@ struct NowPlayingView: View {
             FluidBackdrop(url: url, opening: opening, style: .bars)
         case .marble:
             FluidBackdrop(url: url, opening: opening, style: .marble)
-        case .mixtape:
-            // Never reached: Mixtape replaces the whole framed layout (body).
+        case .mixtape, .aquarium:
+            // Never reached: Mixtape and Aquarium replace the whole framed layout (body).
             washBody(url: url, opening: opening, scale: 1, offset: .zero)
         }
     }

@@ -1,0 +1,326 @@
+import SwiftUI
+import SceneKit
+import Metal
+import os
+
+// AquariumView - the Aquarium Now Playing style (docs/designs/aquarium.md). Replaces the mat when
+// musicMatMode == .framed and framedBackdrop == .aquarium.
+//
+//   AquariumView (SwiftUI)        black, then the tank fades in once its first frame is on screen
+//    +- AquariumHost              owns the SCNView; builds the scene ONCE, off the main thread
+//    +- AquariumDirector          the SCNView delegate: on the render thread, applies the model's commands
+//    |                            and drives AquariumScene.update(time:) from a monotonic scene clock
+//    +- AquariumModel             SonosState -> commands (drop, place, pump), like MixtapeModel
+//    +- AquariumHUD               fps, ms per frame, update ms (off by default; see below)
+//
+// Debug switches (UserDefaults, so a launch argument "-key value" works as well as `defaults write`):
+//   debug.aquariumHUD      YES      the frame-time HUD
+//   debug.aquariumDemo     YES      fake tracks from the bundled demo covers (AquariumDemoSequence)
+//   debug.aquariumQuality  mac      the Mac preset instead of .appleTV (experiments only)
+//   debug.aquariumScale    0.5 ...  drawable as a fraction of 3840 x 2160 (default: the preset's renderScale)
+//   debug.aquariumFPS      60       frame-rate cap (default: the preset's framesPerSecond)
+//   debug.aquariumAA       1|2|4    MSAA samples (default: the preset's antialiasing)
+
+struct AquariumView: View {
+    let state: SonosState
+    @StateObject private var host = AquariumHost()
+    @StateObject private var model = AquariumModel()
+    @StateObject private var demo = AquariumDemoSequence()
+    private let showHUD = UserDefaults.standard.bool(forKey: "debug.aquariumHUD")
+    private let demoOn = AquariumDemoSequence.enabled
+
+    private var input: SonosState { demoOn ? demo.state : state }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black
+            AquariumSceneView(host: host)
+                .opacity(host.ready ? 1 : 0)
+                .animation(.easeInOut(duration: 1.6), value: host.ready)
+            if showHUD { AquariumHUD(host: host) }
+        }
+        .ignoresSafeArea()
+        .onAppear {
+            model.sink = host.director
+            if demoOn { demo.start() }
+            host.start()
+            model.ingest(input)
+        }
+        .onDisappear {
+            demo.stop()
+            host.stop()
+        }
+        .onChange(of: input) { _, s in model.ingest(s) }
+    }
+}
+
+// MARK: - SCNView
+
+private struct AquariumSceneView: UIViewRepresentable {
+    let host: AquariumHost
+    func makeUIView(context: Context) -> SCNView { host.view }
+    func updateUIView(_ uiView: SCNView, context: Context) {}
+}
+
+/// Owns the SCNView and the one-time scene build.
+@MainActor
+final class AquariumHost: ObservableObject {
+    @Published private(set) var ready = false
+    let director = AquariumDirector()
+    let view: SCNView
+    let quality: AquariumScene.Quality
+    private(set) var stage: AquariumStage?
+    private var building = false
+    private var stopped = false
+    /// Build report for the HUD and the log.
+    private(set) var buildReport = ""
+
+    init() {
+        let d = UserDefaults.standard
+        var q: AquariumScene.Quality = d.string(forKey: "debug.aquariumQuality") == "mac" ? .mac : .appleTV
+        if d.double(forKey: "debug.aquariumScale") > 0 { q.renderScale = Float(d.double(forKey: "debug.aquariumScale")) }
+        if d.integer(forKey: "debug.aquariumFPS") > 0 { q.framesPerSecond = d.integer(forKey: "debug.aquariumFPS") }
+        if d.integer(forKey: "debug.aquariumAA") > 0 { q.antialiasing = d.integer(forKey: "debug.aquariumAA") }
+        quality = q
+        let v = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
+        v.backgroundColor = .black
+        v.isPlaying = false
+        v.rendersContinuously = true
+        v.isJitteringEnabled = false
+        v.preferredFramesPerSecond = q.framesPerSecond
+        v.antialiasingMode = q.antialiasing >= 4 ? .multisampling4X : (q.antialiasing >= 2 ? .multisampling2X : .none)
+        // The drawable: a fraction of the panel's 3840 pixels across; the TV upscales the rest.
+        let screen = UIScreen.main
+        let pointsWide = max(1, screen.bounds.width)
+        let wantPixels = CGFloat(3840 * q.renderScale)
+        v.contentScaleFactor = min(screen.nativeScale, wantPixels / pointsWide)
+        view = v
+        director.view = v
+        director.onFirstFrame = { [weak self] in
+            Task { @MainActor in self?.ready = true }
+        }
+    }
+
+    func start() {
+        stopped = false
+        if let s = stage { attach(s); return }
+        guard !building else { return }
+        building = true
+        let device = view.device ?? MTLCreateSystemDefaultDevice()
+        var cfg = AquariumStageConfig()
+        cfg.quality = quality
+        cfg.seed = AquariumStageConfig.daySeed()
+        let log = AquariumModel.log
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let m0 = AquariumMemory.footprintMB()
+            let stage = AquariumStage.assemble(device: device, config: cfg)
+            // The first update compiles the mirror and caustic pipelines (about a second on the Mac): do it
+            // here, before the scene is on a view, so the render thread never stalls on it.
+            let w0 = Date()
+            stage.scene.update(time: 1.0 / 30)
+            let warm = Date().timeIntervalSince(w0)
+            let m1 = AquariumMemory.footprintMB()
+            let report = String(format: "built %.1f s + warm %.1f s, seed %llu, mem %.0f -> %.0f MB (avail %.0f MB)",
+                                stage.buildSeconds, warm, cfg.seed, m0, m1, AquariumMemory.availableMB())
+            log.info("aquarium \(report, privacy: .public)")
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.building = false
+                self.stage = stage
+                self.buildReport = report
+                self.director.buildReport = report
+                // Compile the scene's materials before the first frame, then show it.
+                self.view.prepare([stage.scene.scene]) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, !self.stopped else { return }
+                        self.attach(stage)
+                    }
+                }
+            }
+        }
+    }
+
+    private func attach(_ stage: AquariumStage) {
+        director.attach(stage, clock: 1.0 / 30)
+        view.scene = stage.scene.scene
+        view.pointOfView = stage.scene.cameraNode
+        view.delegate = director
+        view.isPlaying = true
+        let px = (view.layer as? CAMetalLayer)?.drawableSize ?? .zero
+        director.drawableSize = px
+        AquariumModel.log.info("aquarium on screen: drawable \(Int(px.width))x\(Int(px.height)), \(self.quality.framesPerSecond) fps cap, MSAA \(self.quality.antialiasing)x")
+    }
+
+    func stop() {
+        stopped = true
+        view.isPlaying = false
+        view.delegate = nil
+        view.scene = nil
+        director.detach()
+        ready = false
+    }
+}
+
+// MARK: - Render thread
+
+/// The SCNView's delegate. Everything here runs on SceneKit's render thread; the main thread only queues
+/// commands (`send`) and reads `stats()`, both under the lock.
+final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumCommandSink {
+    struct Stats {
+        var fps = 0.0, frameMs = 0.0, updateMs = 0.0, renderMs = 0.0, worstUpdateMs = 0.0
+        var clock = 0.0
+        var drawable = CGSize.zero
+        var report = ""
+    }
+    weak var view: SCNView?
+    var onFirstFrame: (() -> Void)?
+    var buildReport: String { get { lock.withLock { _stats.report } } set { lock.withLock { _stats.report = newValue } } }
+
+    private let lock = NSLock()
+    private var stage: AquariumStage?
+    private var pending: [AquariumCommand] = []
+    private var clock = 0.0
+    private var lastTime: TimeInterval?
+    private var updateEnd: UInt64 = 0
+    private var firstFrameSent = false
+    private var _stats = Stats()
+    private var windowStart: UInt64 = 0, windowFrames = 0, windowWorst = 0.0
+    private var lastHitchLog = -10.0
+    /// Set on the main thread after layout (UIKit is not read from the render thread).
+    var drawableSize: CGSize { get { lock.withLock { _stats.drawable } } set { lock.withLock { _stats.drawable = newValue } } }
+
+    func attach(_ s: AquariumStage, clock c: Double) {
+        lock.withLock { stage = s; if clock < c { clock = c }; lastTime = nil; firstFrameSent = false }
+    }
+    func detach() { lock.withLock { stage = nil } }
+    func send(_ command: AquariumCommand) { lock.withLock { pending.append(command) } }
+    func stats() -> Stats { lock.withLock { _stats } }
+
+    func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        let (s, cmds): (AquariumStage?, [AquariumCommand]) = lock.withLock {
+            let c = pending; pending.removeAll(); return (stage, c)
+        }
+        guard let stage = s else { return }
+        // Monotonic scene clock: the render loop's time, each step capped at 0.1 s, so a stall (or a long
+        // background) never makes the fixed-step simulations race to catch up.
+        let dt = lastTime.map { min(0.1, max(0, time - $0)) } ?? 0
+        lastTime = time
+        clock += dt
+        for c in coalesce(cmds, firstFrame: dt == 0) { apply(c, stage) }
+        let t0 = DispatchTime.now().uptimeNanoseconds
+        stage.scene.update(time: clock)
+        let t1 = DispatchTime.now().uptimeNanoseconds
+        updateEnd = t1
+        let upd = Double(t1 - t0) / 1e6
+        // a hitch is three times the running mean and over 60 ms; logged at most every 5 s (the simulator is
+        // slow everywhere and would flood the log)
+        if upd > 60, upd > 3 * stats().updateMs, clock - lastHitchLog > 5 {
+            lastHitchLog = clock
+            AquariumModel.log.info("aquarium hitch: update \(Int(upd)) ms at t=\(String(format: "%.1f", self.clock), privacy: .public)") }
+        lock.withLock {
+            _stats.updateMs = _stats.updateMs * 0.9 + upd * 0.1
+            _stats.clock = clock
+            if windowStart == 0 { windowStart = t0 }
+            windowFrames += 1
+            windowWorst = max(windowWorst, upd)
+            let span = Double(t1 - windowStart) / 1e9
+            if span >= 1 {
+                _stats.fps = Double(windowFrames) / span
+                _stats.frameMs = span * 1000 / Double(windowFrames)
+                _stats.worstUpdateMs = windowWorst
+                windowStart = t1; windowFrames = 0; windowWorst = 0
+            }
+        }
+    }
+
+    func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        // CPU time SceneKit spent between our update and the end of encoding the frame.
+        let r = Double(DispatchTime.now().uptimeNanoseconds &- updateEnd) / 1e6
+        let first: Bool = lock.withLock {
+            _stats.renderMs = _stats.renderMs * 0.9 + r * 0.1
+            let f = !firstFrameSent && stage != nil
+            if f { firstFrameSent = true }
+            return f
+        }
+        if first { onFirstFrame?() }
+    }
+
+    /// One frame's worth of commands, reduced: the last pump state and only the LAST sleeve. Commands that
+    /// queued up while the scene was still building (the first frame after attach) never drop: the latest
+    /// track is placed already resting, as on a first appearance.
+    private func coalesce(_ cmds: [AquariumCommand], firstFrame: Bool) -> [AquariumCommand] {
+        var pump: AquariumCommand?, sleeve: AquariumCommand?
+        for c in cmds {
+            switch c {
+            case .pump: pump = c
+            case .place, .drop: sleeve = c
+            }
+        }
+        if firstFrame, case .drop(let song, let img)? = sleeve { sleeve = .place(song, img) }
+        return [pump, sleeve].compactMap { $0 }
+    }
+
+    private func apply(_ c: AquariumCommand, _ stage: AquariumStage) {
+        let t0 = DispatchTime.now().uptimeNanoseconds
+        let what: String
+        switch c {
+        case .pump(let on):
+            stage.airPumpOn = on
+            return
+        case .place(let song, let img):
+            stage.sleeve.place(AquariumSleeveDrop.Track(cover: img, title: song.title, artist: song.artist))
+            what = "place"
+        case .drop(let song, let img):
+            stage.sleeve.drop(AquariumSleeveDrop.Track(cover: img, title: song.title, artist: song.artist), at: clock + 1.0 / 30)
+            what = "drop"
+        }
+        let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+        AquariumModel.log.info("aquarium \(what, privacy: .public) applied on the render thread in \(Int(ms)) ms at t=\(String(format: "%.1f", self.clock), privacy: .public)")
+    }
+}
+
+// MARK: - HUD
+
+/// Frame-time HUD for the first run on the real TV: frames per second, ms per frame, the scene update, the
+/// rest of SceneKit's CPU work for the frame, the worst update in the last second, the drawable size.
+private struct AquariumHUD: View {
+    @ObservedObject var host: AquariumHost
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            let s = host.director.stats()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(format: "%.1f fps   %.1f ms/frame", s.fps, s.frameMs))
+                Text(String(format: "update %.1f ms (worst %.0f)   render cpu %.1f ms", s.updateMs, s.worstUpdateMs, s.renderMs))
+                Text(String(format: "drawable %.0fx%.0f   MSAA %dx   cap %d fps   t=%.0f s",
+                            s.drawable.width, s.drawable.height, host.quality.antialiasing, host.quality.framesPerSecond, s.clock))
+                Text(s.report.isEmpty ? "building..." : s.report)
+                Text(String(format: "mem %.0f MB, avail %.0f MB", AquariumMemory.footprintMB(), AquariumMemory.availableMB()))
+            }
+            .font(.system(size: 22, weight: .medium, design: .monospaced))
+            .foregroundStyle(.white)
+            .padding(14)
+            .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+            .padding(40)
+        }
+    }
+}
+
+// MARK: - Memory
+
+enum AquariumMemory {
+    /// This process's physical footprint (what the OS counts against the app), MB.
+    static func footprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+    }
+    /// Memory the app may still allocate before the OS ends it, MB (0 in the simulator).
+    static func availableMB() -> Double { Double(os_proc_available_memory()) / 1_048_576 }
+}
+
+// Built on a background task, then handed to the main actor and the render thread; never used from two
+// threads at once (see AquariumHost.start and AquariumDirector).
+extension AquariumStage: @unchecked Sendable {}

@@ -8,7 +8,7 @@
 //     --fish tetra:A|B|C|ABC [--fish-count 25] [--fish-assets dir] [--lineup]
 //     --fish angelfish:A|B|C|ABC   the angelfish pair (AquariumAngelfishPair; --fish-count defaults to 2)
 //     --fish may repeat (--fish tetra:B --fish angelfish:C); --cast-scale k (default 1.5) scales every species
-//     --cast   the product assembly (AquariumShow): the cast through AquariumCast.install at --cast-scale (tetras,
+//     --cast   the product assembly (AquariumStage.assemble): the cast through AquariumCast.install at --cast-scale (tetras,
 //              angelfish pair, puffer; default builds) and the sleeve drop, on the product scene
 //     --test-stems row|grove   synthetic firm plant stems (drawn as dark rods) for the stem-weaving test
 //     --zoom tetraN,s | angelN,s   the crop follows that tetra or angelfish
@@ -50,7 +50,7 @@ struct Options {
     var crf = 20
     var keepFrames: String?
     var options = AquariumOptions()
-    /// --layout given; otherwise the product's seeded pick from the open-sand pool (AquariumShow.standardOptions)
+    /// --layout given; otherwise the product's seeded pick from the open-sand pool (AquariumStageConfig.resolvedOptions)
     var layoutGiven = false
     var fish: [String] = []
     var castScale: Float = AquariumCast.defaultScale
@@ -190,7 +190,8 @@ func parse() -> Options {
     if o.cast && o.fish.isEmpty { o.fish = ["cast"] }
     // the product's scene unless asked otherwise: the seeded open-sand layout, black, the default sleeve size
     if !o.layoutGiven {
-        o.options.layout = AquariumShow.standardOptions(layoutSeed: o.seed).layout
+        var c = AquariumStageConfig(); c.seed = o.seed
+        o.options.layout = c.resolvedOptions.layout
         print("layout: the product pick for seed \(o.seed) -> \(o.options.layout.rawValue) (\(o.options.layout.summary))")
     }
     if let side = o.sleeveSide { o.sleeveScale = side / AquariumSleevePhysics.lpSide }
@@ -216,6 +217,8 @@ func writePNG(_ image: NSImage, to path: String) -> Bool {
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)
+// --app-bench: the scene as the Apple TV app builds it, timed (AppBench.swift)
+if CommandLine.arguments.contains("--app-bench") { runAppBench(); exit(0) }
 let opt = parse()
 guard let device = MTLCreateSystemDefaultDevice() else { print("no Metal device"); exit(1) }
 var tank = AquariumTankSpec()
@@ -246,14 +249,17 @@ AquariumFishAssets.baseURL = URL(fileURLWithPath: fishAssetsPath)
 // the physics-only checks build the scene without a Metal device (no caustics, mirrors or dent texture: they
 // only cost GPU round trips there and change nothing the checks measure)
 let checkOnly = opt.sleeveCheck != nil || opt.reactCheck != nil
-// --cast: the product assembly (AquariumShow: the scene, the cast at --cast-scale, the sleeve drop), exactly
-// what the app builds; anything else builds the scene alone and adds what the flags ask for
+// --cast: the product assembly (AquariumStage.assemble: the scene, the cast at --cast-scale, the sleeve
+// drop), exactly what the app builds; anything else builds the scene alone and adds what the flags ask for
 var sleevePhys = AquariumSleevePhysics(scale: opt.options.sleeveScale)
 sleevePhys.apply(overrides: ProcessInfo.processInfo.environment["AQ_SLEEVE_PHYS"] ?? "")
-let show: AquariumShow? = opt.fish == ["cast"]
-    ? AquariumShow(device: checkOnly ? nil : device, seed: opt.seed, tank: tank, quality: quality, options: opt.options,
-                   castScale: opt.castScale, sleeveSeed: opt.sleeveSeed, sleevePhysics: sleevePhys, buildSleeveVisuals: opt.sleeveCheck == nil)
-    : nil
+let show: AquariumStage? = {
+    guard opt.fish == ["cast"] else { return nil }
+    var c = AquariumStageConfig()
+    c.quality = quality; c.seed = opt.seed; c.options = opt.options; c.castScale = opt.castScale
+    c.sleeveSeed = opt.sleeveSeed; c.sleevePhysics = sleevePhys; c.sleeveVisuals = opt.sleeveCheck == nil
+    return AquariumStage.assemble(device: checkOnly ? nil : device, tank: tank, config: c)
+}()
 let aq = show?.scene ?? AquariumScene(device: checkOnly ? nil : device, seed: opt.seed, tank: tank, quality: quality, options: opt.options)
 // AQ_EXP: ad hoc experiments on the built scene (look development only)
 for k in (ProcessInfo.processInfo.environment["AQ_EXP"] ?? "").split(separator: ",") {
@@ -442,7 +448,7 @@ func loadImage(_ path: String) -> CGImage? {
 var sleeveDrop: AquariumSleeveDrop?
 if show != nil || !opt.drops.isEmpty || !opt.resting.isEmpty {
     let off = (ProcessInfo.processInfo.environment["AQ_OFF"] ?? "").split(separator: ",")
-    let d = show?.sleeves ?? AquariumSleeveDrop(scene: aq, seed: opt.sleeveSeed, physics: sleevePhys, buildVisuals: opt.sleeveCheck == nil)
+    let d = show?.sleeve ?? AquariumSleeveDrop(scene: aq, seed: opt.sleeveSeed, physics: sleevePhys, buildVisuals: opt.sleeveCheck == nil)
     d.log = opt.sleeveLog || opt.sleeveCheck != nil
     if off.contains("silt") { d.siltEnabled = false }
     let names = ["Golden Hour", "Paper Moons", "Slow Tide", "Night Drive"]

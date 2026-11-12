@@ -1,0 +1,161 @@
+import Foundation
+import SceneKit
+import Metal
+import simd
+
+// AquariumStage: the tank exactly as the Apple TV app shows it (round 2 owner picks), assembled in ONE
+// place so the app (AquariumView), the Mac bench (`aquarium-render --app-bench`) and the render tool's
+// default and `--cast` scenes (the review captures) build the same thing:
+//
+// - the layout: a seeded pick from the open-sand pool (`AquariumLayoutChoice.random(seed:)`, the app passes
+//   the day), black background;
+// - the sleeve size (`AquariumOptions.sleeveScale`, 1.3 by default) reaches the scape (landing spots and the
+//   plant clear zones are resolved for it) and the sleeve physics alike;
+// - the cast at 1.5x (`AquariumCast.install`): the tetras, the angelfish pair and the puffer;
+// - the sleeve drop component.
+//
+// Platform neutral, like the rest of the library. Built off the main thread (scene construction is
+// expensive); after that, only the render thread touches the scene (see AquariumView.swift).
+
+/// What the app builds. Defaults are the owner's picks of 2026-11-11 (docs/designs/aquarium.md,
+/// "Justin's picks"): open-sand layout, black background, fish at 1.5x, sleeves at 1.3x.
+public struct AquariumStageConfig {
+    public var quality: AquariumScene.Quality = .appleTV
+    /// Scene seed. The app passes `daySeed()`, so the tank is the same all day and different tomorrow.
+    public var seed: UInt64 = 1
+    /// Seed of the layout pick from the open-sand pool (nil: `seed`).
+    public var layoutSeed: UInt64?
+    /// Look development: replace the product options (layout, background, sleeve size) outright.
+    public var options: AquariumOptions?
+    public var background: AquariumBackground = .black
+    /// The larger animals (angelfish, puffer); the tetras stay life size.
+    public var castScale: Float = 1.5
+    /// Sleeve size relative to a real 31.4 cm jacket (ignored when `options` is given: its `sleeveScale` wins).
+    public var sleeveScale: Float = AquariumSleevePhysics.defaultScale
+    public var fish = true
+    public var tetraCount = 25
+    /// The sleeve drop's own seed (nil: `seed`), physics overrides (look development; its scale is replaced by
+    /// the scene's sleeve size) and whether it builds visuals (off for the physics-only checks).
+    public var sleeveSeed: UInt64?
+    public var sleevePhysics: AquariumSleevePhysics?
+    public var sleeveVisuals = true
+
+    /// The product options for this config: the seeded open-sand layout, the background, the sleeve size.
+    public var resolvedOptions: AquariumOptions {
+        if let o = options { return o }
+        var o = AquariumOptions()
+        o.layout = AquariumLayoutChoice.random(seed: layoutSeed ?? seed)
+        o.background = background
+        o.sleeveScale = sleeveScale
+        return o
+    }
+    /// Wrap the plants, the fish and the sleeve in timers (bench only; costs nothing when off).
+    public var profile = false
+    public init() {}
+
+    /// A seed that changes once a day (local calendar): 20261111 on 11 November 2026.
+    public static func daySeed(_ date: Date = Date(), calendar: Calendar = .current) -> UInt64 {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return UInt64((c.year ?? 2026) * 10_000 + (c.month ?? 1) * 100 + (c.day ?? 1))
+    }
+}
+
+/// Per-subsystem CPU time inside `AquariumScene.update` (milliseconds, summed; divide by `frames`).
+public final class AquariumUpdateProfile {
+    public var plants = 0.0, fish = 0.0, sleeve = 0.0
+    public var frames = 0
+    public init() {}
+    public func reset() { plants = 0; fish = 0; sleeve = 0; frames = 0 }
+}
+
+public final class AquariumStage {
+    public let scene: AquariumScene
+    public let sleeve: AquariumSleeveDrop
+    public let cast: AquariumCast?
+    public let config: AquariumStageConfig
+    public let profile: AquariumUpdateProfile?
+    /// Wall time of `assemble` (scene, aquascape, fish, sleeve component), seconds.
+    public let buildSeconds: Double
+
+    private init(scene: AquariumScene, sleeve: AquariumSleeveDrop, cast: AquariumCast?, config: AquariumStageConfig,
+                 profile: AquariumUpdateProfile?, buildSeconds: Double) {
+        self.scene = scene; self.sleeve = sleeve; self.cast = cast; self.config = config; self.profile = profile; self.buildSeconds = buildSeconds
+    }
+
+    public var airPumpOn: Bool {
+        get { scene.equipment?.airPumpOn ?? false }
+        set { scene.equipment?.airPumpOn = newValue }
+    }
+
+    // MARK: - THE scene assembly
+
+    /// Builds the tank the app shows. Expensive (about a second on the Mac, more on the A15): call it off
+    /// the main thread. Set `AquariumFishAssets.baseURL` and `AquariumAssets.searchPaths` first.
+    public static func assemble(device: MTLDevice?, tank: AquariumTankSpec = AquariumTankSpec(), config: AquariumStageConfig) -> AquariumStage {
+        let t0 = Date()
+        let options = config.resolvedOptions
+        let aq = AquariumScene(device: device, seed: config.seed, tank: tank, quality: config.quality, options: options)
+        let profile = config.profile ? AquariumUpdateProfile() : nil
+        var cast: AquariumCast?
+        if config.fish && config.castScale > 0 {
+            cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: config.tetraCount,
+                                        wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a })
+        }
+        var phys = config.sleevePhysics ?? AquariumSleevePhysics()
+        phys.scale = options.sleeveScale
+        let drop = AquariumSleeveDrop(scene: aq, seed: config.sleeveSeed ?? config.seed, physics: phys, buildVisuals: config.sleeveVisuals)
+        aq.sleeve = profile.map { TimedSleeve(drop, $0) } ?? drop
+        if let p = profile, let plants = aq.plants, let pi = plants as? AquariumPlantInteraction {
+            aq.plants = TimedPlants(plants, pi, p)
+        }
+        return AquariumStage(scene: aq, sleeve: drop, cast: cast, config: config, profile: profile,
+                             buildSeconds: Date().timeIntervalSince(t0))
+    }
+}
+
+// MARK: - Timing wrappers (bench only)
+
+private func ms(since t: UInt64) -> Double { Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6 }
+
+private final class TimedAnimals: AquariumAnimals {
+    let inner: AquariumAnimals
+    let profile: AquariumUpdateProfile
+    init(_ inner: AquariumAnimals, _ profile: AquariumUpdateProfile) { self.inner = inner; self.profile = profile }
+    var node: SCNNode { inner.node }
+    func update(context: AquariumContext) {
+        let t = DispatchTime.now().uptimeNanoseconds
+        inner.update(context: context)
+        profile.fish += ms(since: t)
+    }
+}
+
+private final class TimedSleeve: AquariumSleeve {
+    let inner: AquariumSleeve
+    let profile: AquariumUpdateProfile
+    init(_ inner: AquariumSleeve, _ profile: AquariumUpdateProfile) { self.inner = inner; self.profile = profile }
+    var node: SCNNode { inner.node }
+    func update(context: AquariumContext) {
+        let t = DispatchTime.now().uptimeNanoseconds
+        inner.update(context: context)
+        profile.sleeve += ms(since: t)
+        profile.frames += 1
+    }
+}
+
+private final class TimedPlants: AquariumPlants, AquariumPlantInteraction {
+    let inner: AquariumPlants
+    let interaction: AquariumPlantInteraction
+    let profile: AquariumUpdateProfile
+    init(_ inner: AquariumPlants, _ interaction: AquariumPlantInteraction, _ profile: AquariumUpdateProfile) {
+        self.inner = inner; self.interaction = interaction; self.profile = profile
+    }
+    var node: SCNNode { inner.node }
+    var coverPoints: [(position: SIMD3<Float>, radius: Float)] { inner.coverPoints }
+    var stemObstacles: [AquariumStemObstacle] { interaction.stemObstacles }
+    func setPushers(_ pushers: [AquariumPlantPusher]) { interaction.setPushers(pushers) }
+    func update(context: AquariumContext) {
+        let t = DispatchTime.now().uptimeNanoseconds
+        inner.update(context: context)
+        profile.plants += ms(since: t)
+    }
+}
