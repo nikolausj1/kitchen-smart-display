@@ -113,6 +113,9 @@ public final class AquariumStage {
         if let p = profile, let plants = aq.plants, let pi = plants as? AquariumPlantInteraction {
             aq.plants = TimedPlants(plants, pi, p)
         }
+        // live: compile every material for the mirror renderers now (off the render thread), puff and all, so
+        // nothing first seen later (the puffed puffer, a grain sprite) compiles inside an update
+        if config.live { aq.prepare(aq.scene.rootNode) }
         return AquariumStage(scene: aq, sleeve: drop, cast: cast, config: config, profile: profile,
                              buildSeconds: Date().timeIntervalSince(t0))
     }
