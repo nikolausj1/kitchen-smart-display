@@ -234,18 +234,19 @@ enum AQSleeveShaders {
         a *= mix(1.3, 0.55, smoothstep(0.5, 9.0, hgt));
         float2 gc = floor(in.corner * (kind > 0.5 ? 9.0 : 16.0) + in.prm.w * 61.0);
         float speck = sl_hash12(gc), speck2 = sl_hash12(gc + 17.3);
-        a *= kind > 0.5 ? (0.80 + 0.40 * speck) : (0.55 + 0.90 * speck);
+        a *= kind > 0.5 ? (0.80 + 0.40 * speck) : (0.75 + 0.50 * speck);
         a = min(a, 0.95);
         if (a < 0.002) discard_fragment();
         // lit from above by the tank light (with its caustics); the underside of the low cloud is in its own
         // shade and lit by the sand's warm bounce. The cool ambient from above is taken as its brightness
         // only (water-coloured light on a tan cloud read as grey smoke)
         float top = smoothstep(-0.6, 0.8, -in.corner.y * 0.6 + 0.3);
-        float3 sun = sl_u.key.xyz * (0.30 + 0.85 * caus) * mix(0.62, 1.0, top) * mix(0.8, 1.0, smoothstep(0.0, 6.0, hgt));
+        // (round 3b: the cloud's underside is only a little darker than its top; much darker read as dirt)
+        float3 sun = sl_u.key.xyz * (0.30 + 0.85 * caus) * mix(0.82, 1.0, top) * mix(0.93, 1.0, smoothstep(0.0, 6.0, hgt));
         float3 ambC = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, 0.30 + 0.35 * top);
         float3 amb = dot(ambC, float3(0.2126, 0.7152, 0.0722)) * float3(1.06, 0.98, 0.86);
         // the bed's colours: coarse sand a warm tan, the fine silt a little paler; each grain varies a touch
-        float3 alb = kind > 0.5 ? float3(0.80, 0.64, 0.42) : float3(0.79, 0.65, 0.45);
+        float3 alb = kind > 0.5 ? float3(0.82, 0.70, 0.50) : float3(0.79, 0.65, 0.45);
         alb *= 0.86 + 0.28 * speck2;
         float3 col = alb * (sun * sl_u.silt.w * 1.1 + amb * 1.0) * a;
         col = sl_medium(col, a, in.world, cam, sl_u);
@@ -283,6 +284,8 @@ enum AQSleeveShaders {
     float sl_wetGain;
     float sl_dull;
     float sl_bedY;
+    float sl_printGain;
+    float sl_causGain;
 
     #pragma body
     constexpr sampler sl_s(filter::linear, address::clamp_to_edge);
@@ -298,12 +301,15 @@ enum AQSleeveShaders {
     {
         float3 sl_a = _surface.diffuse.rgb;
         float sl_l = dot(sl_a, float3(0.2126, 0.7152, 0.0722));
-        sl_a = max(float3(0.0), mix(float3(sl_l), sl_a, 1.10));
-        _surface.diffuse.rgb = sl_a / (1.0 + 0.62 * sl_a);
+        // round 3b: no saturation boost, and the print as seen through its wet laminate is dimmer and a touch
+        // flatter than the dry art (the film scatters a little white back, the soaked card absorbs): the cover
+        // read as self-lit, brighter and more saturated than anything else at its depth
+        sl_a = max(float3(0.0), mix(float3(sl_l), sl_a, 0.96));
+        _surface.diffuse.rgb = sl_printGain * sl_a / (1.0 + 0.62 * sl_a) + 0.012;
         // board soaking up water through the open edge over the first minute: darker and a touch richer
         // (most on the raw edge, least behind the shrink wrap)
         float sl_wl = dot(_surface.diffuse.rgb, float3(0.2126, 0.7152, 0.0722));
-        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, mix(float3(sl_wl), _surface.diffuse.rgb, 1.12), sl_wet * sl_wetGain * 2.0) * (1.0 - sl_wet * sl_wetGain);
+        _surface.diffuse.rgb = _surface.diffuse.rgb * (1.0 - sl_wet * sl_wetGain); (void)sl_wl;
     }
     // The key light's caustic gobo does not change with depth, so on a steep face it lays down perfectly
     // straight, even streaks (a real caustic refocuses with depth and breaks up down a vertical face),
@@ -320,7 +326,7 @@ enum AQSleeveShaders {
         float sl_c1 = sl_caus.sample(sl_cs, sl_cuv + float2(sl_wp.y * 0.011, sl_wp.y * 0.017), level(3.0 + sl_wp.y * 0.02)).r;
         // soft: the caustic plays over the print at a third of its strength on the sand
         // (a retired board lying in the bed takes the caustics as the sand round it does)
-        float sl_cf = (sl_causMode > 1.5 && sl_causMode < 2.5) ? 1.0 : mix(1.0, sl_c1, 0.30 + 0.45 * sl_dull);
+        float sl_cf = (sl_causMode > 1.5 && sl_causMode < 2.5) ? 1.0 : mix(1.0, sl_c1, sl_causGain + 0.45 * sl_dull);
         // only where the key light reaches (faces turned down get no caustic to undo)
         float3 sl_wn = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
         float sl_lit = smoothstep(0.02, 0.25, sl_wn.y);
@@ -341,6 +347,12 @@ enum AQSleeveShaders {
         float sl_crease = mix(0.50, 1.0, smoothstep(0.0, 6.0, sl_h));
         _surface.diffuse.rgb *= mix(1.0, sl_sky * sl_crease, sl_up);
         _surface.clearCoat *= mix(1.0, sl_crease, sl_up);
+    }
+    // the laminate's sheen: broad and soft, and only toward grazing (Fresnel); face-on it barely veils the print
+    {
+        float3 sl_vv = normalize(-_surface.position);
+        float sl_ndv = saturate(dot(normalize(_surface.normal), sl_vv));
+        _surface.clearCoat *= mix(0.25, 1.0, pow(1.0 - sl_ndv, 3.0));
     }
     float2 sl_uv = _surface.diffuseTexcoord;
     float4 sl_cm = sl_coat.sample(sl_s, sl_uv);

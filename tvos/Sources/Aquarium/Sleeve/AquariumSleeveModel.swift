@@ -73,6 +73,11 @@ enum AQDraw {
 
 /// One sleeve's look: the procedural art, the mesh and the materials. Deterministic from `seed`.
 final class AquariumSleeveModel {
+    static var ambientScale: Float = 1.0
+    /// Round 3b: the print seen through the wet laminate (albedo gain), and how strongly the soft caustic
+    /// dapple plays over it (it was a third, now about as strong as on the stones). AQ_SLEEVE_PRINT / AQ_SLEEVE_CAUS.
+    static var printGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_PRINT"] ?? "") ?? 0.70
+    static var causticGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_CAUS"] ?? "") ?? 0.55
     let node = SCNNode()
     let physics: AquariumSleevePhysics
     let seed: UInt32
@@ -145,6 +150,8 @@ final class AquariumSleeveModel {
             m.setValue(NSNumber(value: 0.07), forKey: "sl_wetGain")
             m.setValue(NSNumber(value: 0), forKey: "sl_dull")
             m.setValue(NSNumber(value: -100), forKey: "sl_bedY")
+            m.setValue(NSNumber(value: AquariumSleeveModel.printGain), forKey: "sl_printGain")
+            m.setValue(NSNumber(value: AquariumSleeveModel.causticGain), forKey: "sl_causGain")
             AquariumSleeveModel.setCaustic(on: m, scene: scene)
         }
         // The board is fully rough: with the key straight overhead and the face turned to the camera, a
@@ -160,6 +167,12 @@ final class AquariumSleeveModel {
         backMaterial.setValue(NSNumber(value: 0.16), forKey: "sl_wetGain")
         rimMaterial.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_coat")
 
+        // Round 3b: the environment light (the underwater env map at 2.4) lit the steep printed face as much as
+        // the key lights the sand, so the cover glowed against the dark rocks beside it. A board standing in the
+        // water sees the bright surface over a small solid angle only: its indirect light is scaled down (the
+        // occlusion of the ambient), as a rock face's is by its own crevices.
+        let ao = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_AO"] ?? "") ?? AquariumSleeveModel.ambientScale
+        for m in [frontMaterial, backMaterial, rimMaterial] { m.ambientOcclusion.contents = NSNumber(value: ao) }
         let exp = ProcessInfo.processInfo.environment["AQ_SLEEVE_EXP"] ?? ""
         if exp.contains("nocoat") { for m in [frontMaterial, backMaterial, rimMaterial] { m.clearCoat.contents = NSNumber(value: 0) } }
         if exp.contains("nopocket") { for m in [frontMaterial, backMaterial] { m.setValue(NSNumber(value: 0), forKey: "sl_pocketGain") } }

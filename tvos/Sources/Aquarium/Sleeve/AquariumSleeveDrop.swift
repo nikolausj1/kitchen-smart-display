@@ -57,8 +57,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// How a sleeve flies on the way down (set from the arrival).
     struct FallStyle {
         /// Falling-leaf swing: amplitude (rad) and period (s) ranges.
-        var swayAmp: ClosedRange<Float> = 0.28...0.42
-        var swayPeriod: ClosedRange<Float> = 1.4...2.0
+        // round 3b: a 47 cm board 4 mm thick with a record in it flutters slowly: the pendulum-like estimate
+        // 2 pi sqrt(L / g') with g' the reduced gravity (about 265 cm/s2) gives about 2.6 s; it was 1.4 to 2 s
+        var swayAmp: ClosedRange<Float> = 0.34...0.48
+        var swayPeriod: ClosedRange<Float> = 2.2...2.8
         /// Release pitch range (rad from horizontal) and roll range about the normal.
         var pitch: ClosedRange<Float> = 0.45...1.2
         var roll: ClosedRange<Float> = -0.4...0.4
@@ -750,11 +752,18 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let hi = min(81 * Float.pi / 180, max(sp.leanAngle, 70 * Float.pi / 180) + 0.10)
             var nSolved = 0, nReadable = 0, nClear = 0
             defer { if log { print("  spot '\(sp.name)': \(nSolved) poses, \(nReadable) readable, \(nClear) with a clear corridor") } }
-            for attempt in 0..<14 {
-                let wide: Float = attempt < 7 ? 1 : 0.4
-                let lean = ctx.rng.range(lo, hi)
-                let yaw = sp.yaw + ctx.rng.range(-0.10, 0.10) * wide
-                let base = sp.base + right * ctx.rng.range(-5, 5) * wide
+            // round 3b: never a billboard. Turned 6 to 20 degrees off the glass, toward the middle of the tank (the
+            // room sees it in perspective, the edge and spine catch light), leaning back 15 to 24 degrees from
+            // upright, and set back from the glass where the support allows (fish pass in front of it)
+            let toward: Float = sp.base.x > 2 ? -1 : (sp.base.x < -2 ? 1 : (ctx.rng.unit() < 0.5 ? 1 : -1))
+            let lo3 = max(lo - 0.06, 64 * Float.pi / 180), hi3 = min(hi, 76 * Float.pi / 180)
+            for attempt in 0..<16 {
+                let wide: Float = attempt < 8 ? 1 : 0.5
+                let lean = ctx.rng.range(lo3, max(lo3 + 0.02, hi3))
+                let turn = toward * ctx.rng.range(0.11, 0.34) * wide
+                let yaw = sp.yaw + turn
+                let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -ctx.rng.range(0, 8) * wide
+                let base = sp.base + right * ctx.rng.range(-5, 5) * wide + back
                 guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: max(sp.reach, 16), physics: physics,
                                                            sand: { [baseSand] x, z in baseSand.height(x, z) },
                                                            support: { [weak self] p in self?.groundDistance(p) ?? 1e3 },
@@ -764,7 +773,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let readable = !coverHidden(center: r.center, q: r.q)
                 let corridor = corridorClearance(center: r.center, q: r.q)
                 nSolved += 1; nReadable += readable ? 1 : 0; nClear += corridor >= 1.5 ? 1 : 0
-                var score = abs(lean * 180 / .pi - 73) * 0.12 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
+                var score = abs(lean * 180 / .pi - 70) * 0.12 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
+                // set back from the glass (its foot 10 cm or more behind it) and turned off it
+                score += max(0, r.base.z + 10) * 0.12
+                let ry = abs(atan2(r.q.act(SIMD3(0, 0, 1)).x, r.q.act(SIMD3(0, 0, 1)).z))
+                score += max(0, 0.10 - ry) * 25
+                // composed off-centre like a photograph (a third of the way in, not dead centre)
+                score += max(0, 22 - abs(r.center.x)) * 0.12
                 if corridor < 1.5 { score += 6 + (1.5 - corridor) * 2 }
                 if !readable { score += 50 }
                 if best == nil || score < best!.score { best = (score, i, r.center, r.q, readable) }
@@ -1174,7 +1189,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let h = b.x.y - tgt.center.y
         let aimC = diveAim(tgt, cornerRoll: cornerRoll, half: p.half)
         var posW = position ? aqSmoothstep(18, 5, h) : 0
-        var attW = aqSmoothstep(48, 30, h) * 0.8 + aqSmoothstep(16, 6, h) * 0.2
+        // (round 3b: the upper fall keeps its own attitude, it is only brought round to its pose low down: a
+        // hand from 48 cm up held the cover square to the room the whole way, a billboard)
+        var attW = aqSmoothstep(34, 16, h) * 0.8 + aqSmoothstep(16, 6, h) * 0.2
         if contactAge >= 0 {
             // after touchdown: hold until it is braced on the bed and the support, then let go over a
             // second and a half (contact friction and sleep take over); give up after six seconds
@@ -1210,6 +1227,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // (rolling back level over the last few cm: a corner planted with the full roll pivots the plate
             // sideways off its planned pose, and the rest then ends half behind the rock)
             att = att * simd_quatf(angle: swing + cornerRoll * aqSmoothstep(8, 30, h), axis: SIMD3(0, 0, 1))
+            // and the see-saw in 3D: the glide angle pitches and the board turns about the vertical as it rocks,
+            // so the face foreshortens and the edge and spine catch the light (fading out before it lands)
+            let fade = aqSmoothstep(9, 26, h)
+            let ph = 2 * Float.pi * time / sway.y + sway.z
+            let pitch = 0.22 * sway.x / 0.4 * sin(ph + 1.3) * fade
+            let turn = 0.30 * sway.x / 0.4 * sin(ph * 0.77 + 0.6) * fade
+            att = simd_quatf(angle: turn, axis: SIMD3(0, 1, 0)) * att * simd_quatf(angle: pitch, axis: SIMD3(1, 0, 0))
         }
         // the position hand reads as the water, not a hand: a soft spring under heavy damping (the plate is
         // carried toward the spot and its sideways speed bleeds off, like drag), and never more than a few

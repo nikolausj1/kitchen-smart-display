@@ -74,6 +74,8 @@ final class AquariumSleeveSticker {
         material.setValue(NSNumber(value: 0.05), forKey: "sl_wetGain")
         material.setValue(NSNumber(value: 0), forKey: "sl_dull")
         material.setValue(NSNumber(value: -100), forKey: "sl_bedY")
+        material.setValue(NSNumber(value: AquariumSleeveModel.printGain), forKey: "sl_printGain")
+        material.setValue(NSNumber(value: AquariumSleeveModel.causticGain), forKey: "sl_causGain")
         material.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
         AquariumSleeveModel.setCaustic(on: material, scene: scene)
         let edge = SCNMaterial()

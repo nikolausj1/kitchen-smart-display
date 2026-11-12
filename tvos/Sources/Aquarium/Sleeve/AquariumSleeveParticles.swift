@@ -403,20 +403,24 @@ final class AquariumSilt {
     }
 
     private func coarse(at p: SIMD3<Float>, jet: SIMD3<Float>, k: Float) -> Particle {
-        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.30, 0.65), r0: rng.range(0.40, 0.95), r: 0, a0: rng.range(0.14, 0.30) * min(1.2, 0.6 + 0.4 * k),
-                 life: rng.range(2.5, 4), settle: rng.range(2.5, 6.5), coarse: true, seed: rng.range(0, 64), mass: 0.6)
+        // round 3b: coarse sand is a few fine grains on short ballistic hops, gone in about a second (the many
+        // big grainy sprites read as dark noise on the bottom of the cover)
+        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.18, 0.35), r0: rng.range(0.22, 0.45), r: 0, a0: rng.range(0.25, 0.45),
+                 life: rng.range(0.8, 1.6), settle: rng.range(6, 11), coarse: true, seed: rng.range(0, 64), mass: 0.6)
     }
 
     private func fine(at p: SIMD3<Float>, jet: SIMD3<Float>, k: Float) -> Particle {
-        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.55, 1.1), r0: rng.range(0.9, 2.0), r: 0, a0: rng.range(0.05, 0.12) * min(1.2, 0.6 + 0.4 * k),
-                 life: rng.range(8, 14), settle: rng.range(0.06, 0.28), coarse: false, seed: rng.range(0, 64), mass: 1)
+        // round 3b: the fine cloud rolls further (a turbidity current 30 to 60 cm across), billows bigger and
+        // hangs for 15 to 25 s, thinning
+        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.8, 1.6), r0: rng.range(1.2, 2.4), r: 0, a0: rng.range(0.028, 0.065) * min(1.2, 0.6 + 0.4 * k),
+                 life: rng.range(15, 25), settle: rng.range(0.03, 0.16), coarse: false, seed: rng.range(0, 64), mass: 1)
     }
 
     /// The landing: the edge from `p0` to `p1` meets the bed; the water under and beside the plate is driven
     /// out along the bed on one side (`out`) or both (`twoSided`), `k` the impact strength (about 0.5 to 1.6).
     func impact(from p0: SIMD3<Float>, to p1: SIMD3<Float>, out: SIMD3<Float>, twoSided: Bool, strength k: Float, sand: (Float, Float) -> Float) {
         let along = simd_length(p1 - p0) > 1e-3 ? simd_normalize(p1 - p0) : SIMD3<Float>(1, 0, 0)
-        let nC = Int(440 * k), nF = Int(180 * k)
+        let nC = Int(70 * k), nF = Int(620 * k)
         for i in 0..<(nC + nF) {
             let isC = i < nC
             let t = rng.unit()
@@ -435,7 +439,7 @@ final class AquariumSilt {
             } else {
                 // the fine part rides higher and a moment later (the jet lifts off as it slows: the billow)
                 // a few lift well clear of the bed: the cloud's top is ragged, not a level band
-                let lift = rng.unit() < 0.2 ? rng.range(5, 11) : rng.range(1.0, 5.0)
+                let lift = rng.unit() < 0.15 ? rng.range(4, 9) : rng.range(0.5, 3.5)
                 let jet = dir * speed * rng.range(0.6, 1.0) + SIMD3(0, lift * k, 0)
                 add(fine(at: p, jet: jet, k: k), delay: rng.unit() < 0.4 ? rng.range(0.1, 0.5) : 0)
             }
@@ -445,7 +449,7 @@ final class AquariumSilt {
     /// A small puff (an edge scraping the bed, the squeeze under a plate settling flat): `mass` about 0.3 to 1.5.
     func emit(at p: SIMD3<Float>, velocity v: SIMD3<Float>, radius: Float, mass: Float, delay: Float = 0) {
         guard enabled else { return }
-        let nC = Int((mass * 9).rounded()), nF = Int((mass * 3.5).rounded())
+        let nC = Int((mass * 2).rounded()), nF = Int((mass * 4).rounded())
         for i in 0..<(nC + nF) {
             let jitter = SIMD3<Float>(rng.gauss(), abs(rng.gauss()) * 0.4, rng.gauss()) * radius * 0.35
             let jet = v * rng.range(0.6, 1.1) + SIMD3(rng.gauss(), rng.gauss() * 0.4, rng.gauss()) * 3
@@ -519,7 +523,7 @@ final class AquariumSilt {
             if q.coarse {
                 q.r = q.r0 * (1 + 0.3 * min(1, q.age))
             } else {
-                q.r = q.r0 + (1.6 * q.age).squareRoot() + 0.15 * q.age
+                q.r = q.r0 + (2.0 * q.age).squareRoot() + 0.16 * q.age
             }
             // the bed: coarse grains stop on it (deposit), fine haze slides along it
             if q.p.y < bed + 0.1 {
