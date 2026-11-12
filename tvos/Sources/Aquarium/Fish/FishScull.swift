@@ -51,6 +51,9 @@ public struct FishScullSpec {
     /// Round 3: on the mesh build, draw procedural ventral threads (from `meshVentralRoot` to `meshVentralTip`,
     /// bending through `ventralBend`) instead of the mesh's own (the gourami's came apart from the throat).
     public var meshProceduralVentrals = false
+    /// Round 3: with a soft-edged fin texture (`finAlbedo`), draw the fins in the body's own skin (the gourami's
+    /// dense fins) rather than as translucent membranes (the angelfish).
+    public var meshFinSkin = false
     public var ventralBend = SIMD2<Float>(0.06, -0.26)
     public var ventralTint = SIMD3<Float>(1, 1, 1)
     public var ventralZ0: Float = 0.008

@@ -353,7 +353,7 @@ def fin_alpha_texture(dst, alb, pos, uv, tris, size, fade=0.018, res=1024, body=
     sg = 0.008 * sc
     sm = cv2.GaussianBlur(sil.astype(np.float32) / 255, (0, 0), sg) > 0.62
     dist = cv2.distanceTransform(sm.astype(np.uint8), cv2.DIST_L2, 5) / sc
-    a_img = np.ones((size, size), np.float32)
+    a_img = np.full((size, size), 2.0, np.float32)    # 2: no fin texel here (filled from the nearest below)
     rgba = np.dstack([resize_tex(alb, size), np.full((size, size), 255, np.uint8)])
     u = uv * size
     for t in tris:
@@ -377,7 +377,13 @@ def fin_alpha_texture(dst, alb, pos, uv, tris, size, fade=0.018, res=1024, body=
         al = np.clip(d / fade, 0, 1) ** 0.8
         ys, xs = np.nonzero(m)
         a_img[ys + y0, xs + x0] = np.minimum(a_img[ys + y0, xs + x0], al[ys, xs])
-    rgba[..., 3] = (a_img * 255).astype(np.uint8)
+    # the atlas padding takes the nearest fin texel's alpha (left at 1 it bled into the rims as hard thin lines)
+    from scipy.ndimage import distance_transform_edt
+    unset = a_img > 1.5
+    if unset.any() and (~unset).any():
+        _, (iy, ix) = distance_transform_edt(unset, return_indices=True)
+        a_img = a_img[iy, ix]
+    rgba[..., 3] = (np.clip(a_img, 0, 1) * 255).astype(np.uint8)
     Image.fromarray(rgba, "RGBA").save(dst / "mesh_fin_albedo.png", optimize=True)
 
 
@@ -463,11 +469,11 @@ def pack(species):
         Image.fromarray(resize_tex(nm, tsz)).save(dst / "mesh_normal.png", optimize=True)
         orm = np.asarray(Image.open(od / names[2]).convert("RGB"))
         Image.fromarray(resize_tex(orm, min(tsz, 1024))).save(dst / "mesh_orm.png", optimize=True)
-        if species == "gourami":
+        if species in ("gourami", "angelfish"):
             # round 3: a fin texture with soft edges. Meshy's fins are closed slabs with spiky, saw-toothed rims; the
             # fin texels fade out over the outer ~2 percent of a length from the fins' side-view silhouette, so the
             # rim is a soft membrane edge from the texture alpha, not a cut
-            fin_alpha_texture(dst, alb, pos, uv, groups[1], tsz, body=groups[0])
+            fin_alpha_texture(dst, alb, pos, uv, groups[1], min(tsz, 1024), body=groups[0])
             minfo["finAlbedo"] = "mesh_fin_albedo.png"
         minfo.update({"file": "mesh.bin", "albedo": "mesh_albedo.png", "normal": "mesh_normal.png",
                       "orm": "mesh_orm.png", "vertices": int(len(pos)), "dorsalStreakTexelsFixed": fixed,

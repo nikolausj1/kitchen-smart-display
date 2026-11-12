@@ -44,6 +44,7 @@ extension FishSpecies {
         // round 3: one long fine thread per side, grown from the throat (the mesh's own threads, four of them,
         // floated loose below the chin); they drop, then trail back, nearly a body length
         sc.meshProceduralVentrals = true
+        sc.meshFinSkin = true
         sc.meshVentralRoot = SIMD2(0.2, -0.012)
         sc.ventralZ0 = 0.004
         sc.meshVentralTip = SIMD2(0.5, -0.46)

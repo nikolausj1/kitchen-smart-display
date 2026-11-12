@@ -117,7 +117,11 @@ extension FishTemplate {
             body.roughness.contents = orm; body.roughness.textureComponents = .green
             body.normal.intensity = CGFloat(sc.meshNormalIntensity)
             mats["body"] = body
-            if let fa = mi.finAlbedo, let ft = AquariumFishAssets.image(sp.id, fa) {
+            if !sc.meshFinSkin, let fa = mi.finAlbedo, let ft = AquariumFishAssets.image(sp.id, fa) {
+                // round 3 (the angelfish): the translucent membranes with soft edges from the texture alpha (the
+                // generated rims were saw-toothed at 1.8x)
+                mats["fins"] = meshFin(ft, c, part: .medianFin, medium: medium, opacity: sc.meshFinOpacity, backlit: 0.42)
+            } else if let fa = mi.finAlbedo, let ft = AquariumFishAssets.image(sp.id, fa) {
                 // round 3 (the gourami): the fins in the body's own silvery skin (no seam where the fin was split
                 // from the flank), with soft edges from the texture alpha
                 let fm = silverSkin(ft, nrm, c, medium: medium, sheen: 0.9, mirror: 0.8, part: .medianFin)
