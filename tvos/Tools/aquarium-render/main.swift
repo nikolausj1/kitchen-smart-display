@@ -552,6 +552,10 @@ if let secs = opt.reactCheck {
         return String(format: "mean %5.1f min %5.1f near<25 %2d", d.reduce(0, +) / Float(d.count), d.min()!, d.filter { $0 < 25 }.count)
     }
     while t <= secs {
+        while let d = pendingDisturb.first, d.0 <= t {
+            pendingDisturb.removeFirst()
+            aq.disturb(AquariumDisturbance(position: SIMD3(d.1, d.2, d.3), strength: d.4, time: d.0))
+        }
         aq.update(time: t)
         FishProfiler.frame()
         let all = (school?.positions ?? []) + (angels?.positions ?? []) + (puffer?.positions ?? [])
@@ -571,13 +575,13 @@ if let secs = opt.reactCheck {
             let hit = ap.contains { a in let (sa, ka) = screen(a); return simd_length(sa - sp) < 0.5 * Lp * kp + 0.5 * La * ka }
             if hit { overlapFrames += 1; overlapRun += 1; overlapLongest = max(overlapLongest, overlapRun) } else { overlapRun = 0 }
         }
-        if let pf = puffer?.positions.first, let o = aq.movingObstacles.last, !o.falling, o.velocity == .zero {
+        if let pf = puffer?.positions.first, let o = aq.movingObstacles.last(where: { $0.half.x > 12 }), !o.falling, o.velocity == .zero {
             if lastRestCenter == nil || simd_length(lastRestCenter! - o.center) > 3 { lastRestCenter = o.center; if nearLongest > 0 { nearLongestAll.append(Double(nearLongest) / 30) }; nearRun = 0; nearLongest = 0 }
             if o.distance(to: pf) < 20 { nearRun += 1; nearLongest = max(nearLongest, nearRun) } else { nearRun = 0 }
         }
         if t >= next - 1e-6 {
-            let c = aq.movingObstacles.last.map { $0.center }
-            let falling = aq.movingObstacles.last?.falling ?? false
+            let c = aq.movingObstacles.last(where: { $0.half.x > 12 }).map { $0.center }
+            let falling = aq.movingObstacles.last(where: { $0.half.x > 12 })?.falling ?? false
             let pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
             print(String(format: "t=%5.1f sleeve %@ | tetras %@ | angels %@%@", t, c == nil ? "none   " : (falling ? "falling" : "rest   "),
                          stats(school?.positions ?? [], c), stats(angels?.positions ?? [], c), pf))

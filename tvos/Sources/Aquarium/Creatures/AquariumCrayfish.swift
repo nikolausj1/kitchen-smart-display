@@ -338,11 +338,11 @@ public final class AquariumCrayfish: AquariumAnimals {
         let now = simTime
         // fish close to the claws: face them; big fish get the full display
         var threat: (SIMD3<Float>, Float)?
-        if let so = society, s.mode != .flip, s.mode != .den {
+        if let so = society, s.mode != .flip, s.mode != .den, now > threatCalmUntil {
             let head = toWorld(SIMD3(8, 0, 0))
             for b in so.angelfish + so.puffers where b.position != s.pos {
                 let d = simd_length(b.position - head) - b.radius
-                if d < 16 * k && b.position.y < s.pos.y + 26 { if threat == nil || d < threat!.1 { threat = (b.position, d) } }
+                if d < 20 * k && b.position.y < s.pos.y + 30 { if threat == nil || d < threat!.1 { threat = (b.position, d) } }
             }
             if threat == nil {
                 for b in so.tetras {
@@ -356,9 +356,15 @@ public final class AquariumCrayfish: AquariumAnimals {
         case .flee:
             // run home to the den
             if s.modeT < 0.6 { s.vf = 0; return }
+            denHere = false
+            approachingDen = true
+            defer { approachingDen = false }
             walkToward(den.cave ? den.mouth + den.facing * 1 : den.inside, speed: 7.5 * k.squareRoot(), arrive: 3) {
                 self.s.faceTarget = nil; self.setMode(.den)
             }
+            if log && Int(s.modeT * 20) % 60 == 0 { say(String(format: "flee: at (%.1f %.1f %.1f) den mouth (%.1f %.1f %.1f)", s.pos.x, s.pos.y, s.pos.z, den.mouth.x, den.mouth.y, den.mouth.z)) }
+            // cannot get home (blocked, or too far): press down where it is, claws up, and wait it out
+            if s.mode == .flee && s.modeT > 22 { denHere = true; s.faceTarget = nil; setMode(.den); say("hides where it is") }
             return
         case .den:
             settleInDen()
@@ -374,6 +380,10 @@ public final class AquariumCrayfish: AquariumAnimals {
         case .haulApproach, .haulGrip, .haul, .haulRelease:
             stepHaulBrain(ctx); return
         default: break
+        }
+        if s.mode == .threat && s.modeT > 9 {
+            // it has made its point: habituates for a while (a puffer that stays to watch is ignored)
+            threatCalmUntil = now + Double(rng.range(25, 45)); threat = nil
         }
         if let (p, d) = threat {
             if s.mode != .threat { setMode(.threat) }
@@ -454,6 +464,11 @@ public final class AquariumCrayfish: AquariumAnimals {
     }
 
     func settleInDen() {
+        if denHere {
+            s.vf = 0; s.yawRate = 0
+            s.clawRaiseT = 0.25; s.clawSpreadT = 0.3; s.clawOpenT = 0.2
+            return
+        }
         if den.cave {
             // back into the cave: turn to face out, then walk backwards in until the head is in the mouth
             let target = den.inside
@@ -493,8 +508,9 @@ public final class AquariumCrayfish: AquariumAnimals {
         let dist = simd_length(want)
         if dist < 1e-3 { s.vf = 0; return }
         want /= dist
-        // obstacles at body height ahead
+        // obstacles at body height ahead (fading out near a goal that is itself against the rock: the den)
         let gy = s.pos.y
+        let nearGoal: Float = approachingDen ? min(1, dist / 12) : 1
         for (ahead, w) in [(Float(7), Float(1)), (11, 0.6), (4, 1)] {
             let p = s.pos + forward * ahead * k + SIMD3(0, 0.6 * k, 0)
             let probe = SIMD3(p.x, max(gy, ground(p.x, p.z) + 1.4 * k), p.z)
@@ -503,7 +519,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                 var n = hs.normal(at: probe); n.y = 0
                 if simd_length(n) > 1e-3 {
                     n = simd_normalize(n)
-                    want = want - n * min(0, simd_dot(want, n)) + n * (1 - d / (3.5 * k)) * w * 1.4
+                    want = want - n * min(0, simd_dot(want, n)) * nearGoal + n * (1 - d / (3.5 * k)) * w * 1.4 * nearGoal
                 }
             }
             for o in scene?.movingObstacles ?? [] where o.half.x > 10 && !overSleeves {
@@ -558,7 +574,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             for b in [SIMD3<Float>(5.5, 0.4, 0), SIMD3(0, 0.4, 0), SIMD3(-6.5, 0.2, 0)] {
                 let p = flatWorld(b, pos: np, yaw: s.yaw)
                 let d = hs.distance(to: p)
-                let r: Float = 1.7 * k
+                let r: Float = (s.mode == .den && den.cave ? 0.7 : 1.7) * k
                 if d < r, let sc = hs as? AquariumScape {
                     var n = sc.normal(at: p); n.y = 0
                     if simd_length(n) > 1e-3 && n.y < 0.8 { np += simd_normalize(n) * (r - d) * 0.5 }
@@ -1035,6 +1051,9 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
     }
     var overSleeves = false
+    var denHere = false
+    var threatCalmUntil: Double = 0
+    var approachingDen = false
 
     func clearPath(_ a: SIMD3<Float>, _ b: SIMD3<Float>, minRoom: Float) -> Bool {
         let d = simd_length(SIMD2(b.x - a.x, b.z - a.z))
