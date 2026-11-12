@@ -483,9 +483,21 @@ up and onto the front glass, and parked there.
 - **Stuck and wedged.** A stalled puffer first swims out the roomiest way (`FishObstacleField.escapeDirection`, for the
   wood arch of layout D), then takes a new goal; a fish truly wedged between a sleeve and a stone slips out along the
   roomiest way without collisions for a second and a half.
-- **Measured** (seconds of big-fish screen overlap per 60 s, seeds 1 / 3 / 5): see the round 3 report; before the round
-  (1.8x, seed 1): A 13.3, C 39.1, D 52.0, E 24.9. Single runs are noisy (one 40 s episode doubles a figure); D (the wood
-  arch over the centre stone) remains the worst: the local steering cannot see round a concave piece of scape.
+- **Measured** (`--react-check 180 --cast --seed S --sleeve-seed S`, a resting 47 cm sleeve and three lean drops;
+  seconds of big-fish screen overlap per 60 s for seeds 1 / 3 / 5, the mean in brackets; the "before" is
+  `feature/aquarium` at 1.8x, built from a copy):
+
+  | Layout | Before (1.8x) | After |
+  |---|---|---|
+  | A | 16.5 / 44.0 / 10.8 (23.8) | 3.5 / 6.8 / 33.7 (14.7) |
+  | C | 14.6 / 29.6 / 29.3 (24.5) | 10.8 / 12.0 / 28.5 (17.1) |
+  | D | 39.5 / 33.4 / 18.5 (30.5) | 8.4 / 0.8 / 36.2 (15.1) |
+  | E | 24.7 / 20.8 / 38.8 (28.1) | 0.2 / 5.9 / 2.4 (2.8) |
+
+  Single runs are chaotic (a small change elsewhere moves one 30 to 80 s episode in or out of a run, so a figure can
+  double between builds); the bad runs left are a puffer perched on a stone with its goals on the far side of it (A's
+  centre stone, D's arch: the local steering cannot see round a concave piece of scape) while an angelfish hangs low near
+  it. Under 8 s on every layout and seed is NOT reached.
 
 ### The bristlenose pleco (`Pleco/`)
 
@@ -535,6 +547,21 @@ gentler relief (`meshNormalIntensity` 0.22; 0.7 read as hammered foil).
   ahead. Gives way to the angelfish and the puffer on screen and in the tank.
 - Flags: `--zoom gourami0,s` / `gourami1,s`; `AQ_CAST_OFF=gourami`, `AquariumCast.gouramiInDefaultCast`,
   `AquariumCast.gouramiScale`.
+
+### Cost (round 3)
+
+`--app-bench --quality appletv --size 1920x1080`, `AQ_REPEAT=2`, three interleaved runs per case, the best GPU p50 and the
+mean update (M1 Pro shared with three other render jobs: GPU figures are noisy, update figures steady):
+
+| Case | GPU main pass p50 | Update mean | Fish CPU |
+|---|---|---|---|
+| Neither (`AQ_CAST_OFF=pleco,gourami`) | 5.09 ms | 4.83 ms | 0.66 ms |
+| + pleco (6.2 k tris, 1 draw) | 5.37 ms | 4.87 ms | 0.67 ms |
+| + gouramis (15.4 k tris, 8 draws) | 5.34 ms | 4.91 ms | 0.73 ms |
+| Both (the default cast) | 5.23 ms | 4.91 ms | 0.73 ms |
+
+So about +0.15 to +0.3 ms GPU and +0.08 ms update for both, inside the 0.8 / 0.5 ms allowance. Assets added: pleco
+0.7 MB, gourami 6.1 MB.
 
 ### Known limits (round 3)
 
