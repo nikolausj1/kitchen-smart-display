@@ -732,11 +732,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// leans, yaws and bases each) is solved and scored, and the best is taken: readable (nothing in front of
     /// the art, 60 degrees or steeper), a clear fall corridor above it (no branch to catch on the way down),
     /// clear of the other sleeves, near 70 degrees; a small random term keeps drops varied.
-    private func planLean(ctx: PlanContext, for s: Sleeve, preferFree: Bool, only: Int? = nil, kinds: Set<AquariumLandingKind>? = nil, ignore: [Sleeve] = []) -> (Int, (center: SIMD3<Float>, q: simd_quatf))? {
+    private func planLean(ctx: PlanContext, for s: Sleeve, preferFree: Bool, only: Int? = nil, kinds: Set<AquariumLandingKind>? = nil, ignore: [Sleeve] = [], relaxed: Int = 0) -> (Int, (center: SIMD3<Float>, q: simd_quatf))? {
         let allowed = kinds ?? [.leanOnRock, .leanOnWood]
         var cands = spots.enumerated().filter { $0.element.kind.leans && allowed.contains($0.element.kind) }.map(\.offset)
         // spots that do not hold a 47 cm sleeve readable (round 3 checks): left out while another is left
-        if let layout = scene?.options.layout, let bad = AquariumSleeveDrop.weakSpots[layout] {
+        if relaxed < 2, let layout = scene?.options.layout, let bad = AquariumSleeveDrop.weakSpots[layout] {
             let kept = cands.filter { !bad.contains(spots[$0].name) }
             if !kept.isEmpty { cands = kept }
         }
@@ -761,35 +761,44 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let lo3 = max(lo - 0.06, 64 * Float.pi / 180), hi3 = min(hi, 76 * Float.pi / 180)
             for attempt in 0..<16 {
                 let wide: Float = attempt < 8 ? 1 : 0.5
-                let lean = ctx.rng.range(lo3, max(lo3 + 0.02, hi3))
+                // (the last few tries are round 3a's gentle pose, so a spot that cannot take the turned, set-back
+                // one still has a pose)
+                let gentle = relaxed > 0 || s.arrival == .dive || s.arrival == .glide || attempt >= 12
+                let lean = gentle ? ctx.rng.range(lo, hi) : ctx.rng.range(lo3, max(lo3 + 0.02, hi3))
                 // (a dive lands hard and a glide comes in wide: they end on a gentler turn, nearer the support's front)
-                let brisk = s.arrival == .dive || s.arrival == .glide
-                let turn = toward * ctx.rng.range(brisk ? 0.12 : 0.18, brisk ? 0.24 : 0.36) * (attempt < 8 ? 1 : 0.7)
+                let brisk = gentle
+                // (round 3b checks: turned or set back, a dive's hard landing beds the board into the stone's edge,
+                // the contacts' baked field, so dives and glides keep round 3a's pose)
+                let turn = brisk ? ctx.rng.range(-0.10, 0.10) * wide : toward * ctx.rng.range(0.18, 0.36) * (attempt < 8 ? 1 : 0.7)
                 let yaw = sp.yaw + turn
-                let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -ctx.rng.range(brisk ? 0 : 2, brisk ? 4 : 10) * wide
+                let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -(brisk ? 0 : ctx.rng.range(2, 10)) * wide
                 let base = sp.base + right * ctx.rng.range(-5, 5) * wide + back
                 guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: max(sp.reach, 16), physics: physics,
                                                            sand: { [baseSand] x, z in baseSand.height(x, z) },
                                                            support: { [weak self] p in self?.groundDistance(p) ?? 1e3 },
                                                            exact: { [weak self] p in self?.exactGroundDistance(p) ?? 1e3 }) else { continue }
                 if !insideTank(r.center, r.q) { continue }
+                // (set back, but never slid deep in behind the stone, where plants and wood cross the art)
+                if !gentle && (r.base.z < sp.base.z - 12 || r.center.z < -33) { continue }
                 if others.contains(where: { platesOverlap(r.center, r.q, $0) }) { continue }
                 let readable = !coverHidden(center: r.center, q: r.q)
                 let corridor = corridorClearance(center: r.center, q: r.q)
                 nSolved += 1; nReadable += readable ? 1 : 0; nClear += corridor >= 1.5 ? 1 : 0
-                var score = abs(lean * 180 / .pi - 73) * 0.12 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
+                var score = abs(lean * 180 / .pi - 73) * 0.12 + 0 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
                 // set back from the glass (its foot 10 cm or more behind it) and turned off it
-                score += max(0, r.base.z + 11) * ((s.arrival == .dive || s.arrival == .glide) ? 0.08 : 0.35)
+                score += brisk ? 0 : max(0, r.base.z + 11) * 0.35
                 let ry = abs(atan2(r.q.act(SIMD3(0, 0, 1)).x, r.q.act(SIMD3(0, 0, 1)).z))
-                score += max(0, ((s.arrival == .dive || s.arrival == .glide) ? 0.09 : 0.15) - ry) * 25
+                score += brisk ? 0 : max(0, 0.15 - ry) * 25
                 // composed off-centre like a photograph (a third of the way in, not dead centre)
-                score += max(0, 22 - abs(r.center.x)) * 0.12
+                score += brisk ? 0 : max(0, 22 - abs(r.center.x)) * 0.12
                 if corridor < 1.5 { score += 6 + (1.5 - corridor) * 2 }
                 if !readable { score += 50 }
                 if best == nil || score < best!.score { best = (score, i, r.center, r.q, readable) }
             }
         }
         guard let b = best else {
+            // (round 3b: never no song: try again with the weak spots and round 3a's gentle poses)
+            if relaxed < 2 { return planLean(ctx: ctx, for: s, preferFree: preferFree, only: only, kinds: kinds, ignore: ignore, relaxed: relaxed + 1) }
             if log { print("  no lean spot has a resting pose within reach") }
             return nil
         }
@@ -1193,12 +1202,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let h = b.x.y - tgt.center.y
         let aimC = diveAim(tgt, cornerRoll: cornerRoll, half: p.half)
         var posW = position ? aqSmoothstep(18, 5, h) : 0
-        // (round 3b: the upper fall keeps its own attitude, it is only brought round to its pose low down: a
-        // hand from 48 cm up held the cover square to the room the whole way, a billboard)
-        // (a dive is too quick, and a glide comes in from too far off, to be brought round that late: they keep
-        // the earlier hand)
-        let lateHand = style.minGlide < 1 && style.sideOffset == 0
-        var attW = (lateHand ? aqSmoothstep(34, 16, h) : aqSmoothstep(48, 30, h)) * 0.8 + aqSmoothstep(16, 6, h) * 0.2
+        // (the attitude the hand leads to is itself the fluttering one, swing, pitch and turn included, so the
+        // fall keeps its 3D see-saw; round 3b tried bringing the hand in later, 34 cm up: lean then arrived up to
+        // 90 degrees off its pose on some releases and ended behind the stone)
+        var attW = aqSmoothstep(48, 30, h) * 0.8 + aqSmoothstep(16, 6, h) * 0.2
         if contactAge >= 0 {
             // after touchdown: hold until it is braced on the bed and the support, then let go over a
             // second and a half (contact friction and sleep take over); give up after six seconds
@@ -1236,7 +1243,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             att = att * simd_quatf(angle: swing + cornerRoll * aqSmoothstep(8, 30, h), axis: SIMD3(0, 0, 1))
             // and the see-saw in 3D: the glide angle pitches and the board turns about the vertical as it rocks,
             // so the face foreshortens and the edge and spine catch the light (fading out before it lands)
-            let fade = aqSmoothstep(9, 26, h)
+            let fade = aqSmoothstep(14, 34, h)
             let ph = 2 * Float.pi * time / sway.y + sway.z
             let pitch = 0.22 * sway.x / 0.4 * sin(ph + 1.3) * fade
             let turn = 0.30 * sway.x / 0.4 * sin(ph * 0.77 + 0.6) * fade
@@ -1517,6 +1524,15 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             switch s.state {
             case .falling:
                 s.state = .resting; s.settledTime = simTime
+                // the contacts use the baked hardscape field: a hard landing can leave a stone's exact surface a few
+                // millimetres through the board; ease it off along its face normal (round 3b; at most 3 cm)
+                if coverHiddenReason(center: b.x, q: b.q) == 2 {
+                    let n = b.normal
+                    var moved: Float = 0
+                    while moved < 3, coverHiddenReason(center: b.x + n * 0.25, q: b.q) == 2 { b.x += n * 0.25; moved += 0.25 }
+                    b.x += n * 0.25
+                    if log { print(String(format: "  eased %.2f cm off the stone through it", moved + 0.25)) }
+                }
                 stampShade(s, 1)
                 if log { print(String(format: "  rests t=%.2f, lean %.1f deg, cover facing z %.2f", simTime, leanDegrees(b), b.normal.z)) }
             case .knocked where s.knockGoal == .propped:
