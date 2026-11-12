@@ -40,10 +40,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// one enters). Stack and knock are retired everywhere (one album in view); tumble is out everywhere (a thin
     /// board flutters, it does not turn over; see `chooseArrival`). They still run when forced.
     public static var excludedArrivals: [AquariumLayoutChoice: Set<Arrival>] = [
-        // (round 3b, 2026-11-12, turned and set-back poses, the ease-off at rest: lean, glide and dive 10 of 10
-        // everywhere except glide on C, 9: one still settling at 14 s)
-        .a: [.tumble, .stack, .knock],
-        .c: [.glide, .tumble, .stack, .knock],
+        // (round 3c, 2026-11-12: lean, glide and dive 10 of 10 everywhere except glide on A, 9: one fell back to
+        // the weak wood spot and bedded unreadable)
+        .a: [.glide, .tumble, .stack, .knock],
+        .c: [.tumble, .stack, .knock],
         .d: [.tumble, .stack, .knock],
         .e: [.tumble, .stack, .knock],
     ]
@@ -244,6 +244,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         /// cloud has rolled over it (a covered board resting on a stone is removed then).
         var sinkRoom: Float = 1e3
         var coveredOut = false
+        var coveredOutTime: Float = 0
         /// Held roll about the normal while falling (radians, signed).
         var cornerRoll: Float = 0
         var wetShown: Float = -1
@@ -1493,7 +1494,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let (pt, sp) = b.sandHits.max(by: { $0.1 < $1.1 }) ?? (b.x, 0)
             raise(.landing, at: pt, strength: min(0.8, 0.3 + sp / 40))
             landingBurst(s, speed: max(sp, simd_length(b.v)), world: world)
-            for o in sleeves where o !== s && o.state == .flat { o.coveredOut = true }
+            for o in sleeves where o !== s && o.state == .flat && !o.coveredOut { o.coveredOut = true; o.coveredOutTime = simTime }
             // keep three in view: the landing's jolt lays the oldest one down, to be buried
             if let r = s.retire, r.state == .resting || r.state == .propped {
                 r.state = .knocked
@@ -1576,7 +1577,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // (one resting on a stone sinks only until the stone: it stays, covered in sand, until the next sleeve
             // lands and its cloud rolls over it, or an animal takes it)
             let underStone = s.sinkRoom < s.sinkNeed - 0.01
-            if s.siltAmount >= 1.04 && (!underStone || s.coveredOut) {
+            // (round 3c: one left on a stone goes only when the new landing's cloud has rolled over it, 1.2 s on)
+            if s.siltAmount >= 1.04 && (!underStone || (s.coveredOut && simTime > s.coveredOutTime + 1.2)) {
                 s.state = .buried
                 raise(.buried, at: b.x, strength: 0)
                 if log { print(String(format: "  buried and removed t=%.2f", simTime)) }

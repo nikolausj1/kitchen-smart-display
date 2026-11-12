@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.0
+version: 2.1
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -360,12 +360,12 @@ crosses the art, or it never settles). Round 2's 41 cm table is in `docs/designs
 | style | A | C | D | E |
 |---|---|---|---|---|
 | lean | 10 | 10 | 10 | 10 |
-| glide | 10 | 9 (out) | 10 | 10 |
+| glide | 9 (out) | 10 | 10 | 10 |
 | dive | 10 | 10 | 10 | 10 |
 | tumble (round 3a run; out everywhere) | 9 | 6 | 7 | 7 |
 
-(Round 3b final run, 2026-11-12, turned and set-back lean poses, gentle dive and glide poses, the ease-off at rest. Round
-3a's table before the turned poses: glide out on A, dive out on C.)
+(Round 3c final run, 2026-11-12: turned lean poses on every layout, flat release and pitch flutter, gentle dive and
+glide poses, the ease-off at rest. Round 3b had glide 9 on C instead.)
 
 ### One album in view (round 3)
 
@@ -429,6 +429,20 @@ let go in view).
 - **Silt.** Coarse sand is 70 x k fine grains on short hops gone in about a second (was 440 big grainy sprites, the dark
   speckle); the fine cloud is 620 x k sprites riding further (parcel decay 0.8 to 1.6 s), hugging the bed (lift mostly 0.5 to
   3.5 cm), billowing and thinning over 15 to 25 s; its underside only a little darker than its top.
+
+### Round 3c (lead review, 2026-11-12)
+
+- **End stones (D's feet, E's spire and log).** A turned board only touched them turned away from the middle, so the
+  planner now tries both turns (toward the middle on even tries, away on odd) with a longer reach (22 cm). D and E now rest
+  turned like A and C; E's cave and D's reef group stay in view. No stones were moved or added.
+- **The fall shows its edge.** A lean is let go nearly flat (pitch 0.22 to 0.55 rad, was 0.45 to 1.2), glides flatter
+  (minimum glide 26 degrees, was 40) and pitches up into its lean only over the last 20 cm (was 12); the flutter is a seeded
+  mix of pitch about the horizontal axis (up to about 0.8 rad at the ends of a swing) and roll in the picture plane. The
+  board is 5.5 mm (was 4).
+- **Entry.** Bubbles are no longer identical circles: big ones are flattened caps that rock, middle sizes squash as they
+  zigzag, every bubble its own brightness, caps with a thicker, brighter upper rim; the entry ripples are harder (0.05,
+  was 0.032), so the caustics jump.
+- A covered board left resting on a stone goes 1.2 s after the next landing (inside its cloud), not at the landing itself.
 
 ### Resting poses
 
