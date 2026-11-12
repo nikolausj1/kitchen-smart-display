@@ -184,6 +184,10 @@ func runAppBench() {
     // Warm-up frames (pipelines compile, mirrors fill), then the profile starts clean.
     for i in 0..<3 { _ = frame(t + Double(i) / 30) }
     t += 3.0 / 30
+    if ProcessInfo.processInfo.environment["AQ_AB"] != nil {
+        runAB(aq: aq, renderer: renderer, queue: queue, device: device, w: w, h: h, t: t, frames: frames, basePass: pass)
+        return
+    }
     stage.profile?.reset()
     var gpu = [Double](), upd = [Double](), enc = [Double]()
     for i in 0..<frames {
@@ -221,6 +225,21 @@ func runAppBench() {
             calls += g.elements.count
         }
         print("stats: \(tris) triangles, \(calls) draw calls in the main pass")
+        // by component (the child of waterRoot / airRoot / root the node hangs under)
+        var by = [String: (Int, Int)]()
+        for top in [aq.waterRoot, aq.airRoot, aq.scene.rootNode] {
+            for c in top.childNodes where c !== aq.waterRoot && c !== aq.airRoot {
+                var t = 0, k = 0
+                c.enumerateHierarchy { nd, _ in
+                    guard let g = nd.geometry, !nd.isHidden else { return }
+                    for e in g.elements { t += e.primitiveType == .triangles ? e.primitiveCount : 0 }
+                    k += g.elements.count
+                }
+                let key = c.name ?? "?"
+                let o = by[key] ?? (0, 0); by[key] = (o.0 + t, o.1 + k)
+            }
+        }
+        for (k, v) in by.sorted(by: { $0.value.0 > $1.value.0 }) where v.0 > 0 { print("stats:   \(k): \(v.0) tris, \(v.1) draws") }
     }
 
     if let out = still {
@@ -244,5 +263,117 @@ func runAppBench() {
         CGImageDestinationAddImage(dst, img, jpg ? [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary : nil)
         CGImageDestinationFinalize(dst)
         print(String(format: "still t=%.2f -> %@", tEnd, out))
+    }
+}
+
+// AQ_AB=1: paired A/B costs of the main pass. Every frame renders the same scene state once per variant
+// (each the fastest of 3 back-to-back renders), switching one thing on the live scene, so a busy GPU (other
+// work on the machine) hits every variant alike. Reported: the median per-frame difference to the baseline.
+// The mirrors and the caustic compute render inside update (their own passes): measure them with AQ_OFF runs.
+func runAB(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommandQueue, device: MTLDevice, w: Int, h: Int,
+           t: Double, frames: Int, basePass: MTLRenderPassDescriptor) {
+    let root = aq.scene.rootNode
+    func nodes(_ pred: (String) -> Bool) -> [SCNNode] {
+        var out = [SCNNode]()
+        root.enumerateHierarchy { n, _ in if let nm = n.name, pred(nm) { out.append(n) } }
+        return out
+    }
+    func hide(_ ns: [SCNNode]) -> (() -> Void, () -> Void) { ({ ns.forEach { $0.isHidden = true } }, { ns.forEach { $0.isHidden = false } }) }
+    let cam = aq.cameraNode.camera!
+    let key = root.childNode(withName: "lighting.key", recursively: true)?.light
+    let bar = root.childNode(withName: "lighting.bar", recursively: true)?.light
+    let shafts = nodes { $0.hasPrefix("water.shaft") }.sorted { $0.name! < $1.name! }
+    // passes for other sample counts and sizes
+    func makePass(samples: Int, pw: Int, ph: Int) -> MTLRenderPassDescriptor {
+        func tex(_ f: MTLPixelFormat, _ s: Int) -> MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: pw, height: ph, mipmapped: false)
+            d.usage = [.renderTarget]; d.storageMode = .private
+            if s > 1 { d.textureType = .type2DMultisample; d.sampleCount = s }
+            return device.makeTexture(descriptor: d)!
+        }
+        let p = MTLRenderPassDescriptor()
+        let res = tex(.bgra8Unorm_srgb, 1)
+        p.colorAttachments[0].texture = samples > 1 ? tex(.bgra8Unorm_srgb, samples) : res
+        p.colorAttachments[0].loadAction = .clear
+        if samples > 1 { p.colorAttachments[0].resolveTexture = res; p.colorAttachments[0].storeAction = .multisampleResolve }
+        else { p.colorAttachments[0].storeAction = .store }
+        p.depthAttachment.texture = tex(.depth32Float, samples)
+        p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .dontCare; p.depthAttachment.clearDepth = 1
+        return p
+    }
+    let msaa2 = makePass(samples: 2, pw: w, ph: h), msaa4 = makePass(samples: 4, pw: w, ph: h)
+    struct V { let name: String; let on: () -> Void; let off: () -> Void; var pass: MTLRenderPassDescriptor? = nil; var size: (Int, Int)? = nil }
+    var vs: [V] = [V(name: "baseline", on: {}, off: {})]
+    func add(_ name: String, _ p: (() -> Void, () -> Void)) { vs.append(V(name: name, on: p.0, off: p.1)) }
+    add("no shafts (all sheets)", hide(shafts))
+    if shafts.count > 8 { add("shafts: 8 sheets", hide(Array(shafts.dropFirst(8)))) }
+    add("no motes (water.particles)", hide(nodes { $0 == "water.particles" }))
+    add("no surface underside", hide(nodes { $0 == "water.surfaceUnderside" }))
+    add("no plants (all)", hide(nodes { $0 == "plants" }))
+    add("no hardscape (all)", hide(nodes { $0 == "hardscape" }))
+    add("no fish (all)", hide(nodes { $0.hasPrefix("fish.") }))
+    add("no sleeves + silt", hide(nodes { $0 == "sleeveDrop" }))
+    add("no silt only", hide(nodes { $0 == "sleeve.silt" }))
+    add("no bubbles (equipment)", hide(nodes { $0 == "equipment.bubbles" }))
+    let ssao = cam.screenSpaceAmbientOcclusionIntensity
+    if ssao > 0 { add("no SSAO", ({ cam.screenSpaceAmbientOcclusionIntensity = 0 }, { cam.screenSpaceAmbientOcclusionIntensity = ssao })) }
+    else { add("SSAO on", ({ cam.screenSpaceAmbientOcclusionIntensity = 0.7; cam.screenSpaceAmbientOcclusionRadius = 2.5 }, { cam.screenSpaceAmbientOcclusionIntensity = 0 })) }
+    if !cam.wantsDepthOfField {
+        add("DOF on", ({ cam.wantsDepthOfField = true; cam.focusDistance = 362; cam.fStop = 0.0012; cam.focalBlurSampleCount = 12 }, { cam.wantsDepthOfField = false }))
+    } else { add("no DOF", ({ cam.wantsDepthOfField = false }, { cam.wantsDepthOfField = true })) }
+    let bloom = cam.bloomIntensity
+    if bloom > 0 { add("no bloom", ({ cam.bloomIntensity = 0 }, { cam.bloomIntensity = bloom })) }
+    if let k = key {
+        let g = k.gobo?.contents
+        add("no caustic gobo", ({ k.gobo?.contents = nil }, { k.gobo?.contents = g }))
+        let sc = k.shadowSampleCount
+        add("key shadow 8 taps (from \(sc))", ({ k.shadowSampleCount = 8 }, { k.shadowSampleCount = sc }))
+        add("key shadow 4 taps", ({ k.shadowSampleCount = 4 }, { k.shadowSampleCount = sc }))
+        add("no key shadow", ({ k.castsShadow = false }, { k.castsShadow = true }))
+    }
+    if let b = bar { let i = b.intensity; add("no area light (bar)", ({ b.intensity = 0 }, { b.intensity = i })) }
+    let env = aq.scene.lightingEnvironment.intensity
+    _ = env
+    vs.append(V(name: "MSAA 2x", on: {}, off: {}, pass: msaa2))
+    vs.append(V(name: "MSAA 4x", on: {}, off: {}, pass: msaa4))
+    if let extra = ProcessInfo.processInfo.environment["AQ_AB_SIZES"] {
+        for s in extra.split(separator: ",") {
+            let p = s.split(separator: "x").compactMap { Int($0) }
+            guard p.count == 2 else { continue }
+            vs.append(V(name: "size \(p[0])x\(p[1])", on: {}, off: {}, pass: makePass(samples: 1, pw: p[0], ph: p[1]), size: (p[0], p[1])))
+        }
+    }
+
+    func gpu(_ tt: Double, _ p: MTLRenderPassDescriptor, _ size: (Int, Int)) -> Double {
+        var cbs = [MTLCommandBuffer]()
+        for _ in 0..<3 {
+            let cb = queue.makeCommandBuffer()!
+            renderer.render(atTime: tt, viewport: CGRect(x: 0, y: 0, width: size.0, height: size.1), commandBuffer: cb, passDescriptor: p)
+            cb.commit(); cbs.append(cb)
+        }
+        cbs.last!.waitUntilCompleted()
+        return cbs.map { ($0.gpuEndTime - $0.gpuStartTime) * 1000 }.min()!
+    }
+    var res = [[Double]](repeating: [], count: vs.count)
+    for i in 0..<frames {
+        let tt = t + Double(i) / 30
+        aq.update(time: tt)
+        // a throwaway render first: the first render after an update carries the per-frame uploads (motes,
+        // bubbles, silt geometry), which would otherwise all be charged to the baseline
+        _ = gpu(tt, basePass, (w, h))
+        for (j, v) in vs.enumerated() {
+            v.on()
+            res[j].append(gpu(tt, v.pass ?? basePass, v.size ?? (w, h)))
+            v.off()
+        }
+    }
+    func med(_ a: [Double]) -> Double { let s = a.sorted(); return s[s.count / 2] }
+    let base = res[0]
+    print(String(format: "ab: %dx%d, %d frames, baseline main pass p50 %.2f ms (min %.2f)", w, h, frames, med(base), base.min()!))
+    for (j, v) in vs.enumerated() where j > 0 {
+        let d = zip(res[j], base).map { $0 - $1 }
+        // min: the least-contended sample of each (robust when other work shares the GPU)
+        print(String(format: "ab: %-32@ p50 %6.2f ms   delta %+6.2f ms   min %6.2f   delta-min %+6.2f", v.name as NSString,
+                     med(res[j]), med(d), res[j].min()!, res[j].min()! - base.min()!))
     }
 }
