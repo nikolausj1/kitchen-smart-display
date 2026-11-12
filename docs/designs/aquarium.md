@@ -2,7 +2,7 @@
 title: "Aquarium - A Living Tank Now Playing"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.6
+version: 1.7
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
 ---
@@ -110,17 +110,39 @@ Apple TV only for now. Branch `feature/aquarium` (worktree
   biggest and fastest among the plants) held in damped-spring slots; leaves and stems bend away and are dragged
   along, then swing back past rest once and settle; a fast pass flicks them. Tested with synthetic pushers
   (`--pusher`); the fish and sleeve sides plug in at integration.
-- **Living decor (round 2, second pass after review):** bubble-tip anemones seated in crevices (the foot sunk out of
-  sight, the column under the tentacles): a dense mop of 200 to 280 slender, soft tentacles with a swelling below a
-  pale, rounded tip, muted olive, rust or dusty rose with pinkish or green tips, faint stripes, subsurface glow and a
-  wet sheen; the sway runs from base to tip with a lag. Feather-duster worms in twos and threes out of low crevices
-  (dark papery tubes, banded crowns of fine translucent pinnules) and a long-spined urchin. The starfish is cut (on
-  the glass it read as a bath toy, draped on a stone as a crumpled flake); `AquariumReef.starfishEnabled` keeps the
-  code for another try. A disturbance (a
-  splash, a landing; it arrives at about 2 m/s plus each animal's latency) or a body close by makes the anemones
-  pull in partway within half a second and reopen over eight to twelve seconds; the worms snap into their tubes in
-  a tenth of a second, stay in three to five seconds and unfurl over about five; urchin spines lean toward it.
-  Seeded per layout on the rock surfaces, never in a footprint or in front of a cover.
+- **Living decor (round 3, generated creatures).** Reference photographs of real animals (OpenAI Images, product
+  views on flat grey: a rose and a green-and-pink bubble-tip anemone, a magnificent anemone with a red column, a
+  chocolate chip starfish) turned into meshes with Meshy, decimated and re-baked in Blender
+  (`scripts/aquarium/gen_reef_assets.py`, `decimate_reef_mesh.py`, `pack_reef_assets.py`; sources in
+  `art-src/aquarium/reef/`, shipped in `tvos/Resources/Aquarium/reef/`, 3.6 MB). What was compared and what ships:
+  - **The generated anemone meshes lose close up.** Meshy separated the tentacles surprisingly well, but at the
+    15k-triangle budget each tentacle is a faceted prism: at a 4x crop they read as crystal shards, with black
+    slivers where the decimation folded faces (`compare-1-mesh-only-*`). From the couch they read as pink pompoms.
+  - **Shipped: hybrids.** The procedural tentacles were remade properly (round 8-sided tubes with smooth normals,
+    an S-curved droop that turns back up at the tip, a bulb below a rounded cap on bubble tips, blunt fingers on
+    the magnificent, 135 to 150 per animal, colours read off the generated photographs) and grow from a procedural
+    oral disc; the bubble tips keep the generated column with its baked skin under them (the procedural parts sample
+    a white strip of the baked texture, so it is still one geometry, one material, one draw call). Honestly, the
+    generated column makes no visible difference where the anemones sit (`compare-2-procedural-column-A-3x.jpg` is
+    identical): it is down in the stone, as a real one's is. The magnificent anemone's generated column showed as a
+    red plastic wedge wherever its seat let the flare out, so its column is procedural (a thin red rim shows).
+  - **Showpiece size and seats.** 17 to 22 cm across (magnificent 22 to 25), two to four per layout
+    (`Quality.reefDensity`): seats on rock facing up and toward the room, a line of sight from the camera to the
+    crown (marched through the hardscape field), clear of every resting cover, settled into the stone until rock or
+    sand closes round the column, the disc tilted half way to the stone's face, the tentacles reaching for the
+    light, upright when low by the sand.
+  - **Motion.** The tentacles sway in the local flow with a lag that grows from root to tip, the crown breathes
+    (a slow swell and lift), and a disturbance or a pusher closes the animal within half a second: tentacles shorten
+    to stubs and fold over the mouth, the roots gather in, the column squats, a knob at about half its open size;
+    it reopens over about 8 to 12 seconds.
+  - **Starfish (back, generated).** The Meshy chocolate chip star (5k triangles, baked bumpy skin with dark knobs),
+    12 cm, on a stone face turned toward the room (on a stone's top it is seen edge on), draped onto the stone at
+    build, creeping a centimetre or so over minutes and turning a little, arm tips lifting in turn. In about half the
+    layouts (D and E of the pool when the reef has room).
+  - **Feather dusters and urchin** keep their behaviour; the worm tubes are darker and papery (grey-brown, uneven
+    growth rings, a paler lip, rougher). No generated mesh would have helped them cheaply.
+  - Cost: reef 43 to 55 k triangles per layout on the Mac (before: 80 to 140 k), 28 to 30 k at TV density; one draw
+    call per animal as before.
 - Equipment: glass lily pipe and intake, heater, airstone and bubble column (`airPumpOn`, dies away
   naturally), stick-on thermometer; mineral line and algae film.
 - Generated surface textures (OpenAI Images, surface only): wood, dragon stone, seiryu, moss, sword,
@@ -128,10 +150,11 @@ Apple TV only for now. Branch `feature/aquarium` (worktree
   `tvos/Resources/Aquarium/textures/`, script `scripts/aquarium/gen_textures.py`.
 - Seiryu faces are broken up (rough, stepped breaks instead of planes, deeper strata, chips, algae in the creases) and
   layout C has companion stones behind the three big ones.
-- Still reads as CG after round 2: anemone tentacles up close (too regular, the tips a little pointed, no slime or
-  fine texture), the urchin, ribbons up close (kinks where they twist), the surface mirror showing the ribbons as straight bars, the carpet's patch edges. Sleeves of
+- Still reads as CG after round 3: anemone tentacles at a 4x crop (clean, even tubes with no slime, mucus sheen or
+  fine texture; a few tentacle tips pass through the stone where the crown leans into it), the urchin, ribbons up close (kinks where they twist), the surface mirror showing the ribbons as straight bars, the carpet's patch edges. Sleeves of
   31.4 cm end a few degrees flatter than the spot (about one in four under 60 degrees); 41 cm is the best fit.
-- Review renders: `_review/aquarium/phase0/scape/`, round 2 `_review/aquarium/round2/scape/`. Details in
+- Review renders: `_review/aquarium/phase0/scape/`, round 2 `_review/aquarium/round2/scape/`, the reef
+  `_review/aquarium/round2/reef/`. Details in
   `tvos/Sources/Aquarium/README.md`.
 
 ## What sells the glass

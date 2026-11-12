@@ -2,7 +2,7 @@
 title: Aquarium fish asset scripts
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.1
+version: 1.2
 author: Claude (for Justin Nikolaus)
 tags: [aquarium, tvos, scenekit, assets, openai-images, meshy, blender]
 ---
@@ -87,3 +87,23 @@ rescaled to the side view's body length and the top plate is registered so its t
 lands at the side plate's body fraction (`TOP_HALF_TO_SIDE`, the generated top view is too
 long and thin); the mesh split uses a tall-disc pectoral test, keeps the head ridge out of
 the median fins, and writes a fourth group, the ventral filaments.
+
+## Reef creatures (round 3)
+
+Same keys and the same HTTP helpers (imported from `gen_fish_assets.py`). Sources in `art-src/aquarium/reef/<subject>/`.
+
+| Command | What it does |
+|---------|--------------|
+| `gen_reef_assets.py gen <subject> [--n 2]` | OpenAI Images, 1024 x 1024 high, product view on flat grey (`bta_rose`, `bta_green`, `magnifica`, `starfish`, `starfish_top`) |
+| `gen_reef_assets.py keep <subject> <raw>` | The keeper becomes `src.png` |
+| `gen_reef_assets.py mesh <subject>` | Meshy image-to-3D (meshy-7.1, PBR, about 30k triangles, 30 credits) to `mesh/meshy/` |
+| `gen_reef_assets.py spend` | Image output tokens (and an upper-bound dollar figure) and the last task's credits per subject |
+| `decimate_reef_mesh.py` (Blender) | Weld, decimate to a target, fresh unwrap, bake albedo, roughness and normal from the high mesh; `--strip` leaves u > 0.92 free; writes `mesh/lod/` and a preview |
+| `pack_reef_assets.py [name ...]` | Normalises (foot on y = 0, one unit = crown diameter or arm span), squashes the anemone column, cuts it at the disc, paints the free strip white, writes `tvos/Resources/Aquarium/reef/` and `reef.json` |
+
+```sh
+B=/Applications/Blender.app/Contents/MacOS/Blender
+$B -b --factory-startup --python scripts/aquarium/decimate_reef_mesh.py -- art-src/aquarium/reef/bta_rose/mesh 30000 1024 --strip
+$B -b --factory-startup --python scripts/aquarium/decimate_reef_mesh.py -- art-src/aquarium/reef/starfish/mesh 5000 1024
+python3 scripts/aquarium/pack_reef_assets.py
+```

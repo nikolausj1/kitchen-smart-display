@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-11
-version: 1.6
+version: 1.7
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -64,7 +64,8 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumPlantBed.swift` | `AquariumPlantBed`: every species as one merged mesh, cover points, stem obstacles, drifting floaters; owns the reef |
 | `AquariumPlantShaders.swift` | Plant sway (length-tuned, travelling gusts) with the pushers, procedural leaf detail, backlit translucency |
 | `AquariumPlantPushers.swift` | The pusher springs (`AquariumPlantInteraction.setPushers`): slots, damped springs, plant-top map |
-| `AquariumReef.swift` | `AquariumReef`: anemones, feather-duster worms, urchins (a starfish, off), their reactions and shaders |
+| `AquariumReef.swift` | `AquariumReef`: hybrid anemones, feather-duster worms, urchins, the starfish; placement, reactions, shaders |
+| `AquariumReefMeshes.swift` | `AQReefMeshLibrary` (the generated reef meshes in `Resources/Aquarium/reef/`), the starfish shader and material |
 | `AquariumFlow.swift` | `AquariumFilterFlow`: outflow jet, circulation cell, intake, gusts, turbulence (Swift and Metal) |
 | `AquariumEquipment.swift` | Lily pipe, intake, heater, airstone and bubble column (`airPumpOn`), thermometer |
 | `AquariumShaders.swift` | All shader modifiers and the compute kernel source (compiled at runtime) |
@@ -222,14 +223,43 @@ plants out of the mirror passes.
   dark pinhole spots). Only the scanned leaves keep a discard (alpha cut): a discard switches off early depth
   rejection for the whole mesh.
 - **The reef** (`AquariumReef`, owned by the plant bed, `Quality.reefDensity` 1 mac, 0.75 TV): one node and draw call
-  per animal (about 7 to 10 per layout), placed from `AquariumScape.rockAnchors`, never in front of a resting
-  sleeve (`inFrontOfSleeve`) or in the cave mouth. Anemones take the most enclosed seats (rock on two to seven sides
-  of a ring just above the spot) with the foot sunk 1.2 cm in; 200 to 280 tentacles each (scaled by
-  `reefDensity`), 12 rings of 6 sides with a rounded cap, parallel-transported so they never pinch. Reactions
-  integrate at 30 Hz from `AquariumContext.disturbances` (arriving at 2 m/s plus a per-animal latency of 0.03 to
-  0.28 s) and the pushers; a backwards seek replays from t = 0. Geometry shader uniforms: `aq_state` (retraction,
-  time, phase), `aq_flowL` (local flow), `aq_mouth` (worms), `aq_toward` (urchins). The starfish is off
-  (`AquariumReef.starfishEnabled`). `AQ_REEF_LOG=1` prints each animal and where it sits on the frame (for `--zoom`).
+  per animal (about 7 to 12 per layout), placed from `AquariumScape.rockAnchors`, never in front of a resting
+  sleeve (`inFrontOfSleeve`) or in the cave mouth. Since round 3 (`AquariumReefMeshes.swift`):
+  - **Anemones** (`addAnemone`, styles `bta_rose`, `bta_green`, `magnifica`): 17 to 25 cm across, two to four per
+    layout. Seats: rock facing up and toward the room, the crown in the camera's line of sight (a march through the
+    baked hardscape field from the crown to the camera; z is divided by `apparentDepthScale` for the camera's true
+    position), behind a resting cover only as a last choice, settled 0.6 to 3.6 cm into the seat until rock or sand
+    closes round the column on eight of ten sides. Hybrid: the bubble tips' column is the generated mesh
+    (`AQReefMeshLibrary`, cut at the disc by `pack_reef_assets.py`, narrowed a fifth); the oral disc and the 135 to
+    150 tentacles are procedural (8 sides, six rings and a rounded cap, S-curve, bulbs, a bias toward world up so a
+    tilted disc still opens upward); the procedural parts sample the white strip (u > 0.925) of the baked texture
+    and carry their colour per vertex, so one material. The magnificent's column is procedural (red). Retraction
+    (`mesh` flag): target `min(1, memory * 2.2)`, in at rate 5.5, out at `openK` 0.22 to 0.3 (about 8 to 12 s).
+  - **Starfish** (`addMeshStarfish`, `AquariumReef.starfishEnabled`): the generated mesh, 11 to 13 cm, on a stone face
+    turned toward the room (flat to 1.3 cm on a 4.5 cm ring, stone under the ring), draped per vertex column onto the
+    stone at build, about a 30 percent roll per layout; `update` moves it on a slow Lissajous (1.2 cm, periods four to
+    six minutes) and turns it a little; `AQReefMeshShaders` lifts the arm tips in turn.
+  - **Worms and urchins** as before (worm tubes darker and papery since round 3).
+  Reactions integrate at 30 Hz from `AquariumContext.disturbances` (arriving at 2 m/s plus a per-animal latency of 0.03
+  to 0.28 s) and the pushers; a backwards seek replays from t = 0. Geometry shader uniforms: `aq_state` (retraction,
+  time, phase, breathing rate), `aq_flowL` (local flow), `aq_mouth` (worms), `aq_toward` (urchins), `aq_shape`
+  (starfish). `AQ_REEF_LOG=1` prints each animal, where it sits on the frame (for `--zoom`), the seat funnels and the
+  starfish roll; `AQ_REEF_ANEMONE=procedural` builds every anemone without the generated column (the comparison).
+  Gotcha: SceneKit pastes the surface and fragment modifier bodies into one function, so a local name declared in
+  both (`sat` here) fails to compile and the material draws magenta; prefix the surface's locals.
+
+### Reef cost (round 3, M1 Pro, 4K, `AQ_STATS=1`)
+
+| Layout | Reef before (tris, animals) | Reef after, mac | Reef after, `--quality tv` | Main-pass draws after (before) |
+|---|---|---|---|---|
+| A | 85 k, 2 anemones 6 worms | 52 k, 3 anemones 6 worms | 29 k, 2 anemones 4 worms 2 urchins | 63 (62) |
+| C | 140 k, 4 anemones | 54 k, 3 anemones 7 worms 2 urchins | 30 k | 62 (54) |
+| D | 80 k, 2 anemones 7 worms urchin | 53 k, 3 anemones 7 worms | 30 k | 62 (62) |
+| E | 121 k, 3 anemones 5 worms | 43 k, 2 anemones 8 worms urchin starfish | 28 k | 65 (61) |
+
+An anemone is about 15 to 17 k triangles on the Mac and 11 to 13 k at TV density (the column 1 to 2 k), the starfish
+5 k; every animal one draw call (plus its shadow and mirror passes). Shipped reef assets 3.6 MB (two columns and the
+starfish: mesh, 1024 albedo, normal and roughness each).
 
 ## Known limits
 
