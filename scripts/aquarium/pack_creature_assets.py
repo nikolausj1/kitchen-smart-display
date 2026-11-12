@@ -242,6 +242,41 @@ def pack_cory(P, T, N, F, a, rig):
     return P, T, N, F, lab, wt
 
 
+def pack_shrimp(P, T, N, F, a, rig):
+    P, N, lo, hi = orient(P, N, a.flip, 7.3, core_frac=0.3)
+    P[:, 0] += 3.3 - hi
+    x, y, z = P[:, 0], P[:, 1], P[:, 2]
+    # body line: the median height per x slice; cut what hangs well below it (the generated legs) or sticks out sideways
+    cent = P[F].mean(1)
+    bins = np.linspace(x.min(), x.max(), 30)
+    idx = np.clip(np.digitize(cent[:, 0], bins), 1, len(bins) - 1)
+    top = np.array([np.percentile(cent[idx == b, 1], 95) if (idx == b).any() else 0 for b in range(len(bins) + 1)])
+    mid = np.array([np.percentile(cent[idx == b, 1], 60) if (idx == b).any() else 0 for b in range(len(bins) + 1)])
+    depth = top - mid
+    keep = cent[:, 1] > mid[idx] - 1.6 * depth[idx]
+    keep &= np.abs(cent[:, 2]) < 0.9
+    print(f"shrimp: kept {int(keep.sum())} of {len(F)} faces")
+    F2 = F[keep]
+    used = np.unique(F2)
+    remap = -np.ones(len(P), np.int64); remap[used] = np.arange(len(used))
+    F2 = remap[F2]; P, T, N = P[used], T[used], N[used]
+    # the body's own bottom to the rig's: the hip line (y 0.25) just under the carapace
+    car = (P[:, 0] > 0.3) & (P[:, 0] < 2.2)
+    P[:, 1] += 0.25 - np.percentile(P[car, 1], 5)
+    x = P[:, 0]
+    lab = np.zeros((len(P), 2), np.uint8); wt = np.zeros(len(P), np.float32)
+    cuts = [0.0, -1.25, -2.5]
+    for i in range(len(P)):
+        k = 0
+        for j, c in enumerate(cuts):
+            if x[i] < c:
+                k = j + 1
+        lab[i] = (k, k)
+        if k > 0 and x[i] > cuts[k - 1] - 0.25:
+            lab[i] = (k, k - 1); wt[i] = (x[i] - (cuts[k - 1] - 0.25)) / 0.5
+    return P, T, N, F2, lab, wt
+
+
 def pack_snail(P, T, N, F, a, rig):
     # the shell as generated: centre it, longest extent 5.0 cm (1.8x a 2.8 cm nerite); the app orients it
     c = (P.max(0) + P.min(0)) / 2
@@ -262,7 +297,7 @@ def main():
     P, T, N, F = load_obj(src / "lod.obj")
     print(f"{a.name}: {len(P)} vertices, {len(F)} triangles in")
     rig = {"name": a.name}
-    fn = {"crayfish": pack_crayfish, "cory": pack_cory, "snail": pack_snail}[a.name]
+    fn = {"crayfish": pack_crayfish, "cory": pack_cory, "snail": pack_snail, "shrimp": pack_shrimp}[a.name]
     P, T, N, F, lab, wt = fn(P, T, N, F, a, rig)
     N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-6)
     img = Image.open(src / "lod_albedo.png").convert("RGB")

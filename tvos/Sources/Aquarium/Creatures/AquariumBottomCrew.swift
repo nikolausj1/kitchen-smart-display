@@ -19,8 +19,9 @@ public final class AquariumBottomCrew {
         public static let crayfish = Members(rawValue: 1)
         public static let snail = Members(rawValue: 2)
         public static let corydoras = Members(rawValue: 4)
+        public static let shrimp = Members(rawValue: 8)
         /// What the app installs.
-        public static let standard: Members = [.crayfish, .snail, .corydoras]
+        public static let standard: Members = [.crayfish, .snail, .corydoras, .shrimp]
     }
     /// The default members (look development can change it before the stage is assembled).
     /// Look development and the bench: `AQ_CREW=none|crayfish,snail,cory` overrides it.
@@ -28,7 +29,7 @@ public final class AquariumBottomCrew {
         guard let v = ProcessInfo.processInfo.environment["AQ_CREW"] else { return .standard }
         var m: Members = []
         for k in v.split(separator: ",") {
-            switch k { case "crayfish": m.insert(.crayfish); case "snail": m.insert(.snail); case "cory", "corydoras": m.insert(.corydoras); default: break }
+            switch k { case "crayfish": m.insert(.crayfish); case "snail": m.insert(.snail); case "cory", "corydoras": m.insert(.corydoras); case "shrimp": m.insert(.shrimp); default: break }
         }
         return m
     }()
@@ -36,6 +37,7 @@ public final class AquariumBottomCrew {
     public let crayfish: AquariumCrayfish?
     public let snail: AquariumSnail?
     public internal(set) var corydoras: AquariumCorydoras?
+    public internal(set) var shrimp: AquariumShrimp?
     public let scale: Float
     let silt: CrayfishSilt
 
@@ -89,6 +91,10 @@ public final class AquariumBottomCrew {
             c.silt = silt
             scene.addAnimals(wrap?(c) ?? c)
             crew.corydoras = c
+        }
+        if m.contains(.shrimp), let s = AquariumShrimp(scene: scene, scale: scale, count: 5, seed: seed &+ 53) {
+            scene.addAnimals(wrap?(s) ?? s)
+            crew.shrimp = s
         }
         return crew
     }

@@ -42,6 +42,13 @@ SUBJECTS = {
         "the eye, a black patch on the dorsal fin and a round black spot at the base of the tail, sloping snout "
         "with short barbels, translucent fins, the body straight and horizontal, fins spread.",
         "1536x1024"),
+    "shrimp": (
+        "Strict orthographic LEFT side view (head pointing left) of an Amano shrimp, Caridina multidentata: a slender "
+        "freshwater shrimp with a nearly transparent glassy grey-green body, a broken line of small reddish-brown dots "
+        "and dashes along each flank and a few dotted bands on the tail, a curved abdomen, a short pointed rostrum, "
+        "black eyes, the tail fan closed, the body seen straight from the side and horizontal. Legs folded close "
+        "under the body, antennae folded back along the body.",
+        "1536x1024"),
     "snail": (
         "Three-quarter view from below and in front of the empty shell of a zebra nerite snail, Neritina natalensis, "
         "showing the round aperture and its smooth pale cream inner lip and shelf, the low rounded dome of the "

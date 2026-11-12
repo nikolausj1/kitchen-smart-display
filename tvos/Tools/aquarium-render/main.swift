@@ -163,7 +163,7 @@ func parse() -> Options {
             guard p.count == 3 || p.count == 2 else { usage() }
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
-            else if p[0] == "crayfish" || p[0] == "snail" || p[0] == "cory" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followCrew = p[0] }
+            else if p[0] == "crayfish" || p[0] == "snail" || p[0] == "cory" || p[0].hasPrefix("shrimp") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followCrew = p[0] }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
             else if p[0].hasPrefix("tetra") || p[0].hasPrefix("angel") {
                 let kind = p[0].hasPrefix("tetra") ? "tetra" : "angel"
@@ -274,7 +274,7 @@ var sleevePhys = AquariumSleevePhysics(scale: opt.options.sleeveScale)
 sleevePhys.apply(overrides: ProcessInfo.processInfo.environment["AQ_SLEEVE_PHYS"] ?? "")
 if let mm = opt.crewMembers {
     var m: AquariumBottomCrew.Members = []
-    for k in mm.split(separator: ",") { switch k { case "crayfish": m.insert(.crayfish); case "snail": m.insert(.snail); case "cory", "corydoras": m.insert(.corydoras); default: print("crew: unknown member \(k)") } }
+    for k in mm.split(separator: ",") { switch k { case "crayfish": m.insert(.crayfish); case "snail": m.insert(.snail); case "cory", "corydoras": m.insert(.corydoras); case "shrimp": m.insert(.shrimp); default: print("crew: unknown member \(k)") } }
     AquariumBottomCrew.defaultMembers = m
 }
 let show: AquariumStage? = {
@@ -463,6 +463,7 @@ var followTarget: (() -> SIMD3<Float>)?
 if opt.followCrew == "crayfish", let c = crew?.crayfish { followTarget = { c.position + SIMD3(0, 2, 0) } }
 if opt.followCrew == "snail", let s = crew?.snail { followTarget = { s.position } }
 if opt.followCrew == "cory", let c = crew?.corydoras { followTarget = { c.centroid } }
+if let f = opt.followCrew, f.hasPrefix("shrimp"), let s = crew?.shrimp { let n = Int(f.dropFirst(6)) ?? 0; followTarget = { s.positions.indices.contains(n) ? s.positions[n] : s.centroid } }
 // --mock-retired-sleeve t: a dusty square lying face down from time t that implements AquariumSleeveHauling (the
 // crayfish's haul before the real sleeve side is merged)
 var mockSleeve: MockRetiredSleeve?
