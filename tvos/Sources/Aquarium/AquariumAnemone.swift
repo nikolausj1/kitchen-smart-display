@@ -54,7 +54,7 @@ extension AquariumReef {
                 // long blunt fingers, yellow green with pale tips, the magenta column showing under the rim (07, 08)
                 return AnemoneLook(stalk: SIMD3(0.20, 0.18, 0.07), body: SIMD3(0.42, 0.46, 0.14), band: SIMD3(0.60, 0.62, 0.28),
                                    tip: SIMD3(0.72, 0.80, 0.42), disc: SIMD3(0.24, 0.24, 0.08), mouth: SIMD3(0.50, 0.14, 0.22),
-                                   column: SIMD3(0.36, 0.03, 0.12), form: .finger, count: 230, length: 0.26...0.38, radius: 0.0135,
+                                   column: SIMD3(0.36, 0.03, 0.12), form: .finger, count: 340, length: 0.17...0.26, radius: 0.0125,
                                    glow: 0.14, trans: SIMD3(0.50, 0.36, 0.14))
             case "sebae":
                 // Heteractis crispa: cream translucent tapering tentacles with violet tips, orange column (10)
@@ -64,7 +64,7 @@ extension AquariumReef {
                                    glow: 0.12, trans: SIMD3(0.70, 0.50, 0.20))
             default:
                 // rose bubble tip: red rose, paler bulbs, a pale band under a whitish tip (02, 03, 05)
-                return AnemoneLook(stalk: SIMD3(0.30, 0.04, 0.04), body: SIMD3(0.66, 0.12, 0.11), band: SIMD3(0.78, 0.30, 0.28),
+                return AnemoneLook(stalk: SIMD3(0.28, 0.05, 0.05), body: SIMD3(0.62, 0.17, 0.17), band: SIMD3(0.74, 0.34, 0.33),
                                    tip: SIMD3(0.85, 0.50, 0.48), disc: SIMD3(0.30, 0.07, 0.06), mouth: SIMD3(0.20, 0.05, 0.05),
                                    column: SIMD3(0.38, 0.11, 0.09), form: .bubble, count: 170, length: 0.19...0.29, radius: 0.026,
                                    bulbs: 0.85, glow: 0.18, trans: SIMD3(0.60, 0.42, 0.16))
@@ -82,6 +82,9 @@ extension AquariumReef {
         let rich = density >= 0.9
         let discY: Float = 0.05 * D, Rd: Float = 0.30 * D
         let seed = UInt32(truncatingIfNeeded: rng.next())
+        // the disc margin undulates (strongly on the magnificent: its crown folds like a skirt); r: 0 centre, 1 rim
+        let foldAmp: Float = (st.form == .finger ? 0.07 : 0.025) * D
+        func fold(_ a: Float, _ r: Float) -> Float { foldAmp * sin(a * 3 + Float(seed % 11)) * r * r }
 
         // the column: a knobbly flared cylinder from well inside the rock up to the disc
         do {
@@ -96,9 +99,9 @@ extension AquariumReef {
                 for i in 0...segs {
                     let a = Float(i) / Float(segs) * 2 * .pi
                     let n3 = AQNoise3.value(SIMD3(cos(a) * 2.2, f * 3.1, sin(a) * 2.2), seed: seed)
-                    let wob = 1 + 0.07 * (n3 - 0.5) * 2
+                    let wob = 1 + 0.12 * (n3 - 0.5) * 2 * (1 - 0.6 * f)
                     let c = st.column * (0.35 + 0.45 * f) * (0.85 + 0.3 * n3)
-                    m.add(SIMD3(cos(a) * rad * wob, y, sin(a) * rad * wob), simd_normalize(SIMD3(cos(a), 0.35 + 0.6 * f, sin(a))),
+                    m.add(SIMD3(cos(a) * rad * wob, y + fold(a, 1) * pow(f, 3), sin(a) * rad * wob), simd_normalize(SIMD3(cos(a), 0.35 + 0.6 * f, sin(a))),
                           SIMD2(Float(i) / Float(segs) * 0.999, -2 - f), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, f, 0), amp: 0)
                 }
             }
@@ -115,7 +118,7 @@ extension AquariumReef {
                     let a = Float(j) / Float(ns) * 2 * .pi
                     let rr = Rd * r * (1 + 0.04 * sin(a * 3 + Float(seed % 7)))
                     let lip = exp(-pow((r - 0.1) / 0.05, 2))
-                    let y = discY + 0.2 + D * 0.03 * (1 - r * r) + D * 0.012 * lip
+                    let y = discY + 0.2 + D * 0.03 * (1 - r * r) + D * 0.012 * lip + fold(a, r)
                     let c = simd_mix(st.disc, st.mouth, SIMD3(repeating: aqSmoothstep(0.22, 0.06, r))) * (0.6 + 0.4 * aqSmoothstep(0.0, 0.5, r))
                     m.add(SIMD3(cos(a) * rr, y, sin(a) * rr), simd_normalize(SIMD3(cos(a) * r * 0.4, 1, sin(a) * r * 0.4)),
                           SIMD2(Float(j) / Float(ns) * 0.999, -max(0.001, r)), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, 1, 0), amp: 0)
@@ -136,7 +139,7 @@ extension AquariumReef {
             let rn = 0.22 + 0.78 * sqrt(rng.unit())
             let a = Float(t) * 2.39996 + rng.gauss() * 0.12
             let out = SIMD3<Float>(cos(a), 0, sin(a))
-            let root = SIMD3<Float>(cos(a) * Rd * rn * 0.97, discY + 0.2 + D * 0.03 * (1 - rn * rn), sin(a) * Rd * rn * 0.97)
+            let root = SIMD3<Float>(cos(a) * Rd * rn * 0.97, discY + 0.2 + D * 0.03 * (1 - rn * rn) + fold(a, rn * 0.97), sin(a) * Rd * rn * 0.97)
             var form = st.form
             var L = D * rng.range(st.length.lowerBound, st.length.upperBound) * (0.85 + 0.25 * rn)
             var r0 = D * st.radius * rng.range(0.78, 1.22)
@@ -182,7 +185,7 @@ extension AquariumReef {
             case .finger:
                 let swell = rng.range(0.05, 0.25)
                 rad = { h in r0 * (1.08 - 0.18 * h) * (1 + swell * exp(-pow((h - 0.88) / 0.08, 2))) }
-                let n = rich ? 13 : 8
+                let n = rich ? 9 : 6
                 for i in 0..<n { hs.append(0.97 * Float(i) / Float(n - 1)) }
                 capR = r0 * 0.9 * (1 + swell * 0.5)
             case .taper:
@@ -356,7 +359,7 @@ enum AQAnemoneShaders {
     // light scattered inside the tissue: a soft glow everywhere, stronger at the silhouette, and richer colour
     _output.color.rgb += transCol * (0.2 + 0.8 * rim) * 0.35 * depthK;
     float lumA = dot(_output.color.rgb, float3(0.2126, 0.7152, 0.0722));
-    _output.color.rgb = max(float3(0.0), lumA + (_output.color.rgb - lumA) * 1.2);
+    _output.color.rgb = max(float3(0.0), lumA + (_output.color.rgb - lumA) * 1.1);
     _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
     """
 }
