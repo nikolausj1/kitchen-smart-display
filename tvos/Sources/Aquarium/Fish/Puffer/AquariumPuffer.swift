@@ -162,6 +162,7 @@ public final class AquariumPuffer: AquariumAnimals {
     }
 
     private func reset() {
+        FishSociety.artFlip = 1
         for f in fish { f.node.removeFromParentNode() }
         fish.removeAll()
         rng = baseRandom
@@ -416,6 +417,16 @@ public final class AquariumPuffer: AquariumAnimals {
 
     private func think(_ dt: Float) {
         let now = simTime
+        // round 3: the album rule and the territories: if the resting album covers the puffer's half, swap halves
+        if let obs = scene?.movingObstacles {
+            let w = FishSociety.lowArtWidth(obs)
+            let mySide = -FishSociety.angelSide(at: now)       // +1: the puffer's half is the right one
+            let mine = mySide > 0 ? w.right : w.left, other = mySide > 0 ? w.left : w.right
+            if mine > other + 20 {
+                FishSociety.artFlip *= -1
+                if Self.flowDebug { print(String(format: "puffer: halves swapped at t=%.1f (art left %.0f right %.0f)", now, w.left, w.right)) }
+            }
+        }
         timedInterests.removeAll { $0.until < now }
         watchSleeves(now)
         for i in fish.indices { thinkOne(i, dt, now) }
@@ -434,11 +445,19 @@ public final class AquariumPuffer: AquariumAnimals {
             var dir = face; dir.y = max(dir.y, 0.15)
             // round 3: it looks from the edge, never from in front of the art: a stand beside the sleeve's top corner
             // on the side nearer the middle of the tank... (the album is the focus of the show)
-            let rightV = o.orientation.act(SIMD3(1, 0, 0))
             let side: Float = o.center.x > 0 ? -1 : 1
-            let corner = o.center + up * (o.half.y * 0.75) + rightV * (side * (simd_dot(rightV, SIMD3(1, 0, 0)) >= 0 ? 1 : -1) * o.half.x)
-            var stand = corner + SIMD3(side * (0.6 * spec.lengthCM + 4), 2, 0) + face * 4
-            _ = dir
+            var corner = o.center + up * (o.half.y * 0.75)
+            var stand = corner
+            if let rc = FishSociety.artRect(o) {
+                // beside the art's edge on the side toward the middle, a little below its top, a fish's half
+                // length plus a hand clear of it on the TV
+                let kz = 350 / (350 - corner.z * 0.75)
+                let ex = (side < 0 ? rc.lo.x : rc.hi.x) / kz
+                corner.x = ex
+                stand = SIMD3(ex + side * (0.5 * spec.lengthCM + 6), min(rc.hi.y / kz + 40.5 - 0.3 * spec.lengthCM, spec.heightBand.upperBound + 8),
+                              o.center.z + 4)
+            }
+            _ = dir; _ = face
             stand.z = min(-6, max(-tank.depth + 9, stand.z))
             pois.append(POI(point: corner, stand: stand, low: point.y < 22, weight: 0, name: "sleeve"))
             pendingSleeveInspect = (now + Double(rng.range(2.5, 4.5)), pois.count - 1)
@@ -803,7 +822,9 @@ public final class AquariumPuffer: AquariumAnimals {
         }
         // round 3, the album rule: never a goal across the cover art, and out of it at once if it finds itself there
         if !m.puffing, let obs = scene?.movingObstacles {
-            if var tg = cmd.target, let ex = FishSociety.artExit(tg, radius: 0.45 * L, obstacles: obs) {
+            var sleeveLook2 = false
+            if case .inspect(let pi, _) = f.act { sleeveLook2 = pois[pi].name == "sleeve" }
+            if !sleeveLook2, var tg = cmd.target, let ex = FishSociety.artExit(tg, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 10, halfWidth: tank.width / 2 - 0.6 * L, includeBehind: true) {
                 tg += ex.dir * ex.depth * 1.05
                 cmd.target = clampStation(tg, L)
             }
@@ -849,7 +870,8 @@ public final class AquariumPuffer: AquariumAnimals {
         }
         // round 3, the album rule, last word: in front of the cover art for more than a second, it leaves past the
         // nearest edge, by a planned way if the straight one is shut (between the sleeve and a stone)
-        if !m.puffing, let obs = scene?.movingObstacles, let ex = FishSociety.artExit(m.pos, radius: 0.45 * L, obstacles: obs) {
+        if !m.puffing, let obs = scene?.movingObstacles, let ex = FishSociety.artExit(m.pos, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 10, halfWidth: tank.width / 2 - 0.6 * L) {
+            if Self.flowDebug && stepIndex % 240 == 0 { print(String(format: "pufferart t=%.0f pos %.0f %.0f %.0f exit %.0f %.0f depth %.1f artT %.1f tgt %@ act %@ vel %.1f", simTime, m.pos.x, m.pos.y, m.pos.z, ex.dir.x, ex.dir.y, ex.depth, f.artT, cmd.target.map { String(format: "%.0f %.0f %.0f", $0.x, $0.y, $0.z) } ?? "-", String(describing: f.act).components(separatedBy: "(").first ?? "", simd_length(m.vel))) }
             f.artT += dt
             if f.artT > 1.0 {
                 var out = m.pos + ex.dir * (ex.depth + 6)
@@ -866,6 +888,13 @@ public final class AquariumPuffer: AquariumAnimals {
                 cmd.target = aim
                 cmd.speed = max(cmd.speed, 0.6 * L)
                 cmd.faceYaw = nil
+            }
+            // still there after 3 s (caught in the gap between a fallen sleeve and the glass): it slips out along the
+            // board past the nearest edge
+            if f.artT > 3 && f.ghost <= 0 {
+                f.ghostDir = ex.dir
+                f.ghost = min(3, (ex.depth + 4) / (0.35 * L))
+                f.artT = 0
             }
         } else { f.artT = 0 }
         f.cmd = cmd
@@ -922,6 +951,12 @@ public final class AquariumPuffer: AquariumAnimals {
         }
         var c = clampStation(g, L)
         c.y = min(c.y, spec.heightBand.upperBound + 2)
+        // not behind (or in front of) a standing sleeve's art: it would press against the board to get there
+        if let obs = scene?.movingObstacles, let ex = FishSociety.artExit(c, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 2,
+                                                                          halfWidth: tank.width / 2 - 0.6 * L, includeBehind: true) {
+            c += ex.dir * (ex.depth + 2)
+            c = clampStation(c, L)
+        }
         if room(c) >= 0.35 * L { return c }
         let zs: [Float] = [spec.frontBand.upperBound, (spec.frontBand.lowerBound + spec.frontBand.upperBound) / 2, spec.frontBand.lowerBound, spec.frontBand.lowerBound - 8]
         let ys: [Float] = [c.y, (spec.heightBand.lowerBound + spec.heightBand.upperBound) / 2, spec.heightBand.upperBound]

@@ -602,7 +602,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 if f.act == .hide || f.act == .peek { f.cover = o }
             }
             // round 3, the album rule: out of the cover art's way (up, or past an edge), whatever it was doing
-            if f.act != .flee, let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving()) {
+            if f.act != .flee, let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving(), ceiling: species.depthBand.upperBound - 3, halfWidth: tank.width / 2 - 0.6 * L) {
                 it.direction = simd_normalize(it.direction * 0.3 + ex.dir)
                 it.speed = max(it.speed, 0.6 * L)
                 f.faceYaw = nil

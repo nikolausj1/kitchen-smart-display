@@ -409,7 +409,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 }
             }
             // round 3, the album rule
-            if f.act != .flee && f.act != .gulp, let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving()) {
+            if f.act != .flee && f.act != .gulp, let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving(), ceiling: tank.waterline - 0.5 * L, halfWidth: tank.width / 2 - 0.6 * L) {
                 it.direction = simd_normalize(it.direction * 0.3 + ex.dir)
                 it.speed = max(it.speed, 0.5 * L)
                 f.faceYaw = nil
