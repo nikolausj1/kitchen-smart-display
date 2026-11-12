@@ -63,7 +63,7 @@ public final class AquariumSnail: AquariumAnimals {
     public var cruise: Float = 0.35
     public var topSpeed: Float = 1.6
     let regrow: Double = 25
-    var filmGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] ?? "1.5") ?? 1.5
+    var filmGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] ?? "3") ?? 3
 
     public init(scene: AquariumScene, scale: Float, seed: UInt64) {
         self.scene = scene
@@ -307,9 +307,10 @@ public final class AquariumSnail: AquariumAnimals {
             for y in 0..<H {
                 let o = AquariumSnail.filmOffMax - (Float(y) + 0.5) / Float(H) * (AquariumSnail.filmOffMax - AquariumSnail.filmOffMin)
                 let hgt = py + o - sl
-                var a: Float = hgt < 1 ? max(0, (hgt + 0.6) / 1.6) : max(0, 1 - (hgt - 1) / 8)
+                // densest in a soft band around the snail's crawling height, so its clean track reads against it
+                var a: Float = hgt < -0.5 ? 0 : 0.35 * max(0, 1 - hgt / 10) + exp(-pow((hgt - 3.6 * k) / 2.6, 2))
                 a *= filmBlotch[y * W + x]
-                let inBand = smooth(band + 0.25 + scallop, band - 0.1 + scallop, abs(o))
+                let inBand = 1 - smooth(band - 0.1 + scallop, band + 0.25 + scallop, abs(o))
                 a *= 1 - 0.95 * grazed * inBand
                 a = min(0.8, a * 0.3 * filmGain)
                 let i = (y * W + x) * 4
