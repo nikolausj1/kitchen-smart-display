@@ -550,7 +550,7 @@ public struct AquariumTankPreset: Equatable {
                            layout: .f, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30, groupSize: 30), .init("discus", 3), .init("corydoras", 6),
                                                              .init("bristlenose_pleco", 1), .init("nerite_snail", 1)]),
-                           mood: .blackwater, water: .tea, seed: 409),
+                           mood: .blackwater, water: .tea, seed: 409, treasureChest: true),
         AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
                            layout: .i, stone: .dragon,
                            community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
