@@ -256,6 +256,17 @@ SPECIES = {
         ),
         "views": ["side"], "size": "1536x1024",
     },
+    "kuhli": {
+        "name": "kuhli loach (Pangio kuhlii)",
+        "desc": (
+            "An adult kuhli loach, Pangio kuhlii: a very long, thin, eel-like worm-shaped loach about ten times as "
+            "long as it is deep, perfectly straight in this view, salmon-pink to orange-yellow body with fifteen "
+            "broad dark brown to black saddle bands that wrap around the back and part way down the flanks, a "
+            "pale pink belly, a small pointed head with tiny barbels and small eyes covered by skin, tiny rounded "
+            "fins: a small dorsal set far back, small pectorals, a small rounded caudal fin. Smooth skin."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
     "glowlight": {
         "name": "glowlight tetra (Hemigrammus erythrozonus)",
         "desc": (

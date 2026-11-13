@@ -17,7 +17,7 @@ public enum AquariumCommunity {
         // South American soft water: the two red tetras school at different heights, the discus glide above
         "amazon": [("tetra", 25), ("rummynose", 14), ("hatchet", 8), ("discus", 3), ("angelfish", 2), ("pleco", 1), ("cory", 6)],
         // South-east Asian stream: copper harlequins mid water, danios racing at the top, loaches on the sand
-        "asian": [("harlequin", 14), ("zebradanio", 8), ("clownloach", 3), ("gourami", 2), ("pleco", 1)],
+        "asian": [("harlequin", 14), ("zebradanio", 8), ("clownloach", 3), ("kuhli", 4), ("gourami", 2), ("pleco", 1)],
         // A lively barb tank: no long-finned fish (barbs nip them)
         "barbs": [("tigerbarb", 7), ("zebradanio", 8), ("clownloach", 3), ("pleco", 1), ("cory", 6)],
         // The gentle planted community: small schools, a pair of rams on the sand, the angelfish over them
@@ -28,7 +28,7 @@ public enum AquariumCommunity {
     ]
 
     /// The round 4 species ids this installer builds.
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet"]
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli"]
 
     /// The list asked for by the environment (AQ_SPECIES wins over AQ_COMMUNITY), else nil.
     public static func fromEnvironment() -> [(String, Int)]? {

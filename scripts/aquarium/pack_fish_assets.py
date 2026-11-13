@@ -63,7 +63,7 @@ TOP_HALF_TO_SIDE = {"angelfish": True, "gourami": True}
 # from the mesh), no plates shipped (only method C is built for them), the median fins split by the mesh's own
 # thickness (the gourami's test), soft-edged fin alpha, JPEG albedo, and a cheaper TV level (fish_tv.obj ->
 # mesh_tv.bin, a 512 atlas) for the .appleTV preset.
-MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "glowlight", "hatchet"}
+MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "glowlight", "hatchet", "kuhli"}
 # species whose median fins are dense and drawn in the skin (the scull path) keep their fin alpha at 1024
 FIN_TEX = {"discus": 1024}
 
@@ -298,8 +298,9 @@ def build_mesh(obj_path, outline, body_frac, species=""):
     if species in ("angelfish", "gourami"):
         groups.append(tris[tri_vent])
     hinge = None
-    if tri_pec.any():
-        pv = np.unique(tris[tri_pec])
+    pv_all = np.unique(tris[tri_pec]) if tri_pec.any() else np.array([], int)
+    if tri_pec.any() and (pos[pv_all, 2] > 0).any():
+        pv = pv_all
         right = pv[pos[pv, 2] > 0]
         inner = right[np.argsort(pos[right, 2])[: max(8, len(right) // 20)]]
         hinge = pos[inner].mean(0).tolist()
