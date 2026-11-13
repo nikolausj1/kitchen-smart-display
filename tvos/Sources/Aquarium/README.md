@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.6
+version: 2.7
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -866,6 +866,26 @@ frame. Now the ease is one 15 x 15 twig test per update, the rest check runs at 
 with coarser samples, and the bubbles and silt step at 60 Hz. Worst sleeve update on C: 24 to 78 ms before, 4.6 ms after
 (app bench, `.appleTV`, a song every 9 s, per 30 Hz frame). `AQ_SLEEVE_HITCH` splits splashes and ease, pending,
 solver, post, bubbles and the net.
+
+**Pass 3 (after the gravel merge).**
+- **Imperfect landings** (owner 23:30): about one landing in three (seeded; `AQ_SLEEVE_IMPERFECT=1|0`) is not the
+  textbook lean: shallow (52 to 62 degrees, slid out a little) or steep (80 to 86), turned 11 to 35 degrees off the
+  glass, set 4 to 16 cm deeper among the plants, none of the composition penalties, and a pose with up to 18 of 49 art
+  rays behind stone, wood or anubias preferred. It arrives by the same fall steering and contacts, so it slides and
+  settles into it. If such a pose has no way down the textbook lean is planned instead (layout J has one stone). The
+  net takes it from any of these (checked on A to J). Not done yet: wedged between stones, against the side glass, flat
+  on the gravel.
+- **Host anemone** (layout I): no pose rests on or brushes `scene.hostAnemone` (its radius plus 3 cm).
+- **Stutter on F and H**: the silt step was the unexplained share (up to 22 ms on F): the flow field is costly on the
+  dense layouts. The particles, the silt and the loose sticker now read the flow from a coarse cache (8 cm cells,
+  refreshed a few cells per update, filled at build), the silt steps at 30 Hz, the particle quads are written by index,
+  and the bag's hardscape test is skipped for points far from wood and stone. Worst sleeve update, app bench, `.appleTV`,
+  a song every 9 s, per 30 Hz frame: F 15.1 to 6.1 ms (one 11.2 ms frame at the first landing: the contacts), H 11.3 to
+  6.4 ms. The landing contacts (600 Hz against the baked field) remain the largest single cost.
+- **Warm-up**: the net (wire, binding, bag primers with the vertex colour of the real bag, drops), a sleeve and its air
+  copy, the particles and the silt are registered with `scene.registerWarmup`.
+- **Look**: seams down the bag's sides (vertex colour, darker); the face starts to turn once the album is upright and
+  the turn runs through 1.5 s of the lift (smoother, and no second of the cover square to the room).
 
 **The net** (`AquariumNet.swift`). A 25 x 19 cm rectangular hoop of plastic-coated twisted wire (the tube's section has
 two lobes that turn once a centimetre, so the coating catches a spiral of highlights), a short neck, and a twisted
