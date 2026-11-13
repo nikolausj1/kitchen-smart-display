@@ -900,7 +900,14 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
         // picking with the first walking legs
         if s.mode == .pick && s.pickT >= 0 {
+            let before = s.pickT
             s.pickT += h / 1.6
+            // round 4: the leg's tip turns the gravel over: a tiny puff of mulm where it digs
+            if before < 0.3 && s.pickT >= 0.3 {
+                let sg: Float = s.pickSide == 0 ? -1 : 1
+                let p = toWorld(SIMD3<Float>(7.4, 0, sg * 1.6))
+                siltNode?.puff(at: SIMD3(p.x, sand(p.x, p.z) + 0.1, p.z), push: SIMD3(0, 2.5, 0) + forward * 1.5, strength: 0.15, time: simTime, count: 5)
+            }
             if s.pickT >= 1 {
                 s.pickT = -1
                 let i = s.pickSide * 4

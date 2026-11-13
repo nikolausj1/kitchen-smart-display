@@ -2,7 +2,7 @@
 title: "Aquarium bottom crew: the crayfish, the progress snail, the corydoras"
 created: 2026-11-11
 modified: 2026-11-12
-version: 1.4
+version: 1.5
 author: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, animation, skinning]
 ---
@@ -144,6 +144,40 @@ hide 2 to 12 s and come back first. The generated body replaced the procedural o
   green-brown over lit sand. Outside the band the glass is clean. The grazed track is clean glass, crisp behind the
   snail and softening (about 45 percent of the film back) toward the far end of the track. `AQ_SNAIL_FILM=0` turns it
   off, larger values strengthen it.
+
+## Round 4: a solid world for the bottom crew
+
+The owner: the crayfish's claws went into the sand, through the album and some rocks; "these animals can't pass
+through each other or the environment".
+
+- **Crayfish** (`solid3D`, `pushOut`, `holdOutOfSolids`): stone, wood, the albums (`sleeveObstacles`, standing or
+  lying), the anemones and urchins (keep-out domes) and the glass are solid. Walking probes cover the body, tail, the
+  claws' reach and the leg shoulders, and slide along whatever they meet; a low stone or slope (foothold within 3 cm)
+  is climbed, not pushed against (layout E's wedging). After every step the body is held out of solids in every mode
+  (flip, den). Feet: targets beside stone or album faces step aside, a foot under an overhang finds the floor
+  (`ground` comes down out of a cave roof), picking and tucked feet obey the same, a swinging foot passes over the
+  gravel. Knees that would poke into a leaning album fold out low. Claws: the arm lifts and folds in until tip and
+  mid point clear the bed and every solid (not the sleeve it is hauling). Antennae slide along every solid. The tail
+  fan never digs in (the body rides up). The net coming close: a tail-flip away from the hoop. A pick turns the
+  gravel over with a tiny puff.
+- **Corydoras** (`solidify`): snout, middle and tail pushed out of stone, wood, albums, the crayfish's box and the
+  glass; the pitch keeps snout and tail on the gravel, never in it (the snout wins on a ridge). Air dashes every 45
+  to 110 s per fish (first within a minute), the gulp sends a small surface splash (`scene.splashes`).
+- **Shrimp** (`holdOut`): held clear of stone, wood, albums and glass.
+- **`--solid-check s`** (render tool): steps the scene without rendering and counts limb probes deeper than 1.5 mm in
+  the bed, stone or wood, an album or the glass, per animal, with the worst and the probes that hit most.
+
+Measured (`--cast --cast-scale 1.3 --resting ... --drop ...@30 --solid-check 180`, 5401 frames):
+
+| Layout | crayfish before | crayfish after | corydoras before | after | shrimp after | snail after |
+|---|---|---|---|---|---|---|
+| A | 8331 probes, 3191 frames | 16, 14 frames | 12874, 5040 frames | 1 | 0 | 0 |
+| C | | 590, 228 frames (feet and a claw at the den's stone) | | 20 | 0 | 0 |
+| D | | 28, 26 frames | | 3 | 0 | 2 (0.24 cm, an album over the pane) |
+| E | | 0 | | 15 | 2 | 0 |
+
+What is left is shallow (0.5 to 1.2 cm worst, mostly a landing album sweeping over a fish for a frame, and the
+crayfish's feet and left claw at the back of its den on C and D).
 
 ## Render tool flags
 
