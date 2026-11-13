@@ -72,10 +72,10 @@ public enum AquariumCommunityAdapter {
     }
 
     public static let known: Set<String> = ["cardinal_tetra", "angelfish", "puffer", "bristlenose_pleco", "pearl_gourami",
-                                            "crayfish", "corydoras", "shrimp", "nerite_snail"]
-    /// Members that are not fish (built by other components once they exist: the `softbody` worker's octopus and
-    /// jellyfish); carried as data, ignored here.
-    public static let nonFish: Set<String> = ["octopus", "jelly"]
+                                            "crayfish", "corydoras", "shrimp", "nerite_snail",
+                                            "octopus", "moon_jelly", "sea_nettle", "nudibranch"]   // soft bodies: AquariumSoftBodies.builders
+    /// Members that are not fish (built by the soft-body component, `AquariumSoftBodies.builders`).
+    public static let nonFish: Set<String> = ["octopus", "jelly", "moon_jelly", "sea_nettle", "nudibranch"]
 
     public static func plan(_ c: AquariumTankCommunity) -> Plan {
         var crew: AquariumBottomCrew.Members = [.snail]   // the snail is the progress bar: every tank has it
@@ -512,7 +512,7 @@ public struct AquariumTankPreset: Equatable {
     public static let all: [AquariumTankPreset] = catalog.filter { $0.community.hasBuiltAnimals }
     /// Animal keys built outside the fish community (soft-bodied animals and the like) that exist in this build; the
     /// component that builds them adds its key (e.g. "jelly", "octopus") so tanks of only those animals are offered.
-    public static var otherAnimals: Set<String> = []
+    public static var otherAnimals: Set<String> = Set(AquariumSoftBodies.builders.keys).union(["jelly"])
 
     /// Every tank, in swipe order.
     public static let catalog: [AquariumTankPreset] = [

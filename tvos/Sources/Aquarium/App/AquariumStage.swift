@@ -133,6 +133,15 @@ public final class AquariumStage {
         }
         let crew = config.fish && config.castScale > 0 ? AquariumBottomCrew.install(in: aq, scale: config.castScale, cast: cast, members: plan?.crew,
                                                                                      wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a }) : nil
+        // round 4 (softbody): the octopus and the jellyfish, by community key (Creatures/AquariumSoftBodies.swift)
+        // (integration: from the preset's roster; "jelly" is the moon jelly)
+        if config.fish, let c = config.tankCommunity {
+            for m in c.members {
+                let key = m.species == "jelly" ? "moon_jelly" : m.species
+                if AquariumSoftBodies.builders[key] != nil { AquariumSoftBodies.build(key, count: m.count, in: aq) }
+            }
+        }
+        if let spec = AquariumSoftBodies.environmentSpec { AquariumSoftBodies.install(spec: spec, in: aq) }
         var phys = config.sleevePhysics ?? AquariumSleevePhysics()
         phys.scale = options.sleeveScale
         let drop = AquariumSleeveDrop(scene: aq, seed: config.sleeveSeed ?? config.seed, physics: phys, buildVisuals: config.sleeveVisuals)
