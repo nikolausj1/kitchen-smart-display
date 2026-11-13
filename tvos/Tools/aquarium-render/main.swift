@@ -89,6 +89,8 @@ struct Options {
     /// --haul t0,x0,z0,x1,z1,speed: a scripted grip drags the retired sleeve (the crayfish's part, for review)
     var haul: [Float]?
     var reactCheck: Double?
+    /// --solid-check s (round 4): no rendering; count the bottom crew's limb points inside the bed, stone, wood, an album or the glass
+    var solidCheck: Double?
     /// --sleeve-side cm: the physics sleeve's side for --sleeve-check (31.4 today; 41 is 1.3x, 47 is 1.5x)
     var sleeveSide: Float?
     /// --pusher t0,t1,x0,y0,z0,x1,y1,z1,radius: a synthetic plant pusher moving in a straight line (repeatable)
@@ -219,6 +221,7 @@ func parse() -> Options {
         case "--sleeve-check": o.sleeveCheck = Double(next())
         case "--haul": o.haul = next().split(separator: ",").compactMap { Float($0) }
         case "--react-check": o.reactCheck = Double(next())
+        case "--solid-check": o.solidCheck = Double(next())
         case "--pusher":
             let p = next().split(separator: ",").compactMap { Float($0) }
             guard p.count == 9 else { usage() }
@@ -244,7 +247,7 @@ func parse() -> Options {
         default: usage()
         }
     }
-    if o.still == nil && o.clip == nil && o.sleeveCheck == nil && o.reactCheck == nil { usage() }
+    if o.still == nil && o.clip == nil && o.sleeveCheck == nil && o.reactCheck == nil && o.solidCheck == nil { usage() }
     if o.cast && o.fish.isEmpty { o.fish = ["cast"] }
     // the product's scene unless asked otherwise: the seeded open-sand layout, black, the default sleeve size
     if !o.layoutGiven {
@@ -308,7 +311,7 @@ let fishAssetsPath = opt.fishAssets ?? URL(fileURLWithPath: #filePath).deletingL
 AquariumFishAssets.baseURL = URL(fileURLWithPath: fishAssetsPath)
 // the physics-only checks build the scene without a Metal device (no caustics, mirrors or dent texture: they
 // only cost GPU round trips there and change nothing the checks measure)
-let checkOnly = opt.sleeveCheck != nil || opt.reactCheck != nil
+let checkOnly = opt.sleeveCheck != nil || opt.reactCheck != nil || opt.solidCheck != nil
 // --cast: the product assembly (AquariumStage.assemble: the scene, the cast at --cast-scale, the sleeve
 // drop), exactly what the app builds; anything else builds the scene alone and adds what the flags ask for
 var sleevePhys = AquariumSleevePhysics(scale: opt.options.sleeveScale)
@@ -618,6 +621,50 @@ if let secs = opt.sleeveCheck, let d = sleeveDrop {
     while t <= secs { feedPushers(t); driveHaul(t); aq.update(time: t); t += 1.0 / 30 }
     for line in d.summary() { print(line) }
     print(String(format: "checked %.0f s of drop physics in %.2f s", secs, Date().timeIntervalSince(s)))
+    exit(0)
+}
+// --solid-check s (round 4): no rendering; at 30 steps a second, every limb probe of the bottom crew (crayfish feet,
+// knees, claw tips, antennae, body, tail; corydoras snout, belly, tail; shrimp; snail) tested against the bed, stone and
+// wood, the albums (sleeveObstacles) and the glass. A probe deeper than 1.5 mm counts as a penetration.
+if let secs = opt.solidCheck {
+    var t = 0.0, frames = 0
+    var byKind: [String: Int] = [:]
+    var count: [String: Int] = [:], frameHits: [String: Int] = [:], worst: [String: (Float, String, SIMD3<Float>, Double)] = [:]
+    func pen(_ p: SIMD3<Float>) -> (Float, String) {
+        var best: (Float, String) = (p.y - aq.sandHeight(x: p.x, z: p.z), "bed")
+        if let h = aq.hardscape { let d = h.distance(to: p); if d < best.0 { best = (d, "stone/wood") } }
+        for o in aq.sleeveObstacles { let d = o.distance(to: p); if d < best.0 { best = (d, "album") } }
+        let g = min(aq.tank.width / 2 - abs(p.x), -p.z, aq.tank.depth + p.z)
+        if g < best.0 { best = (g, "glass") }
+        return best
+    }
+    while t <= secs {
+        feedPushers(t); driveHaul(t); aq.update(time: t)
+        var groups: [(String, [SIMD3<Float>])] = []
+        if let c = crew?.crayfish { groups.append(("crayfish", c.limbPoints)) }
+        if let c = crew?.corydoras { groups.append(("corydoras", c.limbPoints)) }
+        if let c = crew?.shrimp { groups.append(("shrimp", c.limbPoints)) }
+        if let c = crew?.snail { groups.append(("snail", c.limbPoints)) }
+        for (name, pts) in groups {
+            var hit = false
+            for (pi, p) in pts.enumerated() where t >= 1 {
+                let (d, what) = pen(p)
+                if d < -0.15 {
+                    count[name, default: 0] += 1; hit = true
+                    byKind["\(name) probe \(pi) in \(what)", default: 0] += 1
+                    if d < (worst[name]?.0 ?? 0) { worst[name] = (d, what, p, t) }
+                }
+            }
+            if hit { frameHits[name, default: 0] += 1 }
+        }
+        frames += 1; t += 1.0 / 30
+    }
+    for name in ["crayfish", "corydoras", "shrimp", "snail"] {
+        let w = worst[name]
+        print(String(format: "solid %@: %d penetrating probes, %d of %d frames%@", name, count[name] ?? 0, frameHits[name] ?? 0, frames,
+                     w.map { String(format: ", worst %.2f cm into %@ at (%.1f %.1f %.1f) t=%.1f", $0.0, $0.1, $0.2.x, $0.2.y, $0.2.z, $0.3) } ?? ""))
+    }
+    for (k, v) in byKind.sorted(by: { $0.value > $1.value }).prefix(24) { print("  \(k): \(v)") }
     exit(0)
 }
 // --react-check s: no rendering; once a second print how the fish stand toward the sleeve (look development
