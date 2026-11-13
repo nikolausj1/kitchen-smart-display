@@ -321,9 +321,12 @@ final class AquariumNet {
             key(tLift + 2.2 * k * liftK + pause, hold + SIMD3(-s * 0.4, 1.2, 0), nTake + Y * 0.3, stop: true)
             pauseStart = tLift + 2.2 * k * liftK
         }
-        key(tLift + 2.9 * k * liftK + pause, SIMD3(x1 + s * 5, wl + 22, zl - 2), nTake + Y * 0.3)
-        key(tLift + 3.9 * k * liftK + pause, SIMD3(x1 + s * 9, wl + 85, zl - 3), nTake + Y * 0.3, stop: true)
-        tEnd = tLift + 4.1 * k * liftK + pause
+        // (QA D11: a wet 12 inch board is heavy: slow as it breaks the surface, water streaming off, then up and out
+        // at a steady pace, no last dash)
+        key(tLift + 3.2 * k * liftK + pause, SIMD3(x1 + s * 5, wl + 20, zl - 2), nTake + Y * 0.3)
+        key(tLift + 5.0 * k * liftK + pause, SIMD3(x1 + s * 9, wl + 75, zl - 3), nTake + Y * 0.3)
+        key(tLift + 5.8 * k * liftK + pause, SIMD3(x1 + s * 10, wl + 100, zl - 3), nTake + Y * 0.3, stop: true)
+        tEnd = tLift + 5.9 * k * liftK + pause
         // (the face starts to turn once the pull has it upright, while the rim works over the edge, and the turn runs
         // on through the first second and a half of the lift: no second of the cover square to the room, no snap)
         yawSpan = (tTip1, tLift + 1.5 * k * liftK)
@@ -400,7 +403,7 @@ final class AquariumNet {
         guard K.count > 1 else { return (hoopC, hoopQ) }
         // (past the last key, while the album is not yet out of view: on up, never stopping with it in sight)
         if t > K.last!.t {
-            let p = K.last!.p + SIMD3(0, 45 * (t - K.last!.t), 0)
+            let p = K.last!.p + SIMD3(0, 32 * (t - K.last!.t), 0)
             return (p, orient(p, K.last!.n, hand: handAt(p)))
         }
         var i = 0
@@ -449,8 +452,11 @@ final class AquariumNet {
         var x = pocket
         // (the foot trails forward of the face, so the face tips down as it drags: hidden sooner)
         var beta: Float = 0.12 + pend
+        // (the foot trails away from the glass: tilted toward it, the board was pushed off the glass and left the
+        // pocket by up to 16 cm; QA D11)
+        let trail = nYaw.z > 0.2 ? -nYaw : nYaw
         for _ in 0..<16 {
-            let d = simd_normalize(-Y * cos(beta) + nYaw * sin(beta))
+            let d = simd_normalize(-Y * cos(beta) + trail * sin(beta))
             var n = nYaw - d * simd_dot(nYaw, d); n = simd_normalize(n)
             let W = simd_float3x3(columns: (d, simd_cross(n, d), n))
             let Lm = simd_float3x3(columns: (dl, simd_cross(SIMD3(0, 0, 1), dl), SIMD3(0, 0, 1)))
