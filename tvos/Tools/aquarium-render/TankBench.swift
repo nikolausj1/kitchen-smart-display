@@ -174,7 +174,16 @@ func runTankBench() {
         // 2.5 s of the first tank, the swipe, then the new tank is built (the app builds it in the background
         // while this one keeps running; here the build is timed and the first tank keeps running over that time)
         var t = t0
-        func frameA() { autoreleasepool { A.mood?.update(time: t); A.scene.update(time: t); emit(off.frame(t, read: true)!) }; t += 1 / fps }
+        var moodMs: [Double] = []
+        func frameA() {
+            autoreleasepool {
+                let s0 = DispatchTime.now().uptimeNanoseconds
+                A.mood?.update(time: t)
+                moodMs.append(Double(DispatchTime.now().uptimeNanoseconds - s0) / 1e6)
+                A.scene.update(time: t); emit(off.frame(t, read: true)!)
+            }
+            t += 1 / fps
+        }
         for _ in 0..<Int(2.5 * fps) { frameA() }
         let (B, bt) = build(pb, progress: 0.30 + Float(2.5 + 1) / 240)
         print(String(format: "swap: new tank '%@' built in %.2f s (off the render thread in the app)", pb.name, bt))
@@ -189,6 +198,9 @@ func runTankBench() {
             autoreleasepool { B.mood?.update(time: tb); B.scene.update(time: tb); emit(off.frame(tb, read: true)!) }
             tb += 1 / fps
         }
+        let steady = moodMs.prefix(Int(2.5 * fps)), dim = moodMs.suffix(Int(1.0 * fps))
+        print(String(format: "mood controller per frame: steady %.3f ms mean, during the dim %.2f ms mean, %.2f ms worst",
+                     steady.reduce(0, +) / Double(max(1, steady.count)), dim.reduce(0, +) / Double(max(1, dim.count)), dim.max() ?? 0))
         try? pipe.fileHandleForWriting.close()
         ff.waitUntilExit()
         print(ff.terminationStatus == 0 ? "wrote \(out)" : "ffmpeg failed")

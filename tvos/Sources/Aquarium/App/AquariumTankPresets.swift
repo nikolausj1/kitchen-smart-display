@@ -332,21 +332,34 @@ public final class AquariumMoodController {
         // the water's in-scatter is lit by the tank light
         let h = baseHaze * m.hazeTint * (m.haze * (0.06 + 0.94 * L))
         scene.medium.haze = h
-        let hv = NSValue(scnVector3: SCNVector3(h))
-        for mat in hazeMaterials { mat.setValue(hv, forKey: "aq_haze") }
-        // the glow through thin leaves is the key and the surround shining through them; fluorescence needs
-        // the light to excite it but holds up better under the blue moonlight than white light falls
+        // the per-material terms are a few hundred setValue calls: during a dim or a strike they follow the light in
+        // steps (the light, exposure and shafts above move every frame and carry the motion), at rest exactly
         let f = L * (0.4 * m.key + 0.6 * m.ambient)
-        for (mat, b) in transMaterials { mat.setValue(NSValue(scnVector3: SCNVector3(b * f)), forKey: "aq_trans") }
-        for (mat, b) in glowMaterials { mat.setValue(NSNumber(value: b * L * min(1, 0.35 + 0.65 * f + (m.keyColor.z - m.keyColor.x) * 0.5)), forKey: "aq_glow") }
-        for (mat, b) in emissionMaterials { mat.emission.intensity = b * CGFloat(0.06 + 0.94 * f) }
-        for (mat, k, b) in fishTerms { mat.setValue(NSNumber(value: b * f), forKey: k) }
+        let settled = levelAnim == nil && blendSeconds == 0
+        let matKey = SIMD4<Float>(f, L, m.haze, m.hazeTint.x + m.hazeTint.y * 3 + m.hazeTint.z * 7)
+        if settled || lastMaterialKey == nil || simd_reduce_max(simd_abs(matKey - lastMaterialKey!)) > 0.07 {
+            lastMaterialKey = matKey
+            applyMaterials(m, L: L, f: f, haze: h)
+        }
         if let cam = scene.cameraNode.camera {
             cam.exposureOffset = baseExposure + CGFloat(m.exposure) - CGFloat(1 - L) * 2.2
             cam.saturation = baseSaturation * CGFloat(m.saturation)
         }
         scene.fishActivity = m.fishActivity
         lastApplied = (m, L)
+    }
+
+    private var lastMaterialKey: SIMD4<Float>?
+
+    private func applyMaterials(_ m: AquariumMood, L: Float, f: Float, haze h: SIMD3<Float>) {
+        let hv = NSValue(scnVector3: SCNVector3(h))
+        for mat in hazeMaterials { mat.setValue(hv, forKey: "aq_haze") }
+        // the glow through thin leaves is the key and the surround shining through them; fluorescence needs
+        // the light to excite it but holds up better under the blue moonlight than white light falls
+        for (mat, b) in transMaterials { mat.setValue(NSValue(scnVector3: SCNVector3(b * f)), forKey: "aq_trans") }
+        for (mat, b) in glowMaterials { mat.setValue(NSNumber(value: b * L * min(1, 0.35 + 0.65 * f + (m.keyColor.z - m.keyColor.x) * 0.5)), forKey: "aq_glow") }
+        for (mat, b) in emissionMaterials { mat.emission.intensity = b * CGFloat(0.06 + 0.94 * f) }
+        for (mat, k, b) in fishTerms { mat.setValue(NSNumber(value: b * f), forKey: k) }
     }
 }
 
