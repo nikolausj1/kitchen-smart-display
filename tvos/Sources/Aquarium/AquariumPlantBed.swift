@@ -584,7 +584,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             // muted tips: Rotala goes pink-bronze toward the light, Ludwigia copper-red (real ones are far from
             // the saturated reds of a render)
             let style = StemStyle(ludwigia: ludwigia, redness: ludwigia ? r.range(0.3, 0.8) : r.range(0.1, 0.8), healthy: r.range(0.8, 1.08),
-                                  tipC: ludwigia ? SIMD3<Float>(0.27, 0.09, 0.06) * r.range(0.8, 1.1) : SIMD3<Float>(0.36, 0.17, 0.11) * r.range(0.8, 1.1),
+                                  tipC: ludwigia ? SIMD3<Float>(0.27, 0.09, 0.06) * r.range(0.8, 1.1) : SIMD3<Float>(0.44, 0.24, 0.17) * r.range(0.85, 1.1),
                                   root: root, height: H, phase: phase)
             let dir = simd_normalize(SIMD3<Float>(r.gauss() * 0.16, 1, r.gauss() * 0.16 + 0.05))
             growStem(&m, from: root, dir: dir, length: H, style: style, depth: 0)
@@ -619,6 +619,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             // colour comes in only near the light: green most of the way up, the tips copper or pink
             var c = simd_mix(green * st.healthy, st.tipC, SIMD3(repeating: aqSmoothstep(0.62, 1, s) * st.redness))
             c *= 0.38 + 0.62 * aqSmoothstep(0.12, 0.7, s)   // the bush shades its own lower leaves
+            c *= 1 + 0.22 * topness * topness   // new growth at the top, near the light, lighter
             // leaf to leaf: a little tone wander, the odd yellowing or browning leaf low on the stem
             c *= SIMD3(r.range(0.88, 1.12), r.range(0.9, 1.1), r.range(0.85, 1.1))
             if s < 0.5 && r.unit() < 0.12 { c = simd_mix(c, SIMD3(0.34, 0.29, 0.11), SIMD3(repeating: r.range(0.5, 0.9))) }
