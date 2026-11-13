@@ -69,6 +69,9 @@ public final class AquariumScene {
     /// Round 4c: the octopus den, the hardscape cave: its mouth on the sand and a point inside (true cm), width and
     /// height; nil when the layout has no cave. Set at assembly (`AquariumStage.assemble`).
     public var octopusDen: (mouth: SIMD3<Float>, inside: SIMD3<Float>, width: Float, height: Float)?
+    /// Round 4 (softbody): the latest album cover's average colour, linear (read-only for everyone but the sleeve model,
+    /// which sets it when it builds a sleeve with a cover). The octopus clinging to the album shifts toward it.
+    public var coverColour: SIMD3<Float>?
     public private(set) var disturbances: [AquariumDisturbance] = []
     /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
     /// each update, before the animals move.

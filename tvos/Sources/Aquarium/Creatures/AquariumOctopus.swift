@@ -44,7 +44,7 @@ public final class AquariumOctopus: AquariumAnimals {
     let eyes: [SCNNode]
     let material: SCNMaterial
     let eyeMaterial: SCNMaterial
-    static let N = 12
+    static let N = 16
     var den: (mouth: SIMD3<Float>, inside: SIMD3<Float>, open: SIMD3<Float>) = (.zero, .zero, SIMD3(0, 0, 1))
     var tank: AquariumTankSpec
 
@@ -58,7 +58,7 @@ public final class AquariumOctopus: AquariumAnimals {
         var task: ArmTask = .lie
         var taskT: Float = 0
         var anchor: SIMD3<Float>? = nil
-        var anchorIdx = 8
+        var anchorIdx = 11
         var reachTo = SIMD3<Float>.zero
         var phase: Float = 0
         var curl: Float = 0.3
@@ -115,7 +115,7 @@ public final class AquariumOctopus: AquariumAnimals {
     var propStart: [SIMD3<Float>] = []
     /// Integration: the album cover's mean colour (linear), if the sleeve publishes it. While it clings to the album
     /// the skin moves toward it. nil: it mottles and waves instead.
-    public static var coverColour: ((AquariumScene) -> SIMD3<Float>?)?
+    public static var coverColour: ((AquariumScene) -> SIMD3<Float>?)? = { $0.coverColour }
     var s = State()
 
     public init(scene: AquariumScene, seed: UInt64) {
@@ -358,7 +358,7 @@ public final class AquariumOctopus: AquariumAnimals {
         // skin eases toward the mood
         let k = min(1, h * (s.mode == .jet ? 6 : 0.9))
         s.pale += (s.paleT - s.pale) * k
-        s.mottle += (s.mottleT - s.mottle) * min(1, h * 0.7)
+        s.mottle += (s.mottleT - s.mottle) * min(1, h * 0.5)
         s.papillae += (s.papillaeT - s.papillae) * min(1, h * 0.8)
         s.wave += (s.waveT - s.wave) * min(1, h * 0.5)
     }
@@ -559,7 +559,7 @@ public final class AquariumOctopus: AquariumAnimals {
         var r = (scene?.random ?? AquariumRandom(seed: seed)).fork("octopus.props.\(seed)")
         let side = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), den.open) + SIMD3(1e-4, 0, 0))
         for i in 0..<6 {
-            let shell = i < 3
+            let shell = false   // lead: gravel pebbles only (the shells read as blobs)
             var p = den.mouth
             for _ in 0..<30 {
                 p = den.mouth + den.open * r.range(8, 26) + side * r.range(-18, 18)
@@ -567,9 +567,8 @@ public final class AquariumOctopus: AquariumAnimals {
                 p.y = sand(p.x, p.z)
                 if sdf(p + SIMD3(0, 1, 0)) > 2.5 { break }
             }
-            let rad: Float = shell ? 1.8 : r.range(1.2, 1.8)
-            let g = i == 2 ? OctopusProps.clam(seed: 7, r: 2.0)
-                : (shell ? OctopusProps.shell(seed: UInt32(i * 17 + 3), len: r.range(3.6, 4.6)) : OctopusProps.pebble(seed: UInt32(i * 29 + 5), r: rad))
+            let rad: Float = shell ? 1.8 : r.range(0.55, 0.95)
+            let g = (shell ? OctopusProps.shell(seed: UInt32(i * 17 + 3), len: r.range(3.6, 4.6)) : OctopusProps.pebble(seed: UInt32(i * 29 + 5), r: rad))
             let m = SCNMaterial()
             m.lightingModel = .physicallyBased
             m.diffuse.contents = AQColor.white     // no texcoords on the props: the vertex colour is the colour
@@ -1284,12 +1283,12 @@ final class OctopusModel {
         // head: crown to the neck, eye level wide
         do {
             let start = m.pos.count
-            let prof: [(Float, Float)] = [(-0.15, 0.5), (0.0, 1.0), (0.35, 1.4), (0.8, 1.55), (1.3, 1.5), (1.8, 1.3), (2.2, 1.0), (2.5, 0.6), (2.65, 0.2)]
+            let prof: [(Float, Float)] = [(-0.15, 0.5), (0.0, 1.0), (0.35, 1.4), (0.8, 1.55), (1.3, 1.5), (1.8, 1.32), (2.15, 1.18), (2.45, 0.9), (2.65, 0.4)]
             var rings = [CreatureMesh.Ring]()
             for (y, r) in prof {
                 let wHead = aqSmoothstep(0.2, 0.9, y)
                 rings.append(CreatureMesh.Ring(c: SIMD3(0.05, y, 0), side: SIMD3(0, 0, 1), up: SIMD3(1, 0, 0), rs: r, ru: r * 1.08,
-                                               color: white, b0: OctopusModel.crownBone, b1: OctopusModel.headBone, w1: wHead))
+                                               color: white, b0: OctopusModel.crownBone, b1: OctopusModel.headBone, w1: wHead, bumps: 0.05 * r))
             }
             m.tube(rings, sides: 18, capStart: true, capEnd: true)
             let total: Float = 2.65
@@ -1339,10 +1338,13 @@ final class OctopusModel {
                 var r: Float
                 if f < 0.6 { r = 1.15 + (2.35 - 1.15) * sin(f / 0.6 * .pi / 2) } else { r = 2.35 * sqrt(max(0.0, 1 - pow((f - 0.6) / 0.4, 2))) }
                 r = max(r, 0.05)
-                rings.append(CreatureMesh.Ring(c: SIMD3(-0.1 * f, y, 0), side: SIMD3(0, 0, 1), up: SIMD3(-1, 0, 0), rs: r, ru: r * 0.92,
-                                               color: white, b0: OctopusModel.mantleBone, b1: OctopusModel.mantleBone))
+                // soft and a little saggy: the tip droops toward the belly, the section is wider than deep and
+                // flatter underneath, the surface lumpy (real displacement, not shading)
+                let sag = 0.45 * pow(f, 2.2)
+                rings.append(CreatureMesh.Ring(c: SIMD3(-0.1 * f + sag, y, 0.12 * sin(f * 3.1)), side: SIMD3(0, 0, 1), up: SIMD3(-1, 0, 0), rs: r * 1.04, ru: r * 0.86,
+                                               color: white, b0: OctopusModel.mantleBone, b1: OctopusModel.mantleBone, flatBelow: 0.3, bumps: 0.09 * r))
             }
-            m.tube(rings, sides: AquariumSoftBodies.full ? 20 : 14, capStart: false, capEnd: true)
+            m.tube(rings, sides: AquariumSoftBodies.full ? 24 : 14, capStart: false, capEnd: true, seed: 0x0C70)
             setUV(from: start) { v in SIMD2(0.35 + 0.65 * (m.pos[v].y - OctopusModel.mantlePivot.y) / ML, m.uv[v].y) }
         }
         // arms: 23 rings each (one at every chain point, one between, blended), flattened below
@@ -1352,9 +1354,9 @@ final class OctopusModel {
             let o = SIMD3<Float>(cos(th), 0, sin(th))
             let side = simd_normalize(simd_cross(o, SIMD3(0, 1, 0)))
             var rings = [CreatureMesh.Ring]()
-            let nR = 2 * N - 1
+            let nR = 3 * (N - 1) + 1
             for j in 0..<nR {
-                let fi = Float(j) / 2
+                let fi = Float(j) / 3
                 let i0 = Int(fi), w = fi - Float(i0)
                 let f = OctopusModel.fracs[i0] + (OctopusModel.fracs[min(N - 1, i0 + 1)] - OctopusModel.fracs[i0]) * w
                 let c = o * (0.55 + armLengths[a] * f) + SIMD3(0, 0.3, 0)
@@ -1364,7 +1366,7 @@ final class OctopusModel {
                                                color: SIMD4(ao, ao, ao, 1), b0: OctopusModel.armBone(a, i0), b1: OctopusModel.armBone(a, min(N - 1, i0 + 1)),
                                                w1: w, flatBelow: 0.35))
             }
-            m.tube(rings, sides: AquariumSoftBodies.full ? 10 : 7, capStart: false, capEnd: true)
+            m.tube(rings, sides: AquariumSoftBodies.full ? 14 : 8, capStart: false, capEnd: true)
             let L = armLengths[a]
             setUV(from: start) { v in
                 let f = max(0, min(1, (simd_length(SIMD2(m.pos[v].x, m.pos[v].z)) - 0.55) / L))
@@ -1391,8 +1393,8 @@ final class OctopusModel {
         mat.diffuse.contents = AquariumPlantBed.whiteTexture ?? AQColor.white
         mat.roughness.contents = NSNumber(value: 0.5)
         mat.metalness.contents = NSNumber(value: 0)
-        mat.clearCoat.contents = NSNumber(value: 0.12)
-        mat.clearCoatRoughness.contents = NSNumber(value: 0.3)
+        mat.clearCoat.contents = NSNumber(value: 0.1)
+        mat.clearCoatRoughness.contents = NSNumber(value: 0.45)   // wet but soft: a broad sheen, not a plastic highlight
         mat.isDoubleSided = true
         medium.apply(to: mat, fragment: AQOctopusShaders.fragment, extra: [.surface: AQOctopusShaders.surface])
         mat.setValue(NSValue(scnVector4: SCNVector4(0, 0.3, 0.3, 0)), forKey: "aq_oskin")
@@ -1505,10 +1507,12 @@ enum AQOctopusShaders {
     // patches inside the network go paler when it mottles
     ocC = mix(ocC, mix(ocOr, ocPaleC, 0.45), smoothstep(0.62, 0.8, ocN2) * ocMot * 0.6);
     // scattered pale spots (a red octopus's white spots), a few per cm2, stronger when mottled
-    float2 ocSG = ocP * 1.1;
-    float ocSH = oc_h21(floor(ocSG) + 11.0);
-    float ocSpot = step(0.8, ocSH) * smoothstep(0.32, 0.18, length(fract(ocSG) - 0.5 - (float2(fract(ocSH * 5.3), fract(ocSH * 9.1)) - 0.5) * 0.4));
-    ocC = mix(ocC, ocPaleC * 1.1, ocSpot * (0.25 + 0.5 * ocMot));
+    // pale blotches in irregular clusters: a coarse mask that decides where they gather, times finer noise for the
+    // blotches themselves, plus a few small specks
+    float ocClu = smoothstep(0.45, 0.75, oc_vn(ocP * 0.22 + 31.0 + ocDr * 0.5));
+    float ocBl = smoothstep(0.66, 0.8, oc_vn(ocP * 2.2 + 7.0)) * ocClu;
+    float ocSk = smoothstep(0.86, 0.93, oc_vn(ocP * 4.1 + 3.0)) * (0.4 + 0.6 * ocClu);
+    ocC = mix(ocC, ocPaleC * 1.05, clamp(ocBl * (0.35 + 0.5 * ocMot) + ocSk * 0.35, 0.0, 0.85));
     // passing clouds: dark bands drifting over the mantle and arms
     float ocW = smoothstep(0.55, 1.0, sin(ocP.y * 0.45 + ocP.x * 0.2 - ocT * 2.4));
     ocC *= 1.0 - 0.45 * ocW * aq_owave.x;
@@ -1525,8 +1529,13 @@ enum AQOctopusShaders {
     float3 ocN = normalize(_surface.normal);
     float3 ocT1 = normalize(cross(ocN, float3(0.0, 1.0, 0.1)));
     float3 ocT2 = cross(ocN, ocT1);
+    // fine skin texture: small bumps everywhere (a procedural normal map from the noise's slope)
+    float ocE = 0.08;
+    float2 ocQ = ocP * 6.0;
+    float ocH0 = oc_vn(ocQ), ocHx = oc_vn(ocQ + float2(ocE, 0.0)), ocHy = oc_vn(ocQ + float2(0.0, ocE));
+    ocN = normalize(ocN - (ocT1 * (ocHx - ocH0) + ocT2 * (ocHy - ocH0)) / ocE * 0.06);
     // papillae: shaded as small domes (bent normal, a dark ring at the foot)
-    ocN = normalize(ocN + (ocT1 * ocOff.x + ocT2 * ocOff.y) * ocBump * 2.6);
+    ocN = normalize(ocN + (ocT1 * ocOff.x + ocT2 * ocOff.y) * ocBump * 1.1);
     ocC *= 1.0 - 0.08 * smoothstep(0.3, 0.42, length(ocOff)) * smoothstep(0.5, 0.42, length(ocOff)) * step(0.45, ocHs) * ocPap;
     // suckers: two staggered rows under every arm, sized with the arm
     if (ocPart >= 2.0) {
@@ -1545,7 +1554,7 @@ enum AQOctopusShaders {
         ocC *= 1.0 - 0.25 * smoothstep(0.31, 0.40, ocD) * smoothstep(0.48, 0.40, ocD) * step(abs(ocX), 1.2);
     }
     // the web between the arm bases: thinner, paler skin
-    if (ocPart >= 1.0 && ocPart < 2.0) { ocC = mix(ocC, ocPaleC * 0.6, 0.15); }
+    if (ocPart >= 1.0 && ocPart < 2.0) { ocC *= 0.92; }
     // camouflage on the album: toward the cover's colour (keeping the mottle's light and dark)
     float ocL = dot(ocC, float3(0.3, 0.5, 0.2));
     ocC = mix(ocC, aq_owave.yzw * (0.6 + 1.6 * ocL), aq_ocover * (1.0 - ocVent * 0.5));
