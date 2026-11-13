@@ -339,7 +339,7 @@ public final class AquariumMoodController {
                 guard (n.name ?? "").hasPrefix("sand"), let mats = n.geometry?.materials else { return }
                 for mat in mats {
                     if water.grainScale != 1, let v = mat.value(forKey: "gv_param") as? NSValue {
-                        var g = v.scnVector4Value; g.w *= CGFloat(water.grainScale); g.y *= CGFloat(water.grainScale)
+                        var g = v.scnVector4Value; let k = type(of: g.w).init(water.grainScale); g.w *= k; g.y *= k   // (CGFloat on macOS, Float on tvOS)
                         mat.setValue(NSValue(scnVector4: g), forKey: "gv_param")
                     }
                     if var mods = mat.shaderModifiers, let surf = mods[.surface], !surf.contains("aq_substrate") {
