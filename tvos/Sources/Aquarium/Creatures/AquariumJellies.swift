@@ -58,6 +58,7 @@ public final class AquariumJellies: AquariumAnimals {
         var wanderT: Float = 0
         var amp: Float = 1
         var tumble = SIMD3<Float>.zero         // angular velocity from a bump
+        var home = SIMD3<Float>.zero           // its own part of the tank (they spread out instead of herding)
     }
     var js: [Jelly] = []
 
@@ -127,6 +128,7 @@ public final class AquariumJellies: AquariumAnimals {
             j.spin = r.range(0, 6.28); j.spinRate = r.range(-0.08, 0.08)
             j.amp = r.range(0.85, 1.1)
             j.wanderT = r.range(0, 8)
+            j.home = j.p
             js.append(j)
         }
         rng = r
@@ -181,7 +183,10 @@ public final class AquariumJellies: AquariumAnimals {
             }
             _ = prevPhase
             // drag (a jelly coasts only briefly), slight negative buoyancy, the current
-            let cur = current(j.p, ctx)
+            // the current, plus a weak pull back toward its own part of the tank (spread across the whole width)
+            var cur = current(j.p, ctx)
+            let toHome = j.home - j.p
+            cur += SIMD3(toHome.x, toHome.y * 0.3, toHome.z) * 0.06
             j.v += (cur - j.v) * min(1, h * 1.5)
             j.v.y -= 0.55 * h
             // the axis: a slow wander about up (they swim up, tilt, and drift down; never sit), righting itself
@@ -270,10 +275,13 @@ public final class AquariumJellies: AquariumAnimals {
         for a in 0..<js.count {
             for b in (a + 1)..<js.count {
                 let d = js[b].p - js[a].p
-                let rr = baseR * (js[a].size + js[b].size) * 1.05
+                let rr = baseR * (js[a].size + js[b].size) * 1.3
                 let dl = simd_length(d)
                 if dl < rr, dl > 1e-3 {
                     let n = d / dl, pen = rr - dl
+                    // solid: never inside each other (positions first, then a soft push in the velocities)
+                    let hard = max(0, baseR * (js[a].size + js[b].size) * 1.05 - dl)
+                    js[a].p -= n * hard * 0.5; js[b].p += n * hard * 0.5
                     js[a].v -= n * pen * 1.2 * h * 10; js[b].v += n * pen * 1.2 * h * 10
                     js[a].tumble += simd_cross(-n, js[a].axis) * 0.02 * pen
                     js[b].tumble += simd_cross(n, js[b].axis) * 0.02 * pen

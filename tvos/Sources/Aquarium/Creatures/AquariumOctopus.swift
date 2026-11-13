@@ -298,7 +298,7 @@ public final class AquariumOctopus: AquariumAnimals {
         simTime = 0
         started = true
         for i in props.indices { props[i].pos = propStart[i]; props[i].held = false; props[i].atMidden = false }
-        if s.mode == .den { setArmTasksForMode() }
+        setArmTasksForMode()   // every start mode (look development starts straight in crawl or sit)
     }
 
     // MARK: - Body frame
@@ -346,6 +346,7 @@ public final class AquariumOctopus: AquariumAnimals {
 
     func step(_ ctx: AquariumContext, brain: Bool) {
         s.stepN &+= 1
+        if log && s.stepN % 120 == 0 { say(String(format: "%@ crown (%.1f %.1f %.1f) goal (%.1f %.1f %.1f) planted %d", s.mode.rawValue, s.crown.x, s.crown.y, s.crown.z, s.goal.x, s.goal.y, s.goal.z, s.arms.filter { $0.task == .planted }.count)) }
         s.modeT += h
         s.calm += h
         s.breath += h * s.breathRate * 2 * .pi
@@ -854,7 +855,7 @@ public final class AquariumOctopus: AquariumAnimals {
             // spread on the surface, the tip curled a little and slowly curling and uncurling
             arm.curlTarget = 0.45 + 0.4 * sin(t * 0.21 + arm.phase * 5)
             let dir = simd_normalize(o + side * 0.45 * sin(t * 0.13 + arm.phase * 3))
-            tg = curve(dir: dir, lift: -0.25, curl: arm.curl, cs: 0.45, wave: 0.8, reach: 0.72 + 0.12 * sin(t * 0.17 + arm.phase * 2))
+            tg = curve(dir: dir, lift: s.mode == .wrap ? 0.02 : -0.25, curl: arm.curl, cs: 0.45, wave: 0.8, reach: (s.mode == .wrap ? 0.58 : 0.72) + 0.12 * sin(t * 0.17 + arm.phase * 2))
             k = (0..<N).map { 1.6 * (1 - 0.6 * Float($0) / Float(N - 1)) }
         case .trail:
             // the back arms trail behind on the sand and gather
@@ -922,7 +923,7 @@ public final class AquariumOctopus: AquariumAnimals {
             weight = 1
         case .drape:
             // over the album's top edge: up the face, over the edge, down the back (the box keeps it on the board)
-            if let ob = scene?.sleeveObstacles.first(where: { !$0.falling }) {
+            if s.modeT > 9, let ob = scene?.sleeveObstacles.first(where: { !$0.falling }) {
                 let f = albumFrame(ob)
                 let lat = simd_dot(o, f.right) * 3
                 let edge = ob.center + f.right * (simd_dot(root - ob.center, f.right) + lat) + f.up * (ob.half.y + 0.4)
@@ -934,7 +935,8 @@ public final class AquariumOctopus: AquariumAnimals {
                 }
                 k = (0..<N).map { 2.0 + 1.5 * Float($0) / Float(N - 1) }
             } else {
-                tg = curve(dir: o, lift: -0.2, curl: 0.4, cs: 0.5, wave: 0.6, reach: 0.8)
+                // still climbing: spread on the face like the others
+                tg = curve(dir: o, lift: 0.02, curl: 0.4, cs: 0.5, wave: 0.6, reach: 0.6)
             }
             weight = 4
         case .bundle:
@@ -1052,8 +1054,27 @@ public final class AquariumOctopus: AquariumAnimals {
                         dampOnSurface(&arm, i, &p)
                     }
                     for o in sleeves {
-                        let dd = o.distance(to: p)
-                        if dd < r + 0.35 {
+                        var dd = o.distance(to: p)
+                        // clinging to the album: an arm (not one draped over the top) that ended up behind the board
+                        // comes round to the front (it is hidden there, so the move is not seen)
+                        if s.mode == .wrap && arm.task != .drape {
+                            var q = o.orientation.inverse.act(p - o.center)
+                            let front: Float = o.orientation.act(SIMD3<Float>(0, 0, 1)).z >= 0 ? 1 : -1
+                            if q.z * front < 0 && abs(q.x) < o.half.x + 2 && abs(q.y) < o.half.y + 2 {
+                                q.z = front * (o.half.z + r + 0.35)
+                                p = o.center + o.orientation.act(q)
+                                arm.xp[i] = p
+                                dd = o.distance(to: p)
+                            }
+                        }
+                        if dd < 0 {
+                            // inside the board: always out through the face toward the front glass (never out the
+                            // back, where the arm would vanish behind the cover)
+                            var q = o.orientation.inverse.act(p - o.center)
+                            let front: Float = o.orientation.act(SIMD3<Float>(0, 0, 1)).z >= 0 ? 1 : -1
+                            q.z = front * (o.half.z + r + 0.35)
+                            p = o.center + o.orientation.act(q)
+                        } else if dd < r + 0.35 {
                             let e: Float = 0.3
                             let g = SIMD3<Float>(o.distance(to: p + SIMD3(e, 0, 0)) - o.distance(to: p - SIMD3(e, 0, 0)),
                                                  o.distance(to: p + SIMD3(0, e, 0)) - o.distance(to: p - SIMD3(0, e, 0)),
@@ -1076,14 +1097,14 @@ public final class AquariumOctopus: AquariumAnimals {
         arm.x[0] = root
         if let an = arm.anchor {
             let j = arm.anchorIdx
-            for _ in 0..<2 {
+            for _ in 0..<4 {
                 arm.x[j] = an
                 for i in stride(from: j - 1, through: 0, by: -1) { arm.x[i] = arm.x[i + 1] + norm(arm.x[i] - arm.x[i + 1]) * arm.segLen(i + 1) }
                 arm.x[0] = root
                 for i in 1...j { arm.x[i] = arm.x[i - 1] + norm(arm.x[i] - arm.x[i - 1]) * arm.segLen(i) }
             }
             for i in (j + 1)..<N { arm.x[i] = arm.x[i - 1] + norm(arm.x[i] - arm.x[i - 1]) * arm.segLen(i) }
-            if simd_length(arm.x[j] - an) > 0.8 { arm.anchor = nil; arm.task = .reach; arm.taskT = 0 }
+            if simd_length(arm.x[j] - an) > 1.5 { arm.anchor = nil; arm.task = .reach; arm.taskT = 0; say("arm let go (out of reach)") }
         } else {
             for i in 1..<N { arm.x[i] = arm.x[i - 1] + norm(arm.x[i] - arm.x[i - 1]) * arm.segLen(i) }
         }
