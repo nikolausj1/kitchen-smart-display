@@ -115,13 +115,25 @@ public final class AquariumJellies: AquariumAnimals {
         js = []
         guard let sc = scene else { return }
         let t = sc.tank
+        // spread through the whole width and height: a jittered grid with as many columns as fit, cells shuffled
+        let cols = max(2, Int((Float(count) * 1.8).squareRoot().rounded()))
+        let rows = max(1, (count + cols - 1) / cols)
+        // every part of the grid gets one (evenly strided cells), in a shuffled order so sizes land anywhere
+        var cells = (0..<count).map { ($0 % cols) + cols * ((($0 / cols) + ($0 % cols)) % rows) }   // every column, rows staggered
+        for k in stride(from: cells.count - 1, to: 0, by: -1) { cells.swapAt(k, Int(r.range(0, Float(k + 1) - 0.001))) }
         for i in 0..<count {
             var j = Jelly()
-            // spread through the open water: a jittered grid so they start apart
-            let fx = (Float(i % 4) + r.range(0.15, 0.85)) / 4, fy = (Float((i / 4) % 3) + r.range(0.2, 0.8)) / 3
-            j.p = SIMD3(-t.width / 2 + 10 + fx * (t.width - 20), 18 + fy * (t.waterline - 32), r.range(-t.depth + 12, -10))
-            j.size = kind == .moon ? r.range(0.7, 1.45) : r.range(0.85, 1.25)
-            j.axis = simd_normalize(SIMD3(r.gauss() * 0.55, 1, r.gauss() * 0.55))
+            let cell = cells[i]
+            let fx = (Float(cell % cols) + r.range(0.15, 0.85)) / Float(cols), fy = (Float(cell / cols) + r.range(0.2, 0.8)) / Float(rows)
+            // sizes from small to big (moon jellies 5 to 18 cm bells); the big ones swim near the front glass (large on
+            // screen), the small ones deep at the back
+            let sz: Float = kind == .moon ? (i == 0 ? 1.75 : (i == 1 ? 1.55 : (i == count - 1 ? 0.5 : r.range(0.55, 1.35)))) : r.range(0.85, 1.25)
+            j.size = sz
+            let R = baseR * sz
+            let depthK = kind == .moon ? max(0, min(1, (sz - 0.5) / 1.25)) : r.unit()      // 0 small ... 1 big
+            let z = -t.depth + R + 3 + (t.depth - 2 * R - 6) * (0.15 + 0.8 * depthK) + r.range(-4, 4)
+            j.p = SIMD3(-t.width / 2 + 8 + R + fx * (t.width - 16 - 2 * R), 16 + R + fy * (t.waterline - 26 - 2 * R), min(-R - 2, max(-t.depth + R + 2, z)))
+            j.axis = simd_normalize(SIMD3(r.gauss() * 0.7, 1, r.gauss() * 0.7))
             j.wander = j.axis
             j.phase = r.unit()
             j.rate = (kind == .moon ? r.range(0.55, 0.8) : r.range(0.45, 0.65)) / j.size.squareRoot()
@@ -190,15 +202,15 @@ public final class AquariumJellies: AquariumAnimals {
             // the current, plus a weak pull back toward its own part of the tank (spread across the whole width)
             var cur = current(j.p, ctx)
             let toHome = j.home - j.p
-            cur += SIMD3(toHome.x, toHome.y * 0.8, toHome.z) * 0.14
+            cur += SIMD3(toHome.x, toHome.y * 1.4, toHome.z) * 0.14
             j.v += (cur - j.v) * min(1, h * 1.5)
-            j.v.y -= 0.55 * h
+            j.v.y -= 0.9 * h
             // the axis: a slow wander about up (they swim up, tilt, and drift down; never sit), righting itself
             j.wanderT -= h
             if j.wanderT <= 0 {
                 var r = rng
                 j.wanderT = r.range(5, 12)
-                let tilt = r.range(0.15, 0.75)
+                let tilt = r.unit() < 0.25 ? r.range(0.9, 1.4) : r.range(0.1, 0.7)   // now and then far over: seen edge on or from below
                 let az = r.range(0, 6.28)
                 j.wander = simd_normalize(SIMD3(cos(az) * sin(tilt), cos(tilt), sin(az) * sin(tilt)))
                 rng = r
@@ -315,9 +327,12 @@ public final class AquariumJellies: AquariumAnimals {
             let m = mats[i]
             m.setValue(NSValue(scnVector4: SCNVector4(j.phase, j.amp, kind == .moon ? 0.045 : 0.012, baseR * 0.09)), forKey: "aq_jp")
             m.setValue(NSValue(scnVector4: SCNVector4(vl.x, vl.y, vl.z, Float(simTime.truncatingRemainder(dividingBy: 1000)))), forKey: "aq_jv")
-            if tintDirty {
-                m.setValue(NSValue(scnVector4: SCNVector4(tint.x, tint.y, tint.z, glow)), forKey: "aq_jtint")
-            }
+            // the backlight's colour drifts slowly across the tank (cool blue-white to violet to cyan), so each bell's
+            // rim catches a slightly different, changing colour
+            let ph = Float(simTime) * 0.05 + j.p.x * 0.02 + j.p.y * 0.015
+            let drift = SIMD3<Float>(0.86 + 0.10 * sin(ph), 0.88 + 0.08 * sin(ph + 2.1), 1.0)
+            let tc = tint * drift
+            m.setValue(NSValue(scnVector4: SCNVector4(tc.x, tc.y, tc.z, glow)), forKey: "aq_jtint")
         }
         tintDirty = false
     }
