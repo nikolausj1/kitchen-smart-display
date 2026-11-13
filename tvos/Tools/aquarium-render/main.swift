@@ -113,6 +113,9 @@ struct Options {
     var songStarts: [Double] = []
     var pauses: [(Double, Double)] = []
     var crewMembers: String?
+    /// round 4 (critters): --tank "Coral Reef" builds that preset's whole stage (layout, community, mood, water)
+    var tank: String?
+    var followCritter: (String, Int)?
     /// round 4 (softbody): --soft octopus,moon_jelly:12,sea_nettle:3 (AquariumSoftBodies); --zoom octopus,s | jellyN,s | nettleN,s
     var soft: String?
     var followSoft: String?
@@ -195,6 +198,9 @@ func parse() -> Options {
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
             else if p[0] == "octopus" || p[0].hasPrefix("jelly") || p[0].hasPrefix("nettle") || p[0].hasPrefix("nudi") || p[0] == "cuttlefish" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followSoft = p[0] }
             else if p[0] == "crayfish" || p[0] == "snail" || p[0] == "cory" || p[0].hasPrefix("shrimp") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followCrew = p[0] }
+            else if let k = ["seahorse", "eel", "mantis", "axolotl"].first(where: { p[0].hasPrefix($0) }) {
+                o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followCritter = (k, Int(p[0].dropFirst(k.count)) ?? 0)
+            }
             else if p[0] == "pleco" || p[0].hasPrefix("gourami") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0] }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
             else if let k = ["anemone", "urchin", "worm", "starfish", "zoanthid"].first(where: { p[0].hasPrefix($0) }) {
@@ -243,6 +249,8 @@ func parse() -> Options {
             o.pushers.append((Double(p[0]), Double(p[1]), SIMD3(p[2], p[3], p[4]), SIMD3(p[5], p[6], p[7]), p[8]))
         case "--soft": o.soft = next()
         case "--crew": o.crew = true
+        case "--tank": o.tank = next()
+        case "--critters": setenv("AQ_CRITTERS", next(), 1)
         case "--crew-members": o.crewMembers = next()
         case "--mock-retired-sleeve": o.mockRetired.append(Double(next()) ?? 5)
         case "--mock-net-fish": o.mockNetFish = true
@@ -339,9 +347,14 @@ if let mm = opt.crewMembers {
     AquariumBottomCrew.defaultMembers = m
 }
 let show: AquariumStage? = {
-    guard opt.fish == ["cast"] else { return nil }
+    guard opt.fish == ["cast"] || opt.tank != nil else { return nil }
     var c = AquariumStageConfig()
     c.quality = quality; c.seed = opt.seed; c.options = opt.options; c.castScale = opt.castScale
+    if let tn = opt.tank {
+        guard let p = AquariumTankPreset.named(tn) else { print("unknown tank \(tn)"); exit(2) }
+        c.apply(p)
+        if opt.layoutGiven { c.options?.layout = opt.options.layout }
+    }
     c.sleeveSeed = opt.sleeveSeed; c.sleevePhysics = sleevePhys; c.sleeveVisuals = opt.sleeveCheck == nil
     return AquariumStage.assemble(device: checkOnly ? nil : device, tank: tank, config: c)
 }()
@@ -530,6 +543,14 @@ var followTarget: (() -> SIMD3<Float>)?
 if opt.followCrew == "crayfish", let c = crew?.crayfish { followTarget = { c.position + SIMD3(0, 2, 0) } }
 if opt.followCrew == "snail", let s = crew?.snail { followTarget = { s.position } }
 if opt.followCrew == "cory", let c = crew?.corydoras { followTarget = { c.centroid } }
+if let (k, n) = opt.followCritter, let cr = show?.critters {
+    switch k {
+    case "seahorse": if let s = cr.seahorses { followTarget = { s.positions.indices.contains(n) ? s.positions[n] + SIMD3(0, 2, 0) : s.positions[0] } }
+    default:
+        let key = ["eel": "gardeneel"][k] ?? k
+        if let a = cr.animals[key] as? AquariumCritterFollow { followTarget = { a.followPoint(n) } }
+    }
+}
 if let f = opt.followCrew, f.hasPrefix("shrimp"), let s = crew?.shrimp { let n = Int(f.dropFirst(6)) ?? 0; followTarget = { s.positions.indices.contains(n) ? s.positions[n] : s.centroid } }
 // --soft: the octopus and the jellyfish (Sources/Aquarium/Creatures/AquariumSoftBodies.swift)
 let softBodies: [AquariumAnimals] = opt.soft.map { AquariumSoftBodies.install(spec: $0, in: aq) } ?? []
@@ -926,6 +947,7 @@ func render(at t: Double) -> NSImage {
     }
     feedTaps(t)
     let s0 = Date()
+    show?.mood?.update(time: t)
     aq.update(time: t)
     FishProfiler.frame()
     if fishCentroid != nil { fishUpdateTime += Date().timeIntervalSince(s0); fishUpdates += 1 }

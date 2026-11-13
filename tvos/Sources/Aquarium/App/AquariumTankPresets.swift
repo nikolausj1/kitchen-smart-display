@@ -554,7 +554,8 @@ public struct AquariumTankPreset: Equatable {
         AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
                            layout: .i, stone: .dragon,
                            community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
-                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1)], named: "reef"),
+                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1),
+                                                             .init("seahorse", 3), .init("gardeneel", 8), .init("mantis", 1)], named: "reef"),
                            mood: .reef, water: .marine, seed: 412),
         AquariumTankPreset(name: "Stone Garden", blurb: "An iwagumi: pale stones on an open carpet, bright clean light, one big school",
                            layout: .k, stone: .seiryu,
@@ -704,7 +705,8 @@ extension AquariumTankCommunity {
         "clownfish": "clownfish", "bluetang": "bluetang", "chromis": "chromis",
     ]
     /// Members built by other components (bottom crew, soft-bodied animals), not by the fish community.
-    static let notFish: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail", "octopus", "jelly", "otocinclus"]
+    static let notFish: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail", "octopus", "jelly", "otocinclus",
+                                       "seahorse", "gardeneel", "mantis", "axolotl"]   // critters: AquariumCritters builds them
     static let baseFish: Set<String> = ["tetra", "angelfish", "puffer", "gourami", "pleco"]
 
     /// The roster as an `AquariumCommunity`: each fish member takes its role, water, tempo and nerve from the same species
