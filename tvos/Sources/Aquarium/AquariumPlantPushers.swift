@@ -120,7 +120,6 @@ final class AquariumPlantPushers {
             for (i, s) in slots.enumerated() {
                 m.setValue(NSValue(scnVector4: SCNVector4(s.pos.x, s.pos.y, s.pos.z, s.radius > 0 ? s.radius : 0)), forKey: "aq_pu\(i)")
                 m.setValue(NSValue(scnVector4: SCNVector4(s.drag.x, s.drag.y, s.drag.z, s.amount)), forKey: "aq_pv\(i)")
-                m.setValue(NSValue(scnVector4: SCNVector4(s.vel.x, s.vel.y, s.vel.z, 0)), forKey: "aq_pw\(i)")
             }
         }
     }

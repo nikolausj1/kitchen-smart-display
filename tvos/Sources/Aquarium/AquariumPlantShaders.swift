@@ -21,7 +21,7 @@ enum AQPlantShaders {
         var pushArgs = ""
         var pushBody = ""
         for i in 0..<max(0, min(maxSlots, slots)) {
-            pushArgs += "float4 aq_pu\(i);\nfloat4 aq_pv\(i);\nfloat4 aq_pw\(i);\n"
+            pushArgs += "float4 aq_pu\(i);\nfloat4 aq_pv\(i);\n"
             pushBody += """
             if (aq_pu\(i).w > 0.0) {
                 // round 4c (owner: "warping the visual"): a stem, a rosette or a tuft is measured as ONE object, at
@@ -31,7 +31,9 @@ enum AQPlantShaders {
                 // velocity), so neighbours part one after another, and a stem next to a pushed one is knocked a
                 // little later still (a weak second contact, wider and 0.25 s later).
                 float R = aq_pu\(i).w;
-                float3 pv = aq_pw\(i).xyz;
+                // the body's velocity, recovered from the drag spring (drag = 0.12 x velocity, eased and capped):
+                // a third uniform per slot broke the 8-slot Mac material (too many shader arguments: magenta)
+                float3 pv = aq_pv\(i).xyz * 8.0;
                 float dly = (0.05 + 0.3 * fract(fb * 7.31)) * axisM;
                 float3 B = aq_pu\(i).xyz - pv * dly;
                 float3 Q = mix(Pw, float3(rootW.x, rootW.y + clamp(B.y - rootW.y, 0.0, Ltot), rootW.z), axisM);
