@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.4
+version: 2.5
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -573,6 +573,27 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   outline geometry with no cutout at all, so with the scene's multisampling their edges are antialiased.
 - **Pearling.** `AquariumPlantPearls`: 50 pearls (`pearlCount`, scaled by density) tied to stem tops and
   mid-ribbons, each on its own 7 to 22 s cycle in the vertex shader, drifting with the shared flow. One draw call. `AQ_PEARLS=0` switches them off.
+- **Round 4b (lead review).** Vallisneria at true jungle-val width (0.95 to 1.9 cm) so it reads as tapes, not
+  string, with stronger transmitted glow toward the surface (`aq_trans` 0.55 / 0.40 / 0.09, depth term 0.35 to
+  1.3); each wall zone is three or four separate stands of different height and density (`vallisGroups`), thinned
+  less on the TV preset (0.8). A leaf that would cross a cover or lean within 14 cm of the front glass is dropped
+  (no more lone arcs). Stem bushes 3 to 5 stems per spot (3 to 4 on the TV), cupped and tip-curled leaves, leaf
+  undersides 22 percent darker. Swords 18 to 25 leaves of 16 to 24 cm, a sword feature in layout C, crypts 11 to
+  17 leaves, anubias 9 to 14. Java fern has its own generated leaf scan (`textures/javafern_rgba.png`,
+  gpt-image-1.5, edge padded; source in `art-src/aquarium/plants-gen/`), 9 to 15 leaves, up to three on stones
+  and three on the wood. The generated sword leaf looked illustrated and lost to the round 2 scan. Hairgrass
+  fewer, 1.5x longer, lighter.
+- **Round 4c.** Motion: a Vallisneria tape is no longer a rigid swing. A wave about 24 cm long runs up each
+  tape and along its trailing part at about 8 cm/s, neighbours out of phase, and the tape rolls slowly about its
+  midrib (vertex shader, `amp > 2`). Tapes are darker and algae-dusted low, blotchy along the length, glow less
+  lime. Thin leaves (stems, val, grass) use a lighting modifier (`AQPlantShaders.lighting`) that compresses the
+  key light's caustic hot spots before they light the leaf (`aq_causticCap` 1.9; `AQ_PL_CAP=0` switches it off),
+  so stem leaves stay green in a hot spot; it divides only by values of at least 1, so no undefined pixels.
+  Layout C has a midground (low stem groups, crypts, side val). The owner (23:30) asked that plants may stand in
+  front of a cover's corners and edges: `AquariumPlantBed.coverKeep` (-9 cm) keeps only the middle of a resting
+  cover clear, ribbons are no longer dropped for crossing a cover (only for leaning within 14 cm of the front
+  glass), grass grows round a cover's foot. On the TV preset scanned leaves are built 4 across from every other
+  outline row. Hairgrass checked on the `aq4/gravel` branch (throwaway merge): lighter at the foot.
 - **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
   green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
   detail and the round 2 scans were judged enough).
@@ -580,12 +601,12 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
 Motion is unchanged in kind (length-tuned sway with phase lag up the leaf, travelling gusts, the pushers with
 their caps and the spring overshoot); the new geometry uses it as before.
 
-| Layout | Plant triangles before (mac / tv) | after (mac / tv) | Draw calls before (mac / tv) | after (mac / tv) |
+| Layout | Plant triangles round 3 (mac / tv) | round 4b (mac / tv) | Draw calls round 3 (mac / tv) | round 4b (mac / tv) |
 |---|---|---|---|---|
-| A | 1.58 M / 0.71 M | 1.04 M / 0.40 M | 32 / 25 | 31 / 24 |
-| C | 1.13 M / 0.51 M | 0.79 M / 0.35 M | 27 / 21 | 29 / 25 |
-| D | 1.05 M / 0.51 M | 0.89 M / 0.38 M | 30 / 23 | 29 / 25 |
-| E | 0.93 M / 0.44 M | 0.53 M / 0.27 M | 29 / 24 | 29 / 25 |
+| A | 1.58 M / 0.71 M | 1.25 M / 0.52 M | 32 / 25 | 32 / 24 |
+| C | 1.13 M / 0.51 M | 1.10 M / 0.47 M | 27 / 21 | 29 / 25 |
+| D | 1.05 M / 0.51 M | 1.00 M / 0.49 M | 30 / 23 | 30 / 27 |
+| E | 0.93 M / 0.44 M | 0.80 M / 0.31 M | 29 / 24 | 31 / 27 |
 
 (Plant counts include the reef, which is built by the plant bed.) App bench, TV preset 1080p, layout C, quietest
 of several runs on a shared machine: GPU 6.8 ms before, 6.3 ms after; update 5.0 ms before, 5.6 after (noise; the

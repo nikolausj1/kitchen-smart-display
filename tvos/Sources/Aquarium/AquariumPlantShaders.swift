@@ -24,13 +24,19 @@ enum AQPlantShaders {
             pushArgs += "float4 aq_pu\(i);\nfloat4 aq_pv\(i);\n"
             pushBody += """
             if (aq_pu\(i).w > 0.0) {
-                float3 d = Pw - aq_pu\(i).xyz;
+                // round 4c (owner: "warping the visual"): a stem, a rosette or a tuft is measured as ONE object, at
+                // the point of its own axis level with the body, so every vertex of it gets the same push and it
+                // bends as a rod; only a long tape (axisM 0) is measured per vertex, since a ribbon does bend locally
+                float3 Q = mix(Pw, float3(rootW.x, rootW.y + clamp(aq_pu\(i).y - rootW.y, 0.0, Ltot), rootW.z), axisM);
+                float3 d = Q - aq_pu\(i).xyz;
                 d.y *= 0.45;
                 float dist = max(length(d), 0.001);
                 float R = aq_pu\(i).w;
-                float fall = 1.0 - smoothstep(R * 0.45, R * 2.0, dist);
-                // part sideways and up/down more than in depth (what the viewer sees), a little downward bias
-                float3 dir = normalize(float3(d.x, d.y * 0.8, d.z * 0.55) + float3(0.0, -0.08, 0.0));
+                // a stem is touched only when the body is about at it: two or three stems part, not the bush
+                float fall = 1.0 - smoothstep(R * mix(0.45, 0.3, axisM), R * mix(2.0, 0.95, axisM), dist);
+                // part sideways and up/down more than in depth (what the viewer sees), a little downward bias;
+                // a stem is pushed level, away from the body (never a zero vector: no undefined pixels)
+                float3 dir = normalize(float3(d.x + 0.001, d.y * 0.8 * (1.0 - axisM), d.z * 0.55 + 0.0007) + float3(0.0, -0.08 * (1.0 - axisM), 0.0));
                 // (the spring overshoots when it lets go: never more than a little past rest, never past held)
                 push += (dir * max(0.0, R * 1.3 - dist * 0.5) * clamp(aq_pv\(i).w, -0.35, 1.05) + aq_pv\(i).xyz) * fall;
             }
@@ -72,19 +78,40 @@ enum AQPlantShaders {
             float gust = 0.8 + 0.35 * sin(t * 0.31 + root.x * 0.02) * sin(t * 0.13 + 1.7);
             float3 off = (F * 0.85 * stiff * gust + float3(fl, 0.0, fz) * (0.35 + 0.45 * sp)) * amp * h * h * aq_swayGain;
             off.y *= 0.35;
+            if (amp > 2.0) {
+                // Vallisneria tapes (round 4c): not a rigid swing. A wave runs up each tape and along the part that
+                // trails under the surface (about 24 cm long, 8 cm/s, neighbours out of phase), and the tape rolls
+                // slowly about its midrib (the edges move along the normal, opposite each other).
+                float wk = smoothstep(0.12, 0.85, h);
+                float wph = L * 0.26 - aq_flowD.w * 2.2 + sw.y * 6.2832;
+                float2 side2 = float2(-fd.y, fd.x);
+                off.xz += side2 * sin(wph) * 0.9 * wk;
+                off.y += cos(wph) * 0.35 * wk;
+                float uu = fract(_geometry.texcoords[0].x) - 0.5;
+                off += _geometry.normal * (uu * 1.5 * sin(L * 0.12 - aq_flowD.w * 1.1 + sw.y * 9.0) * wk);
+            }
             // bodies pushing through: bend away, drag along, spring back (springs integrated on the CPU)
             float3 push = float3(0.0);
             Pw = P + off + aq_offset;
+            float3 rootW = root + aq_offset;
+            float axisM = amp < 2.0 ? 1.0 : 0.0;
         """ + "\n" + pushBody + """
             // a stem pushed at mid height bends from near its base: everything above the root moves
             float flex = smoothstep(0.0, 0.3, h) * clamp(0.55 + amp * 0.35, 0.55, 1.25);
+            // a stem bends as a cantilever from its root: the push is its tip's, the same for every leaf at a
+            // height, scaled by the stem's own stiffness (neighbours move by different amounts)
+            float stemK = 0.65 + 0.7 * fb;
+            flex = mix(flex * (0.75 + 0.5 * fb), h * h * (3.0 - h) * 0.5 * stemK, axisM);
             // a leaf parts and swings back; it never folds flat or loops: the push is capped by how far up the
             // blade this vertex is (at most about a 30 degree lean of the part below it) and at 8 cm, whatever the
             // size of the fish (the 1.8x cast pushed ribbons into hoops and short stems flat)
             float pl = length(push);
-            float capL = min(8.0, 0.55 * L);
+            float capL = mix(min(8.0, 0.55 * L), min(8.0, 0.45 * Ltot), axisM);
             push *= min(1.0, capL / max(pl, 0.001));
             off += push * flex;
+            // leaves flutter on a stem that is being pushed, each stem at its own rate
+            float plc = min(pl, 3.0);
+            off.xz += float2(sin(aq_flowD.w * 6.5 + fb * 31.0 + h * 5.0), cos(aq_flowD.w * 5.7 + fb * 19.0 + h * 4.0)) * plc * 0.07 * h * axisM;
             P += off;
             P.y -= dot(off.xz, off.xz) / (2.0 * L) * h;
             float3 lim = P + aq_offset;
@@ -127,6 +154,15 @@ enum AQPlantShaders {
         float m1 = sin(v * 3.1 + u * 1.7 + hsh * 6.0) * sin(v * 1.3 + 2.0);
         float3 c = _surface.diffuse.rgb * shade * (1.0 + 0.10 * m1);
         c = mix(c, c * float3(1.18, 1.16, 0.92) + 0.01, mid * 0.6 * aq_detail);
+        if (aq_detail > 0.9) {
+            // Vallisneria (round 4c): darker and algae-dusted low down, clean and bright toward the top, blotchy
+            // along the length; the midrib and the parallel veins lighter and a little glossier
+            float lowK = 1.0 - smoothstep(0.6, 6.0, v);
+            float blot = 0.5 + 0.5 * sin(v * 2.3 + hsh * 6.0) * sin(v * 0.9 + u * 3.0 + 1.3);
+            c = mix(c, c * float3(0.78, 0.74, 0.55), lowK * (0.35 + 0.35 * blot));
+            c *= 0.92 + 0.16 * blot * (1.0 - lowK);
+            c = mix(c, c * float3(1.1, 1.12, 0.96), (1.0 - smoothstep(0.0, 0.05, abs(u - 0.5))) * 0.5);
+        }
         if (aq_detail < 0.8) {
             // stem leaves (aq_detail 0.6): pinnate, not parallel. Side veins leave the midrib at an angle toward
             // the tip, sunk a little darker between lighter blade, the blade darker toward its margin
@@ -153,6 +189,21 @@ enum AQPlantShaders {
     """
     }
 
+    /// Thin-leaf lighting (round 4c): Lambert, but the key light's caustic hot spots are compressed before they
+    /// light a thin leaf (aq_causticCap, in the light's intensity units; the key is about 1.5 times a caustic gain
+    /// of mean 1), so stem leaves in a hot spot stay green instead of washing to cream. A division by a value of
+    /// at least 1, so it can never make an infinite or undefined pixel.
+    static let lighting = """
+    #pragma arguments
+    float aq_causticCap;
+
+    #pragma body
+    float3 aqI = _light.intensity.rgb;
+    float aqM = max(aqI.r, max(aqI.g, aqI.b));
+    aqI = aqI / (1.0 + max(0.0, aqM - aq_causticCap) * 0.9);
+    _lightingContribution.diffuse += aqI * max(0.0, dot(_surface.normal, _light.direction));
+    """
+
     static let fragment = AQShaders.mediumFunctions + "\n" + """
 
     #pragma arguments
@@ -164,15 +215,19 @@ enum AQPlantShaders {
     """ + "\n" + AQShaders.worldPos + "\n" + """
     float3 vn = _surface.normal;
     float3 vv = normalize(-_surface.position);
-    if (dot(vn, vv) < 0.0) { vn = -vn; }
+    float backSide = 0.0;
+    if (dot(vn, vv) < 0.0) { vn = -vn; backSide = 1.0; }
     float3 wn = normalize((scn_frame.inverseViewTransform * float4(vn, 0.0)).xyz);
     float3 alb = _surface.diffuse.rgb;
     float tr = aq_trans.x * max(0.0, -wn.y) + aq_trans.y * max(0.0, wn.z) + aq_trans.z;
     // grazing views look through more leaf: a little more glow at the silhouette
     tr *= 1.0 + 0.6 * pow(1.0 - abs(dot(vn, vv)), 2.0);
-    float depthK = 0.55 + 0.45 * smoothstep(5.0, aq_waterY, aq_wp.y);
+    // light comes from above: the higher a thin leaf, the more light pours through it (round 4b: the upper
+    // ribbons glow, the brightest and most saturated green in the tank)
+    float depthK = 0.35 + 0.95 * smoothstep(5.0, aq_waterY, aq_wp.y);
     float3 sat = alb * normalize(alb + 0.001);
-    float3 transCol = mix(sat, sat * float3(1.25, 1.15, 0.55), 0.35);
+    float3 transCol = mix(sat, sat * float3(1.2, 1.12, 0.6), 0.2);   // less lime (round 4c)
+    _output.color.rgb *= 1.0 - 0.22 * backSide;   // the underside of a leaf is darker
     _output.color.rgb += transCol * 1.9 * tr * depthK;
     // round 4 grade: real plants under a tank light read less saturated and more olive than the albedo
     // suggests; the side turned from the light is darker and bluer (lit only by the water around it), and
