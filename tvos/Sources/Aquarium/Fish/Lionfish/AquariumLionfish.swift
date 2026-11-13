@@ -138,7 +138,7 @@ public final class AquariumLionfish: AquariumAnimals {
                     act = .herd; actLeft = rng.range(6, 10); prey = p.position
                 } else {
                     act = .hover; actLeft = rng.range(10, 22)
-                    goal = SIMD3(rng.range(-halfW, halfW), rng.range(14, 36), rng.range(-40, -14))
+                    goal = SIMD3(rng.range(-halfW, halfW), rng.range(26, 46), rng.range(-30, -12))   // open water in front of the plants
                 }
             }
         case .herd:
