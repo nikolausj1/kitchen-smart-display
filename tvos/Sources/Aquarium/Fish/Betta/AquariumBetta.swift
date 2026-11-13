@@ -278,6 +278,8 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
 
     static let surfaceShader = """
     #pragma body
+    // a thin membrane is lit from either side (its back was black when it swam away)
+    if (dot(_surface.normal, _surface.view) < 0.0) { _surface.normal = -_surface.normal; }
     float u = _surface.diffuseTexcoord.x;
     float v = _surface.diffuseTexcoord.y;
     // rays fanning out, the membrane between them thinner; deep blue with a metallic sheen on the rays, a red base,
