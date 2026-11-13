@@ -127,6 +127,15 @@ enum AQPlantShaders {
         float m1 = sin(v * 3.1 + u * 1.7 + hsh * 6.0) * sin(v * 1.3 + 2.0);
         float3 c = _surface.diffuse.rgb * shade * (1.0 + 0.10 * m1);
         c = mix(c, c * float3(1.18, 1.16, 0.92) + 0.01, mid * 0.6 * aq_detail);
+        if (aq_detail < 0.8) {
+            // stem leaves (aq_detail 0.6): pinnate, not parallel. Side veins leave the midrib at an angle toward
+            // the tip, sunk a little darker between lighter blade, the blade darker toward its margin
+            float du = abs(u - 0.5) * 2.0;
+            float lat = abs(fract(v * 4.5 - du * 1.1) - 0.5);
+            float vein = (1.0 - smoothstep(0.0, 0.07, lat)) * smoothstep(0.08, 0.2, du) * (1.0 - smoothstep(0.75, 0.95, du));
+            c = mix(c, c * float3(1.12, 1.15, 0.95), vein * 0.5);
+            c *= 1.0 - 0.22 * smoothstep(0.55, 1.0, du);
+        }
         if (damaged > 0.5) {
             float2 q = float2(u * 6.0, v * 2.2);
             float2 qi = floor(q);

@@ -107,6 +107,42 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             }
         }
         if let sc = scape {
+            // round 4: planted around the stones, as a person does it: crypts and a small sword tucked against
+            // the back and sides of each stone's foot, never in front of a cover or in the open sand
+            for c in sc.contacts where c.r > 3.5 {
+                if simd_distance(SIMD2(c.x, c.z), SIMD2(sc.cave.mouth.x, sc.cave.mouth.z)) < max(6, sc.cave.width) { continue }
+                let k = Int(r.range(1, 3.99) * min(1, density + 0.2))
+                for _ in 0..<k {
+                    let a = r.range(Float.pi * 0.7, Float.pi * 2.3)       // the back half and the sides (z < 0 is back)
+                    let d = c.r * r.range(0.85, 1.05) + r.range(0.5, 3.5)
+                    let q = SIMD2<Float>(c.x + cos(a) * d, c.z + sin(a) * d)
+                    if q.x < -tank.width / 2 + 3 || q.x > tank.width / 2 - 3 || q.y > -3 || q.y < -tank.depth + 2 { continue }
+                    if clear.contains(where: { q.x > $0.x && q.x < $0.y && q.y > $0.z && q.y < $0.w }) { continue }
+                    let y = sandHeight(q.x, q.y)
+                    let isSword = r.unit() < 0.3
+                    if sc.inSleeveVolume(SIMD3(q.x, y + 2, q.y), margin: isSword ? 12 : 8) { continue }
+                    if sc.distance(to: SIMD3(q.x, y + 0.5, q.y)) < 0.8 { continue }
+                    let sc0 = isSword ? r.range(0.55, 0.75) : r.range(0.7, 1.0)
+                    var m = mesh(isSword ? "sword" : "crypt"); rosette(&m, at: q, scale: sc0, kind: isSword ? .sword : .crypt)
+                    meshes[isSword ? "sword" : "crypt"] = m
+                    let b = SIMD3(q.x, y, q.y)
+                    coverPoints.append((SIMD3(q.x, y + 4, q.y), isSword ? 9 : 6))
+                    stemObstacles.append(AquariumStemObstacle(base: b, height: (isSword ? 22 : 12) * sc0, radius: isSword ? 4 : 3.5, softness: 0.7))
+                    pushers.markPlant(x: q.x, z: q.y, r: isSword ? 12 : 9, y: b.y + (isSword ? 24 : 14) * sc0)
+                }
+            }
+            // Java fern on the stones: a rhizome gripping a sloping face, dark leathery leaves arching out
+            var ferns = 0
+            var usedRocks = Set<Int>()
+            for a in sc.rockAnchors.shuffledDeterministic(&r) where ferns < 3 && a.n.y > 0.3 && a.n.z > -0.3 && !usedRocks.contains(a.rock) {
+                if sc.inSleeveVolume(a.p, margin: 12) || sc.inLandingColumn(a.p, margin: 8) { continue }
+                if a.p.y > tank.waterline - 20 { continue }
+                var m = mesh("sword"); javaFern(&m, at: a.p, n: a.n); meshes["sword"] = m
+                pushers.markPlant(x: a.p.x, z: a.p.z, r: 10, y: a.p.y + 10)
+                coverPoints.append((a.p + SIMD3(0, 3, 0), 5))
+                usedRocks.insert(a.rock)
+                ferns += 1
+            }
             var m = mesh("anubias")
             for (i, a) in sc.anubiasSpots.enumerated() {
                 anubias(&m, at: a.p, seed: i)
@@ -127,13 +163,15 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         // and the stem leaves their cupping and midrib (they were shaded flat)
         if var v = meshes["stems"] { v.recomputeNormals(); meshes["stems"] = v }
         // key, texture, roughness (wet: low, varied in the surface modifier), translucency (key, back, ambient),
-        // alpha cut, procedural leaf detail
+        // alpha cut, procedural leaf detail. Round 4: the scans are edge padded (leaf colour runs out under the
+        // transparent border, so edges and mips never fringe dark) and the mesh follows each leaf's outline, so
+        // the cut only drops the empty corners (0.1, was 0.4) and the soft antialiased rim of the scan stays.
         let specs: [(String, String?, Float, SIMD3<Float>, Float, Float)] = [
             ("vallis", nil, 0.36, SIMD3(0.40, 0.22, 0.03), 0, 1),
             ("stems", nil, 0.72, SIMD3(0.24, 0.09, 0.02), 0, 0.6),
-            ("sword", "textures/sword_rgba.png", 0.38, SIMD3(0.42, 0.24, 0.025), 0.4, 0),
-            ("crypt", "textures/crypt_rgba.png", 0.45, SIMD3(0.36, 0.22, 0.03), 0.4, 0),
-            ("anubias", "textures/anubias_rgba.png", 0.3, SIMD3(0.10, 0.05, 0.0), 0.4, 0),
+            ("sword", "textures/sword_rgba.png", 0.38, SIMD3(0.42, 0.24, 0.025), 0.1, 0),
+            ("crypt", "textures/crypt_rgba.png", 0.45, SIMD3(0.36, 0.22, 0.03), 0.1, 0),
+            ("anubias", "textures/anubias_rgba.png", 0.3, SIMD3(0.10, 0.05, 0.0), 0.1, 0),
             ("grass", nil, 0.5, SIMD3(0.30, 0.14, 0.025), 0, 0.5),
             ("moss", "textures/moss_rgba.png", 0.75, SIMD3(0.25, 0.20, 0.06), 0.45, 0)
         ]
@@ -458,7 +496,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             // muted tips: Rotala goes pink-bronze toward the light, Ludwigia copper-red (real ones are far from
             // the saturated reds of a render)
             let style = StemStyle(ludwigia: ludwigia, redness: ludwigia ? r.range(0.45, 0.95) : r.range(0.1, 0.9), healthy: r.range(0.8, 1.08),
-                                  tipC: ludwigia ? SIMD3<Float>(0.32, 0.11, 0.07) * r.range(0.8, 1.1) : SIMD3<Float>(0.36, 0.17, 0.11) * r.range(0.8, 1.1),
+                                  tipC: ludwigia ? SIMD3<Float>(0.27, 0.09, 0.06) * r.range(0.8, 1.1) : SIMD3<Float>(0.36, 0.17, 0.11) * r.range(0.8, 1.1),
                                   root: root, height: H, phase: phase)
             let dir = simd_normalize(SIMD3<Float>(r.gauss() * 0.16, 1, r.gauss() * 0.16 + 0.05))
             growStem(&m, from: root, dir: dir, length: H, style: style, depth: 0)
@@ -476,7 +514,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         var dir = d0
         var rot = r.range(0, Float.pi)
         // real leaf albedo is dark (green about 0.12); the tank light does the rest
-        let green = lud ? SIMD3<Float>(0.11, 0.16, 0.05) : SIMD3<Float>(0.11, 0.20, 0.06)
+        let green = lud ? SIMD3<Float>(0.13, 0.19, 0.06) : SIMD3<Float>(0.13, 0.24, 0.07)
         var stemPts = [SIMD3<Float>]()
         func hOf(_ q: SIMD3<Float>) -> Float { max(0, min(1, (q.y - st.root.y) / max(st.height, 1))) }
         for i in 0...nNodes {
@@ -713,6 +751,59 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         coverPoints.append((p, 4))
     }
 
+    /// Java fern (Microsorum pteropus) on a stone: a creeping rhizome with fine roots on the rock face, 5 to 9
+    /// narrow lanceolate leaves, dark and leathery, wavy edged, arching out and drooping with age; old ones
+    /// browner. Uses the sword scan narrowed (same texture, so the sword's draw call).
+    private func javaFern(_ m: inout AQMesh, at p: SIMD3<Float>, n: SIMD3<Float>) {
+        var pf = profile("textures/sword_rgba.png")
+        pf.aspect *= 0.62
+        let leaves = Int(r.range(5, 9.99))
+        let phase = r.unit()
+        let along = simd_normalize(simd_cross(n, SIMD3(0, 0, 1)) + SIMD3(0.001, 0, 0))
+        let root = p
+        for i in 0..<leaves {
+            let t = (Float(i) / Float(max(1, leaves - 1)) - 0.5) * r.range(3, 5)
+            let start = p + along * t + n * 0.3
+            let a = r.range(0, 6.28)
+            let outward = simd_normalize(SIMD3<Float>(cos(a), 0, sin(a) * 0.7 + 0.35) + n * 0.6)
+            let age = r.unit()
+            let L = r.range(8, 16) * (age < 0.15 ? 0.55 : 1)
+            let tilt = r.range(0.25, 0.7)
+            let droop = 0.5 + 0.8 * age
+            var tint = SIMD3<Float>(0.5, 0.56, 0.42) * r.range(0.8, 1.05)
+            if age > 0.85 { tint = simd_mix(tint, SIMD3(0.55, 0.45, 0.25), SIMD3(repeating: 0.6)) }
+            if age < 0.15 { tint *= SIMD3(1.15, 1.2, 1.0) }
+            let twist = r.gauss() * 0.5
+            scannedLeaf(&m, profile: pf, length: L, cupping: 0.12, ruffle: 0.7, tint: tint, path: { s in
+                let ang = tilt + s * droop * (0.5 + 0.5 * s)
+                let d = simd_normalize(outward * sin(ang) + SIMD3(0, cos(ang), 0))
+                let angM = tilt + s * 0.5 * droop * 0.7
+                let dm = simd_normalize(outward * sin(angM) + SIMD3(0, cos(angM), 0))
+                let pp = start + dm * (s * L)
+                var side = simd_normalize(simd_cross(d, outward) + SIMD3(0.0001, 0, 0))
+                let nn0 = simd_normalize(simd_cross(side, d))
+                side = simd_normalize(side * cos(twist * s) + nn0 * sin(twist * s))
+                return (pp, side, simd_normalize(simd_cross(side, d)))
+            }, h: { s in 0.2 + 0.8 * s }, phase: phase + Float(i) * 0.13, root: root, amp: 0.45)
+        }
+        // the rhizome: a dark brown creeping stem along the stone
+        var rings = [UInt32]()
+        let up = simd_normalize(simd_cross(along, n))
+        for i in 0...5 {
+            let c = p + along * (Float(i) - 2.5) * 1.0 + n * 0.15
+            rings.append(UInt32(m.vertexCount))
+            for k in 0..<5 {
+                let aa = Float(k) / 5 * 2 * Float.pi
+                let nn = n * cos(aa) + up * sin(aa)
+                m.add(c + nn * 0.3, nn, SIMD2(0.5, pf.stalkV), SIMD4(0.25, 0.2, 0.14, 1), h: 0, phase: 0, root: root, amp: 0)
+            }
+        }
+        for i in 0..<5 { for k in 0..<5 {
+            let a = rings[i] + UInt32(k), b = rings[i] + UInt32((k + 1) % 5)
+            m.quad(a, b, rings[i + 1] + UInt32(k), rings[i + 1] + UInt32((k + 1) % 5))
+        } }
+    }
+
     // MARK: - Hairgrass carpet
 
     private func hairgrass(_ m: inout AQMesh, at p: SIMD2<Float>, zone: AQPlantZone) {
@@ -905,6 +996,16 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             f.node.simdEulerAngles = SIMD3(0.02 * sin(Float(time) * 0.9 + f.r), f.yaw, 0.02 * cos(Float(time) * 1.1 + f.r))
             f.mat.setValue(NSValue(scnVector3: SCNVector3(f.node.simdPosition)), forKey: "aq_offset")
         }
+    }
+}
+
+extension Array {
+    /// Fisher-Yates with the seeded generator (deterministic).
+    func shuffledDeterministic(_ r: inout AquariumRandom) -> [Element] {
+        var a = self
+        if a.count < 2 { return a }
+        for i in stride(from: a.count - 1, to: 0, by: -1) { a.swapAt(i, Int(r.unit() * Float(i + 1)) % (i + 1)) }
+        return a
     }
 }
 
