@@ -44,6 +44,11 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
     private var floaterTime: Double = -1
     private var r: AquariumRandom
     private var carpetClear: [SIMD4<Float>] = []
+    /// Leaf points that pearl (stem tops, upper ribbons), and the pearls (`AquariumPlantPearls`).
+    private var pearlSites: [SIMD3<Float>] = []
+    private var pearls: AquariumPlantPearls?
+    /// Pearls at full density (scaled by `density`; 0 switches pearling off). Set before `build`.
+    public var pearlCount = 70
 
     init(composition: AquariumComposition, tank: AquariumTankSpec, flow: AquariumFilterFlow, scape: AquariumScape,
          random: AquariumRandom, sandHeight: @escaping (Float, Float) -> Float) {
@@ -191,6 +196,13 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             if ProcessInfo.processInfo.environment["AQ_STATS"] != nil { print("Aquarium: plants.\(key) \(m.triangleCount) tris") }
         }
         buildFloaters(medium: medium, geo: geoShader)
+        var pr = r.fork("pearls")
+        if let pl = AquariumPlantPearls(sites: pearlSites, count: Int(Float(pearlCount) * density), tank: tank, flow: flow, medium: medium, random: &pr) {
+            node.addChildNode(pl.node)
+            pearls = pl
+            triangleCount += pl.triangleCount
+            drawCalls += 1
+        }
         if let sc = scape, reefDensity > 0 {
             let rf = AquariumReef(scape: sc, composition: comp, tank: tank, flow: flow, random: r.fork("reef"), sandHeight: sandHeight)
             rf.density = reefDensity
@@ -251,6 +263,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
 
     public func update(context: AquariumContext) {
         for m in swayMaterials { flow.setUniforms(on: m, time: context.time) }
+        if let pm = pearls?.material { flow.setUniforms(on: pm, time: context.time) }
         pushers.update(dt: context.dt, materials: swayMaterials)
         updateFloaters(time: context.time)
         reef?.update(context: context, pushers: lastPushers)
@@ -403,6 +416,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         for i in 0...rowsN {
             let s = Float(i) / Float(seg)
             if i > 0 { advance(i, &pos, &dir) }
+            if i == rowsN / 2 && li % 4 == 1 && pos.y < tank.waterline - 8 { pearlSites.append(pos) }
             flatK = max(flatK, aqSmoothstep(top - 2.5, top, pos.y))
             var w = W * (s < 0.04 ? 0.55 + 11 * s : (s > 0.9 ? sqrt(max(0, (1 - s) / 0.1)) * 0.92 + 0.04 : 1))
             if torn && i >= rowsN - 1 { w *= i == rowsN ? jag : 0.85 }   // ragged end where it tore or melted
@@ -560,6 +574,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             for k in 0..<2 {
                 let a = rot + Float(k) * Float.pi + r.gauss() * 0.35
                 let out = simd_normalize(SIMD3<Float>(cos(a), up + r.gauss() * 0.25, sin(a)))
+                if topness > 0.4 && r.unit() < 0.02 { pearlSites.append(pos + out * L * 0.8) }
                 leaf(&m, base: pos, dir: out, up: dir, length: L * r.range(0.9, 1.1), width: W, color: c,
                      back: lud ? c * SIMD3(1.25, 0.7, 0.75) : c * SIMD3(1.1, 0.85, 0.85),
                      h: s, phase: st.phase, root: st.root, amp: 1.2, oval: lud)
@@ -702,7 +717,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 tint *= SIMD3(r.range(0.9, 1.15), r.range(0.9, 1.08), r.range(0.9, 1.1))
             }
             // the scans are lime (sword) and bright: olive them toward a submerged leaf
-            tint *= sword ? SIMD3(0.8, 0.78, 0.58) : SIMD3(0.95, 0.92, 0.88)
+            tint *= sword ? SIMD3(0.64, 0.64, 0.44) : SIMD3(0.95, 0.92, 0.88)
             let petTint = sword ? SIMD3<Float>(0.75, 0.85, 0.6) : SIMD3<Float>(0.9, 0.62, 0.55)
             petiole(&m, from: start, to: petEnd, bow: SIMD3(0, 0.15, 0) * petL, width: sword ? 0.28 : 0.18, stalkV: pf.stalkV, tint: petTint,
                     h0: 0, h1: 0.35, phase: phase, root: root, amp: 0.9)
@@ -847,9 +862,10 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         var Hm = (2.2 + 3.6 * back) * min(1, 0.35 + max(0, edge)) * (0.6 + 0.8 * AQNoise.fbm(p.x / 5, p.y / 5, octaves: 2, seed: 93)) * r.range(0.75, 1.2)
         // short in front of a cover and under a sleeve (a trimmed lawn there; the cover stays readable)
         if let s = scape, s.inSleeveVolume(root, margin: 1) { Hm = min(Hm, 2.2) * 0.8 }
-        let n = Int(r.range(6, 12))
+        // fewer, fuller tufts (a real clump is 10 to 20 blades from one runner node)
+        let n = Int(r.range(10, 19))
         let phase = r.unit()
-        var g = SIMD3<Float>(0.17, 0.27, 0.08) * r.range(0.8, 1.12)
+        var g = SIMD3<Float>(0.20, 0.31, 0.09) * r.range(0.8, 1.12)
         g *= SIMD3(r.range(0.85, 1.2), r.range(0.92, 1.08), r.range(0.7, 1.1))
         let yellowTips = r.unit() < 0.25
         for _ in 0..<n {
@@ -929,7 +945,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 let a = Float(l) / Float(leaves) * 2 * Float.pi + r.gauss() * 0.2
                 let lr = R * r.range(0.75, 1.05)
                 let c = SIMD3<Float>(cos(a), 0, sin(a)) * lr * 0.85
-                let g = SIMD3<Float>(0.26, 0.50, 0.15) * r.range(0.85, 1.15)
+                let g = SIMD3<Float>(0.19, 0.31, 0.09) * r.range(0.85, 1.15)   // olive, not lime (round 4)
                 let ctr = m.add(c + SIMD3(0, 0.12, 0), SIMD3(0, 1, 0), SIMD2(0.5, 0.5), SIMD4(g * 1.1, 1), h: 0.2, phase: phase, root: root, amp: 0.05)
                 let seg = 14
                 for k in 0...seg {
