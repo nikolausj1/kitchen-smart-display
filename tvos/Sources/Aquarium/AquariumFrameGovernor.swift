@@ -124,7 +124,7 @@ extension AquariumScene {
     public func applyPerformanceTier(_ tier: Int) {
         let base = baseQuality
         let mirrorEvery = tier >= 3 ? max(base.mirrorRefreshInterval, 4) : (tier >= 1 ? max(base.mirrorRefreshInterval, 3) : base.mirrorRefreshInterval)
-        for m in sideMirrors { m.refreshInterval = mirrorEvery }
+        for (i, m) in sideMirrors.enumerated() { m.refreshInterval = mirrorEvery; m.refreshPhase = AquariumScene.sidePhase(index: i, interval: mirrorEvery) }
         surfaceMirror?.refreshInterval = mirrorEvery
         water.thinShafts(tier >= 2)
         let s = CGFloat(base.shadowMapSize) / (tier >= 2 ? 2 : 1)

@@ -178,6 +178,8 @@ func runAppBench() {
     renderer.scene = aq.scene
     renderer.pointOfView = aq.cameraNode
     renderer.isJitteringEnabled = false
+    // live like the app: a new sleeve's nodes are compiled for the main pass off the render thread too
+    if cfg.live { aq.prepareForView = { [weak renderer] n in _ = renderer?.prepare(n, shouldAbortBlock: nil) } }
     // the FXAA post pass as the app puts it on (Quality.fxaa, no MSAA); AQ_FXAA=0 / 1 forces it off / on
     // round 4: the post pass as the app's view gets it (AquariumHost): FXAA + dither when the preset asks for FXAA
     // and has no MSAA, else dither alone (Quality.dither). AQ_FXAA=0 / 1 forces FXAA off / on, AQ_POST=none no pass.
@@ -216,7 +218,7 @@ func runAppBench() {
     // the main pass K times a frame (a slower GPU), AQ_SLOW_MS=ms sleeps in each update (a slower CPU)
     if let gs = Double(ProcessInfo.processInfo.environment["AQ_GOVERNOR"] ?? "") {
         runGovernorTest(aq: aq, renderer: renderer, queue: queue, device: device, w: w, h: h, t0: t, seconds: gs,
-                        stage: stage, root: root, msaa: aa)
+                        stage: stage, root: root, msaa: aa, presetFX: cfg.quality.fxaa)
         return
     }
     // Warm-up frames (pipelines compile, mirrors fill), then the profile starts clean.
@@ -481,7 +483,7 @@ func runAB(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommandQueue, dev
 
 
 func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommandQueue, device: MTLDevice, w: Int, h: Int, t0: Double, seconds: Double,
-                     stage: AquariumStage, root: URL, msaa: Int) {
+                     stage: AquariumStage, root: URL, msaa: Int, presetFX: Bool) {
     let env = ProcessInfo.processInfo.environment
     let gpuX = max(1, Int(env["AQ_GPU_X"] ?? "1") ?? 1)
     let slow = Double(env["AQ_SLOW_MS"] ?? "0") ?? 0
@@ -508,12 +510,28 @@ func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommand
         return p
     }
     let fxTech = AquariumFXAA.technique(device: device)
-    let presetFX = renderer.technique != nil
+    let basePost = renderer.technique   // the preset's own post pass (dither, or FXAA + dither)
     let dropEvery = Double(env["AQ_DROP_EVERY"] ?? "") ?? 0
     let coverNames = ["cover_night_city", "cover_warm_abstract", "cover_pale_sky", "cover_busy_pattern"]
     var nextDrop = t0 + 2, songs = 0
     var missed = 0, frames = 0, worstWork = (0.0, 0.0), worstUpd = (0.0, 0.0), worstInterval = (0.0, 0.0)
     var slowFrames = [(Double, Double, Double)]()
+    // round 4: compile the pipelines for every anti-aliasing the governor can pick (a sample count SceneKit has
+    // not drawn with yet costs it 1 to 1.5 s of compiling at the tier change), as the app's host does while the
+    // tank is still hidden. AQ_NO_AA_WARM=1 skips it (to see the stall).
+    if env["AQ_NO_AA_WARM"] == nil {
+        let w0 = DispatchTime.now().uptimeNanoseconds
+        for tier in [5, 4, 0] {
+            let a = AquariumFrameGovernor.antialiasing(tier: tier, preset: msaa, presetFXAA: presetFX)
+            renderer.technique = a.fxaa ? fxTech : basePost
+            for _ in 0..<2 {
+                let cb = queue.makeCommandBuffer()!
+                renderer.render(atTime: t0, viewport: CGRect(x: 0, y: 0, width: w, height: h), commandBuffer: cb, passDescriptor: pass(w, h, a.msaa))
+                cb.commit(); cb.waitUntilCompleted()
+            }
+        }
+        print(String(format: "anti-aliasing warm-up (MSAA 1 + FXAA, 2, %d): %.0f ms", msaa, Double(DispatchTime.now().uptimeNanoseconds - w0) / 1e6))
+    }
     print("governor test: \(Int(seconds)) s wall clock, main pass x\(gpuX), update sleep \(slow) ms")
     let wall0 = DispatchTime.now().uptimeNanoseconds
     var clock = t0, last = wall0, nextLog = 10.0
@@ -537,7 +555,7 @@ func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommand
         let upd = Double(u1 - now0) / 1e6
         updEMA = updEMA == 0 ? upd : updEMA * 0.9 + upd * 0.1
         var last_cb: MTLCommandBuffer?
-        renderer.technique = aaT.fxaa ? fxTech : nil
+        renderer.technique = aaT.fxaa ? fxTech : basePost
         for _ in 0..<gpuX {
             let cb = queue.makeCommandBuffer()!
             renderer.render(atTime: clock, viewport: CGRect(x: 0, y: 0, width: pw, height: ph), commandBuffer: cb, passDescriptor: pass(pw, ph, aaT.msaa))

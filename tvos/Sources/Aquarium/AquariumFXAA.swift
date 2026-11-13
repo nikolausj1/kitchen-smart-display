@@ -36,9 +36,16 @@ public enum AquariumFXAA {
         return select(pow((srgb + 0.055) / 1.055, 2.4), srgb / 12.92, srgb < 0.04045);
     }
 
+    // The glass (round 4): a very slight lateral colour fringe toward the corners (red out, blue in), what the
+    // thick front pane and a camera lens give a photo of a tank: 0.6 px each way at the corners at 1080p, almost nothing in the
+    // middle third. Two extra taps.
     fragment half4 aq_dither_fragment(FXOut in [[stage_in]], texture2d<float, access::sample> colorSampler [[texture(0)]]) {
-        constexpr sampler s(filter::nearest, address::clamp_to_edge);
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float2 d = in.uv - 0.5;
+        float2 off = d * dot(d, d) * (0.6 / float(colorSampler.get_width()) / 0.354);
         float3 c = colorSampler.sample(s, in.uv).rgb;
+        c.r = colorSampler.sample(s, in.uv + off).r;
+        c.b = colorSampler.sample(s, in.uv - off).b;
         return half4(half3(aq_dither(c, in.position.xy, 1.0)), 1.0);
     }
 

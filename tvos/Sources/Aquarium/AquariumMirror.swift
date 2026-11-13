@@ -79,8 +79,11 @@ final class AquariumSurfaceMirror {
 
     /// Place the mirror camera for the main camera, then render.
     /// `liveQueue`: see `AquariumCaustics.update(time:on:)` (live: queued ahead of the frame, no wait).
-    func update(time: TimeInterval, main: SCNNode, liveQueue: MTLCommandQueue? = nil) {
-        guard let mc = main.camera, let cam = cameraNode.camera else { return }
+    /// `allowRefresh` false: the scene's frame is already heavy; a refresh due now is deferred to the next frame.
+    /// Returns whether it rendered.
+    @discardableResult
+    func update(time: TimeInterval, main: SCNNode, liveQueue: MTLCommandQueue? = nil, allowRefresh: Bool = true) -> Bool {
+        guard let mc = main.camera, let cam = cameraNode.camera else { return false }
         let p = main.simdWorldPosition
         // The main camera looks straight down -z with +y up; its reflection in the plane keeps the
         // forward axis and flips one image axis. A proper (unreflected) camera there sees the mirror
@@ -109,14 +112,27 @@ final class AquariumSurfaceMirror {
         proj = crop * proj
         cam.projectionTransform = SCNMatrix4(proj)
         let view = simd_inverse(cameraNode.simdWorldTransform)
-        viewProjection = proj * view
+        let vp = proj * view
+        if vp != viewProjection { viewProjection = vp; viewProjectionChanged = true }
 
         frame += 1
-        if refreshInterval > 1 && frame % refreshInterval != refreshPhase % refreshInterval && frame > 1 { return }
-        guard let cb = (liveQueue ?? queue).makeCommandBuffer() else { return }
+        // round 4: a refresh the scene deferred (its frame was already heavy) is owed and goes on the next frame,
+        // whatever the phase; never deferred twice in a row
+        let due = owed > 0 || refreshInterval <= 1 || frame % refreshInterval == refreshPhase % refreshInterval || frame <= 1
+        guard due else { return false }
+        if !allowRefresh && owed == 0 { owed += 1; return false }
+        owed = 0
+        guard let cb = (liveQueue ?? queue).makeCommandBuffer() else { return false }
         renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: colorTexture.width, height: colorTexture.height),
                         commandBuffer: cb, passDescriptor: pass)
         cb.commit()
         if liveQueue == nil { cb.waitUntilCompleted() }
+        return true
     }
+    /// Refreshes owed from a deferred frame.
+    private var owed = 0
+    /// True when the view-projection changed since the materials last got it (the camera never moves in the
+    /// product, so the per-frame NSValue boxing for the shader is skipped).
+    private(set) var viewProjectionChanged = true
+    func markViewProjectionUsed() { viewProjectionChanged = false }
 }

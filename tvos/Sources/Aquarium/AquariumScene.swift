@@ -86,6 +86,10 @@ public final class AquariumScene {
     /// The crew's nodes and their category masks while the governor keeps them out of the mirrors.
     var crewMirrorMasks: [(SCNNode, Int)] = []
     private var lastTime: TimeInterval?
+    private var updateStart: UInt64 = 0
+    /// Live only (round 4): CPU ms into the update after which a due mirror refresh waits a frame (half of it
+    /// for a second pass in the same frame). `AQ_MIRROR_BUDGET` overrides it for experiments.
+    public var mirrorBudgetMs = Double(ProcessInfo.processInfo.environment["AQ_MIRROR_BUDGET"] ?? "") ?? 4.0
 
     /// Live rendering (the app): set before the components are built (`AquariumStage` does). The sleeve
     /// prepares its art and plans its drops off the render thread, and with `liveCommandQueue` the caustics
@@ -104,6 +108,51 @@ public final class AquariumScene {
     public func prepare(_ node: SCNNode) {
         for m in sideMirrors + [surfaceMirror].compactMap({ $0 }) { _ = m.renderer.prepare(node, shouldAbortBlock: nil) }
         prepareForView?(node)
+        if node === scene.rootNode { for w in warmupHolder.childNodes { prepare(w) } }
+    }
+
+    // MARK: Warm-up registry (round 4)
+    //
+    // Every pipeline the tank will ever draw should be compiled before the tank is on screen: SceneKit compiles a
+    // material variant the first time it draws it, on the render thread (tens to hundreds of ms on the A15: the
+    // first puff, the first silt cloud, the first splash, the net). Anything that is not in the scene at load but
+    // will be later registers a node here at build: `scene.registerWarmup(node)`. The scene keeps a CLONE (same
+    // geometry and materials, so the same pipelines) parked a hair under the sand, shrunk, for the first
+    // `warmupFrames` updates: the view and the mirror passes really draw it (with the real lights, shadows and
+    // sample count), then it is removed. `prepare(rootNode)` (the stage, live) and the host's `view.prepare` see it
+    // too. Register with the same category mask the real node will have (the clone keeps it).
+
+    /// Parent of the warm-up clones (in the water root while warming up).
+    public let warmupHolder = SCNNode()
+    /// Updates the clones stay in the scene (about 3 s at 30 fps).
+    public var warmupFrames = 90
+    private var warmupLeft = -1
+
+    /// Register a node (or a hierarchy) whose materials should be compiled at load. Call during the build, before
+    /// the first update; later calls still work (the clone is drawn for `warmupFrames` from then).
+    public func registerWarmup(_ node: SCNNode) {
+        let c = node.clone()
+        c.isHidden = false
+        c.enumerateHierarchy { n, _ in n.isHidden = false }
+        c.simdPosition = .zero
+        warmupHolder.addChildNode(c)
+        if warmupHolder.parent == nil {
+            warmupHolder.name = "warmup"
+            // under the sand's surface in the middle of the bed: drawn (the pipelines compile), never seen
+            warmupHolder.simdPosition = SIMD3(0, max(0.2, sand.height(x: 0, z: -tank.depth * 0.5) - 1.5), -tank.depth * 0.5)
+            warmupHolder.simdScale = SIMD3(repeating: 0.02)
+            waterRoot.addChildNode(warmupHolder)
+        }
+        warmupLeft = warmupFrames
+    }
+
+    private func stepWarmup() {
+        guard warmupLeft >= 0 else { return }
+        if warmupLeft == 0 {
+            warmupHolder.removeFromParentNode()
+            for c in warmupHolder.childNodes { c.removeFromParentNode() }
+        }
+        warmupLeft -= 1
     }
 
     /// AQ_STATS: CPU time per part of `update(time:)` (ms, summed over `profileFrames` frames).
@@ -271,6 +320,7 @@ public final class AquariumScene {
                                                  bandHalf: (1 - back) / 2 + 0.02,
                                                  categoryMask: AquariumScene.reflectedCategory | AquariumScene.surfaceCategory) {
                     m.refreshInterval = quality.mirrorRefreshInterval
+                    m.refreshPhase = AquariumScene.sidePhase(index: sides.count, interval: quality.mirrorRefreshInterval)
                     sides.append(m)
                 }
             }
@@ -412,6 +462,7 @@ public final class AquariumScene {
     public func update(time: TimeInterval) {
         let dt = lastTime.map { max(0, min(0.1, time - $0)) } ?? 0
         lastTime = time
+        updateStart = DispatchTime.now().uptimeNanoseconds
         disturbances.removeAll { time - $0.time > 90 || $0.time > time }
         if profiling { profT = DispatchTime.now().uptimeNanoseconds; profileFrames += 1 }
         SCNTransaction.begin()
@@ -439,14 +490,30 @@ public final class AquariumScene {
         mark("fish")
         equipment?.update(context: ctx)
         mark("equipment")
+        stepWarmup()
         SCNTransaction.commit()
         mark("commit")
-        if let m = surfaceMirror {
-            m.update(time: time, main: cameraNode, liveQueue: live ? liveCommandQueue : nil)
-            water.updateSurface(mirror: m)
+        // Round 4: the mirror passes are the update's biggest CPU item (SceneKit encodes the reflected scene again
+        // for each). Live, a frame that is already heavy (a landing, a song's first frames) defers a due refresh
+        // by one frame, and a second pass in one frame only goes if the frame is still light. Offline (the render
+        // tool) nothing is deferred: deterministic.
+        let lq = live ? liveCommandQueue : nil
+        var passes = 0
+        func allow() -> Bool {
+            guard live else { return true }
+            let spent = Double(DispatchTime.now().uptimeNanoseconds &- updateStart) / 1e6
+            return passes == 0 ? spent < mirrorBudgetMs : spent < mirrorBudgetMs * 0.5
         }
-        for m in sideMirrors { m.update(time: time, main: cameraNode, liveQueue: live ? liveCommandQueue : nil) }
-        tankGlass.updateMirrors()
+        if let m = surfaceMirror {
+            if m.update(time: time, main: cameraNode, liveQueue: lq, allowRefresh: allow()) { passes += 1 }
+            if m.viewProjectionChanged { water.updateSurface(mirror: m); m.markViewProjectionUsed() }
+        }
+        var sideVP = false
+        for m in sideMirrors {
+            if m.update(time: time, main: cameraNode, liveQueue: lq, allowRefresh: allow()) { passes += 1 }
+            if m.viewProjectionChanged { sideVP = true; m.markViewProjectionUsed() }
+        }
+        if sideVP { tankGlass.updateMirrors() }
         mark("mirrors")
         endFrame(time)
     }
@@ -455,6 +522,10 @@ public final class AquariumScene {
         old?.node.removeFromParentNode()
         if let c { waterRoot.addChildNode(c.node); markReflected(c.node) }
     }
+
+    /// Refresh phases (round 4): the surface on phase 0, the left pane on 1, the right pane on 2 when the
+    /// interval allows (else 0, with the surface): at most two passes in a frame, never all three.
+    static func sidePhase(index: Int, interval: Int) -> Int { index == 0 ? 1 : (interval >= 3 ? 2 : 0) }
 
     /// Install the water medium on a material a component built (tint and haze by distance through the water).
     public func applyWater(to material: SCNMaterial) { medium.apply(to: material) }

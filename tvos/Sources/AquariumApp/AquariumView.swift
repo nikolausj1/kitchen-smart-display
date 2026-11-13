@@ -113,9 +113,8 @@ final class AquariumHost: ObservableObject {
         // The drawable: a fraction of the panel's 3840 pixels across; the TV upscales the rest.
         view = v
         director.view = v
-        director.onFirstFrame = { [weak self] in
-            Task { @MainActor in self?.ready = true }
-        }
+        // the tank fades in once the anti-aliasing warm-up has drawn (warmAntialiasing), not on the first frame
+        director.onFirstFrame = nil
         director.onRenderScale = { [weak self] tier in
             Task { @MainActor in self?.setViewTier(tier) }
         }
@@ -200,7 +199,30 @@ final class AquariumHost: ObservableObject {
         view.isPlaying = true
         let px = (view.layer as? CAMetalLayer)?.drawableSize ?? .zero
         director.drawableSize = px
+        warmAntialiasing()
         AquariumModel.log.info("aquarium on screen: drawable \(Int(px.width))x\(Int(px.height)), \(self.quality.framesPerSecond) fps cap, MSAA \(self.msaaNow)x")
+    }
+
+    /// Round 4: SceneKit compiles every pipeline again for a sample count it has not drawn with (1 to 1.5 s on the
+    /// Mac, longer on the A15), which made the governor's anti-aliasing steps a long freeze. While the tank is
+    /// still hidden (opacity 0), draw a couple of frames with each configuration the governor can pick (no MSAA
+    /// with FXAA, 2x, then the preset), so a later step finds its pipelines compiled. Then fade in.
+    private func warmAntialiasing() {
+        let target = director.governor.tier
+        let stages = quality.antialiasing > 1 && director.governor.pinned == nil ? [5, 4, target] : [target]
+        Task { @MainActor [weak self] in
+            for tier in stages {
+                guard let self, !self.stopped else { return }
+                self.setViewTier(tier)
+                let f0 = self.director.stats().frames
+                let t0 = Date()
+                while self.director.stats().frames < f0 + 3 && Date().timeIntervalSince(t0) < 4 {
+                    try? await Task.sleep(nanoseconds: 30_000_000)
+                }
+            }
+            guard let self, !self.stopped else { return }
+            self.ready = true
+        }
     }
 
     func stop() {
@@ -224,6 +246,8 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         var drawable = CGSize.zero
         var report = ""
         var tier = 0, windowFPS = 0.0, frameP95 = 0.0, pinned = false
+        /// Frames drawn since attach (the host's anti-aliasing warm-up counts them).
+        var frames = 0
     }
     weak var view: SCNView?
     var onFirstFrame: (() -> Void)?
@@ -328,6 +352,7 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         let r = Double(DispatchTime.now().uptimeNanoseconds &- updateEnd) / 1e6
         let first: Bool = lock.withLock {
             _stats.renderMs = _stats.renderMs * 0.9 + r * 0.1
+            _stats.frames += 1
             let f = !firstFrameSent && stage != nil
             if f { firstFrameSent = true }
             return f
