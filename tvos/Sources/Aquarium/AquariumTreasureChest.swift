@@ -74,6 +74,7 @@ public final class AquariumTreasureChest: AquariumAnimals {
         let bub = scene.equipment?.bubbleColumn.base
         let stems = scene.stemObstacles
         let reefKeep = scene.plantBed?.reef?.keepOut ?? []
+        let covers = scene.plants?.coverPoints ?? []
         // hard rules (solid world): never inside a resting album's volume (any spot), never in the stones or wood, never
         // on the bubbler; soft: not behind an album on screen, clear of plant stems and the reef, toward the back
         let half = hs.sleeveSide / 2 + 9
@@ -100,6 +101,10 @@ public final class AquariumTreasureChest: AquariumAnimals {
                     if blocked { continue }
                     var score: Float = 0
                     for spot in hs.landingSpots where abs(spot.base.x - x) < half && spot.base.z > z { score += 12 }
+                    for cp in covers {
+                        let d = simd_length(SIMD2(cp.position.x - x, cp.position.z - z)) - cp.radius
+                        if d < 4 { score += 30 } else if d < 9 { score += (9 - d) * 2 }
+                    }
                     for k in reefKeep where simd_length(SIMD2(k.centre.x - x, k.centre.z - z)) < k.radius + 12 { score += 25 }
                     for st in stems {
                         let d = simd_length(SIMD2(st.base.x - x, st.base.z - z)) - st.radius
@@ -154,7 +159,14 @@ public final class AquariumTreasureChest: AquariumAnimals {
         func woodColour(_ p: SIMD3<Float>, _ n: SIMD3<Float>, _ tone: Float) -> SIMD3<Float> {
             let grain = AQNoise3.value(SIMD3(p.x * 0.35, p.y * 4, p.z * 4), seed: woodSeed)
             let rot = AQNoise3.value(p * 0.45 + 7, seed: woodSeed &+ 5)
-            var c = SIMD3<Float>(0.13, 0.085, 0.05) * (0.6 + 0.7 * grain) * tone * (0.7 + 0.5 * rot)
+            let fine = AQNoise3.value(SIMD3(p.x * 0.9, p.y * 14, p.z * 14), seed: woodSeed &+ 11)
+            var c = SIMD3<Float>(0.085, 0.052, 0.030) * (0.45 + 0.8 * grain) * (0.8 + 0.4 * fine) * tone * (0.7 + 0.5 * rot)
+            // the inside faces: dark, out of the light
+            let inward = simd_dot(n, -simd_normalize(SIMD3(p.x, 0, p.z) + SIMD3(0.001, 0, 0)))
+            if inward > 0.6 && p.y > 0.9 { c *= 0.35 }
+            // worn, lighter edges where the stain has gone
+            let edge = max(aqSmoothstep(W / 2 - 0.5, W / 2, abs(p.x)), aqSmoothstep(D / 2 - 0.5, D / 2, abs(p.z)))
+            c = simd_mix(c, SIMD3(0.16, 0.12, 0.08), SIMD3(repeating: edge * 0.45 * (0.5 + 0.5 * fine)))
             let up = aqSmoothstep(0.35, 0.9, n.y)
             let blot = AQNoise3.value(p * 0.9, seed: woodSeed &+ 3)
             c = simd_mix(c, simd_mix(SIMD3(0.07, 0.11, 0.035), SIMD3(0.15, 0.13, 0.085), SIMD3(repeating: blot)), SIMD3(repeating: up * (0.55 + 0.4 * blot)))
@@ -170,6 +182,9 @@ public final class AquariumTreasureChest: AquariumAnimals {
             let verd = SIMD3<Float>(0.17, 0.22, 0.16)       // verdigris under silt
             var c = simd_mix(base * 0.65, verd, SIMD3(repeating: aqSmoothstep(0.45, 0.8, v) * 0.7))
             c = simd_mix(c, SIMD3(0.12, 0.10, 0.07), SIMD3(repeating: aqSmoothstep(0.5, 0.9, n.y) * 0.4))
+            // rust run down from the studs and edges
+            let streak = aqSmoothstep(0.6, 0.85, AQNoise3.value(SIMD3(p.x * 6, p.y * 0.6, p.z * 6), seed: woodSeed &+ 13))
+            c = simd_mix(c, SIMD3(0.20, 0.09, 0.04), SIMD3(repeating: streak * 0.6))
             return c
         }
         // body planks: three per wall, small gaps, each its own tone
@@ -188,7 +203,7 @@ public final class AquariumTreasureChest: AquariumAnimals {
         }
         AquariumTreasureChest.box(&wood, centre: SIMD3(0, t / 2, 0), half: SIMD3(W / 2 - t, t / 2, D / 2 - t), sub: 4) { p, n in woodColour(p, n, 0.6) }
         // brass: two vertical bands round the body, corner brackets, the lock plate
-        for bx in [-W * 0.3, W * 0.3] {
+        for bx in [-W * 0.32, 0, W * 0.32] {
             for zc in [D / 2 + 0.08, -D / 2 - 0.08] {
                 AquariumTreasureChest.box(&brass, centre: SIMD3(bx, Hb / 2, zc), half: SIMD3(0.45, Hb / 2, 0.1), sub: 3) { p, n in brassColour(p, n) }
             }
@@ -196,7 +211,38 @@ public final class AquariumTreasureChest: AquariumAnimals {
         for xs in [Float(-1), 1] { for zs in [Float(-1), 1] {
             AquariumTreasureChest.box(&brass, centre: SIMD3(xs * (W / 2 - 0.2), Hb / 2, zs * (D / 2 - 0.2)), half: SIMD3(0.35, Hb / 2 + 0.05, 0.35), sub: 2) { p, n in brassColour(p, n) }
         } }
-        AquariumTreasureChest.box(&brass, centre: SIMD3(0, Hb - 1.5, D / 2 + 0.12), half: SIMD3(1.1, 1.3, 0.12), sub: 3) { p, n in brassColour(p, n) * 0.9 }
+        AquariumTreasureChest.box(&brass, centre: SIMD3(0, Hb - 1.5, D / 2 + 0.22), half: SIMD3(1.1, 1.3, 0.12), sub: 3) { p, n in brassColour(p, n) * 0.9 }
+        // studs along the bands and the corner caps
+        for bx in [-W * 0.32, W * 0.32] { for sy in stride(from: Float(1.2), through: Hb - 0.8, by: 2.3) {
+            AquariumTreasureChest.sphere(&brass, centre: SIMD3(bx, sy, D / 2 + 0.2), radius: 0.16, colour: SIMD3(0.24, 0.20, 0.12))
+        } }
+        for xs in [Float(-1), 1] { for zs in [Float(-1), 1] {
+            AquariumTreasureChest.box(&brass, centre: SIMD3(xs * (W / 2 - 0.5), Hb - 0.6, zs * (D / 2 - 0.5)), half: SIMD3(0.7, 0.7, 0.7), sub: 2) { p, n in brassColour(p, n) * 0.85 }
+        } }
+        // gravel heaped against the foot (the chest stands 2.4 cm deep: sand level is local y 2.4)
+        var gravel = AQMesh()
+        var grr = rng0.fork("heap")
+        let segs = 56
+        for i in 0...segs {
+            let a = Float(i) / Float(segs) * 2 * Float.pi
+            let dir = SIMD3<Float>(cos(a), 0, sin(a))
+            // a rounded rectangle round the box
+            let ex = W / 2 + 0.1, ez = D / 2 + 0.1
+            let tq = max(abs(cos(a)) / ex, abs(sin(a)) / ez)
+            let edgeP = dir / tq
+            for (k, (out, h)) in [(Float(0), Float(3.3)), (1.2, 2.95), (2.8, 2.45)].enumerated() {
+                let p = edgeP + dir * out + SIMD3(0, h + grr.range(-0.12, 0.12), 0)
+                let tone = grr.range(0.6, 1.1)
+                let col = simd_mix(SIMD3<Float>(0.30, 0.25, 0.18), SIMD3(0.20, 0.20, 0.19), SIMD3(repeating: grr.unit())) * tone
+                gravel.add(p, simd_normalize(SIMD3(dir.x * 0.6, 1, dir.z * 0.6)), SIMD2(0, 0), SIMD4(col, 1))
+                _ = k
+            }
+        }
+        for i in 0..<segs { for k in 0..<2 {
+            let a = UInt32(i * 3 + k), b = UInt32((i + 1) * 3 + k)
+            gravel.quad(a, a + 1, b, b + 1)
+        } }
+        wood.append(gravel)
         AquariumTreasureChest.box(&brass, centre: SIMD3(0, Hb - 1.6, D / 2 + 0.26), half: SIMD3(0.25, 0.4, 0.05), sub: 1) { _, _ in SIMD3(0.04, 0.04, 0.035) }
         // the lid: a shallow barrel arc of slats hinged at the back top edge; built in the lid's frame (origin at
         // the hinge, closed pose), so the hinge is a rotation about x
@@ -335,27 +381,28 @@ public final class AquariumTreasureChest: AquariumAnimals {
             }
         case .opening:
             // creaks open: fast, a little past, back (underdamped)
-            let k = min(1, phaseT / 0.55)
-            let e = 1 - pow(1 - k, 3)
-            lidAngle = target * e + (k >= 1 ? 0 : 4 * sin(k * Float.pi) * (1 - k))
-            if phaseT < dt * 1.5 {
+            // heavy: it hesitates as the seam lets go, then the air shoves it up and it swings past and back
+            let k = min(1, phaseT / 0.7)
+            let e = k < 0.2 ? 0.04 * (k / 0.2) : 1 - pow(1 - (k - 0.2) / 0.8, 2.4)
+            lidAngle = target * e + (k >= 1 ? 0 : 6 * sin(k * Float.pi) * (1 - k))
+            if phaseT >= 0.14 && phaseT < 0.14 + dt * 1.5 {
                 // the burst: most of the air at once, mixed sizes
                 let inside = world(SIMD3(0, size.y - 0.5, 0.5))
                 scene?.equipment?.releaseBurst(at: inside, count: 55, sizes: 0.04...0.42, spread: 3.2)
                 lastBurst = time
                 scene?.disturb(AquariumDisturbance(position: inside, strength: 0.35, time: time))
             }
-            if phaseT >= 0.55 { phase = .open; phaseT = 0 }
+            if phaseT >= 0.7 { phase = .open; phaseT = 0 }
         case .open:
-            lidAngle = target + 1.2 * sin(phaseT * 3.1) * exp(-phaseT)
+            lidAngle = target + 3 * sin(phaseT * 2.6) * exp(-phaseT * 1.2) + 0.8 * sin(phaseT * 9.0) * exp(-phaseT * 2.5)
             if phaseT < 0.8, rng.unit() < dt * 30 {
                 scene?.equipment?.releaseBurst(at: world(SIMD3(rng.range(-5, 5), size.y - 0.5, rng.range(-2, 3))), count: 2, sizes: 0.03...0.2, spread: 1.5)
             }
             if phaseT >= holdFor { phase = .closing; phaseT = 0 }
         case .closing:
             // drops shut under its own weight
-            let k = min(1, phaseT / 0.42)
-            lidAngle = target * (1 - k * k)
+            let k = min(1, phaseT / 0.38)
+            lidAngle = target * (1 - k * k * k)
             if k >= 1 {
                 phase = .settle; phaseT = 0
                 let foot = world(SIMD3(0, 0.5, size.z / 2 + 1))
@@ -365,7 +412,7 @@ public final class AquariumTreasureChest: AquariumAnimals {
                 scene?.disturb(AquariumDisturbance(position: foot, strength: 0.15, time: time))
             }
         case .settle:
-            lidAngle = 5 * exp(-phaseT * 9) * abs(sin(phaseT * 18))
+            lidAngle = 3.5 * exp(-phaseT * 11) * abs(sin(phaseT * 22))
             if phaseT > 0.6 {
                 phase = .shut; phaseT = 0; lidAngle = 0
                 nextOpen = time + Double(rng.range(interval.lowerBound, interval.upperBound))
