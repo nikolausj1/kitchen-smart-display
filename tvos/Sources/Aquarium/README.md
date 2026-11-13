@@ -426,7 +426,11 @@ the community through `AquariumCommunityAdapter` and makes `stage.mood` (`Aquari
   `AQ_SWAP_PREPARE=1`: 1364, 1740, 1996 MB at the end of each cycle of eight). It now compiles on a throwaway
   `SCNRenderer` on the build thread (`AquariumHost.compile`; bench `AQ_SWAP_PREPARE=2`: 1427, 1479, 1516 MB, flat).
   Every stage the app lets go is tracked weakly and the log prints how many are still alive after each change
-  ("let-go stages still alive": always 0 in the simulator runs).
+  ("let-go stages still alive": always 0 in the simulator runs). Even so, one SCNView carried across changes crept
+  in the simulator (with the throwaway compile: 278, 457 after eight changes, 756 after twelve). Each new tank now
+  goes on a fresh SCNView (`AquariumHost.makeView`, `viewGeneration`); the same 14-change run reads 271, 415 after
+  eight, then 475, 413, 434, 502, 504, 541 MB (simulator footprint, Release, demo songs held so only tank changes
+  happen). Still a slow rise of about 15 MB a change in the second cycle: watch it on the device with the HUD.
 
 Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),
