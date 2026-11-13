@@ -398,8 +398,11 @@ was fine: mipmapped, trilinear, anisotropic 8.
   noise, +-1 code value in sRGB) breaks up the banding in the dark water gradient; the dither-only pass also adds a
   very slight colour fringe toward the corners (0.6 px each way at the corners), what the thick front glass gives a
   photo of a tank. The technique's COLOR is the tone-mapped picture (checked: the mean is unchanged).
-- The frame governor has 8 tiers: preset, mirrors 1/3, shafts and shadows, mirrors 1/4 and crew, MSAA 4x to 2x,
-  FXAA only, 900p, 720p. Anti-aliasing goes before resolution. The app applies tiers 4 to 7 on the view
+- The frame governor has 9 tiers (integration): preset, mirrors 1/3, shafts and shadows, mirrors 1/4 and crew, fewer
+  fish (`AquariumScene.populationBudget` 0.5: the schools drift down to half their range through the doors), MSAA 4x to
+  2x, FXAA only, 900p, 720p. Anti-aliasing goes before resolution. Far over budget (under 22 fps) it steps two tiers.
+  The tier is saved (`aquarium.governorTier`) once it has held a minute and read at the next launch; with nothing
+  saved, today's Apple TV (`AppleTV14,1` or older) starts at "MSAA down" and probes up after two minutes. The app applies tiers 4 to 7 on the view
   (`AquariumHost.setViewTier`: `antialiasingMode`, the post pass, `contentScaleFactor`).
 - SceneKit compiles every pipeline again for a sample count it has not drawn with (1.4 s freeze measured at the
   governor's first MSAA step). The host now draws three frames each with FXAA, MSAA 2x and the preset while the tank
@@ -722,6 +725,28 @@ the community through `AquariumCommunityAdapter` and makes `stage.mood` (`Aquari
 - Swipe order: Cardinal Stream, Blackwater Creek, Coral Reef, Stone Garden, Jungle, Jellyfish, River Rock, Twilight
   Ledge, Moon Pool, Bright Water. Community data for the reef: `clownfish` 2, `bluetang` 1, `chromis` 8, `octopus` 1
   (`AquariumCommunityAdapter.nonFish`), shrimp; today's adapter still adds the angelfish pair and the puffer.
+
+### Round 4d: the reef as the showpiece, a real iwagumi
+
+- **Corals on the anemone body** (`AnemoneLook`: `stalkH` the disc's height on its column, `discR` its radius,
+  `pulse` a period): `toadstool` (a cream leather coral, a stalk flaring into a wide cap of short polyps), `xenia`
+  (lilac feathery polyps that half close and open out of phase, `Creature.pulse`), `gsp` (a purple mat with a lawn of
+  fluorescent green star polyps), `mushroom` (flat orange discs), and `bta_cream` (cream bubble tip, purple tips).
+  Not built: a sea fan and hard branching coral.
+- **Reef placement** (marine layouts): 20 creatures asked for (TV density about 18) in a mixed order of anemones
+  and corals, crowded closer (`free` at 0.3 D), seats from up to 1500 anchors, the host first in the seat nearest
+  `reefHostAt`. Measured: 18 placed on the TV preset (443 k triangles in the reef; Mac 1.4 M: heavy, TV first).
+- **Layout I rebuilt**: stacked live rock (a run of `y`-placed pieces climbs on the two before it) into a left peak
+  over the octopus cave and a higher right peak with a shelf, broad low back pieces, rubble; the host anemone (30
+  cm magnificent) on its own low rock front right of the sand channel; the album stands only in the channel
+  (centre rock or open sand; `AquariumSleeveDrop.authoredSpotsOnly` turns off the scanned extra lean spots there).
+  No equipment in view in marine tanks. Sleeve check I: lean, glide, dive 10 of 10.
+- **No freshwater fish in marine communities**: the adapter installs the cast only for the freshwater keys it knows.
+- **Jellyfish tank**: equipment and the front gravel strip hidden, a backlight panel (`jelly.backlight`, a shader
+  gradient, no image) brightest at the centre and black at the edges and floor, less haze.
+- **Iwagumi** (layout K, now "Stone Garden"): C's three stone positions with a bolder main stone and a family of
+  smaller ones, hairgrass over the whole bed, nothing tall. Sleeve check K: 10 of 10.
+- Leaf litter: rougher, darker (less golden under the warm caustics). `--preset-clip NAME --seconds 20` films a tank.
 
 Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),

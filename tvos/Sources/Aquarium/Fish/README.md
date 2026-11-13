@@ -1,10 +1,8 @@
 ---
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
-modified: 2026-11-12
-version: 2.7
 modified: 2026-11-13
-version: 2.6
+version: 2.8
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -886,6 +884,9 @@ bodies in `FishSociety.schools[key]` (the tetras still in `tetras`). Bands are a
 | `kuhli` | `.kuhliLoach` | small loose group | 3 to 4 | 2 to 7 | 0.45 | slow wriggle | 0.2 | yes | anguilliform wave; often out of sight behind stones (as a real one) |
 | `bluetang` | `.blueTang` | loner (saltwater) | 1 | 18 to 62 | 1.3 | fast constant cruiser | 0.6 | no | reef presets only; long sweeping arcs, darts every 6 to 14 s |
 | `clownfish` | `.clownfish` via `AquariumClownfishPair` (own brain) | pair, hosts an anemone | 2 | around the host | 0.6 | slow waddle, short darts | 0.4 | no | reef presets only; reads `AquariumClownfishPair.hostProvider` (wire `{ $0.hostAnemone }`), else the first reef anemone |
+| `lionfish` | `AquariumLionfish` (own brain, procedural rays) | loner (saltwater) | 1 | 10 to 45 | 0.18 | slow drift, lunge | 0.9 | no | `reefbig` preset; it would eat clownfish and small fish: never with them in a real tank |
+| `mandarin` | `.mandarin` | loner or pair (saltwater) | 1 to 2 | 3 to 14 | 0.5 | hop, stop, peck | 0.4 | near bottom | 2048 atlas (1024 on the TV level) |
+| `archerfish` | `AquariumArcherfish` (own brain, the shot) | small group | 2 to 3 | at the surface | 0.6 | cruising tilted up | 0.6 | no | preset `archers`; `AQ_ARCHER_SHOT=t` forces the first shot |
 
 ### Communities (species stream, superseded at integration by `AquariumCommunity.named`, see "Round 4 integration")
 
@@ -1082,3 +1083,73 @@ eyes look at the food (`FishLookField.extraPoints`). Schedule: every 25 to 40 mi
 is in, never within 20 s of a disturbance (a sleeve landing). `--feed t` (render tool), `AQ_FEED=t1,t2`,
 `AQ_FEED_LOG=1`. In the South American tank nothing reaches the sand yet (the rams take it on the way down).
 Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)` and `eat(_:)`.
+### More species (owner's picks after midnight)
+
+- **Lionfish** (`Lionfish/AquariumLionfish.swift`, key `lionfish`, marine): body from the generated mesh (generated with
+  its fins folded); 15 pectoral rays a side and 13 dorsal spines are separate procedural ribbons (no alpha cards), each
+  with its own irregular maroon and cream bands, a translucent root and a solid tip; their pose is built in the vertex
+  shader from one uniform (`lf_fan`: flutter phase, spread, forward swing): the fan opens like wings, the rays arc and
+  their tips curl, a slow flutter travels across the fan; the spines rake back and sway with a lag. Brain: drifts nose
+  down by the rocks; when a small fish is within 45 cm it herds it (fans spread wide and swung forward, slow approach),
+  then a lightning lunge with the mouth open past where the fish was (a miss, and a startle for the others), then a
+  long rest. 1.1 k triangles of rays.
+- **Mandarin dragonet** (`Mandarin/`, key `mandarin`, marine): the plate generated at high quality, a 2048 atlas (1024 on the
+  TV level); short hops with a fast pectoral flutter, stops dead, pecks (the school's peck errand), low over rock and sand.
+- **Archerfish** (`Archerfish/AquariumArcherfish.swift`, key `archerfish`): cruises under the surface tilted up. Every
+  70 to 160 s a small insect lands on the underside of the frame 3.5 to 5.5 cm over the water; the nearest fish lines up
+  under it, holds still nose up, spits (a chain of bright droplets along the arc, about 0.2 s, a small splash where the
+  jet leaves the water), the insect falls (gravity), splashes (`AquariumSplash`), and all of them race for it.
+
+### Feeding time (`AquariumFood.swift`)
+
+A pinch of 26 to 35 flakes and 5 to 7 pellets lands at the surface near the front (three tiny splash dimples). Flakes
+float with the surface current and soak 3 to 18 s, then flutter down at 0.7 to 2.2 cm/s, tipping and side-slipping;
+pellets go under in 1 to 2 s and sink at 4 to 5 cm/s. School fish go for the bits in their own water (never below
+their band), the bold within a second, the shy after a few; a fish takes a bit only by reaching it with its mouth,
+opens its mouth, swallows for 1.5 to 4 s before the next, and now and then spits a flake out and takes it again.
+Bottom fish (a band starting under 10 cm: rams, loaches, kuhlis) take what sinks under 14 cm or lies on the sand. The
+eyes look at the food (`FishLookField.extraPoints`). Schedule: every 25 to 40 minutes of scene time, never while the net
+is in, never within 20 s of a disturbance (a sleeve landing). `--feed t` (render tool), `AQ_FEED=t1,t2`,
+`AQ_FEED_LOG=1`. In the South American tank nothing reaches the sand yet (the rams take it on the way down).
+Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)` and `eat(_:)`.
+
+## Round 4, the night shift (fishlife): the owner's list
+
+- **Shed level** (`AquariumPopulation.shed`, 0 to 1, for the frame governor; `cast.population?.shed`): every schooling
+  member's wanted number in view is cut by up to 60 percent and the big visitors leave first from 0.7; fish go out
+  through the back doors at three times the event rate, never popped; set it back and they return the same way.
+  `AQ_SHED=v`. Measured on `southamerican` at 1: 49 of 56 cardinals in view down to 19 within a minute and a half. The
+  Apple TV counts are kept at today's budget (explicit `countLean`) until the species worker's school batching lands;
+  `AquariumCommunity.leanFraction` (0.8) is the default for a member without one.
+- **Feeding, finished.** More food (30 to 40 flakes, 8 to 12 pellets); small fish (under 6 cm) take flakes only; each
+  school eats its share (about one bite per five fish) and is full, so a good part reaches the sand; bits that land on
+  a stone stay there. The puffer goes for pellets and crunches one (mouth working 1 to 2 s). Corydoras hop to food on the
+  sand and eat it, shrimp swim to it and pick it up, the crayfish walks to it and takes it with the claws (marked small
+  edits in `Creatures/AquariumCorydoras.swift`, `AquariumShrimp.swift`, `AquariumCrayfish.swift`). Measured (layout E,
+  South American): of 42 bits, 13 still sinking at 66 s, 5 to 8 on the sand at 100 to 115 s, then taken by the crew.
+- **Aggression** (`FishSociety.nips`): tiger barbs chase a group mate or go for the trailing fins of an angelfish or a
+  gourami (every 10 to 35 s, a 1 to 2 s chase, a nip on contact); rams hold the patch they settled on and charge a small
+  fish that comes into it, and every 70 to 150 s the two lock lips and push; the angelfish charge any small fish
+  loitering in front of them (the community species too); the puffer snaps at a fish right under its nose. The fish
+  nipped bolts with a C-start, is frightened (pales: the species worker's stress paling reads the fear) and keeps away.
+- **Solid world.** Nose and tail of every school fish kept out of stones, wood, glass and sand every step (not only the
+  centre); a centre found inside a stone is stepped out along the field; big school fish (the discus) and the
+  angelfish pair never overlap; a fish wedged for 2.5 s while trying to swim slips out along the roomiest way for 1.2 s.
+  `scene.animalObstacles` (the chest, the critters) are part of `movingObstacles`, which every fish already treats as
+  solid. `aquarium-render --fish-solid-check s` counts body-point penetrations (layout C, South American, 180 s: the
+  rummy-noses' 12,390 body-point frames in stones and 16,061 under the sand down to 1,066 and 840; layout A down to tens).
+- **Night** (`scene.fishActivity` under 0.5): school fish slow down, stop darting, loosen, settle into the lower third of
+  the water and hang nearly still on the pectorals; the big fish slow and sink; the puffer rests low. A startle still
+  wakes them (fear and alarm override). `AQ_FISH_ACTIVITY=0.25` in the render tool.
+- **The sticker** (`scene.looseSticker`): the boldest calm small fish within 70 cm swims to the edge (`grip`), bites it,
+  sets `claimedBy` and writes `carriedTo` (its mouth) every frame, swims off fast with it to a door at the back glass
+  (the sleeve code removes the sticker when it gets there) while one or two of its school chase its tail for a few
+  seconds. One carrier in the tank at a time (`FishSociety.stickerClaim`).
+- **Arrivals from behind plants**: an arriving fish comes out from behind a plant clump at the back when its water has
+  one (starting only a little dimmed), else out of the murk at a black door. Doors are never under the sand.
+- **Grazers** (`AquariumFishSchool.grazers`: the blue tang, the mandarin) pick at the rock, tilting their flank to it.
+- **The discus group** follows its goal more strongly, so it no longer sits in one corner.
+- **More members, no core change.** `reef` (clownfish as `host`, blue tang, mandarin), `reefbig` (lionfish, tang,
+  mandarin pair), `archers` (archerfish, hatchetfish, cardinals). Any component that wants the fish society adopts
+  `FishSocial`; the octopus, jellies and the rest join by key with a builder and a roster line. A tap on the glass goes
+  through `scene.disturb(...)`.
