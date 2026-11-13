@@ -162,6 +162,7 @@ final class AquariumNet {
         active = true
         albumOut = false
         albumHiddenTime = -1
+        maxGripGap = 0; gapReported = false
         startTime = time
         sceneTime = time
         endTime = -1
@@ -336,6 +337,11 @@ final class AquariumNet {
     private var yawTarget: Float = 2
     private var pauseStart: Float = 0
     private var jerkClock: Float = 0
+    /// The checks QA asked for (`--sleeve-check`): the album's grip from the pocket while carried (largest, cm), and
+    /// faults (off the pocket, the visit ended with the album in view).
+    private(set) var maxGripGap: Float = 0
+    private(set) var invariantFaults = 0
+    private var gapReported = false
     /// The hanging album's swing (rad) about its grip, driven by the hoop's accelerations, damped by the water.
     private var pend: Float = 0, pendV: Float = 0
     private var prevHoopV = SIMD3<Float>(repeating: 0)
@@ -392,6 +398,11 @@ final class AquariumNet {
     private func hoopPose(at t: Float) -> (SIMD3<Float>, simd_quatf) {
         let K = keys
         guard K.count > 1 else { return (hoopC, hoopQ) }
+        // (past the last key, while the album is not yet out of view: on up, never stopping with it in sight)
+        if t > K.last!.t {
+            let p = K.last!.p + SIMD3(0, 45 * (t - K.last!.t), 0)
+            return (p, orient(p, K.last!.n, hand: handAt(p)))
+        }
         var i = 0
         while i < K.count - 2 && t >= K[i + 1].t { i += 1 }
         let a = K[i], b = K[i + 1]
@@ -429,7 +440,9 @@ final class AquariumNet {
         let pocket = hc + hq.act(pocketLocal)
         let yaw = yawAt(t)
         let nYaw = simd_quatf(angle: yaw, axis: Y).act(nh)
-        let lp = SIMD3<Float>(side * half * gripOff, half, 0)          // the grip, album local
+        // the grip, album local: a hand's width below the top edge, so the album's top corner rides up inside the bag
+        // (QA D11: held by its very edge it hung a whole board's length below the hoop and read as left behind)
+        let lp = SIMD3<Float>(side * half * gripOff, half * 0.62, 0)
         let dl = simd_normalize(-lp)                                    // grip to centre, album local
         let reach = simd_length(lp)
         var q = q0
@@ -586,6 +599,12 @@ final class AquariumNet {
             let v = (x - b.x) / dt
             b.x = x; b.q = q; b.v = v; b.w = .zero
             albumEffects(s, attached: attached, dt: dt, now: now)
+            if attached && clock > (tCatch2 >= 0 && clock >= tCatch2 ? tCatch2 : tCatch) + 1.0 * timeScale {
+                let grip = b.world(SIMD3(side * half * gripOff, half * 0.62, 0))
+                let gap = simd_length(grip - (hc + hq.act(pocketLocal)))
+                maxGripGap = max(maxGripGap, gap)
+                if gap > 8 && !gapReported { gapReported = true; invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the album is %.1f cm off the net's pocket (t=%.2f)", gap, now)) }
+            }
             let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
             if albumHiddenTime < 0 && attached && simd_dot(b.normal, simd_normalize(cam - b.x)) < 0.12 { albumHiddenTime = now }
             // out of the top of the frame: done with it
@@ -602,7 +621,10 @@ final class AquariumNet {
             if let b = album?.body { al = String(format: " album (%5.1f %5.1f %5.1f) n=(%5.2f %5.2f %5.2f) u=(%5.2f %5.2f %5.2f)", b.x.x, b.x.y, b.x.z, b.normal.x, b.normal.y, b.normal.z, b.up.x, b.up.y, b.up.z) }
             print(String(format: "  net c=%5.2f %@ hoop (%5.1f %5.1f %5.1f) H=(%4.2f %4.2f %4.2f) N=(%4.2f %4.2f %4.2f) bag=(%5.1f %5.1f %5.1f)%@", clock, "\(state?.phase ?? .leaving)", hc.x, hc.y, hc.z, H.x, H.y, H.z, N.x, N.y, N.z, P.last!.x, P.last!.y, P.last!.z, al))
         }
-        if clock >= tEnd && hc.y > wl + 40 {
+        // (QA D11: the visit ends only once the album has left the frame; it was ended by the clock, and the album,
+        // hanging below the hoop, was removed in view)
+        if clock >= tEnd && hc.y > wl + 40 && (albumOut || album == nil || clock > tEnd + 12) {
+            if !(albumOut || album == nil) { invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the net ended with the album still in view (t=%.2f)", now)) }
             active = false
             endTime = now
             park()

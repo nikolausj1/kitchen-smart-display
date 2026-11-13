@@ -70,6 +70,7 @@ final class AquariumSleeveSticker {
         material.setValue(NSNumber(value: 0), forKey: "sl_pocketGain")
         material.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
         material.setValue(NSNumber(value: 0), forKey: "sl_clip")
+        material.setValue(NSNumber(value: 1e4), forKey: "sl_ceiling")
         material.setValue(NSNumber(value: 0), forKey: "sl_wet")
         material.setValue(NSNumber(value: 0.05), forKey: "sl_wetGain")
         material.setValue(NSNumber(value: 0), forKey: "sl_dull")

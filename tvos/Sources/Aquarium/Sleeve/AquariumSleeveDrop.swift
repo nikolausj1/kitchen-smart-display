@@ -157,6 +157,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     let net: AquariumNet
     /// The net's share of the last update (ms): its step, its visuals (AQ_SLEEVE_HITCH prints them).
     public private(set) var netStepMs: Double = 0, netVisMs: Double = 0
+    /// QA invariants: albums removed while still in view (should stay 0).
+    public private(set) var removedInView = 0
     private let dents: AquariumSandDents
     private let baseSand: AquariumHeightGrid
     private let buildVisuals: Bool
@@ -941,9 +943,21 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         return best.map { ($0.1, $0.2) }
     }
 
+    /// Claimed patches of bed from any animal component that adopts `AquariumSandClaims`.
+    var sandClaims: [(center: SIMD3<Float>, radius: Float)] {
+        (scene?.animals ?? []).compactMap { $0 as? AquariumSandClaims }.flatMap { $0.sandClaimDiscs }
+    }
+
     /// The reef layout's big host anemone (`AquariumScene.hostAnemone`): no pose may rest on it or brush it (its
     /// radius plus 3 cm, sampled over the board).
     private func crushesAnemone(_ c: SIMD3<Float>, _ q: simd_quatf) -> Bool {
+        // (and the bed's claimed patches: the garden eels' colony, the seahorses' seagrass; AquariumSandClaims)
+        for d in sandClaims where simd_length(SIMD2(c.x - d.center.x, c.z - d.center.z)) < physics.half * 1.5 + d.radius + 2 {
+            for j in 0...6 { for i in 0...6 {
+                let p = c + q.act(SIMD3((Float(i) / 6 - 0.5) * physics.side, (Float(j) / 6 - 0.5) * physics.side, 0))
+                if simd_length(SIMD2(p.x - d.center.x, p.z - d.center.z)) < d.radius + 2 && p.y < d.center.y + 12 { return true }
+            } }
+        }
         guard let a = scene?.hostAnemone else { return false }
         if simd_length(c - a.position) > physics.half * 1.5 + a.radius + 3 { return false }
         for j in 0...6 { for i in 0...6 {
@@ -1991,6 +2005,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let b = s.body
             b.immersion = max(0, min(1, (tank.waterline - b.x.y) / physics.half * 0.5 + 0.5))
             if net.albumOut || !net.active || net.album !== s {
+                // (QA D11: nothing is removed while it can be seen: the camera sees up to the tank's top rim)
+                var low: Float = 1e3
+                for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] { low = min(low, b.world(SIMD3(u * physics.half, v * physics.half, 0)).y) }
+                if low < tank.height { removedInView += 1; print(String(format: "Aquarium: INVARIANT album %d removed in view (lowest corner y %.1f, t=%.2f)", s.id, low, simTime)) }
                 // out of the top of the frame (or the visit ended): gone; the visuals loop lets go of its art
                 s.state = .buried
                 if s.hiddenTime < 0 { s.hiddenTime = simTime }
@@ -2042,6 +2060,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     /// One-line summary of each sleeve, for checks: state, fall time, lean, where it rests.
     public func summary() -> [String] {
+        let inv = String(format: "invariants: net faults %d, removed in view %d, album grip off the pocket at most %.1f cm", net.invariantFaults, removedInView, net.maxGripGap)
+        return [inv] + summaryLines()
+    }
+
+    private func summaryLines() -> [String] {
         (prof ? [String(format: "prof: solver %.0f ms, bubbles+grains %.0f ms, silt %.0f ms (peak %d particles), deposits %.0f ms, geometry %.0f ms", profTimes[0], profTimes[1], profTimes[2], silt.peak, profTimes[3], profTimes[4])] : []) +
         sleeves.map { s in
             let b = s.body
