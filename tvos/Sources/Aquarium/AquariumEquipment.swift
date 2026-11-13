@@ -303,8 +303,8 @@ public final class AquariumEquipment: AquariumComponent {
             emitAcc -= 1
             let ang = rng.range(0, 6.28), off = sqrt(rng.unit()) * stoneRadius * 0.85
             let p = stoneTop + SIMD3(cos(ang) * off, 0.05, sin(ang) * off)
-            if rng.unit() < 0.2 {
-                spawn(kind: .fine, at: p, r0: rng.range(0.012, 0.03))
+            if rng.unit() < 0.3 {
+                spawn(kind: .fine, at: p, r0: rng.range(0.014, 0.028))
             } else {
                 let u = rng.unit()
                 let r0 = u < 0.07 ? rng.range(0.12, 0.2) : 0.045 + pow(rng.unit(), 1.8) * 0.09
@@ -483,7 +483,7 @@ public final class AquariumEquipment: AquariumComponent {
             case .trapped:
                 ry = rx * 0.85; fade = 0.9
             case .rising:
-                if b.kind == .fine || b.kind == .micro { fade = 0.55 + 0.45 * min(1, b.r / 0.03) }
+                if b.kind == .fine || b.kind == .micro { fade = 0.8; rx = max(rx, 0.1); ry = rx }
                 if b.r > 0.08 {
                     // flattening with size, wobbling; caps over about 1.5 mm
                     let wob = sin(b.phase + simT * b.wobF * 12.57) * 0.07
