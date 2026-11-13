@@ -1007,8 +1007,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let span = comp.floaterSpan
         for i in 0..<count {
             var m = AQMesh(); m.withSway = true
-            let leaves = Int(r.range(4, 7.99))
-            let R = r.range(1.1, 1.9)
+            let leaves = Int(r.range(5, 9.99))
+            let R = r.range(1.4, 2.4)   // frogbit leaves 1.5 to 3 cm (round 4d: they read from the side)
             let phase = r.unit()
             let root = SIMD3<Float>(0, -0.5, 0)
             // domed round leaves with a notch, glossy green on top
@@ -1044,7 +1044,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             // dangling roots: thin strips hanging 4 to 15 cm, swaying in the flow
             let nr = Int(r.range(6, 14))
             for _ in 0..<nr {
-                let len = r.range(4, 15)
+                let len = r.range(3, 10)
                 let off = SIMD3<Float>(r.gauss() * 0.5, -0.1, r.gauss() * 0.5)
                 let w: Float = r.range(0.012, 0.025)
                 let col = SIMD4<Float>(0.36, 0.31, 0.22, 1) * r.range(0.8, 1.1)
@@ -1155,13 +1155,20 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 acc += SIMD2(sin(Float(floaterTime) * 0.05 + Float(i) * 1.7), cos(Float(floaterTime) * 0.043 + Float(i) * 2.3)) * 0.03
                 f.v += acc * Float(dt)
                 f.p += f.v * Float(dt)
+                // hard walls (round 4d: a raft drifted through the side glass with the pulled-back framing in view)
+                let wx = tank.width / 2 - f.r * 1.4, wz0 = -tank.depth + f.r * 1.4, wz1 = -f.r * 1.4
+                if f.p.x < -wx { f.p.x = -wx; f.v.x = abs(f.v.x) * 0.2 }
+                if f.p.x > wx { f.p.x = wx; f.v.x = -abs(f.v.x) * 0.2 }
+                if f.p.y < wz0 { f.p.y = wz0; f.v.y = abs(f.v.y) * 0.2 }
+                if f.p.y > wz1 { f.p.y = wz1; f.v.y = -abs(f.v.y) * 0.2 }
                 f.yaw += (f.spin + f.v.x * 0.05) * Float(dt)
                 floaters[i] = f
             }
         }
         for f in floaters {
             let bob = 0.04 * sin(Float(time) * 1.3 + f.yaw * 3)
-            f.node.simdPosition = SIMD3(f.p.x, tank.waterline - 0.18 + bob, f.p.y)
+            // the leaves lie ON the surface (their dome's rim at the water line), riding its small waves
+            f.node.simdPosition = SIMD3(f.p.x, tank.waterline - 0.06 + bob, f.p.y)
             f.node.simdEulerAngles = SIMD3(0.02 * sin(Float(time) * 0.9 + f.r), f.yaw, 0.02 * cos(Float(time) * 1.1 + f.r))
             f.mat.setValue(NSValue(scnVector3: SCNVector3(f.node.simdPosition)), forKey: "aq_offset")
         }
