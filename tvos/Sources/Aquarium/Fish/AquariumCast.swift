@@ -22,6 +22,11 @@ public final class AquariumCast {
     public internal(set) var gouramis: AquariumGouramiPair?
     public let society: FishSociety
     public let scale: Float
+    /// Round 4 (species stream): the community schools (Community/AquariumCommunity.swift), from `community:` or the
+    /// environment (AQ_COMMUNITY / AQ_SPECIES); empty by default.
+    public internal(set) var community: [AquariumFishSchool] = []
+    /// Round 4: the community list the default cast installs (nil: none; e.g. AquariumCommunity.presets["gentle"]).
+    public static var defaultCommunity: [(String, Int)]? = nil
 
     /// The build per species (round 2): the generated mesh everywhere. The tetra and the angelfish with the
     /// mesh's own maps (C: the tetra's decimated mesh, re-baked, looked cleaner than the photo re-projected
@@ -48,9 +53,12 @@ public final class AquariumCast {
     public static func install(in scene: AquariumScene, scale: Float = defaultScale, seed: UInt64 = 0,
                                tetraCount: Int = 25, tetraMethod: FishMethod? = nil, angelfishMethod: FishMethod? = nil,
                                pufferBuild: PufferBuild? = nil, pleco: Bool? = nil, gourami: Bool? = nil,
+                               community: [(String, Int)]? = nil,
                                wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> AquariumCast? {
         let salt = seed == 0 ? "" : ".\(seed)"
         let society = FishSociety()
+        // round 4: what the eyes look at (the net, falling sleeves, disturbances, other fish), refreshed first each frame
+        scene.addAnimals(FishLookField(scene: scene, society: society))
         let tetra = tetraCount > 0
             ? AquariumFishSchool(scene: scene, species: FishSpecies.cardinalTetra.scaled(by: scale),
                                  methods: [tetraMethod ?? defaultMethods.tetra], count: tetraCount,
@@ -90,9 +98,13 @@ public final class AquariumCast {
             scene.addAnimals(wrap?(gp) ?? gp)
             cast.gouramis = gp
         }
+        // round 4 (species stream): the community schools
+        if let list = AquariumCommunity.fromEnvironment() ?? community ?? defaultCommunity {
+            cast.community = AquariumCommunity.install(list, in: scene, society: society, scale: scale, salt: salt, wrap: wrap)
+        }
         return cast
     }
 
     /// All the fish positions (true cm), for framing.
-    public var positions: [SIMD3<Float>] { (tetras?.positions ?? []) + (angelfish?.positions ?? []) + (puffer?.positions ?? []) }
+    public var positions: [SIMD3<Float>] { (tetras?.positions ?? []) + (angelfish?.positions ?? []) + (puffer?.positions ?? []) + community.flatMap { $0.positions } }
 }

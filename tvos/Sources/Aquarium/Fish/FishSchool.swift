@@ -272,12 +272,19 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.node.simdPosition = m.pos
             f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
-            m.uniforms.apply(to: f.geometry, masks: f.masks)
+            if species.scull != nil {
+                // round 4: a sculling species swum as a school (the discus): its fins' springs and ripple too
+                let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
+                m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
+            } else {
+                m.uniforms.apply(to: f.geometry, masks: f.masks)
+            }
             bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0))
             // leaves part as it passes
             if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * 0.55, velocity: m.vel) }
         }
-        society?.tetras = bodies
+        // round 4: a community species publishes under its own id (FishSociety.schools), the tetras as before
+        if species.id == "tetra" { society?.tetras = bodies } else { society?.schools[species.id] = bodies }
         centroid = c / Float(max(1, fish.count))
     }
 
@@ -486,7 +493,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             // individual darts: now and then a fish flicks off sideways and rejoins (very tetra)
             fish[i].dartWait -= dt
             if fish[i].dartWait <= 0 && alarm < 0.3 {
-                fish[i].dartWait = rng.range(4, 16)
+                fish[i].dartWait = rng.range(sp.dartEvery.lowerBound, sp.dartEvery.upperBound)   // round 4: per species
                 fish[i].dartLeft = rng.range(0.25, 0.5) * sp.timeScale
                 let turn = (rng.unit() < 0.5 ? 1 : -1) * rng.range(0.6, 1.6)
                 let f = me.forward
@@ -498,11 +505,12 @@ public final class AquariumFishSchool: AquariumAnimals {
             if fish[i].dartLeft > 0 {
                 fish[i].dartLeft -= dt
                 intent.direction = fish[i].dartDir
-                intent.speed = max(intent.speed, sp.cruiseBL * 2.4 * L)
+                intent.speed = max(intent.speed, sp.cruiseBL * sp.dartSpeed * L)
                 intent.urgency = max(intent.urgency, 0.5)
                 intent.gait = sp.gait
             }
             errands(i, &intent, relaxed: relaxed && mode != .travel, dt: dt)
+            if sp.gait == .scull { intent.gait = .scull }   // round 4: a sculling species never switches to the tail gaits
             fish[i].intent = intent
         }
     }

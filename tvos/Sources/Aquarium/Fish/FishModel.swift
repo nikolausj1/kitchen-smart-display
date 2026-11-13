@@ -126,7 +126,12 @@ public final class FishTemplate {
             body.metalness.contents = NSNumber(value: 0.08)
             body.normal.intensity = 0.8
             mats["body"] = body
-            mats["fins"] = meshFinMaterial(finAlb, c, part: .medianFin, medium: medium, opacity: 0.42)
+            // round 4: the community species ship a fin texture whose alpha fades over the rim (no saw teeth)
+            if let fa = tv == nil ? mi.finAlbedo : nil, let ft = AquariumFishAssets.image(sp.id, fa) {
+                mats["fins"] = meshFinMaterial(ft, c, part: .medianFin, medium: medium, opacity: sp.meshFinOpacity)
+            } else {
+                mats["fins"] = meshFinMaterial(finAlb, c, part: .medianFin, medium: medium, opacity: sp.meshFinOpacity)
+            }
             mats["pecs"] = meshFinMaterial(finAlb, c, part: .pectoral, medium: medium, opacity: 0.2)
             if orm == nil { body.roughness.contents = NSNumber(value: 0.42) }
             // round 4: a built eye over the painted one, so it can look about (Eyes/FishGaze.swift)

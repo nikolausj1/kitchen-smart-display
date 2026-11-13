@@ -174,6 +174,14 @@ extension FishSpecies {
         case "tetra", "cardinal", "cardinaltetra": return .cardinalTetra
         case "angelfish", "angel": return .angelfish
         case "gourami", "pearlgourami": return .pearlGourami
+        // round 4: the community species
+        case "rummynose", "rummy": return .rummyNose
+        case "harlequin": return .harlequin
+        case "tigerbarb", "barb": return .tigerBarb
+        case "zebradanio", "danio": return .zebraDanio
+        case "ram", "germanblueram": return .germanBlueRam
+        case "clownloach", "loach": return .clownLoach
+        case "discus": return .discus
         default: return nil
         }
     }

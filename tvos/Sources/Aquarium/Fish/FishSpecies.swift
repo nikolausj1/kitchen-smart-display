@@ -128,6 +128,10 @@ public struct FishSpecies {
     public var separationW: Float = 1.6
     public var wanderW: Float = 0.35
     public var escapeSpeedBL: Float = 14
+    /// Round 4: seconds between one fish's darts off the school, and the dart's speed (cruise multiples). Tiger barbs
+    /// dart every few seconds, rummy-noses hardly ever leave the school.
+    public var dartEvery: ClosedRange<Float> = 4...16
+    public var dartSpeed: Float = 2.4
 
     // Procedural fins (methods A and B) and the pectoral fan.
     public var fins: [FishFinSpec] = []
@@ -140,6 +144,8 @@ public struct FishSpecies {
     public var meshPecScale: Float = 0.62
     /// Squeeze of the mesh caudal fin toward the midline (its lobes splay sideways).
     public var meshTailFlatten: Float = 0.25
+    /// Round 4: opacity of the mesh's median fins (the tetra's clear fins 0.42; a tiger barb's black dorsal is dense).
+    public var meshFinOpacity: Float = 0.42
 
     /// Round 4: the built eye laid over the generated mesh's painted one (where `fish.json` has a measured `mesh.eye`),
     /// its look, and how freely the eyes roam (Eyes/FishGaze.swift).
