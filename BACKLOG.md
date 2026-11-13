@@ -1,8 +1,8 @@
 ---
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
-modified: 2026-11-12
-version: 9.14
+modified: 2026-11-13
+version: 9.15
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -130,27 +130,48 @@ optimized build was installed on the Living Room Apple TV at 04:11, not launched
 Review page: `_review/aquarium/round3/index.html`. Numbers and the still-fake list
 are in the design doc under "Round 3 results".
 
-Next: **Justin reviews round 3 on the TV** (open Kitchen Display, press the centre
-button on the Music view until the tank shows) and reads the frame rate and memory
-off the Aquarium Stats row; that is the first real measurement on the device.
-**Justin chooses**: the snail against the album (keep, move its path, or pause behind
-the album's edge), the crayfish haul (keep rare, allow drags behind the album, or
-drop it), and whether sleeves show in the surface reflection. Open build items:
-- Redeploy the hub from a branch that knows backdrop 10, so the `/admin` picker
-  lists Aquarium (until then the dashboard shows it as Smoke; do not touch that
-  dropdown while the TV is on Aquarium).
-- The retired board: a pale slab until buried, can rest on a stone, the crayfish
-  stands on it.
-- Crayfish: stiff up close, wedges on slopes (worst on layout E), creeps into the
-  open in front of the album on layout C after a flee.
-- One anemone sits behind the resting album on every layout.
-- Fins up close (angelfish streamers fade, gourami feeler root stub), pleco bristles.
-- Big fish overlap on layout D's arch on some seeds.
-- Update time has 0.1 to 0.6 ms of headroom on the Mac stand-in budget; mirror
-  refresh every 3rd frame saves 1.0 ms if the TV needs it.
-- Not built: discus, the eel, zoanthids.
-- Web reference photos saved by two workers under `art-src/aquarium/reference/`
-  (gitignored, Wikimedia Commons): keep or delete, Justin's call.
+**Round 4 is built and on the TV (2026-11-13, 04:37)**, from Justin's round 3 notes on
+the TV and a long list he added overnight. Eleven Opus workers plus a rolling
+integrator and a QA worker under a Fable lead, six installs through the night.
+What changed: fish at 1.3x with sixteen new species (discus, rams, rummy-nose,
+harlequins, tiger barbs, danios, clown loaches, hatchetfish, kuhli loaches, betta,
+clownfish, blue tang, lionfish, mandarin, archerfish) that come and go through the
+dark at the back; eyes that move; puffer spines; a green net that lifts the old
+album out every song; fine gravel; rebuilt plants where each stem bends on its own;
+the camera pulled back to show the glass; multisampling; a left or right swipe that
+changes tank, with twelve tanks (planted tanks, Blackwater Creek, Stone Garden,
+Jungle, Mangrove, River Rock, Coral Reef, Night Reef, Jellyfish and more) and
+lighting moods; reef animals (octopus, seahorses, garden eels, mantis shrimp,
+nudibranchs, jellyfish); a bubbler, a treasure chest, slow glass algae; feeding
+time, staged aggression, a sticker that peels and is carried off; tap the glass
+(tank side, a Settings test row, hub code on the branch). Schools are drawn in one
+or two draw calls. Review page: `_review/aquarium/round4/index.html`. Numbers and
+the open list are in the design doc under "Round 4 results".
+
+Next: **Justin watches round 4 on the TV** (open Kitchen Display, Music, centre
+button until the tank shows; swipe left or right to change tank; Settings has
+Aquarium Stats, Glass Algae and Tap the Glass). Open items:
+- **Debug builds crash on launch** (a stack overflow in the fish school's
+  `think()` since the staged nips were added). Release builds run. Fix before
+  anyone debugs the tvOS app: smaller frames in `think()`.
+- Frame rate and memory on the Apple TV are still unmeasured. Today's box starts
+  at a reduced tier (fewer fish, 2x multisampling); the new Apple TV arriving
+  about 2026-11-20 starts at full quality.
+- The swipe has never been tried on a real remote.
+- Tap the glass needs a Zigbee vibration sensor, a Home Assistant automation and
+  a hub deploy: `docs/designs/aquarium-tap-the-glass.md`.
+- The hub still needs a redeploy from this branch before `/admin` lists Aquarium.
+- Not good enough yet, kept out of every tank: cuttlefish, axolotl.
+- Floating plants do not show edge-on at the waterline; aggression is hard to
+  read from the couch; the bubble column hides behind the album in two tanks;
+  reef rock has few holes; the net's handle can pass through the arch on layout D.
+- Memory settles at 1.1 to 1.2 GB after every tank has been visited (asset
+  caches keep each tank's species).
+- Still to build from Justin's list: mudskipper, wedged landings, anemones that
+  close when an album lands, the octopus's turn and flatten, and his liked ideas
+  (see the review page).
+- Web reference photos from round 3 under `art-src/aquarium/reference/`: keep or
+  delete, Justin's call.
 
 ### Panels and controls (all five chunks BUILT 2026-09-26/27; the first real Home Assistant action waits on Justin)
 
@@ -994,6 +1015,23 @@ Append-only, newest first. Locked product decisions also live in
 `PRD - Smart Displays.md` ("Decisions Made") and `docs/Apple-TV-Display-PRD.md`; this log
 captures decisions made during working sessions.
 
+- **2026-11-13 - Aquarium round 4 picks (Justin, overnight).** Fish 1.3x and many
+  more kinds. The old album leaves in a green net every time (the bury and the
+  crayfish drag are gone). Fine natural gravel, not sand. The snail (song
+  progress) climbs a side pane in profile. Nothing has to keep the album clear:
+  "Don't be afraid to allow fish or layout to be in front of the album. Looks
+  more real if its not perfect every time". Animals must not pass through each
+  other or the environment. A swipe on the remote changes tank. Sea anemones stay
+  in the classic planted tanks because he likes them; other marine animals live
+  only in the reef and jellyfish tanks. Feeding time, some aggression, a bubbler,
+  a treasure chest that opens at random, a little algae, tap the glass with a
+  vibration sensor, an octopus that makes mischief, a peeling sticker.
+- **2026-11-13 - Parallel workers on one Mac share a job limiter.** Seven workers
+  ran the 32 GB Mac out of memory. Since then every build and render goes through
+  a wrapper that allows 5 heavy jobs at once and waits while memory is tight;
+  the integrator has a reserved slot. A reboot wipes `/tmp`, including the
+  session scratchpad: keep shared rules and tools where a reboot cannot remove
+  them, or re-check them after one.
 - **2026-11-12 - Apple TV installs are optimized builds by default.**
   `tvos/deploy-device.sh` builds Release unless `CONFIG=Debug` is set, builds into
   `tvos/build/dd-device`, installs exactly that app and stops on any error. The
