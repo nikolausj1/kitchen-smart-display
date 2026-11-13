@@ -413,7 +413,9 @@ public final class AquariumOctopus: AquariumAnimals {
         guard let sc = scene else { return }
         var r = rng
         defer { rng = r }
-        let roll = r.unit()
+        var roll = r.unit()
+        // look development: AQ_OCTO_GOAL=album|animal|rock|sand forces the next goal's kind
+        switch ProcessInfo.processInfo.environment["AQ_OCTO_GOAL"] { case "album": roll = 0; case "animal": roll = 0.4; case "rock": roll = 0.6; case "sand": roll = 0.9; default: break }
         // the album: touch it with an arm tip
         if roll < 0.35, let o = sc.sleeveObstacles.first(where: { !$0.falling }) {
             var p = o.center

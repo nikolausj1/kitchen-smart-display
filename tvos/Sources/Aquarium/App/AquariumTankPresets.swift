@@ -73,9 +73,9 @@ public enum AquariumCommunityAdapter {
 
     public static let known: Set<String> = ["cardinal_tetra", "angelfish", "puffer", "bristlenose_pleco", "pearl_gourami",
                                             "crayfish", "corydoras", "shrimp", "nerite_snail",
-                                            "octopus", "moon_jelly", "sea_nettle", "nudibranch"]   // soft bodies: AquariumSoftBodies.builders
+                                            "octopus", "moon_jelly", "sea_nettle", "nudibranch", "cuttlefish"]   // soft bodies: AquariumSoftBodies.builders
     /// Members that are not fish (built by the soft-body component, `AquariumSoftBodies.builders`).
-    public static let nonFish: Set<String> = ["octopus", "jelly", "moon_jelly", "sea_nettle", "nudibranch"]
+    public static let nonFish: Set<String> = ["octopus", "jelly", "moon_jelly", "sea_nettle", "nudibranch", "cuttlefish"]
 
     public static func plan(_ c: AquariumTankCommunity) -> Plan {
         var crew: AquariumBottomCrew.Members = [.snail]   // the snail is the progress bar: every tank has it
@@ -85,7 +85,7 @@ public enum AquariumCommunityAdapter {
         let crewKeys: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail"]
         // round 4c: only the freshwater fish today's install builds count (a reef's clownfish and tang, unknown here,
         // must not bring the angelfish pair and the puffer with them; integration maps the marine keys)
-        let anyFish = c.members.contains { $0.count > 0 && known.contains($0.species) && !crewKeys.contains($0.species) }
+        let anyFish = c.members.contains { $0.count > 0 && known.contains($0.species) && !crewKeys.contains($0.species) && !nonFish.contains($0.species) }
         return Plan(tetraCount: c.count("cardinal_tetra"), pleco: c.has("bristlenose_pleco"), gourami: c.has("pearl_gourami"),
                     angelfish: c.has("angelfish"), puffer: c.has("puffer"), crew: crew, anyFish: anyFish)
     }

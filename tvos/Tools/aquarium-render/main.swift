@@ -193,7 +193,7 @@ func parse() -> Options {
             guard p.count == 3 || p.count == 2 else { usage() }
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
-            else if p[0] == "octopus" || p[0].hasPrefix("jelly") || p[0].hasPrefix("nettle") || p[0].hasPrefix("nudi") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followSoft = p[0] }
+            else if p[0] == "octopus" || p[0].hasPrefix("jelly") || p[0].hasPrefix("nettle") || p[0].hasPrefix("nudi") || p[0] == "cuttlefish" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followSoft = p[0] }
             else if p[0] == "crayfish" || p[0] == "snail" || p[0] == "cory" || p[0].hasPrefix("shrimp") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followCrew = p[0] }
             else if p[0] == "pleco" || p[0].hasPrefix("gourami") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0] }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
@@ -540,6 +540,7 @@ for a in softBodies {
         print("soft: nudibranchs \(nb.triangleCount) tris")
         followTarget = { nb.positions.indices.contains(n) ? nb.positions[n] : .zero }
     }
+    if let c = a as? AquariumCuttlefish { print("soft: cuttlefish \(c.triangleCount) tris"); if opt.followSoft == "cuttlefish" { followTarget = { c.position } } }
     if let j = a as? AquariumJellies {
         print("soft: \(j.kind.rawValue) x\(j.positions.count), \(j.triangleCount) tris each")
         let pre = j.kind == .moon ? "jelly" : "nettle"
