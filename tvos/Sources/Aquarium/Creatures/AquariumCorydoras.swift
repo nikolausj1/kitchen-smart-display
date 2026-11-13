@@ -329,6 +329,7 @@ public final class AquariumCorydoras: AquariumAnimals {
             f.phase += h * (4 + 10 * f.beat) * 2 * .pi / sqrt(kk)
             f.pitch += (pitchT - f.pitch) * min(1, h * 5)
             f.pec = f.mode == .rest || f.hop <= 0 ? 0.6 : 0.2
+            solidify(&f)
             fish[i] = f
         }
         if let a = startAir {
@@ -341,6 +342,57 @@ public final class AquariumCorydoras: AquariumAnimals {
     }
 
     func forward(_ yaw: Float) -> SIMD3<Float> { SIMD3(cos(yaw), 0, -sin(yaw)) }
+
+    // MARK: Solid world (round 4)
+
+    /// Signed distance to stone, wood, the albums, the crayfish's box and the glass.
+    func solidD(_ p: SIMD3<Float>) -> Float {
+        var d = scene?.hardscape?.distance(to: p) ?? 99
+        for o in scene?.movingObstacles ?? [] { d = min(d, o.distance(to: p)) }
+        let tk = scene?.tank
+        return min(d, (tk?.width ?? 144) / 2 - abs(p.x), -p.z, (tk?.depth ?? 55) + p.z)
+    }
+
+    /// Nothing of the fish inside anything: snout, middle and tail pushed out of stone, wood, albums and glass
+    /// (the whole fish moves), and the pitch limited so the snout and tail stay on the gravel, never in it.
+    func solidify(_ f: inout Cory) {
+        // the bed: the belly rests on it, the snout and tail may touch it but not dig in
+        let belly = sand(f.pos.x, f.pos.z) + 0.14 * L
+        if f.pos.y < belly { f.pos.y = belly }
+        let fwf = forward(f.yaw)
+        let sn = f.pos + fwf * 0.45 * L, tl = f.pos - fwf * 0.45 * L
+        let lo = (sand(sn.x, sn.z) + 0.05 - f.pos.y) / (0.45 * L)
+        if lo > -1 && lo < 1 { f.pitch = max(f.pitch, asin(lo)) }
+        let hi = (f.pos.y - sand(tl.x, tl.z) - 0.05) / (0.45 * L)
+        if hi > -1 && hi < 1 { f.pitch = min(f.pitch, asin(hi)) }
+        let margin: Float = 0.17 * L
+        for _ in 0..<4 {
+            let fw = forward(f.yaw) * cos(f.pitch) + SIMD3(0, sin(f.pitch), 0)
+            var worst: Float = margin, at = f.pos
+            for p in [f.pos + fw * 0.45 * L, f.pos, f.pos - fw * 0.45 * L] {
+                let d = solidD(p)
+                if d < worst { worst = d; at = p }
+            }
+            if worst >= margin { break }
+            let e: Float = 0.3
+            var g = SIMD3<Float>(solidD(at + SIMD3(e, 0, 0)) - solidD(at - SIMD3(e, 0, 0)),
+                                 solidD(at + SIMD3(0, e, 0)) - solidD(at - SIMD3(0, e, 0)),
+                                 solidD(at + SIMD3(0, 0, e)) - solidD(at - SIMD3(0, 0, e)))
+            if simd_length(g) < 1e-5 { g = SIMD3(0, 1, 0) }
+            f.pos += simd_normalize(g) * (margin - worst + 0.02)
+        }
+        f.pos.y = max(f.pos.y, sand(f.pos.x, f.pos.z) + 0.14 * L)
+    }
+
+    /// Penetration probes for the render tool's `--solid-check` (round 4): snout, belly, tail of each fish.
+    public var limbPoints: [SIMD3<Float>] {
+        var out: [SIMD3<Float>] = []
+        for f in fish {
+            let fw = forward(f.yaw) * cos(f.pitch) + SIMD3(0, sin(f.pitch), 0)
+            out += [f.pos + fw * 0.45 * L, f.pos - SIMD3(0, 0.12 * L, 0), f.pos - fw * 0.45 * L]
+        }
+        return out
+    }
     func angleDiff(_ a: Float, _ b: Float) -> Float {
         var d = a - b
         while d > .pi { d -= 2 * .pi }

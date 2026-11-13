@@ -137,6 +137,9 @@ public final class AquariumShrimp: AquariumAnimals {
         }
     }
 
+    /// Penetration probes for the render tool's `--solid-check` (round 4): each shrimp's body centre.
+    public var limbPoints: [SIMD3<Float>] { shrimp.map { $0.pos + $0.up * 0.3 } }
+
     public func update(context: AquariumContext) {
         if context.time + 1e-6 < simTime { reset() }
         var n = 0
@@ -256,7 +259,28 @@ public final class AquariumShrimp: AquariumAnimals {
 
     // MARK: - Pose
 
+    /// Round 4: nothing of a shrimp inside stone, wood, an album or the glass (it perches ON surfaces).
+    func solidD(_ p: SIMD3<Float>) -> Float {
+        var d = scene?.hardscape?.distance(to: p) ?? 99
+        for o in scene?.sleeveObstacles ?? [] { d = min(d, o.distance(to: p)) }
+        let tk = scene?.tank
+        return min(d, (tk?.width ?? 144) / 2 - abs(p.x), -p.z, (tk?.depth ?? 55) + p.z)
+    }
+    func holdOut(_ i: Int) {
+        for _ in 0..<3 {
+            let c = shrimp[i].pos + shrimp[i].up * 0.3
+            let d = solidD(c)
+            if d >= 0.2 { break }
+            let e: Float = 0.25
+            var g = SIMD3<Float>(solidD(c + SIMD3(e, 0, 0)) - solidD(c - SIMD3(e, 0, 0)), solidD(c + SIMD3(0, e, 0)) - solidD(c - SIMD3(0, e, 0)),
+                                 solidD(c + SIMD3(0, 0, e)) - solidD(c - SIMD3(0, 0, e)))
+            if simd_length(g) < 1e-5 { g = shrimp[i].up }
+            shrimp[i].pos += simd_normalize(g) * (0.22 - d)
+        }
+    }
+
     func pose(_ i: Int) {
+        holdOut(i)
         let s = shrimp[i]
         // stand on the surface: up along its normal, heading yaw
         let qYaw = simd_quatf(angle: s.yaw, axis: SIMD3(0, 1, 0))

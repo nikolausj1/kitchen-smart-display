@@ -336,6 +336,12 @@ public final class AquariumSnail: AquariumAnimals {
 
     func newSongIfNeeded(_ s: Int) { while song < s { newSong() } }
 
+    /// Penetration probes for the render tool's `--solid-check` (round 4): the shell's far side, the head, the foot.
+    public var limbPoints: [SIMD3<Float>] {
+        let inward = SIMD3<Float>(-side, 0, 0)
+        return [position + inward * 0.05, position + inward * 2.2 * k, position + headingVector() * 2.6 * k + inward * 0.4 * k]
+    }
+
     @inline(__always) func smooth(_ a: Float, _ b: Float, _ x: Float) -> Float {
         let t = min(1, max(0, (x - a) / max(1e-4, b - a))); return t * t * (3 - 2 * t)
     }
