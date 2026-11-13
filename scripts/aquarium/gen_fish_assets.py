@@ -160,6 +160,178 @@ SPECIES = {
         "views": ["side", "top"],
         "size": "1536x1024",
     },
+    # ---- round 4: community species (side plate only, Meshy image-to-3D) ----
+    "rummynose": {
+        "name": "rummy-nose tetra (Hemigrammus bleheri)",
+        "desc": (
+            "An adult rummy-nose tetra, Hemigrammus bleheri: a small slim torpedo-shaped "
+            "tetra, the whole snout and head a vivid blood red that fades out just behind the "
+            "gill cover, a silvery translucent greenish-silver body, a black and white "
+            "horizontally striped forked caudal fin (one black bar in the middle of each lobe, "
+            "one black wedge in the centre, white between), clear fins, small adipose fin, "
+            "red iris. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "harlequin": {
+        "name": "harlequin rasbora (Trigonostigma heteromorpha)",
+        "desc": (
+            "An adult harlequin rasbora, Trigonostigma heteromorpha: a small deep-bodied, "
+            "laterally compressed rasbora, glowing copper-orange to salmon pink body with a "
+            "silvery violet sheen, a bold black triangular wedge patch on the rear half of the "
+            "body pointing forward toward the belly, orange-tinted dorsal and forked caudal "
+            "fins with reddish leading edges, clear pectorals. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "tigerbarb": {
+        "name": "tiger barb (Puntigrus tetrazona)",
+        "desc": (
+            "An adult tiger barb, Puntigrus tetrazona: a deep, high-backed, laterally "
+            "compressed barb, golden-yellow to pale orange body with exactly four bold "
+            "vertical black bands (one through the eye, one in front of the dorsal fin, one "
+            "behind the dorsal fin, one at the base of the tail), the dorsal fin black with a "
+            "bright red edge, red snout tip, red-edged pelvic fins and red tinge on the forked "
+            "caudal fin. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "zebradanio": {
+        "name": "zebra danio (Danio rerio)",
+        "desc": (
+            "An adult zebra danio, Danio rerio: a small slender elongated fish, "
+            "five even horizontal dark blue stripes running from the gill cover all the way "
+            "into the forked caudal fin, separated by pale silver-gold stripes, a pale "
+            "silvery-gold belly, the anal fin also striped blue and gold, clear pectorals, "
+            "two tiny barbels at the mouth. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "discus": {
+        "name": "discus (Symphysodon aequifasciatus), wild-type brown-blue",
+        "desc": (
+            "An adult discus, Symphysodon aequifasciatus: an almost perfectly round, very "
+            "laterally compressed disc-shaped body, warm orange-brown to red-brown with wavy "
+            "horizontal turquoise-blue lines across the head, flanks and into the fins, nine "
+            "faint darker vertical bars (the one through the eye clearer), the low continuous "
+            "dorsal and anal fins wrap round the disc edge with blue wavy lines and a red-orange "
+            "rim, small fan-shaped translucent caudal fin, small clear pectorals, bright red "
+            "eye, small mouth. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1536",
+    },
+    "ram": {
+        "name": "German blue ram (Mikrogeophagus ramirezi), male",
+        "desc": (
+            "An adult male German blue ram, Mikrogeophagus ramirezi: a small oval dwarf "
+            "cichlid, golden-yellow head and breast, the body pale with many iridescent "
+            "electric blue spangles all over the flanks and fins, a black vertical bar through "
+            "a red eye, a black spot in the middle of the flank, a tall dorsal fin with the "
+            "first spines black, red-orange edges and blue dots on the dorsal, anal and "
+            "rounded caudal fins, a pinkish-orange belly. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "clownloach": {
+        "name": "clown loach (Chromobotia macracanthus), young adult",
+        "desc": (
+            "A young adult clown loach, Chromobotia macracanthus: an elongated "
+            "torpedo-shaped bottom-dwelling loach with an arched back and a flat belly, a "
+            "pointed downward snout with four short barbels, bright orange-yellow body with "
+            "three thick black vertical bands (one through the eye, one in front of the "
+            "dorsal fin running down to the belly, one from the dorsal fin to the anal fin), "
+            "red-orange pelvic and pectoral fins, a deeply forked red caudal fin, black dorsal "
+            "fin with a red tip. Smooth skin with tiny scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "hatchet": {
+        "name": "marbled hatchetfish (Carnegiella strigata)",
+        "desc": (
+            "An adult marbled hatchetfish, Carnegiella strigata: a small fish with a perfectly straight flat back and "
+            "a very deep, rounded, keel-shaped belly like a hatchet blade, extremely laterally compressed, silvery "
+            "body with a bold dark brown and cream marbled pattern of diagonal bands across the deep belly, a thin "
+            "dark line along the flank, long wing-like pectoral fins held out, a small dorsal fin set far back, a "
+            "small forked clear caudal fin, upturned mouth, large silvery eye. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "kuhli": {
+        "name": "kuhli loach (Pangio kuhlii)",
+        "desc": (
+            "An adult kuhli loach, Pangio kuhlii: a very long, thin, eel-like worm-shaped loach about ten times as "
+            "long as it is deep, perfectly straight in this view, salmon-pink to orange-yellow body with fifteen "
+            "broad dark brown to black saddle bands that wrap around the back and part way down the flanks, a "
+            "pale pink belly, a small pointed head with tiny barbels and small eyes covered by skin, tiny rounded "
+            "fins: a small dorsal set far back, small pectorals, a small rounded caudal fin. Smooth skin."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "clownfish": {
+        "name": "ocellaris clownfish (Amphiprion ocellaris)",
+        "desc": (
+            "An adult ocellaris clownfish, Amphiprion ocellaris: a small oval stocky fish, bright orange body with "
+            "three white vertical bands thinly edged in black (one behind the eye, one through the middle of the "
+            "body bulging forward, one at the base of the tail), orange fins with thin black edges, rounded caudal "
+            "fin, a notched dorsal fin, orange eye. Fine scales. Saltwater reef fish."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "bluetang": {
+        "name": "blue tang (Paracanthurus hepatus)",
+        "desc": (
+            "An adult palette surgeonfish, Paracanthurus hepatus: an oval laterally compressed body, royal electric "
+            "blue, a bold black palette-shaped marking running from the eye along the upper body to the tail and "
+            "looping back, a bright yellow triangle on the tail fin and the tail base, long dorsal and anal fins "
+            "blue with black edges, yellow pectoral fins, small mouth. Saltwater reef fish."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "lionfish": {
+        "name": "red lionfish (Pterois volitans), body only",
+        "desc": (
+            "An adult red lionfish, Pterois volitans, shown with ALL FINS FOLDED FLAT AGAINST THE BODY (the long "
+            "pectoral fins and dorsal spines are laid back tight along the body, not spread): a robust body with a "
+            "large head, bold vertical maroon-red and cream-white zebra stripes over the head and body, small fleshy "
+            "tentacles above the eyes, a large mouth, a rounded translucent caudal fin with dark spots, red eye. "
+            "Saltwater reef fish."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "mandarin": {
+        "name": "mandarin dragonet (Synchiropus splendidus)",
+        "desc": (
+            "An adult male mandarin dragonet, Synchiropus splendidus: a small scaleless goby-like fish with a broad "
+            "flat head, large bulging eyes on top, a small mouth, and the most ornate pattern in the sea: a vivid "
+            "royal blue and turquoise body covered in wavy orange-red scrolls and lines outlined in electric blue, "
+            "green and yellow-green patches, the large rounded pectoral fins translucent orange, a tall first dorsal "
+            "fin with blue and orange lines, rounded caudal fin with the same pattern. Smooth glossy skin. "
+            "Saltwater reef fish. Extremely detailed, sharp, high resolution pattern."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "archerfish": {
+        "name": "banded archerfish (Toxotes jaculatrix)",
+        "desc": (
+            "An adult banded archerfish, Toxotes jaculatrix: a laterally compressed deep-bodied fish with a perfectly "
+            "straight flat back from the snout to the dorsal fin, a pointed head with a large upturned mouth, big "
+            "eyes set close to the mouth and high on the head, silvery white body with five or six bold black "
+            "wedge-shaped bars down from the back, the dorsal and anal fins set far back and dark edged, yellowish "
+            "fins. Fine silver scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "glowlight": {
+        "name": "glowlight tetra (Hemigrammus erythrozonus)",
+        "desc": (
+            "An adult glowlight tetra, Hemigrammus erythrozonus: a small slim translucent "
+            "silvery-peach tetra with a single glowing neon orange-red stripe running from "
+            "the snout through the eye to the base of the tail, white tips on the dorsal, "
+            "anal and pelvic fins, an orange-red patch at the front of the dorsal fin, clear "
+            "forked caudal fin, red upper iris. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
 }
 
 

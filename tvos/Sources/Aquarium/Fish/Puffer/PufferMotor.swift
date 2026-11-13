@@ -55,8 +55,14 @@ struct PufferEye {
     static let pitchRange: ClosedRange<Float> = -0.5 ... 0.55
 
     /// `dir`: unit direction to the target in the fish's model frame (nil: roam).
-    mutating func step(_ h: Float, dir: SIMD3<Float>?, rng: inout AquariumRandom, alert: Float) {
+    mutating func step(_ h: Float, dir: SIMD3<Float>?, rng: inout AquariumRandom, alert: Float, turn: Float = 0) {
         wait -= h
+        // round 4: counter-rotation, the eye holds the world while the body turns, then snaps forward into the turn
+        if dir == nil {
+            yaw -= side * turn * 0.85; tYaw -= side * turn * 0.85
+            if tYaw < PufferEye.yawRange.lowerBound - 0.02 { tYaw = rng.range(0.3, 0.7); wait = rng.range(0.4, 1.2) }
+            if tYaw > PufferEye.yawRange.upperBound + 0.02 { tYaw = rng.range(-0.2, 0.15); wait = rng.range(0.4, 1.2) }
+        }
         var want: SIMD2<Float>?
         if let d = dir {
             // this eye's pole is (side * sin yaw * cos pitch, sin pitch, side * cos yaw * cos pitch)
@@ -77,11 +83,18 @@ struct PufferEye {
             fixating = false
             if wait <= 0 {
                 // roaming: a new direction every so often, mostly ahead and level, sometimes far round
-                tYaw = rng.unit() < 0.25 ? rng.range(-0.4, 0.75) : rng.range(-0.1, 0.5)
-                tPitch = rng.range(-0.3, 0.3)
-                wait = rng.range(0.5, 2.6) * (1 - 0.5 * alert)
+                // (owner, round 4: "the eyes ... need to move around like it's looking around at different places":
+                // big jumps to clearly different places, each eye its own, then long holds while it studies them)
+                var ny: Float, np: Float
+                repeat {
+                    ny = rng.range(-0.35, 1.0); np = rng.range(-0.42, 0.45)
+                } while abs(ny - tYaw) + abs(np - tPitch) < 0.45
+                tYaw = ny; tPitch = np
+                wait = rng.range(1.2, 3.6) * (1 - 0.5 * alert)
             }
         }
+        // while it holds, the eye creeps a little (it is studying the thing), so a hold is alive, not frozen
+        if !fixating { tYaw += 0.05 * h * sin(wait * 1.7 + side); tPitch += 0.04 * h * cos(wait * 1.3) }
         // saccadic: fast exponential approach (about 40 ms)
         let k = min(1, h * 26)
         yaw += (tYaw - yaw) * k
@@ -136,6 +149,7 @@ struct PufferMotor {
     var breath: Float = 0
     var gape: Float = 0
     var eyeR = PufferEye(side: 1), eyeL = PufferEye(side: -1)
+    var eyeLastYaw: Float?
     var alert: Float = 0
     var t: Float = 0
     var rng: AquariumRandom
@@ -357,8 +371,23 @@ struct PufferMotor {
         gape += (max(max(cmd.gape, gulpGape), max(squirt * 0.9, yawnOpen * 1.3)) - gape) * min(1, h * 16)
         alert *= exp(-h / 6)
         let eR = eyeWorld(1, eyeSH: eyeSH, eyeZ: eyeZ), eL = eyeWorld(-1, eyeSH: eyeSH, eyeZ: eyeZ)
-        eyeR.step(h, dir: cmd.lookRight.map { modelDir(from: eR, to: $0) }, rng: &rng, alert: alert)
-        eyeL.step(h, dir: cmd.lookLeft.map { modelDir(from: eL, to: $0) }, rng: &rng, alert: alert)
+        // round 4: with nothing to watch from the brain, each eye takes the most striking thing on its side (the net, a
+        // falling sleeve, a fresh splash: Eyes/FishGaze.swift FishLookField) and follows it
+        let turn = eyeLastYaw.map { aqWrap(yaw - $0) } ?? 0
+        eyeLastYaw = yaw
+        func interest(_ e: SIMD3<Float>, _ side: Float) -> SIMD3<Float>? {
+            var best: (SIMD3<Float>, Float)?
+            for p in FishLookField.points where p.salience > 0.45 {
+                let d = modelDir(from: e, to: p.position)
+                guard d.z * side > -0.3 || d.x > 0.5 else { continue }
+                let sc = p.salience / (1 + simd_length(p.position - e) / 80)
+                if sc > (best?.1 ?? 0) { best = (p.position, sc) }
+            }
+            return best?.0
+        }
+        let lr = cmd.lookRight ?? interest(eR, 1), ll = cmd.lookLeft ?? interest(eL, -1)
+        eyeR.step(h, dir: lr.map { modelDir(from: eR, to: $0) }, rng: &rng, alert: alert, turn: turn)
+        eyeL.step(h, dir: ll.map { modelDir(from: eL, to: $0) }, rng: &rng, alert: alert, turn: turn)
     }
 
     private mutating func stepPuff(_ h: Float) {

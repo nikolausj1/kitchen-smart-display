@@ -449,8 +449,8 @@ def pack_axolotl(P, T, N, F, a, rig):
     N = np.stack([N[:, 2], N[:, 1], -N[:, 0]], 1)
     s0 = 21.0 / (X.max() - X.min())
     X = (X - X.min()) * s0 - 10.5; Y = (Y - Y.min()) * s0; Z *= s0
-    red = (cols[:, 0] > cols[:, 1] * 1.55) & (cols[:, 0] - cols[:, 2] > 0.25)
-    gill_v = red & (X > 2.5)
+    red = (cols[:, 0] - cols[:, 1] > 0.17)
+    gill_v = red & (X > 2.0) & (X < 8.2)
     # body centre and half width per slice from the upper (non-leg) vertices
     xs = np.linspace(X.min(), X.max(), 43)
     zc = np.zeros(len(xs)); hw = np.zeros(len(xs)); yc = np.zeros(len(xs))
@@ -461,9 +461,20 @@ def pack_axolotl(P, T, N, F, a, rig):
             continue
         zc[i] = np.median(Z[m]); hw[i] = np.percentile(np.abs(Z[m] - zc[i]), 92); yc[i] = np.median(Y[m])
     zc_v = np.interp(X, xs, zc); hw_v = np.interp(X, xs, hw)
-    leg_v = (np.abs(Z - zc_v) > hw_v * 1.12 + 0.25) & (Y < 2.3) & (X > -7) & (X < 6.5)
+    # smooth the slice centres (the legs and gill stubs pull them about)
+    ker = np.ones(7) / 7
+    zc = np.convolve(np.pad(zc, 3, mode="edge"), ker, "valid"); hw = np.convolve(np.pad(hw, 3, mode="edge"), ker, "valid")
+    zc_v = np.interp(X, xs, zc); hw_v = np.interp(X, xs, hw)
+    leg_v = (np.abs(Z - zc_v) > hw_v * 1.08 + 0.2) & (Y < 2.6) & (X > -7) & (X < 7.0)
+    # gill stalks sticking up or out above the head
+    gill_v |= (X > 3.0) & (X < 7.5) & ((np.abs(Z - zc_v) > hw_v * 1.15 + 0.3) | (Y > np.interp(X, xs, yc) + 1.9))
     cut_v = gill_v | leg_v
     keep = ~cut_v[F].any(1)
+    # the gills' fringe is what the remesh spent its triangles on: tiny faces round the head go too
+    V = np.stack([X, Y, Z], 1)
+    area = np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1) / 2
+    fcx = V[F].mean(1)[:, 0]
+    keep &= ~((fcx > 3.0) & (fcx < 8.0) & (area < 0.03))
     gills = np.stack([X[gill_v], Y[gill_v], Z[gill_v]], 1)
     legs = np.stack([X[leg_v], Y[leg_v], Z[leg_v]], 1)
     P = np.stack([X, Y, Z], 1)
@@ -478,6 +489,9 @@ def pack_axolotl(P, T, N, F, a, rig):
         m = np.abs(X - x0) < 0.35
         cl.append([x0, np.median(Y[m]) if m.any() else (cl[-1][1] if cl else 2), np.median(Z[m]) if m.any() else (cl[-1][2] if cl else 0)])
     cl = np.array(cl)
+    # a smooth centreline: low-order fits of y(x) and z(x)
+    for kk in (1, 2):
+        cl[:, kk] = np.polyval(np.polyfit(cl[:, 0], cl[:, kk], 5), cl[:, 0])
     seg = np.linalg.norm(np.diff(cl, axis=0), axis=1)
     arc = np.concatenate([[0], np.cumsum(seg)])
     NB = 10

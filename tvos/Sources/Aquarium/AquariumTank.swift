@@ -47,7 +47,7 @@ final class AquariumTank {
             let plane = SCNPlane(width: CGFloat(D), height: CGFloat(Hw))
             let m = SCNMaterial()
             m.lightingModel = .constant
-            m.shaderModifiers = [.fragment: AQShaders.sideGlassFragment]
+            m.shaderModifiers = [.fragment: AquariumTank.sidePaneFragment(depth: D * tank.apparentDepthScale, side: sgn)]
             m.setValue(mr.materialProperty, forKey: "aq_mirror")   // round 4: shared, follows the mirror's finished texture
             m.setValue(NSValue(scnVector3: SCNVector3(SIMD3<Float>(0.80, 0.90, 0.86))), forKey: "aq_tint")
             plane.materials = [m]
@@ -61,17 +61,16 @@ final class AquariumTank {
             sideMaterials.append((m, mr))
         }
 
-        // Silicone seams: a small fillet in each vertical corner (clear silicone: milky grey, a little gloss).
+        // Silicone seams: a fillet in each vertical corner. Round 4 (extras): black silicone, as many rimless tanks of
+        // this size are built: with the wider framing the front corners are in view, and black reads as a real seam.
         let sil = SCNMaterial()
         sil.lightingModel = .physicallyBased
-        sil.diffuse.contents = AQColor.aq(0.40, 0.46, 0.44)
-        sil.transparency = 0.6
-        sil.roughness.contents = NSNumber(value: 0.35)
-        sil.writesToDepthBuffer = false
+        sil.diffuse.contents = AQColor.aq(0.018, 0.019, 0.020)
+        sil.roughness.contents = NSNumber(value: 0.3)
         sil.isDoubleSided = true
         medium.apply(to: sil)
         for (x, z) in [(-W / 2, Float(0)), (W / 2, Float(0)), (-W / 2, -D), (W / 2, -D)] {
-            let g = AquariumTank.fillet(length: Hw, leg: 0.45)
+            let g = AquariumTank.fillet(length: Hw + 0.6, leg: 0.55)
             g.materials = [sil]
             let n = SCNNode(geometry: g)
             n.name = "tank.seam"
@@ -114,24 +113,6 @@ final class AquariumTank {
         mineral.renderingOrder = 21
         airNode.addChildNode(mineral)
 
-        // Algae film: a soft green-brown diatom haze and spot algae in the lower corners of the front
-        // glass (inside), where the cleaning magnet misses.
-        for sgn in [Float(-1), 1] {
-            let aw: Float = 30, ah: Float = 26
-            let ap = SCNPlane(width: CGFloat(aw), height: CGFloat(ah))
-            let am = SCNMaterial()
-            am.lightingModel = .constant
-            am.diffuse.contents = AquariumTank.algaeImage(random: random.fork(sgn < 0 ? "algae.l" : "algae.r"), flip: sgn > 0)
-            am.blendMode = .alpha
-            am.writesToDepthBuffer = false
-            ap.materials = [am]
-            let an = SCNNode(geometry: ap)
-            an.name = "tank.algae"
-            an.simdPosition = SIMD3(sgn * (W / 2 - aw / 2), ah / 2 + 0.5, -0.03)
-            an.renderingOrder = 22
-            waterNode.addChildNode(an)
-        }
-
         // The room wall behind the tank (only seen in the strip above the water) and the light bar.
         let wall = SCNPlane(width: 900, height: 400)
         let wm = SCNMaterial()
@@ -142,6 +123,8 @@ final class AquariumTank {
         wn.name = "room.wall"
         wn.simdPosition = SIMD3(0, 120, -D - 25)
         airNode.addChildNode(wn)
+
+        if ProcessInfo.processInfo.environment["AQ_SHELL_OFF"] == nil { buildShell() }
 
         // LED bar: slim aluminium housing on two feet on the side panes, diffuser glowing underneath.
         let bar = SCNNode()
@@ -169,6 +152,172 @@ final class AquariumTank {
         airNode.addChildNode(bar)
     }
 
+    // MARK: - The shell seen from the room (round 4, extras)
+
+    /// What the wider framing (`AquariumOptions.framing`) shows round the water, all in the air root (true cm,
+    /// unscaled), just in front of the front pane's outer face (z = glass):
+    /// - each end: the side pane seen end on through the front pane's edge (deep green, black silicone behind it),
+    ///   the polished arris catching the bar's light, light piped down the glass so the edges glow brightest at the
+    ///   top, the squeezed-out silicone bead inside the corner;
+    /// - the bottom: the bottom pane's cut edge (green, the gravel above it seen by total reflection as a dim brown
+    ///   mottle), its arrises, the black levelling mat under it;
+    /// - the front pane's top edge: a thin bright line;
+    /// - the cabinet the tank stands on: a sliver of its top and front, near black.
+    /// Constant-lit shaders (crisp at any resolution); a fraction of a percent of the frame, opaque.
+    private func buildShell() {
+        let W = tank.width, H = tank.height, g = tank.glass
+        let bead: Float = 0.75     // the strip reaches this far inside the inner face (the silicone bead)
+        let zf = g + 0.02
+        for sgn in [Float(-1), 1] {
+            let w = g + bead
+            let p = SCNPlane(width: CGFloat(w), height: CGFloat(H))
+            let m = AquariumTank.shellMaterial(kind: 0, size: SIMD2(w, H), extra: SIMD4(g, bead, tank.waterline, sgn))
+            p.materials = [m]
+            let n = SCNNode(geometry: p)
+            n.name = "tank.edge." + (sgn < 0 ? "left" : "right")
+            // uv.x 0 at the inner end of the strip on both sides: the left strip is mirrored
+            n.simdScale = SIMD3(sgn, 1, 1)
+            n.simdPosition = SIMD3(sgn * (W / 2 - bead + w / 2), H / 2, zf)
+            n.renderingOrder = 24
+            airNode.addChildNode(n)
+        }
+        let mat: Float = 0.45
+        let bw = W + 2 * g, bh = g + mat
+        let bp = SCNPlane(width: CGFloat(bw), height: CGFloat(bh))
+        bp.materials = [AquariumTank.shellMaterial(kind: 1, size: SIMD2(bw, bh), extra: SIMD4(g, mat, 0, 0))]
+        let bn = SCNNode(geometry: bp)
+        bn.name = "tank.edge.bottom"
+        bn.simdPosition = SIMD3(0, -bh / 2, zf)
+        airNode.addChildNode(bn)
+        let tp = SCNPlane(width: CGFloat(bw), height: 0.3)
+        let tm = AquariumTank.shellMaterial(kind: 2, size: SIMD2(bw, 0.3), extra: SIMD4(g, 0, 0, 0))
+        tp.materials = [tm]
+        let tn = SCNNode(geometry: tp)
+        tn.name = "tank.edge.top"
+        tn.simdPosition = SIMD3(0, H - 0.08, zf)
+        tn.renderingOrder = 24
+        airNode.addChildNode(tn)
+        // the cabinet: top just under the mat, front 5 cm proud of the glass
+        let cab = SCNBox(width: CGFloat(W + 2 * g + 14), height: 40, length: CGFloat(tank.depth + 2 * g + 9), chamferRadius: 0.3)
+        let cm = SCNMaterial()
+        cm.lightingModel = .constant
+        cm.diffuse.contents = AQColor.aq(0.013, 0.012, 0.011)
+        let ctop = SCNMaterial()
+        ctop.lightingModel = .constant
+        ctop.diffuse.contents = AQColor.aq(0.030, 0.034, 0.030)   // the tank's spill on the top, a touch green
+        cab.materials = [cm, cm, cm, cm, ctop, cm]   // front, right, back, left, top, bottom
+        let cn = SCNNode(geometry: cab)
+        cn.name = "room.cabinet"
+        cn.simdPosition = SIMD3(0, -bh - 20, -tank.depth / 2 + 3.4)
+        airNode.addChildNode(cn)
+    }
+
+    /// kind 0: an end strip (x across from inside the corner bead to the outer arris), 1: the bottom edge and the
+    /// mat, 2: the front pane's top edge. `extra`: kind 0 (glass, bead width, waterline, side), 1 (glass, mat).
+    static func shellMaterial(kind: Int, size: SIMD2<Float>, extra: SIMD4<Float>) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = AquariumWater.white1x1()
+        m.isDoubleSided = true
+        m.setValue(NSValue(scnVector4: SCNVector4(Float(kind), size.x, size.y, 0)), forKey: "aq_shellA")
+        m.setValue(NSValue(scnVector4: SCNVector4(extra)), forKey: "aq_shellB")
+        m.shaderModifiers = [.fragment: shellFragment]
+        return m
+    }
+
+    static let shellFragment = """
+    #pragma arguments
+    float4 aq_shellA;
+    float4 aq_shellB;
+
+    #pragma body
+    float2 shUV = _surface.diffuseTexcoord;
+    float shKind = aq_shellA.x;
+    float3 shCol = float3(0.0);
+    float shA = 1.0;
+    if (shKind < 0.5) {
+        float g = aq_shellB.x, bead = aq_shellB.y, H = aq_shellA.z;
+        float s = shUV.x * aq_shellA.y - bead;          // cm from the inner face of the glass (negative: the bead)
+        float y = (1.0 - shUV.y) * H;                   // cm up from the floor
+        float yi = floor(y * 3.0);
+        float h0 = fract(sin(yi * 127.1) * 43758.5453), h1 = fract(sin((yi + 1.0) * 127.1) * 43758.5453);
+        float wob = mix(h0, h1, fract(y * 3.0));
+        float bw = 0.30 + 0.16 * wob + 0.12 * sin(y * 0.21);
+        float lit = 0.25 + 0.75 * exp(-(H - y) / 22.0);  // light piped down from the top of the glass
+        if (s < 0.0) {
+            // the squeezed-out bead inside the corner, black, a wet sheen along its edge
+            float inBead = smoothstep(-bw - 0.04, -bw + 0.02, s);
+            float sheen = exp(-((s + bw * 0.55) / 0.05) * ((s + bw * 0.55) / 0.05)) * 0.05;
+            shCol = float3(0.010, 0.011, 0.012) + float3(0.6, 0.75, 0.7) * sheen * lit;
+            shA = inBead;
+        } else {
+            float f = s / g;
+            float3 deep = float3(0.006, 0.020, 0.016);
+            float inner = exp(-((s - 0.03) / 0.03) * ((s - 0.03) / 0.03));
+            float ghost = exp(-((f - 0.55) / 0.08) * ((f - 0.55) / 0.08));
+            float arris = smoothstep(g - 0.16, g - 0.04, s) * (1.0 - smoothstep(g - 0.02, g, s) * 0.5);
+            float grain = 0.85 + 0.3 * fract(sin(floor(y * 6.0) * 91.7) * 43758.5453);
+            shCol = deep * (0.7 + 0.6 * lit)
+                  + float3(0.016, 0.050, 0.038) * inner * lit
+                  + float3(0.008, 0.024, 0.018) * ghost * lit * grain
+                  + float3(0.030, 0.085, 0.062) * arris * lit;
+            shCol *= (y > aq_shellB.z) ? 1.15 : 1.0;      // the waterline, a faint step in the edge's tone
+        }
+    } else if (shKind < 1.5) {
+        float g = aq_shellB.x;
+        float t = shUV.y * aq_shellA.z;                // cm below the floor
+        float x = shUV.x * aq_shellA.y;
+        if (t < g) {
+            float f = t / g;
+            float n = fract(sin(floor(x * 3.0) * 12.9898) * 43758.5453) * 0.6 + fract(sin(floor(x * 9.0) * 78.233) * 43758.5453) * 0.4;
+            float3 gravel = float3(0.055, 0.045, 0.030) * n * (1.0 - 0.6 * f);
+            float top = exp(-(t / 0.06) * (t / 0.06));
+            float arris = smoothstep(g - 0.14, g - 0.04, t);
+            shCol = float3(0.005, 0.016, 0.012) + gravel * 0.6 + float3(0.025, 0.07, 0.05) * top + float3(0.016, 0.042, 0.032) * arris;
+        } else {
+            float edge = 0.04 * fract(sin(floor(x * 2.0) * 39.3468) * 43758.5453);
+            shCol = (t < g + edge) ? float3(0.02, 0.05, 0.04) : float3(0.006, 0.006, 0.006);
+        }
+    } else {
+        float v = shUV.y;                              // 0 at the top of the 0.3 cm strip
+        float line = exp(-((v - 0.55) / 0.12) * ((v - 0.55) / 0.12));
+        shCol = float3(0.035, 0.08, 0.065) * (0.6 + 0.4 * line);
+        shA = line;
+    }
+    // opaque: the bead's ragged edge and the top line are cut out (alpha below 1 came out white here)
+    if (shA < 0.5) discard_fragment();
+    _output.color = float4(shCol, 1.0);
+    """
+
+    /// The side panes (round 4, extras): the band-cropped mirror as before, plus what makes them read as thick
+    /// glass seen at an angle: a deeper green toward the back, a faint second reflection from the outer face, and
+    /// light piped along the pane glowing green at its front and back edges.
+    static func sidePaneFragment(depth: Float, side: Float) -> String {
+        let Dz = String(format: "%.3f", depth), sg = String(format: "%.1f", side)
+        return """
+        #pragma arguments
+        texture2d<float> aq_mirror;
+        float4x4 aq_mirrorVP;
+        float3 aq_tint;
+
+        #pragma body
+        """ + "\n" + AQShaders.worldPos + "\n" + """
+        constexpr sampler aq_s(filter::linear, address::clamp_to_edge);
+        float4 clip = aq_mirrorVP * float4(aq_wp, 1.0);
+        float2 ndc = clip.xy / clip.w;
+        float2 muv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+        float3 refl = aq_mirror.sample(aq_s, muv).rgb;
+        float3 refl2 = aq_mirror.sample(aq_s, muv + float2(\(sg) * 0.006, 0.0015)).rgb;
+        float back = clamp(-aq_wp.z / \(Dz), 0.0, 1.0);
+        float3 col = refl * aq_tint * (1.0 - 0.22 * back) + refl2 * aq_tint * 0.14;
+        float edgeF = exp(aq_wp.z / 0.45);
+        float edgeB = exp(-(\(Dz) + aq_wp.z) / 0.45);
+        float top = 0.35 + 0.65 * smoothstep(20.0, 70.0, aq_wp.y);
+        col += float3(0.05, 0.15, 0.11) * (edgeF + 0.6 * edgeB) * top;
+        _output.color = float4(col, 1.0);
+        """
+    }
+
     /// Per frame, after the mirrors rendered: their matrices for the lookups.
     func updateMirrors() {
         for (m, mr) in sideMaterials { m.setValue(NSValue(scnMatrix4: SCNMatrix4(mr.viewProjection)), forKey: "aq_mirrorVP") }
@@ -194,18 +343,24 @@ final class AquariumTank {
         return g
     }
 
-    /// The room wall: dim, warm grey, brighter just behind the light bar where its spill lands.
+    /// The room wall: dim, warm grey, brighter just behind the light bar where its spill lands. Round 4 (extras):
+    /// darker away from behind the tank (the wider framing shows a hint of it beside and below the tank: kept dark).
     static func wallImage() -> CGImage? {
-        let H = 256
-        var px = [UInt8](repeating: 255, count: H * 4)
+        let H = 256, Wd = 128
+        var px = [UInt8](repeating: 255, count: Wd * H * 4)
         for y in 0..<H {
             let wy = 320 - Float(y) / Float(H - 1) * 400       // world y of this row (plane spans -80 ... 320)
             let glow = exp(-pow((wy - 84) / 14, 2)) * 0.22
-            let k = 0.20 + glow
-            let o = y * 4
-            px[o] = AQBitmap.byte(k); px[o + 1] = AQBitmap.byte(k * 0.96); px[o + 2] = AQBitmap.byte(k * 0.90)
+            for x in 0..<Wd {
+                let wx = (Float(x) / Float(Wd - 1) - 0.5) * 900  // plane spans -450 ... 450
+                let beside = aqSmoothstep(66, 92, abs(wx))
+                let below = aqSmoothstep(70, 10, wy)
+                let k = (0.20 + glow * (1 - 0.6 * beside)) * (1 - 0.72 * max(beside, below * 0.8))
+                let o = (y * Wd + x) * 4
+                px[o] = AQBitmap.byte(k); px[o + 1] = AQBitmap.byte(k * 0.96); px[o + 2] = AQBitmap.byte(k * 0.90)
+            }
         }
-        return AQBitmap.image(width: 1, height: H, rgba: px)
+        return AQBitmap.image(width: Wd, height: H, rgba: px)
     }
 
     /// A frosted film lit from behind by a strip light: pale sky blue, brightest in a broad band just above
@@ -229,38 +384,6 @@ final class AquariumTank {
             }
         }
         return AQBitmap.image(width: Wd, height: H, rgba: px)
-    }
-
-    /// Corner algae: densest in the corner, fading inward, made of a faint film and scattered dots.
-    static func algaeImage(random: AquariumRandom, flip: Bool) -> CGImage? {
-        var r = random
-        let seed = UInt32(truncatingIfNeeded: r.next())
-        let N = 256
-        var px = [UInt8](repeating: 0, count: N * N * 4)
-        var dots = [(Float, Float, Float)]()
-        for _ in 0..<160 {
-            let u = pow(r.unit(), 1.6), v = pow(r.unit(), 1.4)
-            dots.append((u, v, r.range(0.004, 0.012)))
-        }
-        for y in 0..<N {
-            for x in 0..<N {
-                var u = Float(x) / Float(N - 1), v = 1 - Float(y) / Float(N - 1)   // v: 0 bottom
-                if flip { u = 1 - u }
-                let corner = exp(-(u * u) / 0.10 - (v * v) / 0.16)
-                let film = corner * (0.35 + 0.65 * AQNoise.fbm(u * 9, v * 9, octaves: 4, seed: seed))
-                var spot: Float = 0
-                for d in dots where abs(d.0 - u) < 0.02 && abs(d.1 - v) < 0.02 {
-                    let dd = hypot(d.0 - u, d.1 - v)
-                    spot = max(spot, 1 - aqSmoothstep(d.2 * 0.6, d.2, dd))
-                }
-                spot *= exp(-(u * u) / 0.25 - (v * v) / 0.35)
-                let a = min(0.7, film * 0.5 + spot * 0.7)
-                let c = simd_mix(SIMD3<Float>(0.36, 0.40, 0.20), SIMD3<Float>(0.22, 0.36, 0.14), SIMD3(repeating: spot))
-                let o = (y * N + x) * 4
-                px[o] = AQBitmap.byte(c.x * a); px[o + 1] = AQBitmap.byte(c.y * a); px[o + 2] = AQBitmap.byte(c.z * a); px[o + 3] = AQBitmap.byte(a)
-            }
-        }
-        return AQBitmap.image(width: N, height: N, rgba: px)
     }
 
     static func meniscusImage() -> CGImage? {

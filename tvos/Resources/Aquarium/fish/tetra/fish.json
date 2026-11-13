@@ -332,6 +332,12 @@
   "vertices": 3729,
   "dorsalStreakTexelsFixed": 0,
   "triangles": 4333,
-  "source": "fish_lod.obj"
+  "source": "fish_lod.obj",
+  "eye": [
+   0.0726,
+   0.00112,
+   0.04791,
+   0.024
+  ]
  }
 }

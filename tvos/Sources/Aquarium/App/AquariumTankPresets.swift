@@ -43,7 +43,10 @@ public struct AquariumCommunityMember: Equatable, Codable {
 /// as data and ignored by today's adapter (see `AquariumCommunityAdapter.unsupported`).
 public struct AquariumTankCommunity: Equatable, Codable {
     public var members: [AquariumCommunityMember]
-    public init(_ members: [AquariumCommunityMember]) { self.members = members }
+    /// Integration: one of `AquariumCommunity.named` for the fish (the roster's fish members are then ignored; its
+    /// bottom crew and other animals still count).
+    public var named: String?
+    public init(_ members: [AquariumCommunityMember], named: String? = nil) { self.members = members; self.named = named }
     public func count(_ species: String) -> Int { members.filter { $0.species == species }.reduce(0) { $0 + $1.count } }
     public func has(_ species: String) -> Bool { count(species) > 0 }
 
@@ -69,10 +72,10 @@ public enum AquariumCommunityAdapter {
     }
 
     public static let known: Set<String> = ["cardinal_tetra", "angelfish", "puffer", "bristlenose_pleco", "pearl_gourami",
-                                            "crayfish", "corydoras", "shrimp", "nerite_snail"]
-    /// Members that are not fish (built by other components once they exist: the `softbody` worker's octopus and
-    /// jellyfish); carried as data, ignored here.
-    public static let nonFish: Set<String> = ["octopus", "jelly"]
+                                            "crayfish", "corydoras", "shrimp", "nerite_snail",
+                                            "octopus", "moon_jelly", "sea_nettle", "nudibranch"]   // soft bodies: AquariumSoftBodies.builders
+    /// Members that are not fish (built by the soft-body component, `AquariumSoftBodies.builders`).
+    public static let nonFish: Set<String> = ["octopus", "jelly", "moon_jelly", "sea_nettle", "nudibranch"]
 
     public static func plan(_ c: AquariumTankCommunity) -> Plan {
         var crew: AquariumBottomCrew.Members = [.snail]   // the snail is the progress bar: every tank has it
@@ -80,17 +83,20 @@ public enum AquariumCommunityAdapter {
         if c.has("corydoras") { crew.insert(.corydoras) }
         if c.has("shrimp") { crew.insert(.shrimp) }
         let crewKeys: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail"]
-        let anyFish = c.members.contains { $0.count > 0 && !crewKeys.contains($0.species) && !nonFish.contains($0.species) }
+        // round 4c: only the freshwater fish today's install builds count (a reef's clownfish and tang, unknown here,
+        // must not bring the angelfish pair and the puffer with them; integration maps the marine keys)
+        let anyFish = c.members.contains { $0.count > 0 && known.contains($0.species) && !crewKeys.contains($0.species) }
         return Plan(tetraCount: c.count("cardinal_tetra"), pleco: c.has("bristlenose_pleco"), gourami: c.has("pearl_gourami"),
                     angelfish: c.has("angelfish"), puffer: c.has("puffer"), crew: crew, anyFish: anyFish)
     }
 
     /// What today's adapter cannot honour (species it does not know, and big fish it cannot leave out).
     public static func unsupported(_ c: AquariumTankCommunity) -> [String] {
-        var out = c.members.map(\.species).filter { !known.contains($0) }
-        if !c.has("angelfish") { out.append("no angelfish (install always adds the pair)") }
-        if !c.has("puffer") { out.append("no puffer (install always adds it)") }
-        return out
+        // integration: the fish community honours every species that is built (fishCommunity); what is left is keys
+        // nobody builds yet
+        c.members.map(\.species).filter { k in
+            !AquariumTankCommunity.notFish.contains(k) && !(AquariumTankCommunity.fishKeys[k].map { AquariumTankCommunity.baseFish.contains($0) || AquariumCast.speciesBuilders[$0] != nil } ?? false)
+        }
     }
 }
 
@@ -183,9 +189,9 @@ public struct AquariumMood: Equatable {
                                              shafts: 0.9, caustics: 1.4, haze: 0.4, hazeTint: SIMD3(0.5, 0.65, 1.5), exposure: 0.2, saturation: 0.95,
                                              sleeveTint: 0, sleeveFloor: 0.3, fishActivity: 0.55, fluorescence: 2.4)
     /// Round 4c: a public aquarium's jellyfish tank: the open water lit deep blue from behind, black below.
-    public static let jelly = AquariumMood(name: "Jelly", keyColor: SIMD3(0.55, 0.70, 1.0), key: 0.35, keyTilt: 0, shadowRadius: 18,
-                                           barColor: SIMD3(0.5, 0.7, 1.0), bar: 0.3, ambient: 0.55, ambientTint: SIMD3(0.25, 0.5, 1.4),
-                                           shafts: 0.6, caustics: 0.5, haze: 2.4, hazeTint: SIMD3(0.18, 0.5, 1.6), exposure: 0.1, saturation: 1.05,
+    public static let jelly = AquariumMood(name: "Jelly", keyColor: SIMD3(0.55, 0.70, 1.0), key: 0.3, keyTilt: 0, shadowRadius: 18,
+                                           barColor: SIMD3(0.5, 0.7, 1.0), bar: 0.25, ambient: 0.35, ambientTint: SIMD3(0.2, 0.45, 1.3),
+                                           shafts: 0.5, caustics: 0.5, haze: 0.45, hazeTint: SIMD3(0.08, 0.35, 1.35), exposure: -0.1, saturation: 1.05,
                                            sleeveTint: 0, sleeveFloor: 0.45, fishActivity: 0.6, fluorescence: 1)
 
     public static let all: [AquariumMood] = [.midday, .afternoon, .overcast, .dusk, .moonlight, .blackwater, .bright, .reef, .actinic, .jelly]
@@ -466,7 +472,8 @@ public struct AquariumWaterStyle: Equatable {
     /// A planted tank a week after the water change: a faint green cast.
     public static let green = AquariumWaterStyle(name: "Slightly Green", extinction: SIMD3(1.8, 1.0, 2.0), haze: SIMD3(0.85, 1.25, 0.8), particles: 1.3, flow: 1, surface: 1)
     /// Tannins from wood and leaves: blue and green absorbed, the water amber, the far side brown.
-    public static let tea = AquariumWaterStyle(name: "Tea-Stained", extinction: SIMD3(1.4, 3.4, 7.5), haze: SIMD3(1.6, 0.95, 0.38), particles: 1.6, flow: 0.8, surface: 0.8)
+    public static let tea = AquariumWaterStyle(name: "Tea-Stained", extinction: SIMD3(1.4, 3.4, 7.5), haze: SIMD3(1.6, 0.95, 0.38), particles: 1.6, flow: 0.8, surface: 0.8,
+                                               substrate: SIMD3(0.55, 0.42, 0.30))   // a dark, silty creek bed under the leaves
     /// Just after a water change: faintly milky with fine particles.
     public static let milky = AquariumWaterStyle(name: "Faintly Milky", extinction: SIMD3(2.6, 2.6, 2.5), haze: SIMD3(3.4, 3.5, 3.6), particles: 3.5, flow: 1.1, surface: 1.1)
     /// A river tank: crystal clear, the pump turned up, the surface broken.
@@ -475,7 +482,7 @@ public struct AquariumWaterStyle: Equatable {
                                                   substrate: SIMD3(1.25, 1.24, 1.18),   // white coral sand
                                                   rockTint: SIMD3(1.0, 0.80, 0.92))      // coralline on the live rock
     /// Round 4c: the jellyfish tank: deep blue haze, few particles, a slow circular current.
-    public static let openWater = AquariumWaterStyle(name: "Open Water", extinction: SIMD3(2.2, 1.0, 0.6), haze: SIMD3(0.4, 1.0, 1.8), particles: 0.6, flow: 0.6, surface: 0.6,
+    public static let openWater = AquariumWaterStyle(name: "Open Water", extinction: SIMD3(3.0, 1.3, 0.6), haze: SIMD3(0.3, 0.9, 1.7), particles: 0.6, flow: 0.6, surface: 0.6,
                                                      substrate: SIMD3(0.10, 0.11, 0.14))   // a bare dark floor
     public static let river = AquariumWaterStyle(name: "River", extinction: SIMD3(0.8, 0.8, 0.8), haze: SIMD3(0.8, 0.9, 1.0), particles: 1.8, flow: 2.4, surface: 2.6)
 }
@@ -493,61 +500,71 @@ public struct AquariumTankPreset: Equatable {
     public var mood: AquariumMood
     public var water: AquariumWaterStyle
     public var seed: UInt64
+    /// Round 4 (extras): the treasure chest ornament (`AquariumTreasureChest`), on in a few tanks.
+    public var treasureChest = false
 
     public init(name: String, blurb: String, layout: AquariumLayoutChoice, stone: AquariumStone? = nil, background: AquariumBackground = .black,
-                community: AquariumTankCommunity, mood: AquariumMood, water: AquariumWaterStyle = .clear, seed: UInt64) {
+                community: AquariumTankCommunity, mood: AquariumMood, water: AquariumWaterStyle = .clear, seed: UInt64,
+                treasureChest: Bool = false) {
         self.name = name; self.blurb = blurb; self.layout = layout; self.stone = stone; self.background = background
-        self.community = community; self.mood = mood; self.water = water; self.seed = seed
+        self.community = community; self.mood = mood; self.water = water; self.seed = seed; self.treasureChest = treasureChest
     }
 
-    /// The tanks, in swipe order (right goes forward, wrapping).
-    public static let all: [AquariumTankPreset] = [
+    /// The tanks the swipe offers (right goes forward, wrapping): the catalog without the tanks whose animals are not
+    /// in this build yet (round 4 integration: an empty reef or jellyfish tank must not reach the TV).
+    public static let all: [AquariumTankPreset] = catalog.filter { $0.community.hasBuiltAnimals }
+    /// Animal keys built outside the fish community (soft-bodied animals and the like) that exist in this build; the
+    /// component that builds them adds its key (e.g. "jelly", "octopus") so tanks of only those animals are offered.
+    public static var otherAnimals: Set<String> = Set(AquariumSoftBodies.builders.keys).union(["jelly"])
+
+    /// Every tank, in swipe order.
+    public static let catalog: [AquariumTankPreset] = [
         AquariumTankPreset(name: "Cardinal Stream", blurb: "Spiderwood and a dragon-stone cave, the full community, bright midday",
-                           layout: .a, community: .classic, mood: .midday, seed: 401),
+                           layout: .a, community: AquariumTankCommunity(AquariumTankCommunity.classic.members, named: "planted"), mood: .midday, seed: 401),
         AquariumTankPreset(name: "Blackwater Creek", blurb: "Roots and fallen branches in tea-stained water, dappled amber light",
                            layout: .f, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30, groupSize: 30), .init("discus", 3), .init("corydoras", 6),
                                                              .init("bristlenose_pleco", 1), .init("nerite_snail", 1)]),
                            mood: .blackwater, water: .tea, seed: 409),
+        AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
+                           layout: .i, stone: .dragon,
+                           community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
+                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1),
+                                                             .init("seahorse", 3), .init("gardeneel", 8), .init("mantis", 1)], named: "reef"),
+                           mood: .reef, water: .marine, seed: 412),
         AquariumTankPreset(name: "Stone Garden", blurb: "An iwagumi: pale stones on an open carpet, bright clean light, one big school",
                            layout: .c, stone: .seiryu,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 45, groupSize: 45), .init("rummynose_tetra", 20), .init("otocinclus", 4),
-                                                             .init("shrimp", 8), .init("nerite_snail", 1)]),
+                                                             .init("shrimp", 8), .init("nerite_snail", 1)], named: "bigschool"),
                            mood: .bright, seed: 402),
         AquariumTankPreset(name: "Jungle", blurb: "Tall plants packed on every side, a clearing for the album, a green cast",
                            layout: .h,
                            community: AquariumTankCommunity([.init("angelfish", 2), .init("pearl_gourami", 2), .init("cardinal_tetra", 20),
-                                                             .init("crayfish", 1), .init("shrimp", 8), .init("nerite_snail", 1)]),
+                                                             .init("crayfish", 1), .init("shrimp", 8), .init("nerite_snail", 1)], named: "asian"),
                            mood: .afternoon, water: .green, seed: 410),
+        AquariumTankPreset(name: "Jellyfish", blurb: "Open blue water over a dark floor, jellyfish drifting in a slow circle",
+                           layout: .j, stone: .seiryu,
+                           community: AquariumTankCommunity([.init("jelly", 9), .init("nerite_snail", 1)]),
+                           mood: .jelly, water: .openWater, seed: 413),
         AquariumTankPreset(name: "River Rock", blurb: "Water-worn cobbles in a strong current, bright ripples, almost no plants",
                            layout: .g, stone: .seiryu,
-                           community: AquariumTankCommunity([.init("cardinal_tetra", 24, groupSize: 24), .init("bristlenose_pleco", 1), .init("corydoras", 6),
-                                                             .init("nerite_snail", 1)]),
+                           community: AquariumTankCommunity([.init("zebradanio", 22, groupSize: 6), .init("clownloach", 4), .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: nil),
                            mood: .midday, water: .river, seed: 411),
         AquariumTankPreset(name: "Twilight Ledge", blurb: "The ledge and its cave as the tank light winds down",
                            layout: .e, stone: .dragon,
                            community: AquariumTankCommunity([.init("puffer", 1), .init("cardinal_tetra", 14), .init("bristlenose_pleco", 1),
-                                                             .init("crayfish", 1), .init("corydoras", 5), .init("nerite_snail", 1)]),
-                           mood: .dusk, seed: 404),
+                                                             .init("crayfish", 1), .init("corydoras", 5), .init("nerite_snail", 1)], named: "centrepiece"),
+                           mood: .dusk, seed: 404, treasureChest: true),
         AquariumTankPreset(name: "Moon Pool", blurb: "Three dark stones in blue moonlight, the fish resting low",
                            layout: .c, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30), .init("angelfish", 2), .init("shrimp", 8),
-                                                             .init("nerite_snail", 1)]),
+                                                             .init("nerite_snail", 1)], named: "quiet"),
                            mood: .moonlight, seed: 405),
-        AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
-                           layout: .i, stone: .dragon,
-                           community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
-                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1)]),
-                           mood: .reef, water: .marine, seed: 412),
-        AquariumTankPreset(name: "Jellyfish", blurb: "Open blue water over a dark floor, jellyfish drifting in a slow circle",
-                           layout: .j, stone: .seiryu, background: .frosted,
-                           community: AquariumTankCommunity([.init("jelly", 9), .init("nerite_snail", 1)]),
-                           mood: .jelly, water: .openWater, seed: 413),
         AquariumTankPreset(name: "Bright Water", blurb: "The wood arch against a lit backdrop, the day after a water change",
                            layout: .d, stone: .seiryu, background: .frosted,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 28), .init("harlequin_rasbora", 16), .init("pearl_gourami", 2),
-                                                             .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)]),
-                           mood: .midday, water: .milky, seed: 406),
+                                                             .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: "barbs"),
+                           mood: .midday, water: .milky, seed: 406, treasureChest: true),
     ]
 
     public static func named(_ s: String) -> AquariumTankPreset? {
@@ -576,9 +593,10 @@ extension AquariumStageConfig {
         o.sleeveScale = sleeveScale
         options = o
         seed = p.seed
-        community = p.community
+        tankCommunity = p.community
         mood = p.mood
         water = p.water
+        treasureChest = p.treasureChest
     }
 }
 
@@ -642,5 +660,82 @@ extension AquariumStage {
         while t < warmSeconds { t += 0.1; autoreleasepool { stage.scene.update(time: t) } }
         stage.swapClock = t
         return stage
+    }
+}
+
+
+// MARK: - The preset roster as the fish community (round 4 integration)
+
+extension AquariumTankCommunity {
+    /// The presets' species identifiers to the fish community's keys (`AquariumCommunity.Member.species`).
+    static let fishKeys: [String: String] = [
+        "cardinal_tetra": "tetra", "rummynose_tetra": "rummynose", "harlequin_rasbora": "harlequin", "pearl_gourami": "gourami",
+        "bristlenose_pleco": "pleco", "angelfish": "angelfish", "puffer": "puffer", "discus": "discus", "ram": "ram",
+        "zebra_danio": "zebradanio", "tiger_barb": "tigerbarb", "clown_loach": "clownloach", "hatchetfish": "hatchet",
+        "kuhli_loach": "kuhli", "betta": "betta",
+        // marine (the reef preset only)
+        "clownfish": "clownfish", "bluetang": "bluetang", "chromis": "chromis",
+    ]
+    /// Members built by other components (bottom crew, soft-bodied animals), not by the fish community.
+    static let notFish: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail", "octopus", "jelly", "otocinclus",
+                                       "seahorse", "gardeneel", "mantis", "axolotl"]   // critters: AquariumCritters builds them
+    static let baseFish: Set<String> = ["tetra", "angelfish", "puffer", "gourami", "pleco"]
+
+    /// The roster as an `AquariumCommunity`: each fish member takes its role, water, tempo and nerve from the same species
+    /// in the ready-made communities (or the role's defaults), with the preset's count; on the lean (Apple TV) preset the
+    /// count shrinks as that species does there. A key nobody builds yet is skipped with a log line, so every preset
+    /// builds whatever is merged.
+    /// Any animal of the roster (besides the bottom crew) is built in this build.
+    public var hasBuiltAnimals: Bool {
+        !fishCommunity(name: "check", quiet: true).members.isEmpty
+            || members.contains { $0.count > 0 && AquariumTankPreset.otherAnimals.contains($0.species) }
+    }
+
+    public func fishCommunity(name: String, quiet: Bool = false) -> AquariumCommunity {
+        if let n = named {
+            if let c = AquariumCommunity.named[n] {
+                // only the species this build has (a key nobody builds is skipped with a log line)
+                var c2 = c
+                c2.members = c.members.filter { m in
+                    let ok = Self.baseFish.contains(m.species) || AquariumCast.speciesBuilders[m.species] != nil
+                    if !ok && !quiet { print("Aquarium preset: species '\(m.species)' of community '\(n)' is not built in this build yet, skipped") }
+                    return ok
+                }
+                return c2
+            }
+            if !quiet { print("Aquarium preset: unknown community '\(n)', using the roster") }
+        }
+        var templates: [String: AquariumCommunity.Member] = [:]
+        for c in [AquariumCommunity.southAmerican, .asian, .barbs, .centrepiece, .quiet, .planted, .bigSchool] {
+            for m in c.members where templates[m.species] == nil { templates[m.species] = m }
+        }
+        var out: [AquariumCommunity.Member] = []
+        for m in members where m.count > 0 && !Self.notFish.contains(m.species) {
+            guard let key = Self.fishKeys[m.species] else { if !quiet { print("Aquarium preset: unknown species '\(m.species)', skipped") }; continue }
+            guard Self.baseFish.contains(key) || AquariumCast.speciesBuilders[key] != nil else {
+                if !quiet { print("Aquarium preset: species '\(key)' is not built in this build yet, skipped") }; continue
+            }
+            var t = templates[key] ?? AquariumCommunity.Member(species: key, role: Self.defaultRole(key), count: m.count)
+            let k = Float(m.count) / Float(max(1, t.count))
+            let lean = t.countLean.map { max(1, Int((Float($0) * k).rounded())) }
+            t = AquariumCommunity.Member(species: key, role: t.role, count: m.count, countLean: lean,
+                                         inView: m.inView.map { max(0, min(m.count, $0 / 2))...min(m.count, $0) } ?? (t.role == .schooler ? max(1, m.count / 2)...m.count : nil),
+                                         dwell: m.dwell.map { Float($0 * 0.6)...Float($0 * 1.4) } ?? t.dwell,
+                                         groupSize: m.groupSize.map { min(m.count, max(1, $0 / 3))...min(m.count, $0) } ?? nil,
+                                         weight: t.weight, presence: t.presence, band: t.band, boldness: t.boldness, netCatchable: t.netCatchable)
+            out.append(t)
+        }
+        let w = out.reduce(Float(0)) { $0 + Float($1.inView.upperBound) * $1.weight }
+        return AquariumCommunity(name: name, members: out, maxWeight: max(30, w * 0.9), minWeight: max(8, w * 0.3))
+    }
+
+    static func defaultRole(_ key: String) -> AquariumCommunity.Role {
+        switch key {
+        case "angelfish", "gourami", "ram", "clownfish": return .pair
+        case "puffer", "discus", "betta", "bluetang": return .loner
+        case "clownloach", "kuhli": return .bottom
+        case "pleco": return .resident
+        default: return .schooler
+        }
     }
 }

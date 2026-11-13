@@ -86,7 +86,8 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
     /// Open sand in view for the colony: the layout's open-sand patch, clear of stone and anemones.
     static func colony(world: CritterWorld, scene: AquariumScene, count: Int, k: Float, rng: inout AquariumRandom) -> [SIMD3<Float>]? {
         let keep = scene.plantBed?.reef?.keepOut ?? []
-        let centres: [SIMD2<Float>] = [SIMD2(18, -15), SIMD2(-14, -16), SIMD2(22, -11), SIMD2(-20, -12), SIMD2(5, -18)]
+        var centres: [SIMD2<Float>] = [SIMD2(18, -15), SIMD2(-14, -16), SIMD2(22, -11), SIMD2(-20, -12), SIMD2(5, -18)]
+        for x in stride(from: Float(-45), through: 45, by: 6) { for z in stride(from: Float(-22), through: -9, by: 3) { centres.append(SIMD2(x, z)) } }
         for c in centres {
             var pts = [SIMD3<Float>]()
             var tries = 0

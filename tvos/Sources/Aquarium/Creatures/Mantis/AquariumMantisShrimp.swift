@@ -107,14 +107,14 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
         var x: Float = -60
         while x <= 60 {
             var z: Float = -34
-            while z <= -12 {
+            while z <= -7 {
                 let p = SIMD3(x, world.sand(x, z), z)
                 let d = world.sdf(p + SIMD3(0, 2, 0))
-                if d > 3 && d < 9 && !keep.contains(where: { simd_length(SIMD2($0.centre.x - x, $0.centre.z - z)) < $0.radius + 8 })
-                    && !world.occluded(p + SIMD3(0, 2, 0)) && abs(x) > 8 && !critterClaimed(x, z, margin: 14) {
+                if d > 2.5 && d < 14 && !keep.contains(where: { simd_length(SIMD2($0.centre.x - x, $0.centre.z - z)) < $0.radius + 5 })
+                    && !world.occluded(p + SIMD3(0, 2, 0)) && !critterClaimed(x, z, margin: 9) {
                     // room in front of it (toward the glass) to forage
-                    let open = world.sdf(p + SIMD3(0, 3, 10)) > 6 && world.sdf(p + SIMD3(0, 3, 18)) > 6
-                    let score = (open ? 10 : 0) - abs(d - 5) - abs(z + 22) * 0.2 + rng.unit()
+                    let open = world.sdf(p + SIMD3(0, 3, 6)) > 4
+                    let score = (open ? 10 : 0) - abs(d - 5) - abs(z + 16) * 0.2 + rng.unit()
                     if best == nil || score > best!.1 { best = (p, score) }
                 }
                 z += 2

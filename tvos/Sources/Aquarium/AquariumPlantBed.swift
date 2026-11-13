@@ -428,7 +428,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let jag = r.range(0.2, 0.6)
         let top = tank.waterline - 0.8
         // the leaf starts to bow over a few cm under the surface (floats, buoyant tip), wider for wide leaves
-        let bendFrom = top - r.range(3, 7)
+        let bendFrom = top - r.range(5, 10)   // wide: a 1 to 2 cm tape needs room to turn without a fold
         let step = L / Float(seg)
         let rowsN = max(4, Int(Float(seg) * tornAt))
         let ub: Float = algae ? 2 : 0
@@ -469,8 +469,9 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             let s = Float(i) / Float(seg)
             if i > 0 { advance(i, &pos, &dir) }
             if i == rowsN / 2 && li % 4 == 1 && pos.y < tank.waterline - 8 { pearlSites.append(pos) }
-            flatK = max(flatK, aqSmoothstep(top - 2.5, top, pos.y))
-            var w = W * (s < 0.04 ? 0.55 + 11 * s : (s > 0.9 ? sqrt(max(0, (1 - s) / 0.1)) * 0.92 + 0.04 : 1))
+            flatK = max(flatK, aqSmoothstep(top - 5, top, pos.y))
+            // a rounded tip (an ellipse over the last 7 percent), not a point or a square end
+            var w = W * (s < 0.04 ? 0.55 + 11 * s : (s > 0.93 ? sqrt(max(0, 1 - pow((s - 0.93) / 0.07, 2))) * 0.97 + 0.03 : 1))
             if torn && i >= rowsN - 1 { w *= i == rowsN ? jag : 0.85 }   // ragged end where it tore or melted
             let ang = twist * s + phase * 6.28
             var side = simd_normalize(simd_cross(dir, SIMD3(0, 1, 0)) + SIMD3(0.001, 0, 0.001))
@@ -483,7 +484,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             c = simd_mix(c, SIMD3(0.36, 0.36, 0.24), SIMD3(repeating: (1 - aqSmoothstep(0, 0.05, s)) * 0.55))
             // yellowing in blotches along the leaf, not one flat straw colour
             c = simd_mix(c, oldC, SIMD3(repeating: aqSmoothstep(yellowFrom, yellowFrom + 0.3, s) * (0.35 + 0.25 * sin(s * 19 + phase * 7))))
-            let tipBrown = aqSmoothstep(0.82, 1, s) * age * 0.9 + (torn ? aqSmoothstep(tornAt - 0.1, tornAt, s) * 0.8 : 0)
+            let tipBrown = aqSmoothstep(0.82, 1, s) * age * 0.9 + aqSmoothstep(0.95, 1, s) * 0.3 + (torn ? aqSmoothstep(tornAt - 0.1, tornAt, s) * 0.8 : 0)
             c = simd_mix(c, SIMD3(0.27, 0.21, 0.10), SIMD3(repeating: min(1, tipBrown) * 0.8)) * ao
             // the cross-section: a shallow V along the midrib (a keel), the edges curling a little forward;
             // flat where it floats
@@ -583,7 +584,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             // muted tips: Rotala goes pink-bronze toward the light, Ludwigia copper-red (real ones are far from
             // the saturated reds of a render)
             let style = StemStyle(ludwigia: ludwigia, redness: ludwigia ? r.range(0.3, 0.8) : r.range(0.1, 0.8), healthy: r.range(0.8, 1.08),
-                                  tipC: ludwigia ? SIMD3<Float>(0.27, 0.09, 0.06) * r.range(0.8, 1.1) : SIMD3<Float>(0.36, 0.17, 0.11) * r.range(0.8, 1.1),
+                                  tipC: ludwigia ? SIMD3<Float>(0.27, 0.09, 0.06) * r.range(0.8, 1.1) : SIMD3<Float>(0.44, 0.24, 0.17) * r.range(0.85, 1.1),
                                   root: root, height: H, phase: phase)
             let dir = simd_normalize(SIMD3<Float>(r.gauss() * 0.16, 1, r.gauss() * 0.16 + 0.05))
             growStem(&m, from: root, dir: dir, length: H, style: style, depth: 0)
@@ -618,6 +619,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             // colour comes in only near the light: green most of the way up, the tips copper or pink
             var c = simd_mix(green * st.healthy, st.tipC, SIMD3(repeating: aqSmoothstep(0.62, 1, s) * st.redness))
             c *= 0.38 + 0.62 * aqSmoothstep(0.12, 0.7, s)   // the bush shades its own lower leaves
+            c *= 1 + 0.22 * topness * topness   // new growth at the top, near the light, lighter
             // leaf to leaf: a little tone wander, the odd yellowing or browning leaf low on the stem
             c *= SIMD3(r.range(0.88, 1.12), r.range(0.9, 1.1), r.range(0.85, 1.1))
             if s < 0.5 && r.unit() < 0.12 { c = simd_mix(c, SIMD3(0.34, 0.29, 0.11), SIMD3(repeating: r.range(0.5, 0.9))) }
@@ -773,7 +775,10 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 tint *= SIMD3(r.range(0.9, 1.15), r.range(0.9, 1.08), r.range(0.9, 1.1))
             }
             // the scans are lime (sword) and bright: olive them toward a submerged leaf
-            tint *= sword ? SIMD3(0.64, 0.64, 0.44) : SIMD3(0.95, 0.92, 0.88)
+            tint *= sword ? SIMD3(0.52, 0.55, 0.36) : SIMD3(0.95, 0.92, 0.88)
+            // (round 4c: the sword was the most plastic thing in the tank from the couch: darker, and each leaf
+            // its own olive, the outer ones dulled and some browned)
+            if sword { tint *= SIMD3(r.range(0.85, 1.15), r.range(0.88, 1.08), r.range(0.8, 1.1)) * (1 - 0.25 * age) }
             let petTint = sword ? SIMD3<Float>(0.75, 0.85, 0.6) : SIMD3<Float>(0.9, 0.62, 0.55)
             petiole(&m, from: start, to: petEnd, bow: SIMD3(0, 0.15, 0) * petL, width: sword ? 0.28 : 0.18, stalkV: pf.stalkV, tint: petTint,
                     h0: 0, h1: 0.35, phase: phase, root: root, amp: 0.9)
@@ -923,7 +928,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let phase = r.unit()
         var g = SIMD3<Float>(0.26, 0.40, 0.12) * r.range(0.85, 1.12)
         g *= SIMD3(r.range(0.85, 1.2), r.range(0.92, 1.08), r.range(0.7, 1.1))
-        let yellowTips = r.unit() < 0.25
+        let yellowTips = r.unit() < 0.35   // more straw tips: real hairgrass is never one green
         for _ in 0..<n {
             let a = r.range(0, 6.28)
             let lean = r.range(0.05, 0.45)

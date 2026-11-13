@@ -33,7 +33,7 @@ public final class AquariumCritters {
     /// Build every critter the community (plus `extra`) asks for and add it to the scene.
     @discardableResult
     public static func install(in scene: AquariumScene, scale: Float = AquariumCast.defaultScale, community: AquariumTankCommunity?,
-                               society: FishSociety?, wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> AquariumCritters {
+                               society: FishSociety?, skip: Set<String> = [], wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> AquariumCritters {
         let c = AquariumCritters()
         critterClaims = []
         var want = [String: Int]()
@@ -41,11 +41,23 @@ public final class AquariumCritters {
         for (k, n) in extra { want[k] = n }
         let order = ["seahorse", "gardeneel", "mantis", "axolotl"]
         for k in want.keys.sorted(by: { (order.firstIndex(of: $0) ?? 9) < (order.firstIndex(of: $1) ?? 9) }) {
-            guard let n = want[k], n > 0, let a = build(k, count: n, in: scene, scale: scale, society: society) else { continue }
+            guard !skip.contains(k), let n = want[k], n > 0, let a = build(k, count: n, in: scene, scale: scale, society: society) else { continue }
             scene.addAnimals(wrap?(a) ?? a)
             c.animals[k] = a
         }
         return c
+    }
+
+    /// Puts a builder for every key into `AquariumCast.speciesBuilders` (a community line with one of these keys then
+    /// builds it through the cast; the stage's own install skips what the cast built). Idempotent.
+    public static func register() {
+        for key in keys where AquariumCast.speciesBuilders[key] == nil {
+            AquariumCast.speciesBuilders[key] = { scene, scale, label, count in
+                // a stable seed from the label (no hashValue: it changes per run)
+                let seed = label.utf8.reduce(UInt64(1469598103934665603)) { ($0 ^ UInt64($1)) &* 1099511628211 }
+                return build(key, count: count, in: scene, scale: scale, society: nil, seed: seed % 100_000)
+            }
+        }
     }
 
     /// One species by its key (not added to the scene). nil: unknown key, or nothing to build it with.
@@ -80,27 +92,54 @@ public final class AquariumCritters {
         }
     }
 
-    /// Seagrass clumps: open sand in view, clear of stone, anemones and the album's open-sand spot.
+    /// Seagrass clumps: open sand in view, clear of stone (up the blades' height too), anemones, plants, the other
+    /// critters and the album's open-sand spot; spread across the tank, toward the ends first.
     static func seagrassSpots(world: CritterWorld, scene: AquariumScene) -> [SIMD3<Float>] {
-        let prefs: [SIMD2<Float>] = [SIMD2(-58, -15), SIMD2(60, -13), SIMD2(-30, -15), SIMD2(-27, -18), SIMD2(57, -18), SIMD2(64, -22),
-                                     SIMD2(-62, -26), SIMD2(-34, -14)]
         let keep = scene.plantBed?.reef?.keepOut ?? []
+        let stems = scene.stemObstacles
+        var cands: [(SIMD3<Float>, Float)] = []
+        var x: Float = -64
+        while x <= 64 {
+            var z: Float = -30
+            while z <= -6 {
+                let y = world.sand(x, z)
+                let ok = [3, 9, 18, 28].allSatisfy { world.sdf(SIMD3(x, y + $0, z)) > 4.5 }
+                    && !keep.contains(where: { simd_length(SIMD2($0.centre.x - x, $0.centre.z - z)) < $0.radius + 5 })
+                    && !stems.contains(where: { simd_length(SIMD2($0.base.x - x, $0.base.z - z)) < $0.radius + 5 })
+                    && !critterClaimed(x, z, margin: 8) && abs(x) > 12 && !world.occluded(SIMD3(x, y + 8, z))
+                if ok { cands.append((SIMD3(x, y, z), abs(x) * 0.6 - abs(z + 14) * 0.8)) }
+                z += 2
+            }
+            x += 3
+        }
+        cands.sort { $0.1 > $1.1 }
         var out = [SIMD3<Float>]()
-        for p in prefs {
-            let y = world.sand(p.x, p.y)
-            let q = SIMD3(p.x, y + 6, p.y)
-            if world.sdf(q) < 4.5 { if ProcessInfo.processInfo.environment["AQ_SEAHORSE_LOG"] != nil { print("seagrass: \(p) too near stone") }; continue }
-            if out.contains(where: { simd_length(SIMD2($0.x - p.x, $0.z - p.y)) < 25 }) { continue }
-            if keep.contains(where: { simd_length(SIMD2($0.centre.x - p.x, $0.centre.z - p.y)) < $0.radius + 6 }) { continue }
-            if critterClaimed(p.x, p.y, margin: 8) { continue }
-            out.append(SIMD3(p.x, y, p.y))
+        for (p, _) in cands {
+            if out.contains(where: { simd_length(SIMD2($0.x - p.x, $0.z - p.z)) < 30 }) { continue }
+            out.append(p)
             if out.count == 3 { break }
         }
+        if ProcessInfo.processInfo.environment["AQ_SEAHORSE_LOG"] != nil { print("seagrass: \(cands.count) candidates, clumps at \(out.map { SIMD2($0.x, $0.z) })") }
         return out
     }
+}
+
+/// Critters that read the fish (eyes, threats): the cast hands them its society when it builds them by key.
+public protocol AquariumCritterSocial: AnyObject {
+    var critterSociety: FishSociety? { get set }
 }
 
 /// What the render tool's `--zoom <key>N,scale` follows.
 public protocol AquariumCritterFollow: AnyObject {
     func followPoint(_ index: Int) -> SIMD3<Float>
+}
+
+extension AquariumSeahorse: AquariumCritterSocial {
+    public var critterSociety: FishSociety? { get { world.society } set { world.society = newValue } }
+}
+extension AquariumGardenEels: AquariumCritterSocial {
+    public var critterSociety: FishSociety? { get { world.society } set { world.society = newValue } }
+}
+extension AquariumMantisShrimp: AquariumCritterSocial {
+    public var critterSociety: FishSociety? { get { world.society } set { world.society = newValue } }
 }

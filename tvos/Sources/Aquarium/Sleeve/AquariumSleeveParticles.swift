@@ -560,7 +560,7 @@ final class AquariumSilt {
     }
 
     private func flushDeposits(_ deposit: (Float, Float, Float, Float) -> Void) {
-        for (_, o) in owed where o.m > 0 { deposit(o.x / o.m, o.z / o.m, o.m * 0.02, 2.0) }
+        for k in owed.keys.sorted() { let o = owed[k]!; if o.m > 0 { deposit(o.x / o.m, o.z / o.m, o.m * 0.02, 2.0) } }   // sorted: determinism
         owed.removeAll(keepingCapacity: true)
     }
 

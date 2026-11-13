@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.5
+version: 2.6
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -84,7 +84,7 @@ Set these on `AquariumScene` before the first update; each lives in its own file
 | `flowField` | `AquariumFlowField` | `flow(at:time:)` in cm/s; must be cheap. Default `AquariumConstantFlow` |
 | `addAnimals(_:)` | `AquariumAnimals` | One component per species or group |
 | `sleeve` | `AquariumSleeve` | Raises startles with `disturb(_:)` |
-| `disturbances` | `AquariumDisturbance` | Position, strength, time; kept 90 s |
+| `disturbances` | `AquariumDisturbance` | Position, strength, time; kept 90 s. Round 4: `glassTap` is set for a knock on the glass (`tapGlass(side:strength:)`, `AquariumTapGlass.swift`); readers call `let d = d.felt(at: animalPosition)` in their per-animal loop so the whole tank flinches away from the struck pane |
 
 With `options.scape` on (the default) the scene installs the aquascape itself: `scene.scape`
 (`AquariumScape`, also `hardscape`), `scene.plantBed` (also `plants`), `scene.flowField`
@@ -398,8 +398,11 @@ was fine: mipmapped, trilinear, anisotropic 8.
   noise, +-1 code value in sRGB) breaks up the banding in the dark water gradient; the dither-only pass also adds a
   very slight colour fringe toward the corners (0.6 px each way at the corners), what the thick front glass gives a
   photo of a tank. The technique's COLOR is the tone-mapped picture (checked: the mean is unchanged).
-- The frame governor has 8 tiers: preset, mirrors 1/3, shafts and shadows, mirrors 1/4 and crew, MSAA 4x to 2x,
-  FXAA only, 900p, 720p. Anti-aliasing goes before resolution. The app applies tiers 4 to 7 on the view
+- The frame governor has 9 tiers (integration): preset, mirrors 1/3, shafts and shadows, mirrors 1/4 and crew, fewer
+  fish (`AquariumScene.populationBudget` 0.5: the schools drift down to half their range through the doors), MSAA 4x to
+  2x, FXAA only, 900p, 720p. Anti-aliasing goes before resolution. Far over budget (under 22 fps) it steps two tiers.
+  The tier is saved (`aquarium.governorTier`) once it has held a minute and read at the next launch; with nothing
+  saved, today's Apple TV (`AppleTV14,1` or older) starts at "MSAA down" and probes up after two minutes. The app applies tiers 4 to 7 on the view
   (`AquariumHost.setViewTier`: `antialiasingMode`, the post pass, `contentScaleFactor`).
 - SceneKit compiles every pipeline again for a sample count it has not drawn with (1.4 s freeze measured at the
   governor's first MSAA step). The host now draws three frames each with FXAA, MSAA 2x and the preset while the tank
@@ -594,6 +597,19 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   cover clear, ribbons are no longer dropped for crossing a cover (only for leaning within 14 cm of the front
   glass), grass grows round a cover's foot. On the TV preset scanned leaves are built 4 across from every other
   outline row. Hairgrass checked on the `aq4/gravel` branch (throwaway merge): lighter at the foot.
+- **Pushers per plant part (round 4c, the owner: fish "warping the visual").** Before, every vertex was pushed by
+  its own distance to the body, so a bush bulged like a lens. Now a stem, rosette or tuft (`amp < 2`) is
+  measured once, at the point of its own axis level with the body (horizontal distance), and bends as a
+  cantilever from its root with its own stiffness, so it moves as one object and leaf shapes never smear. Only
+  stems the body touches part (within 0.95 of its radius). Each stem reacts to where the body was 0.05 to 0.35 s
+  earlier (from the body's velocity, recovered from the drag spring: drag x 8), a neighbour gets a weak, later
+  knock (0.18, within 1.3 radii), and while a slot lets go each stem rings at its own 1.1 to 2 Hz. Leaves flutter
+  on a pushed stem. Tapes keep per-vertex bending with a per-leaf stiffness. Only two uniforms per slot: a third
+  one turned every plant magenta on the Mac preset (8 slots, too many shader arguments).
+- **Also in 4c.** Tapes turn into the surface over 5 to 10 cm and float without roll or bob (they creased against
+  the surface clamp); a vein bump (midrib ridge, parallel veins, faded where finer than a pixel); rounded tips.
+  Swords darker and each leaf its own olive; backlit glow less lime; stem tops lighter near the light. Checked at
+  the 73 cm waterline (`--waterline 73`).
 - **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
   green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
   detail and the round 2 scans were judged enough).
@@ -689,6 +705,26 @@ the community through `AquariumCommunityAdapter` and makes `stage.mood` (`Aquari
   Water (D frosted, milky). Adjacent tanks in swipe order are the least alike.
 - **Day cycle** (optional, `aquarium.followClock`, Settings "Tank Light"): the preset's mood by day, late afternoon
   from 16:00, dusk from 19:00, moonlight 21:00 to 6:00, each change blended over ten minutes.
+
+### Round 4c: a reef, a jellyfish tank, leaf litter
+
+- **Coral Reef** (layout I): live rock built into an arch over a cave on the left (the octopus den: `scene.octopusDen`,
+  the scape's cave), a stacked ledge on the right, a back wall of rock, rubble; D's three lean stones in live rock;
+  no plants or floaters (`AquariumComposition.marine`). The reef places seven anemones (`reefAnemones`; TV density
+  about six) on taller, deeper rock than the freshwater layouts allow, and FIRST a 27 cm magnificent host anemone in
+  the best seat that holds it (`reefHost`), published as `scene.hostAnemone` (crown centre and radius) for the
+  clownfish. Zoanthid colonies are on in marine layouts. Water `Marine`: very clear and blue, white coral sand (the
+  bed tinted and lifted through `AquariumWaterStyle.substrate`) and a coralline tint on the rock (`rockTint`). Moods
+  `Reef` (crisp blue-white, strong shimmer) and `Actinic` (blue only, fluorescence x2.4: a new mood field).
+- **Jellyfish** (layout J): open water, a bare dark floor (substrate tint), one smooth stone left for the album to
+  lean on and the open floor. Water `Open Water` (deep blue haze, few particles, a slow current), mood `Jelly`.
+  Members `jelly` 9 (the softbody worker's); a community with no fish installs no cast (the snail still comes).
+- **Leaf litter** (`AquariumLeafLitter.swift`): about 500 fallen leaves on the blackwater creek bed, vertex-coloured
+  polygons (no images), one draw call; the tea water also darkens the bed.
+- Sleeve check (47 cm, one standing, seeds 1 to 10): I and J lean, glide and dive 10 of 10.
+- Swipe order: Cardinal Stream, Blackwater Creek, Coral Reef, Stone Garden, Jungle, Jellyfish, River Rock, Twilight
+  Ledge, Moon Pool, Bright Water. Community data for the reef: `clownfish` 2, `bluetang` 1, `chromis` 8, `octopus` 1
+  (`AquariumCommunityAdapter.nonFish`), shrimp; today's adapter still adds the angelfish pair and the puffer.
 
 Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),
