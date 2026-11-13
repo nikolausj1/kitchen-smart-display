@@ -805,7 +805,8 @@ More on the glass and the room: the meniscus on the end panes too (the waterline
 on the glass under the bar after a splash or while the net comes out (they dry over a minute or two; `AQ_GLASS_WET`
 to look at them), a very faint window-shaped sheen of the room high on the left of the front pane, and a soft pool of
 the bar's light on the wall above the tank with the surface's caustics thrown up onto it (`AquariumTank.addWallLight`,
-dark beside the tank).
+dark beside the tank). Running drips: a few drops slide down the wet glass to the waterline, a wet trail behind them.
+The Settings screen has a "Glass Algae" row (Clean, Light, Lived-in, Grubby; local only, `aquarium.algaeMax`).
 
 **Grime** (`AquariumGlassAlgae`, `scene.glassAlgae`): three grids (front, left, right; 0.5 cm cells) of density
 that grow toward a patchy target over days of running time (time constant `growthHours` 30; a quarter of the time the app is closed counts): stronger in the corners, along the
@@ -824,7 +825,8 @@ hub) and keeps growing while the app is closed (up to a week). The ceiling is a 
 `AquariumEquipment.chooseAirstone` (the layouts had it behind the album: now the back spot with the fewest landing
 spots in front of it, clear of the heater and pipes and with the column seen past the wood; `AQ_AIRSTONE=x,z`), the
 airline along the back under the gravel to a free back corner, up it on suction cups and over the rim. The stream:
-about 150 bubbles a second (scaled to the budget) of mixed sizes, starting tiny, growing about 30 percent as they
+about 80 bubbles a second (scaled to the budget), mostly 2 to 6 mm (round 4b: drawn as rings with a bright crescent
+and a dark rim, premultiplied alpha, so they survive the MSAA resolve and the haze), starting smaller, growing about 30 percent as they
 rise and speeding to their terminal speed (small ones slow, 2 mm and up 23 to 28 cm/s), zigzagging and spiralling,
 the larger ones flattening and the largest rocking as caps; each its own sideways slip so the column opens into a
 cone; from the couch the column reads through a misty streak of large soft additive puffs riding it (the unresolved
@@ -853,11 +855,13 @@ burst of 55 bubbles of mixed sizes (0.4 to 8 mm) goes into the bubbler's system 
 surface like the stream's), a disturbance startles nearby fish, the coins glint; after 1.2 to 2.4 s the lid drops
 shut and puffs silt. Openings every 40 to 150 s (seeded, never on a beat). Published: `scene.treasureChest`,
 `lastBurst` (curious fish may come to look: no fish reads it yet), `perch` (lid top and normal, for the crayfish or
-the octopus), and its box as an `animalObstacles` entry every update. Placement tests the chest's own turned box
-(lid included) against the exact hardscape distance and every landing spot's resting volume (hard), keeps clear of
-the heater, the pipes and the bubbler, and scores plants and albums in front of it. Known limit: on E only one spot
-passes and it can sit behind the album; the layouts should reserve a chest spot (integration), and the album leaning
-on the chest needs the sleeve planner.
+the octopus), and its box as an `animalObstacles` entry every update. Round 4b: drawn 1.25x (20 cm). Placement is
+for being seen: rays from the camera to six points on the chest, blocked by stone, wood or plant stems, choose a spot
+on open gravel in the middle distance, away from the albums' spots; the hard rules are only solid ones (the chest's
+own box clear of stone and wood, of every resting album's board volume plus 6 cm in front of its foot, of stems, the
+bubbler, the pipes and the glass). With three or more landing spots it may claim one (`AquariumScape.removeLandingSpot`).
+Once placed it is solid: `AquariumScape.addPropBox` puts its box into `distance`, `exactDistance` and `contactDistance`,
+so fish steer round it and sleeves land on and lean against it.
 
 ## Known limits
 
