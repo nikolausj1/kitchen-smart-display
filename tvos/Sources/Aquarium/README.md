@@ -744,17 +744,17 @@ the bar's light on the wall above the tank with the surface's caustics thrown up
 dark beside the tank).
 
 **Grime** (`AquariumGlassAlgae`, `scene.glassAlgae`): three grids (front, left, right; 0.5 cm cells) of density
-that grow toward a patchy target over hours (time constant `growthHours` 10): stronger in the corners, along the
+that grow toward a patchy target over days of running time (time constant `growthHours` 30; a quarter of the time the app is closed counts): stronger in the corners, along the
 gravel line and just under the surface, lighter in the middle of the front (where a magnet cleaner would go).
 Uploaded into r8 `MTLTexture`s in place (at most four times a second), never a rebuilt image. Cleaners graze it
 through `AquariumGlassGrazer` (`glassGrazePoints`: position and radius): the snail (end pane, its track over each
 song stays clean and slowly greens over), the pleco while it rasps on the front glass (`AquariumPleco.glassRaspPoint`),
 the shrimp near the glass; any component may adopt it (the scene scans `animals`, `TimedAnimals` forwards). A
-cleaning day every 3 to 6 days (wall clock, live) fades it back to a trace over 90 s (`startCleaningDay(at:)`;
+cleaning day every 3 to 6 days (wall clock, live) fades it back to nearly clean over 90 s, so the level cycles from clean to the ceiling and the grazed tracks show on the dirtier days (`startCleaningDay(at:)`;
 offline `AQ_ALGAE_CLEAN=t`). Live it persists locally (`UserDefaults` `aquarium.glassAlgae.v1`, about 60 KB; never the
 hub) and keeps growing while the app is closed (up to a week). The ceiling is a setting, `UserDefaults`
-`aquarium.algaeMax` (default 0.35, low; `AQ_ALGAE_MAX`). Offline it starts from a seeded age (`AQ_ALGAE_AGE` hours,
-default 30). The film follows the tank light (the key's intensity over the build's).
+`aquarium.algaeMax` (default 0.7, reached only late in a cycle; `AQ_ALGAE_MAX`). Offline it starts from a seeded age
+(`AQ_ALGAE_AGE` hours, default 24). The film follows the tank light (the key's intensity over the build's).
 
 **The bubbler** (`AquariumEquipment`): a blue-grey porous stone half sunk in the gravel at the back, placed by
 `AquariumEquipment.chooseAirstone` (the layouts had it behind the album: now the back spot with the fewest landing
@@ -763,7 +763,8 @@ airline along the back under the gravel to a free back corner, up it on suction 
 about 150 bubbles a second (scaled to the budget) of mixed sizes, starting tiny, growing about 30 percent as they
 rise and speeding to their terminal speed (small ones slow, 2 mm and up 23 to 28 cm/s), zigzagging and spiralling,
 the larger ones flattening and the largest rocking as caps; each its own sideways slip so the column opens into a
-cone; stream bubbles that touch merge (volume kept); at the surface they sit a moment and burst into a small ring,
+cone; from the couch the column reads through a misty streak of large soft additive puffs riding it (the unresolved
+fine bubbles of a real stream); stream bubbles that touch merge (volume kept); at the surface they sit a moment and burst into a small ring,
 over an agitated, glittering patch, with faint ripples in the caustics (at most a few of the kernel's eight ring
 slots). Thirty percent are fines (0.3 to 0.5 mm) that rise at 2 to 4 cm/s, so the filter current carries them off
 sideways through the plants, round the stones; under wood and stone overhangs (`scape.distance` and `normal`) and on
@@ -788,7 +789,11 @@ burst of 55 bubbles of mixed sizes (0.4 to 8 mm) goes into the bubbler's system 
 surface like the stream's), a disturbance startles nearby fish, the coins glint; after 1.2 to 2.4 s the lid drops
 shut and puffs silt. Openings every 40 to 150 s (seeded, never on a beat). Published: `scene.treasureChest`,
 `lastBurst` (curious fish may come to look: no fish reads it yet), `perch` (lid top and normal, for the crayfish or
-the octopus), and its box as an `animalObstacles` entry every update.
+the octopus), and its box as an `animalObstacles` entry every update. Placement tests the chest's own turned box
+(lid included) against the exact hardscape distance and every landing spot's resting volume (hard), keeps clear of
+the heater, the pipes and the bubbler, and scores plants and albums in front of it. Known limit: on E only one spot
+passes and it can sit behind the album; the layouts should reserve a chest spot (integration), and the album leaning
+on the chest needs the sleeve planner.
 
 ## Known limits
 
