@@ -3,6 +3,8 @@ title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-12
 version: 2.7
+modified: 2026-11-13
+version: 2.6
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -882,6 +884,8 @@ bodies in `FishSociety.schools[key]` (the tetras still in `tetras`). Bands are a
 | `discus` | `.discus` | small group / pair | 2 to 3 | 26 to 52 | 0.35 | slowest (scull gait) | 0.3 | no | big fish (19.5 cm at 1.3x): treat like the angelfish for room and the album rule |
 | `hatchet` | `.hatchetfish` | schooler (surface) | 7 to 8 | 74 to 78 (pressed to the waterline) | 0.7 | still hangs, sudden bursts | 0.5 | no | the only fish at the meniscus; darts 3 to 10 s at 3.2x |
 | `kuhli` | `.kuhliLoach` | small loose group | 3 to 4 | 2 to 7 | 0.45 | slow wriggle | 0.2 | yes | anguilliform wave; often out of sight behind stones (as a real one) |
+| `bluetang` | `.blueTang` | loner (saltwater) | 1 | 18 to 62 | 1.3 | fast constant cruiser | 0.6 | no | reef presets only; long sweeping arcs, darts every 6 to 14 s |
+| `clownfish` | `.clownfish` via `AquariumClownfishPair` (own brain) | pair, hosts an anemone | 2 | around the host | 0.6 | slow waddle, short darts | 0.4 | no | reef presets only; reads `AquariumClownfishPair.hostProvider` (wire `{ $0.hostAnemone }`), else the first reef anemone |
 
 ### Communities (species stream, superseded at integration by `AquariumCommunity.named`, see "Round 4 integration")
 
@@ -975,12 +979,13 @@ Counts are Mac / Apple TV preset. Species keys: `tetra`, `rummynose`, `harlequin
 
 | Name | Members | Fish update, TV preset |
 |---|---|---|
-| `southamerican` (default) | cardinals 70 / 50, rummy-noses 36 / 28, discus 3, angelfish 2, rams 2, pleco | 1.82 to 1.93 ms |
-| `asian` | harlequins 64 / 44, zebra danios 20 / 14, clown loaches 3, gouramis 2, pleco | 1.22 ms |
+| `southamerican` (default) | cardinals 70 / 44, rummy-noses 36 / 24, hatchetfish 10 / 8, discus 3, angelfish 2, rams 2, pleco | 1.9 to 2.1 ms (busy machine) |
+| `asian` | harlequins 64 / 44, zebra danios 20 / 14, clown loaches 3, kuhli loaches 4, gouramis 2, pleco | 1.32 ms |
 | `barbs` | tiger barbs 16 / 12, zebra danios 20 / 14, harlequins 40 / 28, clown loaches 3, pleco | 1.15 ms |
 | `bigschool` (alias `shoal`) | cardinals 140 / 60, gouramis 2 (rarely), pleco | about 1.9 ms (2.25 at 70, 2.54 at 90) |
 | `centrepiece` | the puffer, zebra danios 16 / 12, rummy-noses 18 / 14, pleco | 0.76 ms |
-| `quiet` | harlequins 30 / 22, rams 2, gouramis 2, pleco | 0.67 ms |
+| `quiet` | harlequins 30 / 22, rams 2, gouramis 2, hatchetfish 8 / 6, a betta when built, pleco | 0.58 to 0.67 ms |
+| `reef` | the clownfish pair (host role, in its anemone), the blue tang | small |
 | `planted` | the first pass tank: cardinals 110 / 80, angelfish, puffer, gouramis, pleco | 1.74 ms |
 | `everyone` | the round 3 tank, no traffic | 1.05 to 1.16 ms |
 
@@ -1025,3 +1030,55 @@ image calls and two Meshy tasks, about $1.40 (round 4 in all about $7.20).
 - **Waterline.** Every band near the surface follows the tank's waterline (the integrator lowered it to 73 cm): the
   doors and arrival points (`AquariumPopulation.inWater`) and the school species' own depth band at build time.
 - **Open roster.** A `loner` slot for the betta is in `quiet` (skipped until `FishSpecies.named("betta")` exists).
+
+## Round 4, third pass (`aq4/species`)
+
+### The puffer (owner: "the eyes ... need to move around like it's looking around", "when it puffs up ... actual little spikes")
+
+- **Spines** (`PufferModel.spines`, `spineMaterial`, a term in the body program of `PufferShader`): about 400 short
+  spines over the body (not the snout, the eyes or the tail), each a thin three-sided spike whose base sits just under
+  the skin at a body vertex. Tips carry uv.y 4, bases 3, the length in uv.x (longer on the belly). Deflated they are
+  collapsed under the skin; from 45 percent inflation they rise along the swollen surface's normal, raked back, and
+  stand straight out from 80 percent; they fold back as it deflates. A darker root, a pale tip with a soft highlight.
+  1.2 k triangles, one draw. `AQ_PUFFER_SPINES=off` leaves them out.
+- **Eyes**: a bigger pupil and a wider, brighter gold iris ring (`PufferSkin.eye`), the eyeball 10 percent larger
+  (`PufferSpec.eyeRadius` 0.03). Each eye jumps to a clearly different place (at least 0.45 rad away), holds it 1.2 to 3.6 s
+  while creeping a little, then jumps again; the two eyes are independent and counter-rotate as the body turns.
+- Clips (TV level): `puffer_spines_inflate_deflate_closeup.mp4`, `puffer_spines_inflate_deflate_couch.mp4`,
+  `eyes_puffer_closeup.mp4`.
+
+### Saltwater (owner: "a really big one that host clown fish", "maybe add a blue tang")
+
+- **Clownfish pair** (`Clownfish/`): ocellaris, 8 cm (female 1.12x, male 0.9x). `AquariumClownfishPair`, an own brain on
+  `FishMotor`: nestles just above and down among the host's tentacles, turning on the spot nose to the anemone (the
+  pectoral waddle), darts out one or two body lengths every 8 to 25 s and back; the female sits on the outer side toward
+  the nearest other fish; a disturbance within reach, the net within 60 cm or a falling album sends both down into the
+  tentacles for 6 to 18 s. Host: `AquariumClownfishPair.hostProvider` (integration: `{ $0.hostAnemone }`, the reef
+  worker's property), else the first anemone of `AquariumReef` (radius 7 cm).
+- **Blue tang** (`BlueTang/`): 15 cm, AquariumFishSchool of one, nearly steady gait, high cruise and wander, long darts:
+  it sweeps the tank. Not done: tilting on its side to graze rock.
+- Preset `reef` = clownfish 2, blue tang 1 (`AquariumCommunity.install` builds the pair when the list names `clownfish`).
+  `--zoom clownfish0,s` follows one.
+
+### Individuals (owner: every school was clones)
+
+- Each fish draws its own colouring from its seed (`Eyes/FishLook.swift`): hue, saturation, brightness and pattern
+  contrast deltas; males brighter, females plainer for the ram, tiger barb, gourami, zebra danio and harlequin; the odd
+  washed-out or very dark individual. Fright (the brain's urgency, a C-start) washes the colours out within about a
+  second (paler, greyer, flatter); they come back over tens of seconds. One float4 uniform `fs_look` read by the skin,
+  fin, silver and membrane surfaces (`FishLookShader.inject`), no extra textures. Size: the species' `lengthSpread`
+  (0.1 for the rummy-nose, so a few juveniles).
+- Not done: deeper or slimmer bodies, nipped fins and scars, display colours.
+
+### Feeding time (`AquariumFood.swift`)
+
+A pinch of 26 to 35 flakes and 5 to 7 pellets lands at the surface near the front (three tiny splash dimples). Flakes
+float with the surface current and soak 3 to 18 s, then flutter down at 0.7 to 2.2 cm/s, tipping and side-slipping;
+pellets go under in 1 to 2 s and sink at 4 to 5 cm/s. School fish go for the bits in their own water (never below
+their band), the bold within a second, the shy after a few; a fish takes a bit only by reaching it with its mouth,
+opens its mouth, swallows for 1.5 to 4 s before the next, and now and then spits a flake out and takes it again.
+Bottom fish (a band starting under 10 cm: rams, loaches, kuhlis) take what sinks under 14 cm or lies on the sand. The
+eyes look at the food (`FishLookField.extraPoints`). Schedule: every 25 to 40 minutes of scene time, never while the net
+is in, never within 20 s of a disturbance (a sleeve landing). `--feed t` (render tool), `AQ_FEED=t1,t2`,
+`AQ_FEED_LOG=1`. In the South American tank nothing reaches the sand yet (the rams take it on the way down).
+Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)` and `eat(_:)`.

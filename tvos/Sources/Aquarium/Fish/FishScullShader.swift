@@ -155,7 +155,7 @@ enum FishScullShader {
     /// Fin surface for tall membranes: besides the light that comes straight through the sheet (as the
     /// shared fin surface), a vertical membrane lit from above carries light along itself (scattering in
     /// the tissue), so it glows softly even edge-lit; pale rays glow more than the dark pigment.
-    static let membraneSurface = """
+    static let membraneSurface = FishLookShader.inject("""
     #pragma arguments
     float fs_backlit;
 
@@ -177,12 +177,12 @@ enum FishScullShader {
     float rim = pow(1.0 - abs(nv), 2.0) * smoothstep(0.03, 0.2, abs(nv));
     _surface.emission.rgb += float3(0.075, 0.08, 0.085) * dark * (0.45 + 1.6 * glint + 0.9 * rim + 1.4 * through) * fs_backlit * 2.4;
     _surface.roughness = mix(1.0, _surface.roughness * mix(1.0, 0.6, dark), smoothstep(0.03, 0.35, abs(nv)));
-    """
+    """)
 
     /// Skin surface for silver fish: guanine platelets act as broad, soft mirrors of the bright water
     /// above, so the flank brightens where its reflection points up and the highlight slides over the
     /// body as the fish turns; a faint thin-film tint at grazing angles; dark pigment (the bars) stays matte.
-    static let silverSurface = """
+    static let silverSurface = FishLookShader.inject("""
     #pragma arguments
     float fs_sheen;
     float fs_mirror;
@@ -205,5 +205,5 @@ enum FishScullShader {
     _surface.metalness = mix(_surface.metalness, 0.5, silver * fs_mirror);
     _surface.roughness = mix(_surface.roughness, 0.28, silver * fs_mirror);
     _surface.roughness = mix(_surface.roughness, 0.6, (1.0 - silver) * smoothstep(0.25, 0.08, mx));
-    """
+    """)
 }
