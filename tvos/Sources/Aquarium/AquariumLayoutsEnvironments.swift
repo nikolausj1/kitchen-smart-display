@@ -175,49 +175,67 @@ extension AquariumComposition {
         let P = Self.Q
         wood = []
         anubiasOnWood = []
+        // A rock piece placed on the two pieces before it (AquariumScape: `y` set). A run of them climbs: each sits
+        // on the previous two, so the stacks rise into peaks with overhangs and shelves between.
+        func on(_ x: Float, _ z: Float, _ rx: Float, _ ry: Float, _ rz: Float, yaw: Float, tx: Float = 0, tz: Float = 0, detail: Int = 5) -> AQRockSpec {
+            AQRockSpec(x: x, z: z, radii: P(rx, ry, rz), yaw: yaw, tiltX: tx, tiltZ: tz, y: 0, detail: detail)
+        }
         rocks = [
-            // the arch and its cave, back left: two pillars and a capstone across them (the first capped pair makes
-            // the cave, AquariumScape)
-            AQRockSpec(x: -37, z: -43, radii: P(8.5, 15, 8), yaw: 0.3, sink: 0.12),
-            AQRockSpec(x: -11, z: -44, radii: P(8.5, 16, 8), yaw: -0.4, sink: 0.12),
-            AQRockSpec(x: -24, z: -43, radii: P(22, 6, 12), yaw: 0.08, tiltX: 0.05, tiltZ: -0.06, y: 0, detail: 6)
+            // the left arch over the octopus cave (the first capped pair makes the cave), then the left stack
+            // climbing from it toward the back corner
+            AQRockSpec(x: -37, z: -42, radii: P(8.5, 13, 8), yaw: 0.3, sink: 0.12),
+            AQRockSpec(x: -13, z: -43, radii: P(8.5, 14, 8), yaw: -0.4, sink: 0.12),
+            on(-25, -43, 21, 6, 12, yaw: 0.08, tx: 0.05, tz: -0.06, detail: 6),
+            on(-31, -46, 13, 8, 9, yaw: 0.9, tz: 0.15),
+            on(-27, -48, 11, 9, 8, yaw: 2.0, tz: -0.2),
+            on(-34, -49, 9, 10, 7, yaw: 0.4, tz: 0.25),
+            on(-30, -50, 7, 8, 6, yaw: 1.4, tz: -0.1),
         ]
-        // the three proven lean stones (D's), here live rock
+        // the two proven lean stones (left foot, centre), live rock
         rocks += [
             AQRockSpec(x: 1, z: -37, radii: P(12.5, 16, 9.5), yaw: 0.3, tiltZ: -0.05, sink: 0.22, detail: 6),
-            AQRockSpec(x: -46, z: -25, radii: P(10, 12, 7.5), yaw: 0.5, tiltZ: 0.1, sink: 0.22),
-            AQRockSpec(x: 46, z: -26, radii: P(9.5, 11.5, 7.5), yaw: -0.7, tiltZ: -0.12, sink: 0.22)
+            AQRockSpec(x: -46, z: -25, radii: P(10, 12, 7.5), yaw: 0.5, tiltZ: 0.1, sink: 0.22)
         ]
         rocks += [
-            // the right ledge: two stones and a flat shelf on them, back right
-            AQRockSpec(x: 29, z: -46, radii: P(9, 14, 7), yaw: 1.1, sink: 0.12),
-            AQRockSpec(x: 55, z: -45, radii: P(9, 16, 7), yaw: -0.6, sink: 0.12),
-            AQRockSpec(x: 42, z: -45, radii: P(20, 5.5, 10.5), yaw: -0.1, tiltZ: 0.07, y: 0, detail: 6),
-            // the back wall of rock rising toward the surface
-            AQRockSpec(x: -62, z: -50, radii: P(10, 24, 7), yaw: 0.4, tiltZ: 0.08, sink: 0.1),
-            AQRockSpec(x: 64, z: -50, radii: P(9, 26, 7), yaw: 2.2, tiltZ: -0.1, sink: 0.1),
-            AQRockSpec(x: 12, z: -53, radii: P(10, 20, 5.5), yaw: 1.4, tiltZ: -0.06, sink: 0.1),
-            AQRockSpec(x: -40, z: -53, radii: P(9, 17, 5.5), yaw: 0.9, sink: 0.1),
-            // shoulders and rubble round the base: seats for the anemones, crevices for the worms
-            AQRockSpec(x: -60, z: -40, radii: P(8, 9, 6), yaw: 1.7, tiltZ: -0.12),
-            AQRockSpec(x: 64, z: -34, radii: P(6, 7, 5), yaw: 2.6, sink: 0.25),
-            AQRockSpec(x: -22, z: -30, radii: P(5, 4.5, 4.5), yaw: 0.6, sink: 0.3),
-            AQRockSpec(x: 22, z: -31, radii: P(5.5, 5, 4.5), yaw: 2.1, sink: 0.3),
-            AQRockSpec(x: -66, z: -22, radii: P(4, 3.5, 3.5), yaw: 0.9, sink: 0.35),
-            AQRockSpec(x: 14, z: -50, radii: P(5, 7, 4), yaw: 1.3),
-            AQRockSpec(x: -48, z: -50, radii: P(6, 9, 4.5), yaw: 0.2)
+            // the right reef: a broad base and a stack rising to the highest peak, a shelf jutting out at the front
+            AQRockSpec(x: 30, z: -44, radii: P(10, 13, 8), yaw: 1.1, sink: 0.12),
+            AQRockSpec(x: 56, z: -43, radii: P(10, 15, 8), yaw: -0.6, sink: 0.12),
+            on(43, -44, 22, 6, 12, yaw: -0.1, tz: 0.07, detail: 6),
+            on(48, -46, 13, 9, 9, yaw: 0.7, tz: -0.18),
+            on(42, -48, 11, 10, 8, yaw: 2.4, tz: 0.2),
+            on(50, -49, 9, 11, 7, yaw: 1.0, tz: -0.25),
+            on(45, -50, 7, 9, 6, yaw: 0.3, tz: 0.1),
+            // the back wall between the stacks, lower, holed with gaps
+            AQRockSpec(x: 14, z: -52, radii: P(9, 18, 5.5), yaw: 1.4, tiltZ: -0.12, sink: 0.1),
+            AQRockSpec(x: -63, z: -48, radii: P(9, 20, 7), yaw: 0.4, tiltZ: 0.14, sink: 0.1),
+            AQRockSpec(x: 66, z: -48, radii: P(7, 22, 6), yaw: 2.2, tiltZ: -0.16, sink: 0.1),
+            // a low rock at the front left for a group of anemones large on screen
+            AQRockSpec(x: -50, z: -14, radii: P(11, 6, 8.5), yaw: 1.2, tiltZ: 0.05, sink: 0.25),
+            AQRockSpec(x: -36, z: -20, radii: P(6, 5, 5), yaw: 0.2, sink: 0.3),
+            // the host anemone's low rock, front right of the sand channel, never behind an album
+            AQRockSpec(x: 34, z: -15, radii: P(11, 5.5, 8.5), yaw: 0.3, tiltZ: -0.04, sink: 0.25),
+            // rubble and shoulders: seats for the anemones and corals, crevices for the worms
+            AQRockSpec(x: -60, z: -38, radii: P(8, 9, 6), yaw: 1.7, tiltZ: -0.12),
+            AQRockSpec(x: 62, z: -30, radii: P(7, 8, 5.5), yaw: 2.6, sink: 0.25),
+            AQRockSpec(x: -21, z: -30, radii: P(5, 4.5, 4.5), yaw: 0.6, sink: 0.3),
+            AQRockSpec(x: 18, z: -30, radii: P(6, 6, 5), yaw: 2.1, sink: 0.3),
+            AQRockSpec(x: 54, z: -19, radii: P(5, 4, 4.5), yaw: 0.9, sink: 0.35),
+            AQRockSpec(x: -66, z: -16, radii: P(4, 3.5, 3.5), yaw: 0.9, sink: 0.35),
+            AQRockSpec(x: 66, z: -10, radii: P(3.5, 3, 3), yaw: 2.9, sink: 0.4),
+            AQRockSpec(x: 22, z: -7, radii: P(2.2, 1.6, 1.8), yaw: 0.5, sink: 0.4, detail: 4),
+            AQRockSpec(x: -30, z: -6, radii: P(1.8, 1.3, 1.5), yaw: 1.5, sink: 0.4, detail: 4)
         ]
-        mounds = [SIMD4(-24, -46, 26, 2.0), SIMD4(42, -48, 24, 2.0)]
-        openSand = SIMD4(-28, 28, -22, 0)
+        mounds = [SIMD4(-26, -46, 26, 2.0), SIMD4(44, -47, 24, 2.0)]
+        openSand = SIMD4(-26, 22, -22, 0)
         landings = [
-            AQLandingRequest(name: "lean on the left rock", kind: .leanOnRock, x: -47, z: -10, yaw: 0.10),
+            // round 4c (lead review): the album stands in the sand channel only, so both sides stay a reef
             AQLandingRequest(name: "lean on the centre rock", kind: .leanOnRock, x: 0, z: -22, yaw: 0),
-            AQLandingRequest(name: "lean on the right rock", kind: .leanOnRock, x: 47, z: -10, yaw: -0.10),
-            AQLandingRequest(name: "open sand", kind: .openSand, x: 0, z: -8, yaw: 0)
+            AQLandingRequest(name: "open sand", kind: .openSand, x: -2, z: -8, yaw: 0)
         ]
         plants = []
-        reefAnemones = 7
-        reefHost = 27
+        reefAnemones = 20
+        reefHost = 30
+        reefHostAt = SIMD2(34, -15)
         marine = true
         outflow = P(60, 70.5, -46); outflowDir = P(-1, 0, 0.22); intake = P(66, 22, -51.5)
         heater = P(-66.5, 50, -51); airstone = SIMD2(4, -51); thermometer = SIMD2(61, 62)

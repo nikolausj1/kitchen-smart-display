@@ -80,7 +80,9 @@ public enum AquariumCommunityAdapter {
         if c.has("corydoras") { crew.insert(.corydoras) }
         if c.has("shrimp") { crew.insert(.shrimp) }
         let crewKeys: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail"]
-        let anyFish = c.members.contains { $0.count > 0 && !crewKeys.contains($0.species) && !nonFish.contains($0.species) }
+        // round 4c: only the freshwater fish today's install builds count (a reef's clownfish and tang, unknown here,
+        // must not bring the angelfish pair and the puffer with them; integration maps the marine keys)
+        let anyFish = c.members.contains { $0.count > 0 && known.contains($0.species) && !crewKeys.contains($0.species) }
         return Plan(tetraCount: c.count("cardinal_tetra"), pleco: c.has("bristlenose_pleco"), gourami: c.has("pearl_gourami"),
                     angelfish: c.has("angelfish"), puffer: c.has("puffer"), crew: crew, anyFish: anyFish)
     }
@@ -185,7 +187,7 @@ public struct AquariumMood: Equatable {
     /// Round 4c: a public aquarium's jellyfish tank: the open water lit deep blue from behind, black below.
     public static let jelly = AquariumMood(name: "Jelly", keyColor: SIMD3(0.55, 0.70, 1.0), key: 0.3, keyTilt: 0, shadowRadius: 18,
                                            barColor: SIMD3(0.5, 0.7, 1.0), bar: 0.25, ambient: 0.35, ambientTint: SIMD3(0.2, 0.45, 1.3),
-                                           shafts: 0.7, caustics: 0.5, haze: 1.0, hazeTint: SIMD3(0.08, 0.35, 1.35), exposure: 0, saturation: 1.05,
+                                           shafts: 0.5, caustics: 0.5, haze: 0.45, hazeTint: SIMD3(0.08, 0.35, 1.35), exposure: -0.1, saturation: 1.05,
                                            sleeveTint: 0, sleeveFloor: 0.45, fishActivity: 0.6, fluorescence: 1)
 
     public static let all: [AquariumMood] = [.midday, .afternoon, .overcast, .dusk, .moonlight, .blackwater, .bright, .reef, .actinic, .jelly]

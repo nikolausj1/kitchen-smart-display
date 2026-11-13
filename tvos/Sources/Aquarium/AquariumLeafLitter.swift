@@ -67,3 +67,31 @@ enum AquariumLeafLitter {
         return n
     }
 }
+
+extension AquariumLeafLitter {
+    /// Round 4c: the jellyfish tank's backlight: a panel just inside the back glass glowing blue, brightest at the
+    /// centre and falling to black at the edges and the bottom (computed in the shader from the texture coordinate:
+    /// no image).
+    static let whiteImage: CGImage? = AQBitmap.image(width: 1, height: 1, rgba: [255, 255, 255, 255])
+    static func jellyGlow(in scene: AquariumScene) -> SCNNode {
+        let t = scene.tank
+        let plane = SCNPlane(width: CGFloat(t.width), height: CGFloat(t.waterline))
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = whiteImage
+        m.writesToDepthBuffer = true
+        m.shaderModifiers = [.fragment: """
+        float2 q = (_surface.diffuseTexcoord - float2(0.5, 0.42)) * float2(1.25, 1.55);
+        float g = saturate(1.0 - length(q));
+        g = g * g * g;
+        float floorFade = smoothstep(0.98, 0.72, _surface.diffuseTexcoord.y);
+        _output.color = float4(float3(0.02, 0.16, 0.55) * (g * 0.55) * floorFade, 1.0);
+        """]
+        plane.materials = [m]
+        let n = SCNNode(geometry: plane)
+        n.name = "jelly.backlight"
+        n.simdPosition = SIMD3(0, t.waterline / 2, -t.depth + 0.6)
+        n.castsShadow = false
+        return n
+    }
+}

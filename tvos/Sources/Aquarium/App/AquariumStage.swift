@@ -136,6 +136,13 @@ public final class AquariumStage {
         }
         // live: compile every material for the mirror renderers now (off the render thread), puff and all, so
         // nothing first seen later (the puffed puffer, a grain sprite) compiles inside an update
+        // round 4c: marine tanks keep their equipment in the sump (none in view); the jellyfish tank also loses the
+        // gravel strip at the front glass and gets its blue backlight
+        if options.layout == .i || options.layout == .j { aq.equipment?.node.isHidden = true }
+        if options.layout == .j {
+            aq.scene.rootNode.childNode(withName: "sand.frontSection", recursively: true)?.isHidden = true
+            aq.waterRoot.addChildNode(AquariumLeafLitter.jellyGlow(in: aq))
+        }
         // round 4c: the blackwater creek's bed of fallen leaves
         if options.layout == .f { aq.waterRoot.addChildNode(AquariumLeafLitter.build(in: aq, seed: config.seed)) }
         if config.live { aq.prepare(aq.scene.rootNode) }

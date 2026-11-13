@@ -146,6 +146,7 @@ struct AquariumComposition {
     /// marine tank (zoanthid colonies on, no floaters).
     var reefAnemones: Int?
     var reefHost: Float?
+    var reefHostAt: SIMD2<Float>?
     var marine = false
 
     init(choice: AquariumLayoutChoice, stone: AquariumStone?, random: AquariumRandom) {
