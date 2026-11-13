@@ -208,7 +208,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             d = min(d, simd_length(off) - r.radius * 0.75)
         }
         if sleeves { for o in scene?.sleeveObstacles ?? [] { d = min(d, o.distance(to: p)) } }
-        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p)) }
+        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p), AquariumBottomCrew.netDistance(n, p, ahead: 0.05)) }   // where it is and where it will be next frame (the net moves after the crew)
         return d
     }
     /// The same plus the glass panes (front, back, ends).

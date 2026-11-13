@@ -52,8 +52,8 @@ public final class AquariumBottomCrew {
     ///   - cast: the fish, so the crayfish sees them (FishSociety) and the puffer keeps an eye on it.
     /// Signed distance (cm) to the net: the hoop's rim as a torus and the bag as a box behind it (round 4; the bag is
     /// soft, but nothing of the crew goes through its mesh). Large when the net is not in the water.
-    public static func netDistance(_ n: AquariumNetState, _ p: SIMD3<Float>) -> Float {
-        let q = n.hoopOrientation.inverse.act(p - n.hoopCenter)
+    public static func netDistance(_ n: AquariumNetState, _ p: SIMD3<Float>, ahead: Float = 0) -> Float {
+        let q = n.hoopOrientation.inverse.act(p - (n.hoopCenter + n.velocity * ahead))
         // the rim: an ellipse of half sizes hoopHalf in local x/y, a 0.4 cm wire
         let r = SIMD2<Float>(q.x / max(n.hoopHalf.x, 0.1), q.y / max(n.hoopHalf.y, 0.1))
         let rl = simd_length(r)
