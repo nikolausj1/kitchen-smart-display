@@ -89,6 +89,7 @@ final class AquariumNet {
     /// Distance to wood and stone (the owner's baked field), so the bag drapes over a branch instead of through it.
     var hard: (SIMD3<Float>) -> Float = { _ in 1e3 }
     private var tickN = 0
+    private var clothTick = 0
     let tank: AquariumTankSpec
     /// Effects the owner provides (its particles, silt, caustics, disturbances).
     var siltImpact: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, Float) -> Void = { _, _, _, _ in }
@@ -183,12 +184,20 @@ final class AquariumNet {
                               tPhaseLift, tPhaseLeave, tEnd)) }
     }
 
+    /// Between visits the net is not hidden but parked: shrunk to a few millimetres inside the sand, its bag a
+    /// speck, so its pipelines stay compiled (round 3 found SceneKit drops a pipeline nothing draws, and the next
+    /// first use stalls the frame) and nothing is ever seen.
     private func park() {
         hoopC = SIMD3(0, 400, -20)
-        waterNode.isHidden = true
-        airNode.isHidden = !(drops.count > 0)
-        wireAir?.isHidden = true; bagAir?.isHidden = true
+        let spot = SIMD3<Float>(0, 1.0, -30)
+        for n in [wireWater, wireAir] { n?.simdPosition = spot; n?.simdScale = SIMD3(repeating: 0.01); n?.isHidden = false }
+        bagWater?.geometry = bagPrimer; bagAir?.geometry = bagPrimerAir
+        waterNode.isHidden = false; airNode.isHidden = false
     }
+
+    /// A speck of bag (three vertices inside the sand) with the mesh materials.
+    private var bagPrimer: SCNGeometry?, bagPrimerAir: SCNGeometry?
+    private var bagAirNeeded = false
 
     /// Plan the visit against the album's resting pose: which way it comes off its lean, where the hoop takes
     /// it, which way its face turns as it is lifted, the keys of the hoop's path.
@@ -537,7 +546,9 @@ final class AquariumNet {
             for (u, w) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] { lowY = min(lowY, b.world(SIMD3(u * half, w * half, 0)).y) }
             if lowY > tank.height + 6 { albumOut = true }
         }
-        stepCloth(dt, caught: caught)
+        // the cloth at 60 Hz (half the choreography's rate: the bag's motion is slow and heavily damped)
+        clothTick += 1
+        if clothTick % 2 == 0 { stepCloth(dt * 2, caught: caught) }
         if trace && Int((clock / dt).rounded()) % 30 == 0 {
             let H = hq.act(SIMD3(0, 1, 0)), N = hq.act(SIMD3(0, 0, 1))
             var al = ""
@@ -707,7 +718,7 @@ final class AquariumNet {
         if let f = caught, f.inBag { fishP = f.position; fishR = max(1.2, f.length * 0.3); thrash = f.thrash }
         let albumB = (album != nil && !albumOut) ? album!.body : nil
         let hh = thick / 2 + 0.35
-        for it in 0..<5 {
+        for it in 0..<3 {
             for (a32, b32, rest, k) in cons {
                 let a = Int(a32), b = Int(b32)
                 let d = P[b] - P[a]
@@ -722,7 +733,7 @@ final class AquariumNet {
                 P[a] += corr * (wa / w)
                 P[b] -= corr * (wb / w)
             }
-            if it < 4 { continue }
+            if it < 2 { continue }
             for i in R..<P.count {
                 var p = P[i]
                 // the album inside the bag: the mesh drapes over its faces and edge
@@ -961,6 +972,21 @@ final class AquariumNet {
         }
         meshWaterMat = meshMaterial(clip: 1, water: true)
         meshAirMat = meshMaterial(clip: -1, water: false)
+        do {
+            let v: [Float] = [0, 1, -30, 0.01, 1, -30, 0, 1.01, -30]
+            let nn: [Float] = [0, 0, 1, 0, 0, 1, 0, 0, 1]
+            let t: [Float] = [0, 0, 1, 0, 0, 1]
+            func src(_ a: [Float], _ s: SCNGeometrySource.Semantic, _ c: Int) -> SCNGeometrySource {
+                let d = a.withUnsafeBufferPointer { Data(buffer: $0) }
+                return SCNGeometrySource(data: d, semantic: s, vectorCount: a.count / c, usesFloatComponents: true, componentsPerVector: c, bytesPerComponent: 4, dataOffset: 0, dataStride: c * 4)
+            }
+            let g = SCNGeometry(sources: [src(v, .vertex, 3), src(nn, .normal, 3), src(t, .texcoord, 2)], elements: [SCNGeometryElement(indices: [UInt32(0), 1, 2], primitiveType: .triangles)])
+            g.materials = [meshWaterMat!]
+            bagPrimer = g
+            let ga = g.copy() as! SCNGeometry
+            ga.materials = [meshAirMat!]
+            bagPrimerAir = ga
+        }
         let bw = SCNNode(); bw.name = "net.bag"; bw.renderingOrder = 12; bw.castsShadow = false
         let ba = SCNNode(); ba.name = "net.bag.air"; ba.renderingOrder = 12; ba.castsShadow = false
         waterNode.addChildNode(bw); airNode.addChildNode(ba)
@@ -975,17 +1001,13 @@ final class AquariumNet {
     func updateVisuals(camera: SIMD3<Float>) {
         guard buildVisuals else { return }
         if active {
-            waterNode.isHidden = false
-            airNode.isHidden = false
-            for n in [wireWater, wireAir] { n?.simdPosition = hoopC; n?.simdOrientation = hoopQ }
+            for n in [wireWater, wireAir] { n?.simdPosition = hoopC; n?.simdOrientation = hoopQ; n?.simdScale = SIMD3(repeating: 1) }
             wireAir?.isHidden = false
             // the bag above the water only while some of it is
-            bagAir?.isHidden = !P.contains { $0.y > tank.waterline - 0.5 }
+            bagAirNeeded = P.contains { $0.y > tank.waterline - 0.5 }
             updateBagGeometry()
         } else {
-            waterNode.isHidden = true
-            wireAir?.isHidden = true; bagAir?.isHidden = true
-            airNode.isHidden = drops.count == 0
+            if wireWater?.simdScale.x ?? 0 > 0.5 { park() }
         }
         drops.updateGeometry(camera: camera)
     }
@@ -1058,7 +1080,8 @@ final class AquariumNet {
         let sources = [src(pos, .vertex, 3), src(nrm, .normal, 3), src(uv, .texcoord, 2)]
         let el = SCNGeometryElement(indices: bagTris, primitiveType: .triangles)
         if let m = meshWaterMat { let g = SCNGeometry(sources: sources, elements: [el]); g.materials = [m]; bagWater?.geometry = g }
-        if let m = meshAirMat, bagAir?.isHidden == false { let g = SCNGeometry(sources: sources, elements: [el]); g.materials = [m]; bagAir?.geometry = g }
+        if let m = meshAirMat, bagAirNeeded { let g = SCNGeometry(sources: sources, elements: [el]); g.materials = [m]; bagAir?.geometry = g }
+        else if bagAir?.geometry !== bagPrimerAir { bagAir?.geometry = bagPrimerAir }
     }
     private var bagTris: [UInt32] = []
 
@@ -1142,7 +1165,20 @@ final class AquariumAirDrops {
     let node = SCNNode()
     private let material: SCNMaterial?
     private let tank: AquariumTankSpec
-    private var primer: SCNGeometry?
+    /// One transparent quad inside the sand while there are no drops (the material stays compiled).
+    private lazy var primer: SCNGeometry? = {
+        guard let m = material else { return nil }
+        let v: [Float] = [0, 1, -30, 0.01, 1, -30, 0, 1.01, -30, 0.01, 1.01, -30]
+        let t: [Float] = [0, 0, 1, 0, 0, 1, 1, 1]
+        let c: [Float] = [1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0]
+        func src(_ a: [Float], _ s: SCNGeometrySource.Semantic, _ k: Int) -> SCNGeometrySource {
+            let d = a.withUnsafeBufferPointer { Data(buffer: $0) }
+            return SCNGeometrySource(data: d, semantic: s, vectorCount: a.count / k, usesFloatComponents: true, componentsPerVector: k, bytesPerComponent: 4, dataOffset: 0, dataStride: k * 4)
+        }
+        let g = SCNGeometry(sources: [src(v, .vertex, 3), src(t, .texcoord, 2), src(c, .color, 4)], elements: [SCNGeometryElement(indices: [UInt32(0), 1, 2, 1, 3, 2], primitiveType: .triangles)])
+        g.materials = [m]
+        return g
+    }()
     let maxDrops = 900
     var count: Int { drops.count }
 
@@ -1185,7 +1221,7 @@ final class AquariumAirDrops {
 
     func updateGeometry(camera: SIMD3<Float>) {
         guard let m = material else { return }
-        if drops.isEmpty { if node.geometry != nil { node.geometry = nil }; return }
+        if drops.isEmpty { if node.geometry !== primer { node.geometry = primer }; return }
         var pos = [Float](), uv = [Float](), col = [Float]()
         pos.reserveCapacity(drops.count * 12); uv.reserveCapacity(drops.count * 8); col.reserveCapacity(drops.count * 16)
         var idx = [UInt32](); idx.reserveCapacity(drops.count * 6)

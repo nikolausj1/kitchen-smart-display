@@ -135,6 +135,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private let silt: AquariumSilt
     /// Round 4: the net that lifts the old album out (AquariumNet.swift).
     let net: AquariumNet
+    /// The net's share of the last update (ms): its step, its visuals (AQ_SLEEVE_HITCH prints them).
+    public private(set) var netStepMs: Double = 0, netVisMs: Double = 0
     private let dents: AquariumSandDents
     private let baseSand: AquariumHeightGrid
     private let buildVisuals: Bool
@@ -340,7 +342,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         defer {
             if let lim = hitchMs {
                 let tot = Double(DispatchTime.now().uptimeNanoseconds - h0) / 1e6
-                if tot > lim { print(String(format: "sleeve hitch t=%.2f: %.1f ms (physics %.1f, sleeve visuals %.1f, effects %.1f)", context.time, tot, Double(hPhys - h0) / 1e6, Double(hVis - hPhys) / 1e6, tot - Double(hVis - h0) / 1e6)) }
+                if tot > lim { print(String(format: "sleeve hitch t=%.2f: %.1f ms (physics %.1f incl. net %.1f, sleeve visuals %.1f incl. net %.1f, effects %.1f)", context.time, tot, Double(hPhys - h0) / 1e6, netStepMs, Double(hVis - hPhys) / 1e6, netVisMs, tot - Double(hVis - h0) / 1e6)) }
             }
         }
         let t = Float(context.time)
@@ -421,7 +423,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 }
             }
         }
+        let n0 = DispatchTime.now().uptimeNanoseconds
         stepNet(t, world: world)
+        netStepMs = Double(DispatchTime.now().uptimeNanoseconds - n0) / 1e6
         if hitchMs != nil { hPhys = DispatchTime.now().uptimeNanoseconds }
         // obstacles for the fish: every sleeve in the water
         scene?.movingObstacles = sleeves.compactMap { s in
@@ -489,7 +493,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             }
         }
         if hitchMs != nil { hVis = DispatchTime.now().uptimeNanoseconds }
+        let n1 = DispatchTime.now().uptimeNanoseconds
         if buildVisuals, let sc = scene { net.updateVisuals(camera: sc.cameraNode.simdWorldPosition) }
+        netVisMs = Double(DispatchTime.now().uptimeNanoseconds - n1) / 1e6
         if buildVisuals {
             let g0 = prof ? DispatchTime.now().uptimeNanoseconds : 0
             particles.updateGeometry()
