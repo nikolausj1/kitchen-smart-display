@@ -72,7 +72,7 @@ public final class AquariumGlassAlgae {
     public let tank: AquariumTankSpec
     let grids: [Grid]
     /// Growth time constant (hours of time, scene or wall clock): about two thirds of the way back in this long.
-    public var growthHours: Float = 10
+    public var growthHours: Float = 30
     /// The visible ceiling, 0 ... 1 (the setting; default low).
     public var maxLevel: Float
     /// How fast a grazer's mouth clears the film it sits on (per second, at its centre).
@@ -100,7 +100,7 @@ public final class AquariumGlassAlgae {
         rng = random.fork("glassAlgae")
         let env = ProcessInfo.processInfo.environment
         let stored = UserDefaults.standard.object(forKey: AquariumGlassAlgae.maxKey) as? Double
-        maxLevel = Float(env["AQ_ALGAE_MAX"].flatMap(Double.init) ?? stored ?? 0.35)
+        maxLevel = Float(env["AQ_ALGAE_MAX"].flatMap(Double.init) ?? stored ?? 0.7)
         offlineCleanAt = env["AQ_ALGAE_CLEAN"].flatMap(Double.init)
         let cell: Float = 0.5
         let W = tank.width, D = tank.depth, H = tank.waterline + 1
@@ -141,7 +141,7 @@ public final class AquariumGlassAlgae {
             }
         }
         // offline: a seeded age (hours of growth) so stills show a lived-in tank; deterministic
-        let age = Float(env["AQ_ALGAE_AGE"].flatMap(Double.init) ?? 30)
+        let age = Float(env["AQ_ALGAE_AGE"].flatMap(Double.init) ?? 24)
         grow(hours: age)
     }
 
@@ -218,7 +218,7 @@ public final class AquariumGlassAlgae {
             else {
                 // ease each cell toward a trace of its target (some always stays in the corners)
                 let k = Float(min(1, dt / max(1, cleaningSeconds * (1 - f)) * 3))
-                for g in grids { for i in 0..<g.a.count { let floor = g.target[i] * maxLevel * 0.06; g.a[i] += (floor - g.a[i]) * k }; g.dirty = true }
+                for g in grids { for i in 0..<g.a.count { let floor = g.target[i] * maxLevel * 0.03; g.a[i] += (floor - g.a[i]) * k }; g.dirty = true }
             }
         }
         if time - lastUpload >= 0.25 || lastUpload < 0 {
@@ -259,8 +259,9 @@ public final class AquariumGlassAlgae {
         }
         if let n = dict["next"] as? Double { nextCleaning = Date(timeIntervalSince1970: n) } else { scheduleNextCleaning(from: Date()) }
         // it kept growing while the app was closed (at most a week of it)
+        // it grows mostly while the tank is lit and running: a quarter of the time away counts (at most a week away)
         let away = max(0, min(7 * 86400, Date().timeIntervalSince1970 - t))
-        grow(hours: Float(away / 3600))
+        grow(hours: Float(away / 3600) * 0.25)
     }
 }
 
