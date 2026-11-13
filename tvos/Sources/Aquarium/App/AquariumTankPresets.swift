@@ -43,7 +43,10 @@ public struct AquariumCommunityMember: Equatable, Codable {
 /// as data and ignored by today's adapter (see `AquariumCommunityAdapter.unsupported`).
 public struct AquariumTankCommunity: Equatable, Codable {
     public var members: [AquariumCommunityMember]
-    public init(_ members: [AquariumCommunityMember]) { self.members = members }
+    /// Integration: one of `AquariumCommunity.named` for the fish (the roster's fish members are then ignored; its
+    /// bottom crew and other animals still count).
+    public var named: String?
+    public init(_ members: [AquariumCommunityMember], named: String? = nil) { self.members = members; self.named = named }
     public func count(_ species: String) -> Int { members.filter { $0.species == species }.reduce(0) { $0 + $1.count } }
     public func has(_ species: String) -> Bool { count(species) > 0 }
 
@@ -511,7 +514,7 @@ public struct AquariumTankPreset: Equatable {
     /// Every tank, in swipe order.
     public static let catalog: [AquariumTankPreset] = [
         AquariumTankPreset(name: "Cardinal Stream", blurb: "Spiderwood and a dragon-stone cave, the full community, bright midday",
-                           layout: .a, community: .classic, mood: .midday, seed: 401),
+                           layout: .a, community: AquariumTankCommunity(AquariumTankCommunity.classic.members, named: "planted"), mood: .midday, seed: 401),
         AquariumTankPreset(name: "Blackwater Creek", blurb: "Roots and fallen branches in tea-stained water, dappled amber light",
                            layout: .f, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30, groupSize: 30), .init("discus", 3), .init("corydoras", 6),
@@ -520,32 +523,31 @@ public struct AquariumTankPreset: Equatable {
         AquariumTankPreset(name: "Stone Garden", blurb: "An iwagumi: pale stones on an open carpet, bright clean light, one big school",
                            layout: .c, stone: .seiryu,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 45, groupSize: 45), .init("rummynose_tetra", 20), .init("otocinclus", 4),
-                                                             .init("shrimp", 8), .init("nerite_snail", 1)]),
+                                                             .init("shrimp", 8), .init("nerite_snail", 1)], named: "bigschool"),
                            mood: .bright, seed: 402),
         AquariumTankPreset(name: "Jungle", blurb: "Tall plants packed on every side, a clearing for the album, a green cast",
                            layout: .h,
                            community: AquariumTankCommunity([.init("angelfish", 2), .init("pearl_gourami", 2), .init("cardinal_tetra", 20),
-                                                             .init("crayfish", 1), .init("shrimp", 8), .init("nerite_snail", 1)]),
+                                                             .init("crayfish", 1), .init("shrimp", 8), .init("nerite_snail", 1)], named: "asian"),
                            mood: .afternoon, water: .green, seed: 410),
         AquariumTankPreset(name: "River Rock", blurb: "Water-worn cobbles in a strong current, bright ripples, almost no plants",
                            layout: .g, stone: .seiryu,
-                           community: AquariumTankCommunity([.init("cardinal_tetra", 24, groupSize: 24), .init("bristlenose_pleco", 1), .init("corydoras", 6),
-                                                             .init("nerite_snail", 1)]),
+                           community: AquariumTankCommunity([.init("zebradanio", 22, groupSize: 6), .init("clownloach", 4), .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: nil),
                            mood: .midday, water: .river, seed: 411),
         AquariumTankPreset(name: "Twilight Ledge", blurb: "The ledge and its cave as the tank light winds down",
                            layout: .e, stone: .dragon,
                            community: AquariumTankCommunity([.init("puffer", 1), .init("cardinal_tetra", 14), .init("bristlenose_pleco", 1),
-                                                             .init("crayfish", 1), .init("corydoras", 5), .init("nerite_snail", 1)]),
+                                                             .init("crayfish", 1), .init("corydoras", 5), .init("nerite_snail", 1)], named: "centrepiece"),
                            mood: .dusk, seed: 404),
         AquariumTankPreset(name: "Moon Pool", blurb: "Three dark stones in blue moonlight, the fish resting low",
                            layout: .c, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30), .init("angelfish", 2), .init("shrimp", 8),
-                                                             .init("nerite_snail", 1)]),
+                                                             .init("nerite_snail", 1)], named: "quiet"),
                            mood: .moonlight, seed: 405),
         AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
                            layout: .i, stone: .dragon,
                            community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
-                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1)]),
+                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1)], named: "reef"),
                            mood: .reef, water: .marine, seed: 412),
         AquariumTankPreset(name: "Jellyfish", blurb: "Open blue water over a dark floor, jellyfish drifting in a slow circle",
                            layout: .j, stone: .seiryu, background: .frosted,
@@ -554,7 +556,7 @@ public struct AquariumTankPreset: Equatable {
         AquariumTankPreset(name: "Bright Water", blurb: "The wood arch against a lit backdrop, the day after a water change",
                            layout: .d, stone: .seiryu, background: .frosted,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 28), .init("harlequin_rasbora", 16), .init("pearl_gourami", 2),
-                                                             .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)]),
+                                                             .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: "barbs"),
                            mood: .midday, water: .milky, seed: 406),
     ]
 
@@ -681,6 +683,19 @@ extension AquariumTankCommunity {
     }
 
     public func fishCommunity(name: String, quiet: Bool = false) -> AquariumCommunity {
+        if let n = named {
+            if let c = AquariumCommunity.named[n] {
+                // only the species this build has (a key nobody builds is skipped with a log line)
+                var c2 = c
+                c2.members = c.members.filter { m in
+                    let ok = Self.baseFish.contains(m.species) || AquariumCast.speciesBuilders[m.species] != nil
+                    if !ok && !quiet { print("Aquarium preset: species '\(m.species)' of community '\(n)' is not built in this build yet, skipped") }
+                    return ok
+                }
+                return c2
+            }
+            if !quiet { print("Aquarium preset: unknown community '\(n)', using the roster") }
+        }
         var templates: [String: AquariumCommunity.Member] = [:]
         for c in [AquariumCommunity.southAmerican, .asian, .barbs, .centrepiece, .quiet, .planted, .bigSchool] {
             for m in c.members where templates[m.species] == nil { templates[m.species] = m }

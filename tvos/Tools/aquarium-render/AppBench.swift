@@ -524,7 +524,7 @@ func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommand
     // tank is still hidden. AQ_NO_AA_WARM=1 skips it (to see the stall).
     if env["AQ_NO_AA_WARM"] == nil {
         let w0 = DispatchTime.now().uptimeNanoseconds
-        for tier in [5, 4, 0] {
+        for tier in [6, 5, 0] {
             let a = AquariumFrameGovernor.antialiasing(tier: tier, preset: msaa, presetFXAA: presetFX)
             renderer.technique = a.fxaa ? fxTech : basePost
             for _ in 0..<2 {
@@ -586,7 +586,7 @@ func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommand
             if interval * 1000 > worstInterval.0 { worstInterval = (interval * 1000, elapsed) }
         }
         if let nt = gov.frame(time: elapsed, interval: interval, cpuMs: upd + enc) {
-            if nt <= 3 || gov.tier >= 3 { aq.applyPerformanceTier(min(nt, 3)) }
+            if nt <= AquariumFrameGovernor.lastSceneTier || gov.tier >= AquariumFrameGovernor.lastSceneTier { aq.applyPerformanceTier(min(nt, AquariumFrameGovernor.lastSceneTier)) }
             print(String(format: "governor: t=%5.1f s -> tier %d (%@) at %.1f fps", elapsed, nt, AquariumFrameGovernor.tierNames[nt], gov.fps))
         }
         if elapsed >= nextLog { nextLog += 10; print(String(format: "governor: t=%5.1f s ", elapsed) + gov.summary(updateMs: updEMA) + String(format: ", drawable %dx%d, MSAA %d, FXAA %@", pw, ph, aaT.msaa, aaT.fxaa ? "on" : "off")) }

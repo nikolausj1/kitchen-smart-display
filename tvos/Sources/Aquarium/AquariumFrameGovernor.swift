@@ -21,28 +21,32 @@ import simd
 //                                                                 surface reflections move a little steppier)
 //   2  + half the light-shaft sheets (the rest twice as bright), shadow maps at half size      GPU
 //   3  + mirrors every 4th frame, shrimp and corydoras out of the mirror passes                update
-//   4  + MSAA one step down (4x to 2x; 2x to none with FXAA)                                  GPU, about -1.4 ms Mac
-//   5  + no MSAA, FXAA + dither                                                               GPU, about -0.8 ms Mac
-//   6  + 900p drawable (from 1080p)                                                           GPU
-//   7  + 720p drawable                                                                        GPU
+//   4  + fewer fish: the population lets the schools' in-view numbers drift down to half     update + GPU
+//      (`AquariumScene.populationBudget`; they swim off through the doors at the back, no pop)
+//   5  + MSAA one step down (4x to 2x; 2x to none with FXAA)                                  GPU, about -1.4 ms Mac
+//   6  + no MSAA, FXAA + dither                                                               GPU, about -0.8 ms Mac
+//   7  + 900p drawable (from 1080p)                                                           GPU
+//   8  + 720p drawable                                                                        GPU
 // Round 4: anti-aliasing goes before resolution (the owner's complaint was jagged edges; a softer picture from a
 // smaller drawable is the last resort). Tiers 0 to 3 are applied by `AquariumScene.applyPerformanceTier` on the
 // render thread between two updates; 4 to 7 are the view (the app's AquariumHost changes `antialiasingMode`, the
 // post pass and `contentScaleFactor` on the main thread; SceneKit rebuilds its targets once, a single slow frame).
 public final class AquariumFrameGovernor {
-    public static let maxTier = 7
-    public static let tierNames = ["preset", "mirrors 1/3", "shafts, shadows", "mirrors 1/4, crew", "MSAA down", "FXAA only", "900p", "720p"]
+    public static let maxTier = 8
+    public static let tierNames = ["preset", "mirrors 1/3", "shafts, shadows", "mirrors 1/4, crew", "fewer fish", "MSAA down", "FXAA only", "900p", "720p"]
+    /// Tiers up to this one are the scene's (`applyPerformanceTier`); above it the view's.
+    public static let lastSceneTier = 4
     /// Drawable as a fraction of 3840 pixels across for a tier (nil: the preset's own).
-    public static func renderScale(tier: Int) -> Float? { tier >= 7 ? 1.0 / 3 : (tier >= 6 ? 1600.0 / 3840 : nil) }
+    public static func renderScale(tier: Int) -> Float? { tier >= 8 ? 1.0 / 3 : (tier >= 7 ? 1600.0 / 3840 : nil) }
     /// The view's anti-aliasing for a tier: MSAA samples and whether the FXAA pass runs (the dither pass is the
     /// preset's own and stays).
     public static func antialiasing(tier: Int, preset: Int, presetFXAA: Bool) -> (msaa: Int, fxaa: Bool) {
-        if tier >= 5 || (tier == 4 && preset <= 2) { return (1, true) }
-        if tier == 4 { return (2, presetFXAA) }
+        if tier >= 6 || (tier == 5 && preset <= 2) { return (1, true) }
+        if tier == 5 { return (2, presetFXAA) }
         return (preset, presetFXAA && preset <= 1)
     }
     /// The first tier the view has to act on (anti-aliasing or drawable).
-    public static let firstViewTier = 4
+    public static let firstViewTier = 5
 
     public let targetFPS: Double
     public var downFPS: Double
@@ -138,6 +142,7 @@ extension AquariumScene {
             lighting.keyClean.shadowMapSize = CGSize(width: s / 2, height: s / 2)
         }
         // the small crew out of the mirror passes (they are a few pixels in a side reflection)
+        populationBudget = tier >= 4 ? 0.5 : 1
         let crewOut = tier >= 3
         if crewOut != !crewMirrorMasks.isEmpty {
             if crewOut {

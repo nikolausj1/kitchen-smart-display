@@ -294,7 +294,7 @@ final class AquariumHost: ObservableObject {
     /// with FXAA, 2x, then the preset), so a later step finds its pipelines compiled. Then fade in.
     private func warmAntialiasing() {
         let target = director.governor.tier
-        let stages = quality.antialiasing > 1 && director.governor.pinned == nil ? [5, 4, target] : [target]
+        let stages = quality.antialiasing > 1 && director.governor.pinned == nil ? [6, 5, target] : [target]
         Task { @MainActor [weak self] in
             for tier in stages {
                 guard let self, !self.stopped else { return }
@@ -635,7 +635,7 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
             stage.scene.liveCommandQueue = renderer.commandQueue
             stage.scene.prepareForView = { [weak renderer] node in _ = renderer?.prepare(node, shouldAbortBlock: nil) }
         }
-        if let pt = pendingTier { stage.scene.applyPerformanceTier(min(pt, 3)); pendingTier = nil }
+        if let pt = pendingTier { stage.scene.applyPerformanceTier(min(pt, AquariumFrameGovernor.lastSceneTier)); pendingTier = nil }
         let t0 = DispatchTime.now().uptimeNanoseconds
         tankLight(stage)
         stage.scene.update(time: clock)
@@ -652,7 +652,7 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         if let lf = lastFrameTime {
             let old = governor.tier
             if let nt = governor.frame(time: time, interval: time - lf, cpuMs: upd + stats().renderMs) {
-                stage.scene.applyPerformanceTier(min(nt, 3))
+                stage.scene.applyPerformanceTier(min(nt, AquariumFrameGovernor.lastSceneTier))
                 if old >= AquariumFrameGovernor.firstViewTier || nt >= AquariumFrameGovernor.firstViewTier { onRenderScale?(nt) }
                 if governor.pinned == nil { UserDefaults.standard.set(nt, forKey: Self.savedTierKey) }
                 let line = "aquarium governor: tier \(old) -> \(nt) (\(AquariumFrameGovernor.tierNames[nt])) at \(String(format: "%.1f", governor.fps)) fps, t=\(String(format: "%.0f", clock)) s"

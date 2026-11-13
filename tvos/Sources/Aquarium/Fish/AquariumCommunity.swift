@@ -474,12 +474,19 @@ public final class AquariumPopulation: AquariumAnimals {
     }
 
     private func step(_ dt: Float, now: Double, netIn: Bool) {
+        let budget = scene?.populationBudget ?? 1
         for g in groups.indices {
             groups[g].wantLeft -= dt * fast
             if groups[g].wantLeft <= 0 {
                 let m = groups[g].member
                 groups[g].want = rollWant(g, start: false)
                 groups[g].wantLeft = rng.range(m.dwell.lowerBound, m.dwell.upperBound)
+            }
+            // the governor's "fewer fish" tier (integration): schools drift down to a share of their range
+            let m = groups[g].member
+            if budget < 1, m.role == .schooler {
+                let cap = max(m.inView.lowerBound / 2, Int(Float(m.inView.upperBound) * budget))
+                if groups[g].want > cap { groups[g].want = cap }
             }
         }
         nextEvent -= dt

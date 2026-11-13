@@ -56,6 +56,9 @@ public final class AquariumScene {
     /// the water height) near plants, wood or rock and hangs nearly still, fins barely moving; startles still wake
     /// them (a sleeve drop). Moonlight is 0.25, dusk 0.6, daytime moods 0.8 to 1. Change it smoothly (the mood blends).
     public var fishActivity: Float = 1
+    /// The frame governor's "fewer fish" tier (integration): the fish population keeps the schools' in-view numbers
+    /// at this fraction of their range (1 normal, 0.5 when the device cannot hold its frame rate).
+    public var populationBudget: Float = 1
     /// Round 4c: the host anemone for the clownfish (reef layout I): crown centre (true cm) and radius; nil elsewhere.
     public var hostAnemone: (position: SIMD3<Float>, radius: Float)?
     /// Round 4c: the octopus den, the hardscape cave: its mouth on the sand and a point inside (true cm), width and

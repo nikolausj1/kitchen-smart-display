@@ -118,6 +118,8 @@ public final class AquariumStage {
         let aq = AquariumScene(device: device, seed: config.seed, tank: tank, quality: config.quality, options: options)
         // round 4c: what the clownfish and the octopus look for
         aq.hostAnemone = aq.plantBed?.reef?.host
+        // integration: the clownfish home on the reef's host anemone
+        AquariumClownfishPair.hostProvider = { $0.hostAnemone }
         if let c = aq.scape?.cave, c.width > 0 { aq.octopusDen = c }
         aq.live = config.live
         let profile = config.profile ? AquariumUpdateProfile() : nil
