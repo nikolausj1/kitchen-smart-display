@@ -86,6 +86,9 @@ final class AquariumNet {
 
     // the world (set by the owner each step)
     var sand: (Float, Float) -> Float = { _, _ in 0 }
+    /// Distance to wood and stone (the owner's baked field), so the bag drapes over a branch instead of through it.
+    var hard: (SIMD3<Float>) -> Float = { _ in 1e3 }
+    private var tickN = 0
     let tank: AquariumTankSpec
     /// Effects the owner provides (its particles, silt, caustics, disturbances).
     var siltImpact: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, Float) -> Void = { _, _, _, _ in }
@@ -312,7 +315,7 @@ final class AquariumNet {
     private let gripOff: Float = 0.42
 
     /// Bag pocket (where the album's edge sits), hoop local.
-    private var pocketLocal: SIMD3<Float> { SIMD3(0, -hoopHalf.y * 0.55, -bagDepth * 0.38) }
+    private var pocketLocal: SIMD3<Float> { SIMD3(0, -hoopHalf.y * 0.35, -bagDepth * 0.62) }
 
     /// The pull off the stone: slow to start (it sticks), then it comes.
     private func pullCurve(_ u: Float) -> Float { let v = max(0, min(1, u)); return v * v * (3 - 2 * v) * (0.7 + 0.3 * v) / 1.0 }
@@ -468,12 +471,12 @@ final class AquariumNet {
         acc += time - sceneTime
         sceneTime = time
         var n = 0
-        while acc >= h && n < 30 {
+        while acc >= h && n < 2400 {
             acc -= h; n += 1
             if active { tick(h, now: sceneTime - acc, caught: caught) }
             drops.step(dt: h, waterline: tank.waterline) { [weak self] p, r in self?.dropHitsWater(p, r) }
         }
-        if n == 30 { acc = 0 }
+        if n == 2400 { acc = 0 }
     }
 
     private func dropHitsWater(_ p: SIMD3<Float>, _ r: Float) {
@@ -680,6 +683,7 @@ final class AquariumNet {
     }
 
     private func stepCloth(_ dt: Float, caught: AquariumNetCaughtFish?) {
+        tickN += 1
         let R = AquariumNet.ringN
         let wl = tank.waterline
         // the rim rides the hoop
@@ -739,6 +743,16 @@ final class AquariumNet {
                 }
                 let s = sand(p.x, p.z) + 0.15
                 if p.y < s { p.y = s }
+                // wood and stone (every other step: the baked field, a gradient by differences only when touching)
+                if tickN % 2 == 0 {
+                    let d = hard(p)
+                    if d < 0.5 {
+                        let e: Float = 0.6
+                        var g = SIMD3<Float>(hard(p + SIMD3(e, 0, 0)) - d, hard(p + SIMD3(0, e, 0)) - d, hard(p + SIMD3(0, 0, e)) - d)
+                        g = simd_length(g) > 1e-5 ? simd_normalize(g) : SIMD3(0, 1, 0)
+                        p += g * (0.5 - d)
+                    }
+                }
                 p.z = min(p.z, -0.4); p.z = max(p.z, -tank.depth + 0.4)
                 p.x = max(-tank.width / 2 + 0.4, min(tank.width / 2 - 0.4, p.x))
                 P[i] = p

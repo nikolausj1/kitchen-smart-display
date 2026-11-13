@@ -1754,6 +1754,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private func stepNet(_ t: Float, world: AquariumSleeveWorld) {
         guard net.active || net.drops.count > 0 else { scene?.net = nil; return }
         net.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
+        net.hard = { [unowned self] p in groundDistance(p) }
         net.update(time: t, caught: scene?.netCaughtFish)
         scene?.net = net.state
         for s in sleeves where s.state == .netted {
