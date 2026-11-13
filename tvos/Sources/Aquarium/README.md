@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.3
+version: 2.4
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -376,6 +376,56 @@ The tetras are 108k triangles and 75 of the 157 draw calls (three elements per f
   30 s. The bench drains an autorelease pool per frame, as the app's render thread does (without it SceneKit's
   per-frame geometry data piles up and looks like a leak).
 
+## Tanks, moods and the remote swipe (round 4)
+
+`App/AquariumTankPresets.swift`. A tank preset is a whole tank: `AquariumTankPreset` (name, one-line blurb, layout,
+stone, backdrop, community, mood, seed). `cfg.apply(preset)` configures `AquariumStageConfig`; `assemble` then installs
+the community through `AquariumCommunityAdapter` and makes `stage.mood` (`AquariumMoodController`).
+
+| Tank | Layout | Stone / backdrop | Mood | Community (data) |
+|---|---|---|---|---|
+| Cardinal Stream | A | dragon / black | Midday | the round 3 cast |
+| Stone Garden | C | seiryu / black | Overcast | 40 cardinals, 18 rummynose, 4 otocinclus, cories, shrimp |
+| Driftwood Arch | D | seiryu / black | Late Afternoon | angelfish, gouramis, 18 cardinals, pleco, crayfish |
+| Twilight Ledge | E | dragon / black | Dusk | puffer, 14 cardinals, pleco, crayfish, cories |
+| Moon Pool | C | dragon / black | Moonlight | 30 cardinals, angelfish, shrimp |
+| Bright Water | D | seiryu / frosted | Midday | 28 cardinals, 16 harlequins, gouramis, pleco, cories |
+| Amber Cave | A | seiryu / black | Late Afternoon | puffer, angelfish, 16 cardinals, crayfish, shrimp |
+| Rainy Slope | E | seiryu / black | Overcast | gouramis, 22 cardinals, cories, pleco, shrimp |
+
+- **Community** (`AquariumTankCommunity`): species identifiers with counts. Today's adapter honours the tetra count,
+  the pleco, the gouramis and the bottom crew (the snail is always in: it is the progress bar). It cannot leave out
+  the angelfish pair or the puffer (`AquariumCast.install` always adds them) and ignores species it does not know
+  (`rummynose_tetra`, `otocinclus`, `harlequin_rasbora`). INTEGRATION: replace `AquariumCommunityAdapter`'s body with
+  the data-driven cast and align the identifiers; `AquariumCommunityAdapter.unsupported` lists what is not honoured.
+- **Moods** (`AquariumMood`, five: Midday, Late Afternoon, Overcast, Dusk, Moonlight): multipliers on the round 3
+  look. Key colour, strength and tilt (slanting shadows), shadow softness, the bar, the surround (strength and a
+  tint, the tinted image cached per process), shafts, caustic contrast, the water's in-scatter (strength and tint,
+  pushed to every material that uses `aq_haze`), exposure, saturation. Light-independent terms follow the light
+  too: the leaves' backlit glow (`aq_trans`), reef fluorescence (`aq_glow`), the sand's emission, the fish's
+  `fs_backlit` / `fs_sheen` / `fs_iridGlow`. The album has its own key (`keyClean`): near white (`sleeveTint`) and
+  never below `sleeveFloor`, so the cover reads in its own colours at night. `AquariumMood.mix` blends;
+  `controller.set(mood, seconds:)` animates. `fishActivity` (1 day, 0.3 moonlight) is published on
+  `AquariumScene.fishActivity` for the fish to slow down and rest low (not read by any fish yet: integration).
+- **The tank light** (`controller.level`, 0 off ... 1 on): `dim(to:seconds:)` eases it down, `lightUp()` strikes it
+  like a fluorescent tube (pre-glow, two flickers, on, a dip, settle: 1.3 s). Off is near black with a trace of
+  room light. The controller does nothing on a frame where nothing changed.
+- **A new tank for a swap**: `AquariumStage.assembleForSwap(device:config:preset:arrival:)` builds it off the render
+  thread: the current song's sleeve placed at rest synchronously (not dropped again), the snail settled at the
+  song's progress with its grazed track behind it, 4 s of life simulated at 10 Hz so the fish have left their start
+  positions, the light off. `stage.swapClock` is the scene time it was warmed to; the director carries on from it.
+- **Memory**: `AquariumLighting`'s surround was a new `CGImage` per scene (never freed by SceneKit); it is now cached
+  per process. `--swap-bench 20` (TV preset, 1080p, rendering every frame): every retired stage, its `SCNScene` and
+  its `AquariumScene` are freed (weak references all nil). Footprint after each swap: 1093 MB after the first tank,
+  climbing to about 1470 MB over the first eight (one of each tank; the second build of a tank is 1.5 to 2 s against
+  3.5 to 4.5 s, so per-tank assets are cached somewhere in the fish or scape code), then flat at 1490 to 1590 MB for
+  the next twelve. At rest after 20 swaps the process is 1.2 GB (1.0 GB after 3), with about 220 MB of that free
+  malloc space; `leaks` finds nothing but three 112-byte blocks. Peak during a swap: 1.8 GB (two tanks alive).
+
+Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
+`--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),
+`--swap-bench N` (the memory table above). `--quality tv` (default, FXAA as the app) or `mac`.
+
 ## Known limits
 
 - The snail on the front glass passes in front of the album's bottom edge for about a third of each song.
@@ -661,6 +711,23 @@ Switches (UserDefaults, so `-key value` launch arguments work too): `debug.aquar
 update ms, render CPU ms, drawable, build report, memory), `debug.aquariumDemo YES` (no Sonos needed;
 `debug.aquariumDemoInterval` seconds per track), `debug.aquariumQuality mac`, `debug.aquariumScale 0.5`,
 `debug.aquariumFPS 60`, `debug.aquariumAA 2`.
+
+**Changing tanks from the remote (round 4).** While the Aquarium is on show (Music view, Framed mat, Aquarium
+backdrop), a left or right SWIPE on the Siri Remote's touch surface goes to the previous or next tank
+(`RootView`: two `UISwipeGestureRecognizer`s on the window, indirect touches only, enabled only while the Aquarium
+shows). A CLICK on the left or right of the clickpad (or the second remote's ring) still skips the track, as on
+every other view; because tvOS can also turn a swipe into a move command, those left/right moves wait 0.3 s and
+are dropped if a swipe was recognized within 0.7 s. A centre click within 0.4 s after a swipe is ignored (a thumb
+pressing as the swipe lands must not cycle the backdrop away), and a swipe within 0.4 s after a centre click is
+ignored. The host builds the new tank on a background task while the current one runs, `prepare`s it, then the
+director dims the light (0.9 s), swaps the scene on the view while it is dark, and strikes the new light (1.3 s).
+One change at a time: swipes during it move the wanted tank and the latest wins (an in-flight build that is no
+longer wanted is dropped). If `os_proc_available_memory` is under 900 MB the change goes the slow way (dim, free
+the old tank, build in the dark, light up) so two tanks are never alive at once. A name card (the tank's name and
+blurb, Now Playing type, top left) shows on the swipe and fades two seconds after the light is up. Local to this TV,
+never the hub: `aquarium.tank` (the chosen name; unset: a different tank each day), `aquarium.autoTank` (0 off,
+1 every 5 songs, 2 every hour), both also Settings rows ("Aquarium Tank", "Change Tank").
+`debug.aquariumTankCycle s` (and `debug.aquariumTankBurst YES`) sends synthetic swipes, for the simulator.
 
 `Quality.appleTV` (round 2): drawable 1920 x 1080 (`renderScale` 0.5; the TV upscales; try 2/3 with
 `-debug.aquariumScale 0.667` if the HUD shows headroom), 30 fps, no MSAA, no SSAO or depth of field, 8 shaft
