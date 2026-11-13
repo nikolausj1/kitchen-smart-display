@@ -58,6 +58,7 @@ public final class AquariumJellies: AquariumAnimals {
         var wanderT: Float = 0
         var amp: Float = 1
         var tumble = SIMD3<Float>.zero         // angular velocity from a bump
+        var home = SIMD3<Float>.zero           // its own part of the tank (they spread out instead of herding)
     }
     var js: [Jelly] = []
 
@@ -127,6 +128,7 @@ public final class AquariumJellies: AquariumAnimals {
             j.spin = r.range(0, 6.28); j.spinRate = r.range(-0.08, 0.08)
             j.amp = r.range(0.85, 1.1)
             j.wanderT = r.range(0, 8)
+            j.home = j.p
             js.append(j)
         }
         rng = r
@@ -181,7 +183,10 @@ public final class AquariumJellies: AquariumAnimals {
             }
             _ = prevPhase
             // drag (a jelly coasts only briefly), slight negative buoyancy, the current
-            let cur = current(j.p, ctx)
+            // the current, plus a weak pull back toward its own part of the tank (spread across the whole width)
+            var cur = current(j.p, ctx)
+            let toHome = j.home - j.p
+            cur += SIMD3(toHome.x, toHome.y * 0.3, toHome.z) * 0.06
             j.v += (cur - j.v) * min(1, h * 1.5)
             j.v.y -= 0.55 * h
             // the axis: a slow wander about up (they swim up, tilt, and drift down; never sit), righting itself
