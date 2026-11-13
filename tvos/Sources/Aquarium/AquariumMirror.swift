@@ -166,6 +166,27 @@ public final class AquariumSurfaceMirror {
         return String(format: "mirror passes GPU: %d passes, p50 %.2f ms, p95 %.2f ms", s.count, s[s.count / 2],
                       s[min(s.count - 1, Int(Double(s.count) * 0.95))])
     }
+    /// Round 4: draw once with the MAIN camera's whole view (no band crop) into this mirror's own targets, waiting.
+    /// `SCNRenderer.prepare` alone did not compile for this pass's format (rgba16Float, its sample count), and the
+    /// band crop culls everything outside the band (the sleeve primer under the sand, the warm-up clones), so the
+    /// first sleeve to enter the reflections compiled inside an update: a 389 ms freeze measured at the first song.
+    /// Call off the render thread at build (`AquariumScene.prepare(rootNode)` does).
+    func warm(main: SCNNode, time: TimeInterval) {
+        guard let mc = main.camera, let cam = cameraNode.camera else { return }
+        cameraNode.simdPosition = main.simdWorldPosition
+        cameraNode.simdOrientation = main.simdWorldOrientation
+        let aspect: Float = 16.0 / 9.0
+        let f = 1 / tan(Float(mc.fieldOfView) * Float.pi / 360)
+        let n = Float(mc.zNear), fa = Float(mc.zFar)
+        cam.projectionTransform = SCNMatrix4(simd_float4x4(columns: (SIMD4(f / aspect, 0, 0, 0), SIMD4(0, f, 0, 0),
+                                             SIMD4(0, 0, (fa + n) / (n - fa), -1), SIMD4(0, 0, 2 * fa * n / (n - fa), 0))))
+        guard let cb = queue.makeCommandBuffer() else { return }
+        renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: colorTexture.width, height: colorTexture.height),
+                        commandBuffer: cb, passDescriptor: pass)
+        cb.commit()
+        cb.waitUntilCompleted()
+        frame = 0   // the next update re-places the camera and refreshes
+    }
     /// Refreshes owed from a deferred frame.
     private var owed = 0
     /// True when the view-projection changed since the materials last got it (the camera never moves in the

@@ -108,7 +108,11 @@ public final class AquariumScene {
     public func prepare(_ node: SCNNode) {
         for m in sideMirrors + [surfaceMirror].compactMap({ $0 }) { _ = m.renderer.prepare(node, shouldAbortBlock: nil) }
         prepareForView?(node)
-        if node === scene.rootNode { for w in warmupHolder.childNodes { prepare(w) } }
+        if node === scene.rootNode {
+            for w in warmupHolder.childNodes { prepare(w) }
+            // and really draw the whole tank once in each mirror's own pass (see AquariumSurfaceMirror.warm)
+            for m in sideMirrors + [surfaceMirror].compactMap({ $0 }) { m.warm(main: cameraNode, time: lastTime ?? 0) }
+        }
     }
 
     // MARK: Warm-up registry (round 4)
@@ -171,9 +175,15 @@ public final class AquariumScene {
         if let i = profile.firstIndex(where: { $0.0 == name }) { profile[i].1 += dt } else { profile.append((name, dt)) }
         frameParts.append((name, dt))
     }
+    static let hitchMs = Double(ProcessInfo.processInfo.environment["AQ_HITCH_MS"] ?? "")
     private func endFrame(_ time: Double) {
         guard profiling else { return }
-        if time > 1, frameParts.reduce(0, { $0 + $1.1 }) > worstFrame.parts.reduce(0, { $0 + $1.1 }) { worstFrame = (time, frameParts) }
+        let total = frameParts.reduce(0, { $0 + $1.1 })
+        if time > 1, total > worstFrame.parts.reduce(0, { $0 + $1.1 }) { worstFrame = (time, frameParts) }
+        // AQ_HITCH_MS=ms (with AQ_STATS): print every update slower than that, part by part
+        if let h = AquariumScene.hitchMs, total > h {
+            print(String(format: "hitch: update %.1f ms at t=%.2f: ", total, time) + frameParts.filter { $0.1 > 0.5 }.map { String(format: "%@ %.1f", $0.0, $0.1) }.joined(separator: ", "))
+        }
         frameParts.removeAll(keepingCapacity: true)
     }
     public func worstReport() -> String {
