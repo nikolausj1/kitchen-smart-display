@@ -428,7 +428,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let jag = r.range(0.2, 0.6)
         let top = tank.waterline - 0.8
         // the leaf starts to bow over a few cm under the surface (floats, buoyant tip), wider for wide leaves
-        let bendFrom = top - r.range(5, 10)   // wide: a 1 to 2 cm tape needs room to turn without a fold
+        let bendFrom = top - r.range(8, 11)   // wide: a 1 to 2 cm tape needs room to turn without a fold
         let step = L / Float(seg)
         let rowsN = max(4, Int(Float(seg) * tornAt))
         let ub: Float = algae ? 2 : 0
@@ -439,7 +439,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 // a wide arc into the current, then flat along the surface
                 let k = aqSmoothstep(bendFrom, top, pos.y)
                 let want = simd_normalize(SIMD3<Float>(sDir.x, -0.03 + 0.25 * (1 - k), sDir.y + lean.y * 0.25))
-                dir = simd_normalize(simd_mix(dir, want, SIMD3(repeating: 0.12 + 0.3 * k)))
+                dir = simd_normalize(simd_mix(dir, want, SIMD3(repeating: 0.07 + 0.2 * k * k)))   // eased over 8 to 10 cm, no kink
             } else {
                 dir = simd_normalize(dir + SIMD3<Float>(sin(s * Float.pi * wf + phase * 6) * wave * 0.03, 0.004, cos(s * 4.3 + phase * 9) * 0.018))
             }
