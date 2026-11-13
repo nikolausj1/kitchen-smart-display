@@ -267,6 +267,26 @@ SPECIES = {
         ),
         "views": ["side"], "size": "1536x1024",
     },
+    "clownfish": {
+        "name": "ocellaris clownfish (Amphiprion ocellaris)",
+        "desc": (
+            "An adult ocellaris clownfish, Amphiprion ocellaris: a small oval stocky fish, bright orange body with "
+            "three white vertical bands thinly edged in black (one behind the eye, one through the middle of the "
+            "body bulging forward, one at the base of the tail), orange fins with thin black edges, rounded caudal "
+            "fin, a notched dorsal fin, orange eye. Fine scales. Saltwater reef fish."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "bluetang": {
+        "name": "blue tang (Paracanthurus hepatus)",
+        "desc": (
+            "An adult palette surgeonfish, Paracanthurus hepatus: an oval laterally compressed body, royal electric "
+            "blue, a bold black palette-shaped marking running from the eye along the upper body to the tail and "
+            "looping back, a bright yellow triangle on the tail fin and the tail base, long dorsal and anal fins "
+            "blue with black edges, yellow pectoral fins, small mouth. Saltwater reef fish."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
     "glowlight": {
         "name": "glowlight tetra (Hemigrammus erythrozonus)",
         "desc": (

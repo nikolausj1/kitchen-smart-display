@@ -210,6 +210,17 @@ enum PufferShader {
                     float wB = smoothstep(0.4, 0.95, infl) * smoothstep(0.1, 0.6, zone) * (0.45 + 0.55 * belly);
                     float2 rd = normalize(dn + float2(1e-5, 0.0));
                     p.y += rd.x * bump * 0.0042 * wB; p.z += rd.y * bump * 0.0042 * wB;
+                    // owner, round 4: real spines. Spine vertices carry uv.y 3 (base) to 4 (tip) and their length in
+                    // uv.x; they lie collapsed under the skin until the ball is nearly full, then stand out along the
+                    // swollen surface's normal, raked back while they rise and fold back as it deflates
+                    float2 suv = _geometry.texcoords[0];
+                    if (suv.y > 2.5) {
+                        float tip = clamp(suv.y - 3.0, 0.0, 1.0);
+                        float rise = smoothstep(0.45, 0.92, infl);
+                        float stand = smoothstep(0.8, 1.0, infl);
+                        float3 dir = normalize(float3(ne.x, ne.y, ne.z) + float3(1.4 * (1.0 - stand), 0.0, 0.0));
+                        p += dir * tip * suv.x * rise * (0.55 + 0.45 * smoothstep(0.1, 0.5, zone));
+                    }
                 }
             }
             """
