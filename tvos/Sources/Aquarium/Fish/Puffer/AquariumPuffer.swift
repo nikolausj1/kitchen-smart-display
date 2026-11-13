@@ -478,12 +478,12 @@ public final class AquariumPuffer: AquariumAnimals {
                 let nose = m.pos + m.forward * (0.45 * m.L)
                 if simd_length(b.pos - nose) < 0.2 * m.L + 1 {
                     if food.eat(b.id) {
-                        fish[i].crunch = rng.range(1.2, 2.2)
+                        fish[i].crunch = rng.range(0.9, 1.6)
                         if ProcessInfo.processInfo.environment["AQ_FEED_LOG"] != nil { print(String(format: "food: the puffer crunches a %@ at t=%.1f", b.kind == .pellet ? "pellet" : "flake", now)) }
                     }
                 } else {
                     fish[i].cmd.target = b.pos - m.forward * (0.4 * m.L)
-                    fish[i].cmd.speed = spec.cruiseBL * m.L * 1.3
+                    fish[i].cmd.speed = spec.cruiseBL * m.L * 1.8   // (eager: it wants several)
                     fish[i].cmd.faceYaw = nil
                     fish[i].cmd.lookRight = b.pos; fish[i].cmd.lookLeft = b.pos
                 }

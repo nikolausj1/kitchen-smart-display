@@ -102,6 +102,12 @@ public final class AquariumFishSchool: AquariumAnimals {
         var chaseTarget = SIMD3<Float>.zero
         var home: SIMD3<Float>?
         var lock: Float = 0
+        var ride = 0              // round 4: play in the bubble column (0 none, 1 in, 2 lifted, 3 peel off)
+        var rideT: Float = 0
+        var aggroStage = 0
+        var aggroT: Float = 0
+        var victim = -1
+        var bigVictim: SIMD3<Float>?
         /// Round 4: wedged-fish rescue (where it was, how long it has not moved, a slip out in progress).
         var anchor = SIMD3<Float>.zero
         var pinT: Float = 0
@@ -151,6 +157,12 @@ public final class AquariumFishSchool: AquariumAnimals {
     private var feedSeen: Double = -1
     private var nipSeen: Double = -1
     private var lockWait: Float = 90
+    private var meetSpot: SIMD3<Float>?
+    private var meetLeft: Float = 0
+    /// Round 4: one staged nip at a time per school, spaced so each is noticed.
+    private var aggroSchoolWait: Float = 15
+    private var rideWait: Float = 20
+    private var burstSeen: Double = -1
     /// Round 4: the sticker (owner: "Stickers peel off over a long song and a fish carries one away").
     private var stickerCarrier: Int?
     private var stickerHeld = false
@@ -213,6 +225,12 @@ public final class AquariumFishSchool: AquariumAnimals {
             p.z = min(-3 * K, max(-tank.depth + 3 * K, p.z))
             var yaw0 = heading + rng.gauss() * 0.35
             if let lu = lineup, i < lu.count { p = lu[i]; yaw0 = lineupYaw }
+            // round 4: never born inside a stone or under a ledge (a rummy-nose spawned under layout C's left ledge stayed
+            // wedged there): up and out until the field says it is clear
+            if lineup == nil, let ob = obstacle {
+                var k = 0
+                while ob(p) < 0.8 * species.lengthCM && k < 30 { p.y += 1.5; p.z = min(-3, p.z + 0.5); k += 1 }
+            }
             let (n, g) = tp.instance(lengthCM: L)
             if batch == nil || lineup != nil { node.addChildNode(n) }   // (batched: the node stays out of the scene)
             let m = FishMotor(species: species, length: L, position: p, yaw: yaw0, rng: rng.fork("fish\(i)"))
@@ -620,7 +638,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             // the angelfish and the puffer do (they read as one blob on the TV however far apart in depth)
             if sp.lengthCM > 12, let soc = society {
                 for b in soc.angelfish + soc.puffers + soc.gouramis {
-                    desire += FishSociety.screenPush(me.pos, 0.5 * L, from: b.position, b.radius, margin: 6) * 3
+                    desire += FishSociety.screenPush(me.pos, 0.5 * L, from: b.position, b.radius, margin: 10) * 4
                 }
                 // and the group's own discs do not stack on the TV either (a little overlap, as a real group shows)
                 for j in fish.indices where j != i && !fish[j].visit.isAway {
@@ -670,12 +688,13 @@ public final class AquariumFishSchool: AquariumAnimals {
                     if simd_length(off) < 1.6 * L + 2, fish[i].pendingStartle == nil, fish[i].chaseLeft <= 0 {
                         let a = SIMD3(off.x, 0, off.z)
                         let away = simd_length(a) > 1e-3 ? a : SIMD3(cos(me.yaw + 2), 0, -sin(me.yaw + 2))
-                        fish[i].pendingStartle = (simTime + Double(rng.range(0.01, 0.06)), atan2(-away.z, away.x), 0.7)
+                        fish[i].pendingStartle = (simTime + Double(rng.range(0.01, 0.06)), atan2(-away.z, away.x), 1.0)
                         fish[i].fear = max(fish[i].fear, 0.7)
                     }
                 }
             }
             if let d = aggression(i, me, dt: dt) { desire = desire * 0.2 + d * 3 }
+            if stickerSteerFree(i), let d = play(i, me, dt: dt) { desire = desire * 0.25 + d * 2.6 }
             let stickerD = stickerSteer(i, me, dt: dt)
             if let d = stickerD { desire = desire * 0.15 + d * 3.2 }
             // round 4: feeding time. Surface and midwater fish go for the floating and sinking bits, bottom fish for what
@@ -819,8 +838,15 @@ public final class AquariumFishSchool: AquariumAnimals {
                 if nightK > 0.6 && sp.gait != .scull { intent.gait = .hover; intent.speed = min(intent.speed, 0.2 * L) }
                 fish[i].chaseLeft = 0
             }
+            if fish[i].aggroStage == 1 { intent.speed = 0.15 * L; intent.gait = .hover }   // the flare: holding still
+            if fish[i].aggroStage >= 1 {
+                // staged: straight at the victim whatever the school is doing (pausing, milling)
+                intent.direction = simd_normalize(desire + SIMD3(0, 1e-5, 0))
+                fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
+                if fish[i].aggroStage >= 2 { intent.gait = .burstCoast; intent.urgency = 0.8 }
+            }
             if fish[i].chaseLeft > 0 {
-                intent.speed = max(intent.speed, sp.cruiseBL * (sp.id == "ram" ? 2.2 : 2.8) * L)
+                intent.speed = max(intent.speed, sp.cruiseBL * (sp.id == "ram" ? 2.2 : (fish[i].aggroStage == 2 ? 4.2 : 2.8)) * L)
                 intent.urgency = max(intent.urgency, 0.6)
                 intent.gait = sp.gait == .scull ? .scull : .burstCoast
             }
@@ -1345,7 +1371,7 @@ extension AquariumFishSchool {
     fileprivate func aggression(_ i: Int, _ me: FishMotor, dt: Float) -> SIMD3<Float>? {
         let id = species.id
         guard id == "tigerbarb" || id == "ram", let soc = society, alarm < 0.3, fish[i].fear < 0.3, !fish[i].visit.isVisiting else {
-            fish[i].chaseLeft = 0; fish[i].lock = 0; return nil
+            fish[i].chaseLeft = 0; fish[i].lock = 0; fish[i].aggroStage = 0; return nil
         }
         let L = me.L
         if id == "ram" && fish[i].home == nil { fish[i].home = me.pos }
@@ -1362,10 +1388,10 @@ extension AquariumFishSchool {
             if fish[i].lock <= 0 { fish[i].motor.gapeBias = 0 }
             return simd_normalize(to + SIMD3(0, 1e-4, 0)) * (d > 0.9 * L ? 1 : 0.2 * push)
         }
-        if fish[i].chaseLeft > 0 {
+        if fish[i].chaseLeft > 0 && fish[i].aggroStage == 0 {
             fish[i].chaseLeft -= dt
             let to = fish[i].chaseTarget - me.pos
-            if simd_length(to) < 0.7 * L {
+            if simd_length(to) < 0.7 * L && meetSpot == nil {
                 soc.nip(at: fish[i].chaseTarget, time: simTime)      // the nip
                 fish[i].motor.gapeBias = 1; fish[i].gapeLeft = 0.2
                 fish[i].chaseLeft = 0
@@ -1377,11 +1403,27 @@ extension AquariumFishSchool {
         if id == "ram" {
             // lip-locking now and then
             lockWait -= dt / Float(max(1, fish.count))
-            if lockWait <= 0 && fish.count >= 2 && i == 0 && simd_length(fish[1].motor.pos - me.pos) < 6 * L {
+            if lockWait <= 0 && fish.count >= 2 && i == 0 && meetSpot == nil {
+                // first both swim out to open sand near the front glass, where it can be seen, then they lock lips
                 lockWait = rng.range(70, 150)
-                let dur = rng.range(2, 3.5)
-                fish[0].lock = dur; fish[1].lock = dur
-                return nil
+                let x = max(-40, min(40, (fish[0].motor.pos.x + fish[1].motor.pos.x) * 0.5))
+                let z: Float = -12
+                meetSpot = SIMD3(x, (sandHeight?(x, z) ?? 3) + 2.2 * L, z)
+                meetLeft = 12
+            }
+            if let ms = meetSpot, fish.count >= 2 {
+                if i == 0 { meetLeft -= dt }
+                let side = SIMD3<Float>(i == 0 ? -0.6 * L : 0.6 * L, 0, 0)
+                let to = ms + side - me.pos
+                if i == 1 && simd_length(fish[0].motor.pos - (ms - SIMD3(0.6 * L, 0, 0))) < 1.2 * L && simd_length(to) < 1.2 * L {
+                    let dur = rng.range(2.5, 4)
+                    fish[0].lock = dur; fish[1].lock = dur; meetSpot = nil
+                    return nil
+                }
+                if meetLeft <= 0 { meetSpot = nil }
+                fish[i].chaseLeft = 0.1
+                fish[i].chaseTarget = ms + side
+                return simd_normalize(to + SIMD3(0, 1e-4, 0))
             }
             // an intruder in its patch: a charge
             guard fish[i].aggroWait <= 0, let home = fish[i].home else { return nil }
@@ -1397,29 +1439,75 @@ extension AquariumFishSchool {
             }
             return nil
         }
-        // tiger barbs: a chase after a group mate, or a nip at a slow long-finned fish's fins
-        guard fish[i].aggroWait <= 0 else { return nil }
+        // tiger barbs, staged so it reads from the couch: one event at a time per school, 25 to 45 s apart, only in open
+        // water in front of the plants. The aggressor flares (stops, fins up, colour up), makes a run-up of a body
+        // length or two, darts in; the victim flinches (a C-start: the flank flashes) and bolts straight, the aggressor
+        // chasing it for a second; then both settle.
+        if i == 0 { aggroSchoolWait -= dt }
+        switch fish[i].aggroStage {
+        case 1:     // the flare: holding, facing the victim, fins spread, colour up
+            fish[i].aggroT -= dt
+            fish[i].motor.erect = 1
+            fish[i].motor.flash = max(fish[i].motor.flash, 0.35)
+            guard let v = victimPos(i) else { fish[i].aggroStage = 0; return nil }
+            if fish[i].aggroT <= 0 { fish[i].aggroStage = 2; fish[i].aggroT = 4 }
+            return simd_normalize(v - me.pos + SIMD3(0, 1e-4, 0)) * 0.15
+        case 2:     // the run-up and the dart
+            fish[i].aggroT -= dt
+            guard let v = victimPos(i), fish[i].aggroT > 0 else { fish[i].aggroStage = 0; return nil }
+            fish[i].chaseLeft = 0.2; fish[i].chaseTarget = v
+            if simd_length(v - (me.pos + me.forward * 0.5 * L)) < 0.6 * L {
+                soc.nip(at: v, time: simTime)          // contact: the victim flinches and bolts (FishSociety.nips)
+                if ProcessInfo.processInfo.environment["AQ_AGGRO_LOG"] != nil { print(String(format: "aggro: %@ %d nips at t=%.1f (%.0f %.0f %.0f)", species.id, i, simTime, v.x, v.y, v.z)) }
+                fish[i].motor.gapeBias = 1; fish[i].gapeLeft = 0.25
+                fish[i].aggroStage = 3; fish[i].aggroT = 1.1; fish[i].chaseLeft = 0
+            }
+            return simd_normalize(v - me.pos + SIMD3(0, 1e-4, 0))
+        case 3:     // a short chase after it, then it lets go
+            fish[i].aggroT -= dt
+            guard let v = victimPos(i), fish[i].aggroT > 0 else { fish[i].aggroStage = 0; return nil }
+            fish[i].chaseLeft = 0.2; fish[i].chaseTarget = v
+            return simd_normalize(v - me.pos + SIMD3(0, 1e-4, 0))
+        default: break
+        }
+        guard aggroSchoolWait <= 0, fish[i].aggroWait <= 0 else { return nil }
+        // in open water in front of the plants, where it can be seen
+        guard me.pos.z > -32, abs(me.pos.x) < tank.width / 2 - 15, me.pos.y > 12 else { return nil }
         fish[i].aggroWait = rng.range(10, 35)
-        var target: SIMD3<Float>?
-        if rng.unit() < 0.4 {
-            for b in soc.angelfish + soc.gouramis where simd_length(b.position - me.pos) < 35 {
-                // its trailing fins: behind and below the body
-                target = b.position - b.forward * b.radius * 0.9 + SIMD3(0, -b.radius * 0.3, 0)
-                break
-            }
+        var victim: Int? = nil, bigVictim: SIMD3<Float>? = nil
+        if rng.unit() < 0.35 {
+            for b in soc.angelfish + soc.gouramis where simd_length(b.position - me.pos) < 40 && b.position.z > -35 { bigVictim = b.position; break }
         }
-        if target == nil {
-            var bd: Float = 12 * L
-            for j in fish.indices where j != i && !fish[j].visit.isAway {
+        if bigVictim == nil {
+            var bd: Float = 4 * L, best: Int? = nil
+            for j in fish.indices where j != i && !fish[j].visit.isAway && fish[j].motor.pos.z > -34 {
                 let d = simd_length(fish[j].motor.pos - me.pos)
-                if d < bd { bd = d; target = fish[j].motor.pos - fish[j].motor.forward * fish[j].motor.L * 0.4 }
+                if d > 1.0 * L && d < bd { bd = d; best = j }
             }
+            victim = best
         }
-        if let t = target {
-            fish[i].chaseLeft = rng.range(0.8, 2.0) * species.timeScale
-            fish[i].chaseTarget = t
-        }
+        guard victim != nil || bigVictim != nil else { return nil }
+        aggroSchoolWait = rng.range(20, 35)
+        fish[i].victim = victim ?? -1
+        fish[i].bigVictim = bigVictim
+        fish[i].aggroStage = 1; fish[i].aggroT = rng.range(0.6, 1.0)
+        if ProcessInfo.processInfo.environment["AQ_AGGRO_LOG"] != nil { print(String(format: "aggro: %@ %d flares at t=%.1f (%.0f %.0f %.0f)", species.id, i, simTime, me.pos.x, me.pos.y, me.pos.z)) }
         return nil
+    }
+
+    /// Where the victim's tail is now (a group mate, or the trailing fins of the nearest long-finned fish).
+    fileprivate func victimPos(_ i: Int) -> SIMD3<Float>? {
+        let v = fish[i].victim
+        if v >= 0, fish.indices.contains(v), !fish[v].visit.isAway {
+            let m = fish[v].motor
+            return m.pos - m.forward * (0.35 * m.L)
+        }
+        guard let soc = society, let last = fish[i].bigVictim else { return nil }
+        let bodies = soc.angelfish + soc.gouramis
+        guard let b = bodies.min(by: { simd_length($0.position - last) < simd_length($1.position - last) }),
+              simd_length(b.position - last) < 30 else { return nil }
+        fish[i].bigVictim = b.position
+        return b.position - b.forward * b.radius * 0.9 + SIMD3(0, -b.radius * 0.3, 0)
     }
 }
 
@@ -1573,5 +1661,78 @@ extension AquariumFishSchool {
         }
         // the carrier swims with purpose
         fish[c].intent.speed = max(fish[c].intent.speed, species.cruiseBL * 1.8 * m.L)
+    }
+}
+
+
+// MARK: - Round 4: play (the bubbler's column, the treasure chest)
+//
+// Now and then a small fish swims into the bubble column (`equipment.bubbleColumn`), lets the upwelling lift it, peels
+// off near the top and sometimes comes round for another go. When the chest opens (`scene.treasureChest`), the bold
+// ones come to look from a few body lengths; the burst of bubbles scatters whoever is close.
+
+extension AquariumFishSchool {
+    fileprivate func stickerSteerFree(_ i: Int) -> Bool { stickerCarrier != i }
+
+    fileprivate func play(_ i: Int, _ me: FishMotor, dt: Float) -> SIMD3<Float>? {
+        guard let scene, alarm < 0.2, fish[i].fear < 0.2, !fish[i].visit.isVisiting, fish[i].aggroStage == 0, fish[i].feedSpeed <= 0 else {
+            fish[i].ride = 0; return nil
+        }
+        let L = me.L
+        // the chest: the burst scatters the close ones; an open lid draws the bold ones to look
+        if let chest = scene.treasureChest {
+            let c = chest.perch.point
+            if let b = chest.lastBurst, b > burstSeen, simTime - b < 0.5, simTime >= b {
+                if i == fish.count - 1 { burstSeen = b }
+                let off = me.pos - c
+                if simd_length(off) < 30, fish[i].pendingStartle == nil {
+                    fish[i].pendingStartle = (simTime + Double(rng.range(0.02, 0.12)), atan2(-off.z, off.x), 0.8)
+                    fish[i].fear = max(fish[i].fear, 0.4)
+                    fish[i].ride = 0
+                    return nil
+                }
+            }
+            if chest.lidAngle > 25 && fish[i].fearTau < 9 && simd_length(me.pos - c) < 60 {
+                let look = c + SIMD3(0, 5, 9)
+                let to = look - me.pos
+                if simd_length(to) > 2.5 * L { return simd_normalize(to + SIMD3(0, 1e-4, 0)) }
+                return simd_normalize(c - me.pos + SIMD3(0, 1e-4, 0)) * 0.1   // hangs there, facing it
+            }
+        }
+        // the bubble column
+        guard L < 7.5, let col = scene.equipment?.bubbleColumn, col.radius > 0, col.speed > 2 else { fish[i].ride = 0; return nil }
+        let axis = SIMD2(col.base.x, col.base.z)
+        let h = SIMD2(me.pos.x, me.pos.z)
+        let dAxis = simd_length(h - axis)
+        switch fish[i].ride {
+        case 0:
+            if i == 0 { rideWait -= dt }
+            guard rideWait <= 0, dAxis < 50, fish[i].dartLeft <= 0 else { return nil }
+            rideWait = rng.range(12, 30)
+            fish[i].ride = 1; fish[i].rideT = 0
+            return nil
+        case 1:     // into the column, low down
+            fish[i].rideT += dt
+            let target = SIMD3(col.base.x, max(col.base.y + 6, me.pos.y - 2), col.base.z)
+            if dAxis < col.radius(atHeight: me.pos.y) + 0.5 { fish[i].ride = 2; fish[i].rideT = 0 }
+            if fish[i].rideT > 12 { fish[i].ride = 0 }
+            return simd_normalize(target - me.pos + SIMD3(0, 1e-4, 0))
+        case 2:     // lifted: it lets the bubbles carry it, holding itself in the plume
+            fish[i].rideT += dt
+            if me.pos.y > col.top - 7 || fish[i].rideT > 10 { fish[i].ride = 3; fish[i].rideT = 0 }
+            let back = SIMD3(col.base.x - me.pos.x, 0, col.base.z - me.pos.z)
+            return SIMD3(0, 1.4, 0) + back * 0.15
+        case 3:     // peels off sideways and down, and now and then comes round again
+            fish[i].rideT += dt
+            if fish[i].rideT > 1.6 {
+                fish[i].ride = rng.unit() < 0.4 ? 1 : 0
+                fish[i].rideT = 0
+                return nil
+            }
+            var out = SIMD3(me.pos.x - col.base.x, 0, me.pos.z - col.base.z)
+            if simd_length(out) < 1e-3 { out = SIMD3(1, 0, 0) }
+            return simd_normalize(out) + SIMD3(0, -0.5, 0)
+        default: fish[i].ride = 0; return nil
+        }
     }
 }
