@@ -1112,3 +1112,44 @@ eyes look at the food (`FishLookField.extraPoints`). Schedule: every 25 to 40 mi
 is in, never within 20 s of a disturbance (a sleeve landing). `--feed t` (render tool), `AQ_FEED=t1,t2`,
 `AQ_FEED_LOG=1`. In the South American tank nothing reaches the sand yet (the rams take it on the way down).
 Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)` and `eat(_:)`.
+
+## Round 4, the night shift (fishlife): the owner's list
+
+- **Shed level** (`AquariumPopulation.shed`, 0 to 1, for the frame governor; `cast.population?.shed`): every schooling
+  member's wanted number in view is cut by up to 60 percent and the big visitors leave first from 0.7; fish go out
+  through the back doors at three times the event rate, never popped; set it back and they return the same way.
+  `AQ_SHED=v`. Measured on `southamerican` at 1: 49 of 56 cardinals in view down to 19 within a minute and a half. The
+  Apple TV counts are kept at today's budget (explicit `countLean`) until the species worker's school batching lands;
+  `AquariumCommunity.leanFraction` (0.8) is the default for a member without one.
+- **Feeding, finished.** More food (30 to 40 flakes, 8 to 12 pellets); small fish (under 6 cm) take flakes only; each
+  school eats its share (about one bite per five fish) and is full, so a good part reaches the sand; bits that land on
+  a stone stay there. The puffer goes for pellets and crunches one (mouth working 1 to 2 s). Corydoras hop to food on the
+  sand and eat it, shrimp swim to it and pick it up, the crayfish walks to it and takes it with the claws (marked small
+  edits in `Creatures/AquariumCorydoras.swift`, `AquariumShrimp.swift`, `AquariumCrayfish.swift`). Measured (layout E,
+  South American): of 42 bits, 13 still sinking at 66 s, 5 to 8 on the sand at 100 to 115 s, then taken by the crew.
+- **Aggression** (`FishSociety.nips`): tiger barbs chase a group mate or go for the trailing fins of an angelfish or a
+  gourami (every 10 to 35 s, a 1 to 2 s chase, a nip on contact); rams hold the patch they settled on and charge a small
+  fish that comes into it, and every 70 to 150 s the two lock lips and push; the angelfish charge any small fish
+  loitering in front of them (the community species too); the puffer snaps at a fish right under its nose. The fish
+  nipped bolts with a C-start, is frightened (pales: the species worker's stress paling reads the fear) and keeps away.
+- **Solid world.** Nose and tail of every school fish kept out of stones, wood, glass and sand every step (not only the
+  centre); a centre found inside a stone is stepped out along the field; big school fish (the discus) and the
+  angelfish pair never overlap; a fish wedged for 2.5 s while trying to swim slips out along the roomiest way for 1.2 s.
+  `scene.animalObstacles` (the chest, the critters) are part of `movingObstacles`, which every fish already treats as
+  solid. `aquarium-render --fish-solid-check s` counts body-point penetrations (layout C, South American, 180 s: the
+  rummy-noses' 12,390 body-point frames in stones and 16,061 under the sand down to 1,066 and 840; layout A down to tens).
+- **Night** (`scene.fishActivity` under 0.5): school fish slow down, stop darting, loosen, settle into the lower third of
+  the water and hang nearly still on the pectorals; the big fish slow and sink; the puffer rests low. A startle still
+  wakes them (fear and alarm override). `AQ_FISH_ACTIVITY=0.25` in the render tool.
+- **The sticker** (`scene.looseSticker`): the boldest calm small fish within 70 cm swims to the edge (`grip`), bites it,
+  sets `claimedBy` and writes `carriedTo` (its mouth) every frame, swims off fast with it to a door at the back glass
+  (the sleeve code removes the sticker when it gets there) while one or two of its school chase its tail for a few
+  seconds. One carrier in the tank at a time (`FishSociety.stickerClaim`).
+- **Arrivals from behind plants**: an arriving fish comes out from behind a plant clump at the back when its water has
+  one (starting only a little dimmed), else out of the murk at a black door. Doors are never under the sand.
+- **Grazers** (`AquariumFishSchool.grazers`: the blue tang, the mandarin) pick at the rock, tilting their flank to it.
+- **The discus group** follows its goal more strongly, so it no longer sits in one corner.
+- **More members, no core change.** `reef` (clownfish as `host`, blue tang, mandarin), `reefbig` (lionfish, tang,
+  mandarin pair), `archers` (archerfish, hatchetfish, cardinals). Any component that wants the fish society adopts
+  `FishSocial`; the octopus, jellies and the rest join by key with a builder and a roster line. A tap on the glass goes
+  through `scene.disturb(...)`.
