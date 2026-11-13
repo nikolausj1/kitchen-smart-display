@@ -211,6 +211,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             if ProcessInfo.processInfo.environment["AQ_STATS"] != nil { print("Aquarium: plants.\(key) \(m.triangleCount) tris") }
         }
         if !comp.marine { buildFloaters(medium: medium, geo: geoShader) }   // round 4c: no floating plants on a reef
+        if !comp.marine { buildFallingLeaves(medium: medium, geo: geoShader) }   // round 4d
         var pr = r.fork("pearls")
         if !comp.marine, let pl = AquariumPlantPearls(sites: pearlSites, count: ProcessInfo.processInfo.environment["AQ_PEARLS"] == "0" ? 0 : Int(Float(pearlCount) * density), tank: tank, flow: flow, medium: medium, random: &pr) {
             node.addChildNode(pl.node)
@@ -285,6 +286,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         if let pm = pearls?.material { flow.setUniforms(on: pm, time: context.time) }
         pushers.update(dt: context.dt, materials: swayMaterials)
         updateFloaters(time: context.time)
+        updateFallingLeaves(time: context.time)
         reef?.update(context: context, pushers: lastPushers)
     }
 
@@ -298,7 +300,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         z.count = max(1, Int((Float(z.count) * max(density, 0.8)).rounded()))
         let wide = (z.rect.y - z.rect.x) >= (z.rect.w - z.rect.z)
         let span = wide ? z.rect.y - z.rect.x : z.rect.w - z.rect.z
-        let k = max(2, min(4, Int(span / 8)))
+        let k = max(2, min(5, Int(span / 8)))
         var weights = (0..<k).map { _ in r.range(0.4, 1.6) }
         let tot = weights.reduce(0, +); weights = weights.map { $0 / tot }
         var pts: [SIMD2<Float>] = []
@@ -307,7 +309,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             let c = wide ? SIMD2(z.rect.x + span * t, r.range(z.rect.z, z.rect.w)) : SIMD2(r.range(z.rect.x, z.rect.y), z.rect.z + span * t)
             let hMul = r.range(0.72, 1.12)
             let n = max(1, Int((Float(z.count) * weights[g]).rounded()))
-            let sig = span / Float(k) * 0.18
+            let sig = span / Float(k) * 0.13   // tight stands, dark water between (round 4d)
             for _ in 0..<n {
                 var q = c + SIMD2(r.gauss(), r.gauss()) * sig
                 q.x = min(max(q.x, z.rect.x), z.rect.y); q.y = min(max(q.y, z.rect.z), z.rect.w)
@@ -465,6 +467,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         var dir = simd_normalize(SIMD3<Float>(lean.x * leanAmt, 1, lean.y * leanAmt))
         var rows = [UInt32]()
         var flatK: Float = 0
+        var twK: Float = 0
         for i in 0...rowsN {
             let s = Float(i) / Float(seg)
             if i > 0 { advance(i, &pos, &dir) }
@@ -475,7 +478,9 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             if torn && i >= rowsN - 1 { w *= i == rowsN ? jag : 0.85 }   // ragged end where it tore or melted
             let ang = twist * s + phase * 6.28
             var side = simd_normalize(simd_cross(dir, SIMD3(0, 1, 0)) + SIMD3(0.001, 0, 0.001))
-            side = simd_normalize(side * cos(ang * (1 - flatK)) + simd_cross(dir, side) * sin(ang * (1 - flatK)))
+            // the twist unwinds over the whole bend (from 6 cm below it), not in the last few cm (that made bow-ties)
+            twK = max(twK, aqSmoothstep(bendFrom - 6, top, pos.y))
+            side = simd_normalize(side * cos(ang * (1 - twK)) + simd_cross(dir, side) * sin(ang * (1 - twK)))
             let nrm = simd_normalize(simd_cross(side, dir))
             // colour along the leaf: pale and dark where it leaves the substrate, a slow wander in tone,
             // yellowing and a brown tip on older leaves
@@ -996,13 +1001,17 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
 
     // MARK: - Floating plants
 
+    /// Floating plant rafts (frogbit rosettes with duckweed specks round them); 0 switches them off. Set before
+    /// `build` (a preset can raise it for a jungle tank or lower it for a river).
+    public var floaterCount = 12
+
     private func buildFloaters(medium: AquariumMedium, geo: String) {
-        let count = 9
+        let count = Int((Float(floaterCount) * (density < 1 ? 0.6 : 1)).rounded())   // each raft is a draw call: fewer on the TV
         let span = comp.floaterSpan
         for i in 0..<count {
             var m = AQMesh(); m.withSway = true
-            let leaves = Int(r.range(4, 7.99))
-            let R = r.range(1.1, 1.9)
+            let leaves = Int(r.range(5, 9.99))
+            let R = r.range(1.4, 2.4)   // frogbit leaves 1.5 to 3 cm (round 4d: they read from the side)
             let phase = r.unit()
             let root = SIMD3<Float>(0, -0.5, 0)
             // domed round leaves with a notch, glossy green on top
@@ -1020,10 +1029,25 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 }
                 for k in 0..<seg { m.tri(ctr, ctr + UInt32(k + 2), ctr + UInt32(k + 1)) }
             }
+            // duckweed (round 4d): 15 to 40 specks of 2 to 4 mm fronds round the raft, flat on the water, some in
+            // little chains, a lighter yellow-green than the frogbit
+            let nDuck = Int(r.range(15, 40))
+            for _ in 0..<nDuck {
+                let a = r.range(0, 6.28), d = R * r.range(0.9, 2.6)
+                let c = SIMD3<Float>(cos(a) * d, 0.05, sin(a) * d)
+                let fr = r.range(0.1, 0.2)
+                let g = SIMD3<Float>(0.30, 0.48, 0.14) * r.range(0.8, 1.1)
+                let ctr = m.add(c, SIMD3(0, 1, 0), SIMD2(0.5, 0.5), SIMD4(g, 1), h: 0.2, phase: phase, root: root, amp: 0.05)
+                for k in 0...6 {
+                    let b = Float(k) / 6 * 2 * Float.pi
+                    m.add(c + SIMD3(cos(b) * fr * 1.3, 0, sin(b) * fr), SIMD3(0, 1, 0), SIMD2(0.5, 0.5), SIMD4(g * 0.9, 1), h: 0.2, phase: phase, root: root, amp: 0.05)
+                }
+                for k in 0..<6 { m.tri(ctr, ctr + UInt32(k + 2), ctr + UInt32(k + 1)) }
+            }
             // dangling roots: thin strips hanging 4 to 15 cm, swaying in the flow
             let nr = Int(r.range(6, 14))
             for _ in 0..<nr {
-                let len = r.range(4, 15)
+                let len = r.range(3, 10)
                 let off = SIMD3<Float>(r.gauss() * 0.5, -0.1, r.gauss() * 0.5)
                 let w: Float = r.range(0.012, 0.025)
                 let col = SIMD4<Float>(0.36, 0.31, 0.22, 1) * r.range(0.8, 1.1)
@@ -1039,7 +1063,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             }
             m.recomputeNormals()
             let g = m.geometry()
-            let mat = material(tex: nil, roughness: 0.3, trans: SIMD3(0.5, 0.2, 0.05), cut: 0, geo: geo, medium: medium)
+            // little transmission: a frogbit leaf is thick and waxy; from below it reads as a dark disc against the bright surface
+            let mat = material(tex: nil, roughness: 0.3, trans: SIMD3(0.12, 0.05, 0.01), cut: 0, geo: geo, medium: medium)
             g.materials = [mat]
             let nd = SCNNode(geometry: g)
             nd.name = "plants.floater\(i)"
@@ -1052,6 +1077,53 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             drawCalls += 1
         }
         updateFloaters(time: 0)
+    }
+
+    // MARK: - Leaves that break off (round 4d)
+
+    private var falling: [(node: SCNNode, start: SIMD3<Float>, period: Double, offset: Double, spin: Float)] = []
+
+    /// One or two old stem leaves let go now and then: each breaks off near a plant top, flutters down through the
+    /// water over about a minute, drifting with a slow sway and turning, lies on the substrate, then decays away
+    /// (shrinks over a few seconds) before its next cycle. A pure function of time (deterministic, seekable).
+    private func buildFallingLeaves(medium: AquariumMedium, geo: String) {
+        let tops = stemObstacles.filter { $0.softness < 0.5 && $0.height > 15 }
+        guard !tops.isEmpty else { return }
+        for i in 0..<2 {
+            var m = AQMesh(); m.withSway = true
+            let c = SIMD3<Float>(0.30, 0.25, 0.10) * r.range(0.8, 1.1)
+            leaf(&m, base: .zero, dir: SIMD3(1, 0, 0), up: SIMD3(0, 1, 0), length: 2.6, width: 1.3, color: c, back: c * 0.8,
+                 h: 0, phase: 0, root: .zero, amp: 0, oval: true)
+            m.recomputeNormals()
+            let g = m.geometry()
+            g.materials = [material(tex: nil, roughness: 0.7, trans: SIMD3(0.3, 0.15, 0.02), cut: 0, geo: geo, medium: medium, detail: 0.6, thinLeaf: true)]
+            let n = SCNNode(geometry: g)
+            n.name = "plants.fallingLeaf\(i)"
+            node.addChildNode(n)
+            let o = tops[Int(r.unit() * Float(tops.count)) % tops.count]
+            falling.append((n, o.base + SIMD3(r.gauss(), o.height * r.range(0.6, 0.9), r.gauss()), Double(r.range(150, 260)), Double(r.range(0, 200)), r.range(0.5, 1.5)))
+            triangleCount += m.triangleCount
+            drawCalls += 1
+        }
+    }
+
+    private func updateFallingLeaves(time: TimeInterval) {
+        for f in falling {
+            let ph = (time + f.offset).truncatingRemainder(dividingBy: f.period)
+            let fall = Float(min(ph, 60) / 60)
+            var p = f.start
+            let ground = sandHeight(p.x, p.z) + 0.15
+            let drift = SIMD3<Float>(sin(Float(ph) * 0.4 + f.spin) * 3, 0, cos(Float(ph) * 0.31) * 1.5) * min(1, fall * 3)
+            p = SIMD3(p.x + drift.x + fall * 6, simd_mix(f.start.y, ground, aqSmoothstep(0, 1, fall)), min(-3, p.z + drift.z))
+            p.y = max(p.y, sandHeight(p.x, p.z) + 0.15)
+            let flutter = (1 - fall) * sin(Float(ph) * 2.3 + f.spin * 4)
+            f.node.simdPosition = p
+            f.node.simdEulerAngles = SIMD3(flutter * 0.9 + fall * 0.1, Float(ph) * 0.35 * f.spin * (1 - fall * 0.95), flutter * 0.5)
+            // decays away in its last seconds on the substrate, then breaks off afresh near a plant top
+            let left = f.period - ph
+            let k = Float(min(1, max(0, left / 6))) * Float(min(1, ph / 1.5))
+            f.node.simdScale = SIMD3(repeating: max(0.001, k))
+        }
     }
 
     private var floaterStart: [(SIMD2<Float>, Float)] = []
@@ -1087,13 +1159,20 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 acc += SIMD2(sin(Float(floaterTime) * 0.05 + Float(i) * 1.7), cos(Float(floaterTime) * 0.043 + Float(i) * 2.3)) * 0.03
                 f.v += acc * Float(dt)
                 f.p += f.v * Float(dt)
+                // hard walls (round 4d: a raft drifted through the side glass with the pulled-back framing in view)
+                let wx = tank.width / 2 - f.r * 1.4, wz0 = -tank.depth + f.r * 1.4, wz1 = -f.r * 1.4
+                if f.p.x < -wx { f.p.x = -wx; f.v.x = abs(f.v.x) * 0.2 }
+                if f.p.x > wx { f.p.x = wx; f.v.x = -abs(f.v.x) * 0.2 }
+                if f.p.y < wz0 { f.p.y = wz0; f.v.y = abs(f.v.y) * 0.2 }
+                if f.p.y > wz1 { f.p.y = wz1; f.v.y = -abs(f.v.y) * 0.2 }
                 f.yaw += (f.spin + f.v.x * 0.05) * Float(dt)
                 floaters[i] = f
             }
         }
         for f in floaters {
             let bob = 0.04 * sin(Float(time) * 1.3 + f.yaw * 3)
-            f.node.simdPosition = SIMD3(f.p.x, tank.waterline - 0.18 + bob, f.p.y)
+            // the leaves lie ON the surface (their dome's rim at the water line), riding its small waves
+            f.node.simdPosition = SIMD3(f.p.x, tank.waterline - 0.06 + bob, f.p.y)
             f.node.simdEulerAngles = SIMD3(0.02 * sin(Float(time) * 0.9 + f.r), f.yaw, 0.02 * cos(Float(time) * 1.1 + f.r))
             f.mat.setValue(NSValue(scnVector3: SCNVector3(f.node.simdPosition)), forKey: "aq_offset")
         }

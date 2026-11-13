@@ -463,38 +463,21 @@ public final class AquariumSnail: AquariumAnimals {
         md.materials = [mm]
         let mouthNode = SCNNode(geometry: md)
         // tentacles: thin tapered feelers from either side of the head, slightly away from the glass
+        // round 4 (draws): each feeler is one geometry, its tapered whip with the tip curling back toward the glass
+        // and the black eye at its base in one mesh (vertex colours), one draw per feeler instead of three
         var tents = [SCNNode]()
+        let tm = SCNMaterial()
+        tm.lightingModel = .physicallyBased
+        tm.diffuse.contents = AQColor.white
+        tm.roughness.contents = NSNumber(value: 0.42)
+        tm.clearCoat.contents = NSNumber(value: 0.25)
+        scene.applyWater(to: tm)
         for sg: Float in [1, -1] {
             let t = SCNNode()
             t.simdPosition = SIMD3(0.4 * k, sg * 0.26 * k, -0.6 * k)
-            let tm = SCNMaterial()
-            tm.lightingModel = .physicallyBased
-            tm.diffuse.contents = AQColor(red: 0.52, green: 0.49, blue: 0.44, alpha: 1)
-            tm.roughness.contents = NSNumber(value: 0.45)
-            scene.applyWater(to: tm)
-            func seg(_ r0: Float, _ r1: Float, _ len: Float) -> SCNNode {
-                let cone = SCNCone(topRadius: CGFloat(r1 * k), bottomRadius: CGFloat(r0 * k), height: CGFloat(len * k))
-                cone.radialSegmentCount = 8
-                cone.materials = [tm]
-                let cn = SCNNode(geometry: cone)
-                cn.simdEulerAngles = SIMD3(0, 0, -.pi / 2)    // the cone points along +y; lay it along +x
-                cn.simdPosition = SIMD3(len * k / 2, 0, 0)
-                let holder = SCNNode(); holder.addChildNode(cn)
-                return holder
-            }
-            let a = seg(0.11, 0.065, 1.0), b = seg(0.065, 0.014, 1.25)
-            b.simdPosition = SIMD3(0.98 * k, 0, 0)
-            a.addChildNode(b)
-            t.addChildNode(a)
-            // the eye: a black dot on a little bulge at the tentacle's base, on the outer side
-            let eye = SCNSphere(radius: CGFloat(0.085 * k))
-            eye.segmentCount = 8
-            let em = SCNMaterial(); em.lightingModel = .physicallyBased
-            em.diffuse.contents = AQColor(red: 0.02, green: 0.02, blue: 0.02, alpha: 1); em.roughness.contents = NSNumber(value: 0.2)
-            eye.materials = [em]
-            let en = SCNNode(geometry: eye)
-            en.simdPosition = SIMD3(0.12 * k, sg * 0.1 * k, -0.06 * k)
-            t.addChildNode(en)
+            let g = feelerGeometry(k: k, side: sg)
+            g.materials = [tm]
+            t.addChildNode(SCNNode(geometry: g))
             tents.append(t)
         }
         // the side of the foot (what the camera sees in profile): a skirt round the sole from the glass back to
@@ -505,6 +488,42 @@ public final class AquariumSnail: AquariumAnimals {
         skirt.geometry?.materials = [skm]
         skirt.name = "snail.skirt"
         return (footNode, fm, shell, headNode, mouthNode, tents, skirt)
+    }
+
+    /// One feeler: a tapered whip along +x (2.2 k long) whose outer half droops back toward the glass, and the eye (a
+    /// glossy black bulb) at its base on the outer side; skin grey with the tip paler.
+    static func feelerGeometry(k: Float, side sg: Float) -> SCNGeometry {
+        var pos = [SIMD3<Float>](), nrm = [SIMD3<Float>](), col = [SIMD4<Float>](), idx = [UInt32]()
+        let rings = 12, sides = 7, L: Float = 2.2 * k
+        for r in 0...rings {
+            let u = Float(r) / Float(rings)
+            let c = SIMD3<Float>(L * u, 0, 0.35 * k * max(0, u - 0.45) * max(0, u - 0.45) * 3)
+            let rad = (0.11 * (1 - u) + 0.014 * u) * k
+            let skin = SIMD4<Float>(0.52, 0.49, 0.44, 1) * (1 - u) + SIMD4<Float>(0.66, 0.63, 0.58, 1) * u
+            for sI in 0..<sides {
+                let a = Float(sI) / Float(sides) * 2 * .pi
+                let n = SIMD3<Float>(0, cos(a), sin(a))
+                pos.append(c + n * rad); nrm.append(n); col.append(SIMD4(skin.x, skin.y, skin.z, 1))
+            }
+        }
+        for r in 0..<rings { for sI in 0..<sides {
+            let a = UInt32(r * sides + sI), b = UInt32(r * sides + (sI + 1) % sides), c = a + UInt32(sides), d = b + UInt32(sides)
+            idx += [a, c, b, b, c, d]
+        } }
+        // the eye
+        let e0 = UInt32(pos.count), ec = SIMD3<Float>(0.12 * k, sg * 0.1 * k, -0.06 * k), er: Float = 0.085 * k
+        let la = 6, lo = 8
+        for i in 0...la { for j in 0...lo {
+            let th = Float(i) / Float(la) * .pi, ph = Float(j) / Float(lo) * 2 * .pi
+            let n = SIMD3<Float>(sin(th) * cos(ph), cos(th), sin(th) * sin(ph))
+            pos.append(ec + n * er); nrm.append(n); col.append(SIMD4(0.015, 0.015, 0.018, 1))
+        } }
+        for i in 0..<la { for j in 0..<lo {
+            let a = e0 + UInt32(i * (lo + 1) + j), b = a + 1, c = a + UInt32(lo + 1), d = c + 1
+            idx += [a, c, b, b, c, d]
+        } }
+        return SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(nrm, .normal), AQGeometry.colors(col)],
+                           elements: [AQGeometry.element(idx)])
     }
 
     /// Snail skin: grey-cream with fine dark mottling, a soft sheen (wet), lit like everything in the water.

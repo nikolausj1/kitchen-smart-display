@@ -25,6 +25,8 @@ public final class AquariumTreasureChest: AquariumAnimals {
     private let goldMaterial: SCNMaterial
     /// Outside size (cm): width, body height, depth.
     public let size = SIMD3<Float>(16, 8.5, 10)
+    /// Round 4b: drawn 1.25x (about 20 cm wide), so it reads from the couch.
+    public let scale: Float = 1.25
     /// The lid's top in tank cm and its outward normal (closed): somewhere to sit.
     public private(set) var perch: (point: SIMD3<Float>, normal: SIMD3<Float>) = (.zero, SIMD3(0, 1, 0))
     /// Scene time of the last burst (nil before the first): curious fish come and look for a while after it.
@@ -75,45 +77,82 @@ public final class AquariumTreasureChest: AquariumAnimals {
         let stems = scene.stemObstacles
         let reefKeep = scene.plantBed?.reef?.keepOut ?? []
         let covers = scene.plants?.coverPoints ?? []
-        // hard rules (solid world): never inside a resting album's volume (any spot), never in the stones or wood, never
-        // on the bubbler; soft: not behind an album on screen, clear of plant stems and the reef, toward the back
-        let half = hs.sleeveSide / 2 + 9
+        // Round 4b (lead): the chest must be SEEN. Hard rules (solid world) only: the chest's own turned box (lid
+        // included) clear of stone and wood (it may sit against them), of every resting album's board volume (from its
+        // foot to where it leans, plus 6 cm in front of the foot for the fall), of plant stems, the bubbler, the pipes
+        // and the glass. Then score what the couch sees: rays from the camera to points on the chest, blocked by stone,
+        // wood or plant stems; prefer the middle distance and the side away from the albums' spots.
+        let S = scale
+        let half = hs.sleeveSide / 2 + 3
+        var passing = 0, nRock = 0, nBoard = 0, nStem = 0
         var yr = r.fork("yaw")
-        let yawMag = yr.range(0.25, 0.6)
-        for z in stride(from: Float(-48), through: -6, by: 2) {
-            for ax in stride(from: Float(10), through: 62, by: 2) {
+        let yawMag = yr.range(0.25, 0.55)
+        // with three or more spots the chest may claim one (the album never lands there again)
+        let claimable: [Int?] = hs.landingSpots.count >= 3 ? [nil] + hs.landingSpots.indices.map { Optional($0) } : [nil]
+        var skip: Int? = nil
+        var bestClaim: Int? = nil
+        func inBoard(_ q: SIMD3<Float>) -> Bool {
+            for (i, sp) in hs.landingSpots.enumerated() where i != skip {
+                let lx = (q.x - sp.base.x) * cos(sp.yaw) - (q.z - sp.base.z) * sin(sp.yaw)
+                let lz = (q.x - sp.base.x) * sin(sp.yaw) + (q.z - sp.base.z) * cos(sp.yaw)
+                let back = hs.sleeveSide * cos(sp.leanAngle) + 3
+                if abs(lx) < half && lz > -back && lz < 6 && q.y < sp.base.y + hs.sleeveSide + 3 { return true }
+            }
+            return false
+        }
+        let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)   // true cm (the z scale keeps lines straight)
+        func occluded(_ q: SIMD3<Float>) -> Bool {
+            let d = cam - q
+            var t: Float = 0.04
+            while true {
+                let pt = q + d * t
+                if pt.z > -0.5 { return false }
+                if hs.exactDistance(to: pt) < 0.2 { return true }
+                for st in stems where pt.y < st.base.y + st.height && pt.y > st.base.y {
+                    let dx = pt.x - st.base.x, dz = pt.z - st.base.z
+                    if dx * dx + dz * dz < st.radius * st.radius * 0.7 { return true }
+                }
+                t += 1.6 / simd_length(d)
+            }
+        }
+        for claim in claimable {
+        skip = claim
+        for z in stride(from: Float(-40), through: -10, by: 3) {
+            for ax in stride(from: Float(6), through: 60, by: 3) {
                 for sx in [Float(-1), 1] {
                     let x = sx * ax
                     let y = scene.sandHeight(x: x, z: z)
                     let p = SIMD3(x, y, z)
-                    // the chest's own box (turned as it will be, lid included) must be clear of stone, wood and every
-                    // resting album; it may nestle against a stone
                     let yawT = (x > 0 ? -1 : 1) * yawMag
                     let rot = simd_quatf(angle: yawT, axis: SIMD3(0, 1, 0))
                     var blocked = false
-                    for bx in [Float(-8.6), 0, 8.6] { for bz in [Float(-5.6), 0, 5.6] { for by in [Float(0.5), 6, 11.5] where !blocked {
-                        let q = p + rot.act(SIMD3(bx, by - 2.4, bz))
-                        if hs.exactDistance(to: q) < 0.4 || hs.inSleeveVolume(q, margin: 0.8) { blocked = true }
+                    for bx in [Float(-8.4), 0, 8.4] { for bz in [Float(-5.4), 0, 5.4] { for by in [Float(2.6), 6, 11.5] where !blocked {
+                        let q = p + rot.act(SIMD3(bx, by - 2.4, bz) * S)
+                        if hs.exactDistance(to: q) < 0.15 { blocked = true; nRock += 1 } else if inBoard(q) { blocked = true; nBoard += 1 }
                     } } }
-                    if let b = bub, simd_length(SIMD2(b.x - x, b.z - z)) < 12 { blocked = true }
-                    if abs(x) > tank.width / 2 - 9.5 || z < -tank.depth + 6.5 { blocked = true }
+                    let wasBlocked = blocked
+                    for st in stems where !blocked {
+                        let lq = rot.inverse.act(SIMD3(st.base.x - x, 0, st.base.z - z)) / S
+                        if abs(lq.x) < 8 + st.radius / S && abs(lq.z) < 5 + st.radius / S { blocked = true }
+                    }
+                    if blocked && !wasBlocked { nStem += 1 }
+                    if let b = bub, simd_length(SIMD2(b.x - x, b.z - z)) < 12 * S { blocked = true }
+                    if abs(x) > tank.width / 2 - 9.5 * S || z < -tank.depth + 6.5 * S || z > -6.5 * S { blocked = true }
                     if let eq = scene.equipment, eq.nearPipes(x: x, z: z, within: 11) { blocked = true }
                     if blocked { continue }
-                    var score: Float = 0
-                    for spot in hs.landingSpots where abs(spot.base.x - x) < half && spot.base.z > z { score += 12 }
-                    for cp in covers {
-                        let d = simd_length(SIMD2(cp.position.x - x, cp.position.z - z)) - cp.radius
-                        if d < 4 { score += 30 } else if d < 9 { score += (9 - d) * 2 }
-                    }
-                    for k in reefKeep where simd_length(SIMD2(k.centre.x - x, k.centre.z - z)) < k.radius + 12 { score += 25 }
-                    for st in stems {
-                        let d = simd_length(SIMD2(st.base.x - x, st.base.z - z)) - st.radius
-                        if d < 9 { score += (9 - d) * 1.5 }
-                    }
-                    score += abs(z + 30) * 0.4 + abs(ax - 40) * 0.08 + pr.unit() * 2
-                    if score < bestScore { bestScore = score; best = p }
+                    passing += 1
+                    var hidden: Float = 0
+                    let probes: [SIMD3<Float>] = [SIMD3(0, 11, 2), SIMD3(-6, 9, 5), SIMD3(6, 9, 5), SIMD3(0, 5, 5.2), SIMD3(-6, 4, 5.2), SIMD3(6, 4, 5.2)]
+                    for pr0 in probes where occluded(p + rot.act((pr0 - SIMD3(0, 2.4, 0)) * S)) { hidden += 1 }
+                    var score = hidden / Float(probes.count) * 100
+                    for (i, spot) in hs.landingSpots.enumerated() where i != claim && abs(spot.base.x - x) < half + 6 { score += 12 }
+                    if claim != nil { score += 15 }
+                    for k in reefKeep where simd_length(SIMD2(k.centre.x - x, k.centre.z - z)) < k.radius + 10 * S { score += 25 }
+                    score += abs(z + 24) * 0.4 + pr.unit() * 2
+                    if score < bestScore { bestScore = score; best = p; bestClaim = claim }
                 }
             }
+        }
         }
         if ProcessInfo.processInfo.environment["AQ_CHEST_LOG"] != nil {
             var nHS = 0, nSV = 0
@@ -126,8 +165,13 @@ public final class AquariumTreasureChest: AquariumAnimals {
                 print("chest: probe \(q) grid \(hs.distance(to: q)) exact \(hs.exactDistance(to: q)) sand \(scene.sandHeight(x: q.x, z: q.z))")
             }
             print("chest: candidates blocked by hardscape \(nHS), by sleeve volumes \(nSV) of 451")
-            print("chest: best \(String(describing: best)) score \(bestScore)") }
+            print("chest: best \(String(describing: best)) score \(bestScore) passing \(passing) rock \(nRock) board \(nBoard) stem \(nStem) stems \(stems.count)") }
+        _ = covers
         guard let place = best else { return nil }
+        if let c = bestClaim {
+            if ProcessInfo.processInfo.environment["AQ_CHEST_LOG"] != nil { print("chest: claims landing spot \(hs.landingSpots[c].name)") }
+            hs.removeLandingSpot(named: hs.landingSpots[c].name)
+        }
         _ = tank
         basePos = place
         // settled into the gravel at a slight tilt: turned a little to the room, leaning back or to a side
@@ -135,8 +179,9 @@ public final class AquariumTreasureChest: AquariumAnimals {
         var tr = r.fork("tilt")
         let roll = tr.range(-0.09, 0.09), pitch = tr.range(-0.10, -0.04)
         orient = simd_quatf(angle: yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: roll, axis: SIMD3(0, 0, 1)) * simd_quatf(angle: pitch, axis: SIMD3(1, 0, 0))
-        node.simdPosition = place - SIMD3(0, 2.4, 0)
+        node.simdPosition = place - SIMD3(0, 2.4 * scale, 0)
         node.simdOrientation = orient
+        node.simdScale = SIMD3(repeating: scale)
 
         buildModel(medium: scene.medium)
         node.addChildNode(silt.node)
@@ -145,6 +190,10 @@ public final class AquariumTreasureChest: AquariumAnimals {
         nextOpen = Double(fr.range(12, 40))
         let top = node.simdTransform * SIMD4(0, size.y + 3.0, 0, 1)
         perch = (SIMD3(top.x, top.y, top.z), orient.act(SIMD3(0, 1, 0)))
+        // solid from now on: fish steer round it, sleeves land against it (part of the scape's distance field)
+        let hTop = size.y + 3.2
+        let cw = node.simdTransform * SIMD4(0, hTop / 2, 0, 1)
+        hs.addPropBox(center: SIMD3(cw.x, cw.y, cw.z), orientation: orient, half: SIMD3(size.x / 2 + 0.2, hTop / 2, size.z / 2 + 0.2) * scale)
     }
 
     // MARK: Model
@@ -345,12 +394,12 @@ public final class AquariumTreasureChest: AquariumAnimals {
         }
         lid.simdEulerAngles = SIMD3(-lidAngle * Float.pi / 180, 0, 0)
         let open = phase == .open || phase == .opening
-        goldMaterial.emission.intensity = open ? CGFloat(0.06 + 0.08 * max(0, sin(Float(t) * 11))) : 0
+        goldMaterial.emission.intensity = open ? CGFloat(0.12 + 0.22 * pow(max(0, sin(Float(t) * 7.3) * sin(Float(t) * 3.1)), 2)) : 0
         // box for steering, every update
         if let sc = scene {
             let c = node.simdTransform * SIMD4(0, size.y / 2 + 0.8, 0, 1)
             sc.animalObstacles.append(AquariumMovingObstacle(center: SIMD3(c.x, c.y, c.z), orientation: orient,
-                                                              half: SIMD3(size.x / 2 + 0.5, size.y / 2 + 2.2, size.z / 2 + 0.5),
+                                                              half: SIMD3(size.x / 2 + 0.5, size.y / 2 + 2.2, size.z / 2 + 0.5) * scale,
                                                               velocity: .zero, falling: false, animal: true))
         }
     }

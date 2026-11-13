@@ -2,7 +2,7 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-13
-version: 2.9
+version: 3.1
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -1215,3 +1215,15 @@ schools now cost about what the round 3 tank did in draw time.
 - **Breathing**: gill covers pump a little wider (they ride the batch's `fs_fins` texel; resting rate, faster with
   exertion after a fright or a chase, the jaw with it; yawns as before).
 - Not done: nipped fins and scars; the angelfish's teeth where fins meet the body; the gourami stub's forked shape.
+### Night shift, verified
+
+- Sticker (layout E, `AQ_STICKER_PEEL=5`, `AQ_STICKER_LOG=1`): a cardinal goes for it at 50 s and gives up as it drifts
+  away (63 cm); a rummy-nose goes for it at 75 s, takes it at 84 s on the gravel by the front right, and carries it
+  back: (50, 12, -14) to (19, 24, -41) in 8 s with the sticker trailing about 12 cm behind (the sleeve code's drag).
+  The fish leaves its own water to reach a sticker on the gravel and bites from a short reach.
+- The puffer crunches a pellet in `centrepiece` 7 s after the pinch lands (`food: the puffer crunches a pellet`).
+- Solid check after the fixes, 180 s each, South American: C 1,066 / 840 body-point frames (one rummy-nose in a pocket
+  under the left ledge before the wedge rescue frees it), A, E, F, G, H, J under 50 per kind (most of them the first
+  frames at the spawn points); the discus no longer touches the gravel; the angelfish's length is off the glass.
+- Night (`AQ_FISH_ACTIVITY=0.25`): the cardinals and rummy-noses settle low and loose; the discus and angelfish go
+  below their daytime band; bottom fish keep theirs.

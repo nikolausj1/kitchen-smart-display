@@ -71,6 +71,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
     var bubbleT: Float = 9
     var bubblePos = SIMD3<Float>.zero
     var shellHome = SIMD3<Float>.zero
+    var strikeAtShell = false
     var shellVel = SIMD3<Float>.zero, shellSpin: Float = 0, shellAngle: Float = 0
     var lastDisturb: Double = -1
     var simTime: Double = 0
@@ -97,6 +98,10 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
         let s = CrayfishSilt(random: rng.fork("silt"), medium: scene.medium)
         node.addChildNode(s.node)
         silt = s
+        // the silt's sprites exist only after a first puff: make one now for the warm-up clone, then clear it
+        s.puff(at: burrow + SIMD3(0, 0.3, 0), push: .zero, strength: 0.3, time: 0, count: 4)
+        s.rebuild()
+        scene.registerWarmup(s.node)
         reset()
     }
 
@@ -296,7 +301,11 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             root.addChildNode(n)
         }
         root.enumerateHierarchy { n, _ in n.castsShadow = false }
-        return root
+        // one draw call for the rubble and one for the mouth
+        let flat = root.flattenedClone()
+        flat.name = "mantis.burrow"
+        flat.castsShadow = false
+        return flat
     }
 
     func buildShell() {
@@ -443,6 +452,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
                 else if r < 0.32 {
                     // strike: the shell or the glass
                     let glass = rng.unit() < 0.15
+                    strikeAtShell = !glass
                     strikeTarget = glass ? SIMD3(pos.x + rng.range(-6, 6), 0, -1.0) : shell
                     if glass { strikeTarget.y = world.sand(strikeTarget.x, -3) + 1.6 * k }
                     // the shell is struck side on to the camera (along x); the glass head on
@@ -524,7 +534,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             let g = world.sand(shell.x, shell.z)
             if shell.y <= g + 0.02 { shell.y = g; shellVel.y = abs(shellVel.y) > 6 * k ? -shellVel.y * 0.3 : 0; shellVel.x *= 0.6; shellVel.z *= 0.6 }
             if simd_length(shellVel) < 0.3 * k && shell.y <= g + 0.05 { shellVel = .zero; shell.y = g }
-            strikeTarget = shell
+            if strikeAtShell { strikeTarget = shell }
         }
         if let w = yawWant { yaw += critterAngle(w, yaw) * min(1, h * 2.5) }
         // move: ahead with the gait; never through stone, glass, the album, the net, other animals
@@ -552,7 +562,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             let sg: Float = ei == 0 ? -1 : 1
             var w = SIMD3<Float>(rng.range(0.2, 1), rng.range(-0.3, 0.7), sg * rng.range(0, 1))
             if mode == .cock || mode == .strike { w = SIMD3(1, -0.1, 0) }
-            else if let soc = world.society, let f = (soc.tetras + soc.angelfish + soc.puffers + soc.gouramis + soc.bottom).min(by: { simd_distance($0.position, pos) < simd_distance($1.position, pos) }),
+            else if let soc = world.society, let f = (soc.tetras + soc.angelfish + soc.puffers + soc.gouramis + soc.bottom + soc.community).min(by: { simd_distance($0.position, pos) < simd_distance($1.position, pos) }),
                     simd_distance(f.position, pos) < 35 * k, rng.unit() < 0.5 {
                 w = toModel(f.position) - SIMD3(front, 3, 0)
             } else if rng.unit() < 0.15 { w = toModel(SIMD3(0, 40, 400)) - SIMD3(front, 3, 0) }
@@ -645,8 +655,8 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             e.eye.look(local, h: h, speed: 18)
         }
         // the flash and the bubble
-        flash.isHidden = flashT > 0.13
-        if !flash.isHidden { flash.simdPosition = bubblePos; flash.simdScale = SIMD3(repeating: 0.6 + flashT * 9) }
+        flash.isHidden = flashT > 0.3
+        if !flash.isHidden { flash.simdPosition = bubblePos; flash.simdScale = SIMD3(repeating: (0.7 + flashT * 5) * (1 - max(0, flashT - 0.15) * 2.5)) }
         shellNode.simdPosition = shell + SIMD3(0, 0.5 * k, 0)
         shellNode.simdOrientation = simd_quatf(angle: shellAngle, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: 1.35, axis: SIMD3(0, 0, 1))
         bubble.isHidden = bubbleT > 2.5

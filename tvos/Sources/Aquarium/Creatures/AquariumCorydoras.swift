@@ -379,7 +379,7 @@ public final class AquariumCorydoras: AquariumAnimals {
     func solidD(_ p: SIMD3<Float>) -> Float {
         var d = scene?.hardscape?.distance(to: p) ?? 99
         for o in scene?.movingObstacles ?? [] { d = min(d, o.distance(to: p)) }
-        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p)) }
+        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p), AquariumBottomCrew.netDistance(n, p, ahead: 0.05)) }
         let tk = scene?.tank
         return min(d, (tk?.width ?? 144) / 2 - abs(p.x), -p.z, (tk?.depth ?? 55) + p.z)
     }
@@ -387,6 +387,8 @@ public final class AquariumCorydoras: AquariumAnimals {
     /// Nothing of the fish inside anything: snout, middle and tail pushed out of stone, wood, albums and glass
     /// (the whole fish moves), and the pitch limited so the snout and tail stay on the gravel, never in it.
     func solidify(_ f: inout Cory) {
+        // resting or hiding on the bottom it lies level (a nose-up cory belongs to the air dash only)
+        if f.mode == .rest || f.mode == .hide || f.mode == .forage { f.pitch = max(-0.45, min(0.22, f.pitch)) }
         bedClamp(&f)
         let margin: Float = 0.17 * L
         for _ in 0..<4 {
@@ -469,7 +471,13 @@ public final class AquariumCorydoras: AquariumAnimals {
             if j > 0 { piv = piv + R * (spinePivots[j] - spinePivots[j - 1]) }
             let a: Float = j == 0 ? digW * 0.5 : amp * Float(j) / 3 * sin(f.phase - Float(j) * 1.2) + f.bend * 0.35 + digW
             R = R * ry(a)
-            f.bones[j].simdTransform = mat(R, piv)
+            if j == 0 {
+                // round 4: the gill covers pump (a slight flare of the head's width, about 2 a second, faster after a dash)
+                let pump = 0.03 * max(0, sin(t * (4.2 + 3 * f.beat) + Float(i) * 1.3))
+                f.bones[j].simdTransform = mat(R * simd_float3x3(diagonal: SIMD3(1, 1 + pump * 0.4, 1 + pump)), piv)
+            } else {
+                f.bones[j].simdTransform = mat(R, piv)
+            }
         }
         // pectorals: spread when stopped or resting, folded in a hop, flicking
         let flick = 0.15 * sin(t * 3.1 + Float(i) * 1.7) * (f.mode == .rest ? 1.5 : 1)

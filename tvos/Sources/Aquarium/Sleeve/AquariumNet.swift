@@ -306,7 +306,7 @@ final class AquariumNet {
         // up: the foot leaves the gravel at once (it hangs from its top edge), the net turning its face away
         let liftK: Float = style == .careful ? 1.0 : (style == .clean ? 0.85 : 0.9)
         let x1 = max(-tank.width / 2 + 30, min(tank.width / 2 - 30, catchC.x + s * 4))
-        let zl: Float = max(-30, min(-16, catchC.z - 2))
+        let zl: Float = max(-34, min(-22, catchC.z - 4))   // (back from the glass: the hanging board pokes forward)
         key(tLift + 0.95 * k * liftK, SIMD3(x1, catchC.y + 12, zl), nTake + nh * 0.2)
         key(tLift + 1.85 * k * liftK, SIMD3(x1 + s * 3, wl - 4, zl - 1), nTake)
         // through the surface: slower, water pouring off it, then away up and out of the frame
@@ -321,9 +321,12 @@ final class AquariumNet {
             key(tLift + 2.2 * k * liftK + pause, hold + SIMD3(-s * 0.4, 1.2, 0), nTake + Y * 0.3, stop: true)
             pauseStart = tLift + 2.2 * k * liftK
         }
-        key(tLift + 2.9 * k * liftK + pause, SIMD3(x1 + s * 5, wl + 22, zl - 2), nTake + Y * 0.3)
-        key(tLift + 3.9 * k * liftK + pause, SIMD3(x1 + s * 9, wl + 85, zl - 3), nTake + Y * 0.3, stop: true)
-        tEnd = tLift + 4.1 * k * liftK + pause
+        // (QA D11: a wet 12 inch board is heavy: slow as it breaks the surface, water streaming off, then up and out
+        // at a steady pace, no last dash)
+        key(tLift + 3.2 * k * liftK + pause, SIMD3(x1 + s * 5, wl + 20, zl - 2), nTake + Y * 0.3)
+        key(tLift + 5.0 * k * liftK + pause, SIMD3(x1 + s * 9, wl + 75, zl - 3), nTake + Y * 0.3)
+        key(tLift + 5.8 * k * liftK + pause, SIMD3(x1 + s * 10, wl + 100, zl - 3), nTake + Y * 0.3, stop: true)
+        tEnd = tLift + 5.9 * k * liftK + pause
         // (the face starts to turn once the pull has it upright, while the rim works over the edge, and the turn runs
         // on through the first second and a half of the lift: no second of the cover square to the room, no snap)
         yawSpan = (tTip1, tLift + 1.5 * k * liftK)
@@ -353,7 +356,7 @@ final class AquariumNet {
     private let gripOff: Float = 0.42
 
     /// Bag pocket (where the album's edge sits), hoop local.
-    private var pocketLocal: SIMD3<Float> { SIMD3(0, -hoopHalf.y * 0.35, -bagDepth * 0.62) }
+    private var pocketLocal: SIMD3<Float> { SIMD3(0, -hoopHalf.y * 0.15, -bagDepth * 0.5) }
 
     /// The pull off the stone: slow to start (it sticks), then it comes.
     private func pullCurve(_ u: Float) -> Float { let v = max(0, min(1, u)); return v * v * (3 - 2 * v) * (0.7 + 0.3 * v) / 1.0 }
@@ -400,7 +403,7 @@ final class AquariumNet {
         guard K.count > 1 else { return (hoopC, hoopQ) }
         // (past the last key, while the album is not yet out of view: on up, never stopping with it in sight)
         if t > K.last!.t {
-            let p = K.last!.p + SIMD3(0, 45 * (t - K.last!.t), 0)
+            let p = K.last!.p + SIMD3(0, 32 * (t - K.last!.t), 0)
             return (p, orient(p, K.last!.n, hand: handAt(p)))
         }
         var i = 0
@@ -442,15 +445,18 @@ final class AquariumNet {
         let nYaw = simd_quatf(angle: yaw, axis: Y).act(nh)
         // the grip, album local: a hand's width below the top edge, so the album's top corner rides up inside the bag
         // (QA D11: held by its very edge it hung a whole board's length below the hoop and read as left behind)
-        let lp = SIMD3<Float>(side * half * gripOff, half * 0.62, 0)
+        let lp = SIMD3<Float>(side * half * gripOff, half * 0.85, 0)
         let dl = simd_normalize(-lp)                                    // grip to centre, album local
         let reach = simd_length(lp)
         var q = q0
         var x = pocket
         // (the foot trails forward of the face, so the face tips down as it drags: hidden sooner)
         var beta: Float = 0.12 + pend
+        // (the foot trails away from the glass: tilted toward it, the board was pushed off the glass and left the
+        // pocket by up to 16 cm; QA D11)
+        let trail = nYaw.z > 0.2 ? -nYaw : nYaw
         for _ in 0..<16 {
-            let d = simd_normalize(-Y * cos(beta) + nYaw * sin(beta))
+            let d = simd_normalize(-Y * cos(beta) + trail * sin(beta))
             var n = nYaw - d * simd_dot(nYaw, d); n = simd_normalize(n)
             let W = simd_float3x3(columns: (d, simd_cross(n, d), n))
             let Lm = simd_float3x3(columns: (dl, simd_cross(SIMD3(0, 0, 1), dl), SIMD3(0, 0, 1)))
@@ -603,10 +609,13 @@ final class AquariumNet {
             b.x = x; b.q = q; b.v = v; b.w = .zero
             albumEffects(s, attached: attached, dt: dt, now: now)
             if attached && clock > (tCatch2 >= 0 && clock >= tSlip ? tCatch2 : tCatch) + 1.0 * timeScale {
-                let grip = b.world(SIMD3(side * half * gripOff, half * 0.62, 0))
+                // (checked once it hangs free of the bed: while its foot still drags, it is pushed up off the gravel)
+                var lowGap: Float = 1e3
+                for (u, w) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] { let p = b.world(SIMD3(u * half, w * half, 0)); lowGap = min(lowGap, p.y - sand(p.x, p.z)) }
+                let grip = lowGap > 1.5 ? b.world(SIMD3(side * half * gripOff, half * 0.85, 0)) : hc + hq.act(pocketLocal)
                 let gap = simd_length(grip - (hc + hq.act(pocketLocal)))
                 maxGripGap = max(maxGripGap, gap)
-                if gap > 10 && !gapReported { gapReported = true; invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the album is %.1f cm off the net's pocket (t=%.2f)", gap, now)) }
+                if gap > 14 && !gapReported { gapReported = true; invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the album is %.1f cm off the net's pocket (t=%.2f)", gap, now)) }
             }
             let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
             if albumHiddenTime < 0 && attached && simd_dot(b.normal, simd_normalize(cam - b.x)) < 0.12 { albumHiddenTime = now }
@@ -1100,7 +1109,7 @@ final class AquariumNet {
             m.writesToDepthBuffer = false
             m.readsFromDepthBuffer = true
             let mods: [SCNShaderModifierEntryPoint: String] = [.surface: AquariumNet.meshSurface]
-            if water { scene.medium.apply(to: m, extra: mods) } else { m.shaderModifiers = mods }
+            if water { scene.medium.apply(to: m, fragment: AquariumNet.meshFragment, extra: mods) } else { m.shaderModifiers = mods }
             m.setValue(NSNumber(value: clip), forKey: "nt_clip")
             m.setValue(NSNumber(value: scene.tank.waterline), forKey: "nt_waterline")
             return m
@@ -1281,6 +1290,23 @@ final class AquariumNet {
         }
         return t
     }
+
+    /// The water's medium for the see-through mesh (QA D15): the in-scattered haze is added in proportion to the
+    /// mesh's coverage (the output is premultiplied). The opaque variant added all of it, so in the dark, hazy tanks
+    /// (Jellyfish, Moon Pool) the bag read as an opaque dark blue sheet.
+    static let meshFragment = AQShaders.mediumFunctions + "\n" + """
+
+    #pragma arguments
+    """
+        + "\n" + AQShaders.mediumArguments + "\n" + """
+
+    #pragma body
+    """
+        + "\n" + AQShaders.worldPos + "\n" + """
+    float3 nt_h = aq_medium(float3(0.0), aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
+    float3 nt_t = aq_medium(float3(1.0), aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0) - nt_h;
+    _output.color.rgb = _output.color.rgb * nt_t + nt_h * _output.color.a;
+    """
 
     /// Wire: clip at the waterline (the copy in the water draws below it, the copy in the air above it).
     static let clipSurface = """

@@ -113,7 +113,7 @@ final class CritterWorld {
             }
         }
         if let s = society {
-            for f in s.tetras + s.angelfish + s.puffers + s.plecos + s.gouramis + s.bottom where f.radius >= fishMin {
+            for f in s.tetras + s.angelfish + s.puffers + s.plecos + s.gouramis + s.bottom + s.community where f.radius >= fishMin {
                 let d = simd_distance(f.position + f.velocity * 0.4, p) - f.radius * 0.4
                 offer(1 - d / fishReach, f.position)
             }
@@ -154,6 +154,16 @@ final class CritterWorld {
         }
         return false
     }
+}
+
+/// The reef's open-sand patch for the eels and the seagrass (`AquariumScene.openSandPatch`, the reef worker's), read by
+/// reflection so this branch builds with or without it. nil when the scene has none.
+func critterOpenSandPatch(_ scene: AquariumScene) -> (center: SIMD3<Float>, radius: Float)? {
+    for c in Mirror(reflecting: scene).children where c.label == "openSandPatch" {
+        if let v = c.value as? (center: SIMD3<Float>, radius: Float)? { return v }
+        if let v = c.value as? (center: SIMD3<Float>, radius: Float) { return v }
+    }
+    return nil
 }
 
 /// Ground the critters have taken (seagrass clumps, the eel colony, the mantis burrow): later builds keep clear.

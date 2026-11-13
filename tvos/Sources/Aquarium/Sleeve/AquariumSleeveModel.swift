@@ -111,6 +111,7 @@ final class AquariumSleeveModel {
         node.name = "sleeve"
 
         let accent = AQDraw.average(cover)
+        if cover != nil { scene.coverColour = SIMD3(pow(accent.x, 2.2), pow(accent.y, 2.2), pow(accent.z, 2.2)) }   // softbody: read-only publish for the octopus's camouflage
         let style = AquariumSleeveSticker.Style.choose(hash: AquariumSleeveSticker.hash(title + "|" + artist))
         sticker = AquariumSleeveSticker(style: style, title: title, artist: artist, seed: seed, half: a, halfThick: physics.thickness / 2, warp: warp, scene: scene)
 

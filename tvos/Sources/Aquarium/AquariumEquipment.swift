@@ -110,7 +110,7 @@ public final class AquariumEquipment: AquariumComponent {
         let bm = SCNMaterial()
         bm.lightingModel = .constant
         bm.diffuse.contents = AquariumWater.white1x1()
-        bm.blendMode = .add
+        bm.blendMode = .alpha   // premultiplied: highlights add, the dark rim darkens what is behind
         bm.writesToDepthBuffer = false
         bm.isDoubleSided = true
         medium.apply(to: bm, fragment: AquariumEquipment.bubblerFragment)
@@ -298,16 +298,17 @@ public final class AquariumEquipment: AquariumComponent {
         let budgetK = min(1, Float(bubbleBudget) / 700)
         // the stone: about 45 bubbles a second at full stream on the Mac (fewer on the TV budget), in pulses
         let burst = 0.7 + 0.45 * sin(Float(time) * 6.1) * sin(Float(time) * 2.3) + 0.15 * sin(Float(time) * 17)
-        emitAcc += dt * 150 * budgetK * pumpLevel * burst * streamScale
+        emitAcc += dt * 80 * budgetK * pumpLevel * burst * streamScale
         while emitAcc >= 1 {
             emitAcc -= 1
             let ang = rng.range(0, 6.28), off = sqrt(rng.unit()) * stoneRadius * 0.85
             let p = stoneTop + SIMD3(cos(ang) * off, 0.05, sin(ang) * off)
-            if rng.unit() < 0.3 {
+            if rng.unit() < 0.25 {
                 spawn(kind: .fine, at: p, r0: rng.range(0.014, 0.028))
             } else {
                 let u = rng.unit()
-                let r0 = u < 0.07 ? rng.range(0.12, 0.2) : 0.045 + pow(rng.unit(), 1.8) * 0.09
+                // a real airstone at this scale throws 2 to 6 mm bubbles
+                let r0 = u < 0.3 ? rng.range(0.17, 0.27) : rng.range(0.09, 0.17)
                 spawn(kind: .stream, at: p, r0: r0)
             }
         }
@@ -473,7 +474,7 @@ public final class AquariumEquipment: AquariumComponent {
         let simT = Float(simTime)
         for k in 0..<n {
             let b = bubbles[k]
-            var rx = max(b.r * 1.35, 0.13), ry = rx
+            var rx = max(b.r * 1.35, 0.16), ry = rx
             var fade: Float = 1, kind: Float = 0, flat: Float = 0
             switch b.state {
             case .popping:
@@ -496,12 +497,12 @@ public final class AquariumEquipment: AquariumComponent {
                 if b.kind == .mist {
                     let grow = 1 + 0.06 * max(0, b.p.y - b.y0)
                     rx = b.r * grow; ry = rx * 2.2; kind = 3
-                    fade = 0.5 * min(1, b.age * 3) * (1 - aqSmoothstep(tank.waterline - 8, tank.waterline - 1.5, b.p.y))
+                    fade = 0.16 * (0.6 + 0.4 * sin(b.phase * 3 + b.age * 2.1)) * min(1, b.age * 3) * (1 - aqSmoothstep(tank.waterline - 8, tank.waterline - 1.5, b.p.y))
                 }
                 if b.r > 0.08 && b.kind != .mist {
                     // flattening with size, wobbling; caps over about 1.5 mm
                     let wob = sin(b.phase + simT * b.wobF * 12.57) * 0.07
-                    let a = max(0.5, 1 - (b.r - 0.08) * 3.2) + wob
+                    let a = max(0.62, 1 - (b.r - 0.1) * 2.2) + wob
                     ry = rx * a; rx *= 1 + (1 - a) * 0.25
                     flat = b.r > 0.15 ? 1 : 0
                 }
@@ -747,19 +748,23 @@ extension AquariumEquipment {
     float d = length(c);
     float bFade = _surface.diffuse.r, bKind = _surface.diffuse.g, bCap = _surface.diffuse.b;
     float3 col;
+    float bDark = 0.0;
     if (bKind < 0.5) {
-        float ring = smoothstep(0.62, 0.92, d) * (1.0 - smoothstep(0.92, 1.0, d));
-        float hl = exp(-dot(c - float2(-0.35, 0.42), c - float2(-0.35, 0.42)) / 0.03);
-        float hl2 = exp(-dot(c - float2(0.3, -0.4), c - float2(0.3, -0.4)) / 0.05) * 0.35;
-        col = float3(0.85, 0.95, 1.0) * (ring * 1.8 + 0.08 * (1.0 - d)) + float3(1.0) * (hl * 2.4 + hl2 * 1.5);
-        col += float3(0.9, 0.97, 1.0) * ring * smoothstep(0.1, 0.8, c.y) * bCap * 1.2;
-        col *= (1.0 - smoothstep(0.98, 1.0, d)) * 2.0;
+        // a ring with a bright crescent on the lit side, a dark rim (total reflection of the dark tank), a clear centre
+        float inside = 1.0 - smoothstep(0.96, 1.0, d);
+        float rim = smoothstep(0.70, 0.93, d) * inside;
+        float cres = smoothstep(0.55, 0.88, d) * inside * smoothstep(-0.2, 0.75, dot(normalize(c + 1e-4), normalize(float2(-0.45, 0.9))));
+        float hl = exp(-dot(c - float2(-0.32, 0.40), c - float2(-0.32, 0.40)) / 0.025);
+        float hl2 = exp(-dot(c - float2(0.3, -0.42), c - float2(0.3, -0.42)) / 0.04) * 0.4;
+        col = float3(0.85, 0.95, 1.0) * (cres * 2.6 + rim * 0.5) + float3(1.0) * (hl * 3.2 + hl2 * 1.5);
+        col += float3(0.9, 0.97, 1.0) * rim * smoothstep(0.1, 0.8, c.y) * bCap * 1.2;
+        col *= inside * 1.6;
+        bDark = rim * (1.0 - cres) * 0.55;
     } else if (bKind < 1.5) {
         col = float3(0.8, 0.92, 1.0) * exp(-((d - 0.86) / 0.06) * ((d - 0.86) / 0.06)) * 1.4;
     } else if (bKind > 2.5) {
         // the misty streak of unresolved fine bubbles: soft, grainy, faint
-        float g = fract(sin(dot(floor(c * float2(7.0, 15.0)), float2(12.9898, 78.233))) * 43758.5453);
-        col = float3(0.75, 0.85, 0.9) * exp(-d * d * 2.6) * (0.06 + 0.10 * g);
+        col = float3(0.75, 0.85, 0.9) * exp(-d * d * 2.6) * 0.11;
     } else {
         float2 cell = floor(c * float2(11.0, 3.0));
         float sp = fract(sin(dot(cell, float2(12.9898, 78.233)) + floor(scn_frame.time * 9.0)) * 43758.5453);
@@ -767,7 +772,7 @@ extension AquariumEquipment {
     }
     col *= bFade;
     col = aq_medium(col, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 1.0);
-    _output.color = float4(col, 0.0);
+    _output.color = float4(col, bDark * bFade);
     """
 }
 
@@ -788,21 +793,28 @@ extension AquariumEquipment {
         for z in [Float(-47), -42, -36] {
             for x in xs {
                 var score: Float = 0
-                for spot in hs.landingSpots where abs(spot.base.x - x) < half { score += 10 }
+                for spot in hs.landingSpots where abs(spot.base.x - x) < half { score += 25 }
                 for px in [comp.heater.x, comp.intake.x, comp.outflow.x] where abs(px - x) < 9 { score += 6 }
                 let y = sandHeight(x, z)
                 let d = hs.distance(to: SIMD3(x, y + 2.5, z))
                 if d < 3.5 { score += 8 }
                 for h in stride(from: Float(12), through: tank.waterline - 6, by: 12) where hs.distance(to: SIMD3(x, h, z)) < 2 { score += 3 }
-                // the column should be seen: count the heights where wood or stone stands between it and the couch
-                for h in stride(from: y + 8, through: tank.waterline - 4, by: 6) {
-                    var zz = z + 3
-                    while zz < -1 {
-                        let xx = x * (350 - zz * 0.75) / (350 - z * 0.75)
-                        if hs.distance(to: SIMD3(xx, h, zz)) < 0.8 { score += 1.5; break }
-                        zz += 2.5
+                // the column must be seen: rays from the camera to points up the column, blocked by stone or wood
+                let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
+                var hidden: Float = 0, probes: Float = 0
+                for h in [y + 1.5, y + 8, y + 18, y + 30, y + 44, tank.waterline - 6] {
+                    probes += 1
+                    let q = SIMD3<Float>(x, h, z)
+                    let dv = cam - q
+                    var t: Float = 0.01
+                    while true {
+                        let pt = q + dv * t
+                        if pt.z > -0.5 { break }
+                        if hs.exactDistance(to: pt) < 0.3 { hidden += 1; break }
+                        t += 1.5 / simd_length(dv)
                     }
                 }
+                score += hidden / probes * 40
                 score += abs(abs(x) - 44) * 0.05
                 // tall plants at the stone or between it and the couch hide the stream
                 for pz in comp.plants where [AQPlantKind.vallisneria, .rotala, .ludwigia, .sword].contains(pz.kind) {

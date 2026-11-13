@@ -153,7 +153,7 @@ public final class AquariumSeahorse: AquariumAnimals {
             var side = simd_cross(t, SIMD3<Float>(1, 0, 0)); if simd_length(side) < 1e-3 { side = SIMD3(0, 0, 1) }; side = simd_normalize(side)
             let up = simd_normalize(simd_cross(side, t))
             let ring = 1 + 0.14 * max(0, sin(a / 0.62 * 2 * .pi))
-            let r = (r0 * pow(max(0, 1 - u), 0.85) + 0.05) * ring
+            let r = (r0 * pow(max(0, 1 - u), 0.75) * 0.88 + 0.14) * ring   // a thicker tip: reads from the couch
             let f = a / tailSeg
             let b0 = min(NT - 1, max(0, Int(f - 0.5))), b1 = min(NT - 1, b0 + 1)
             let w1 = min(1, max(0, f - 0.5 - Float(b0)))
@@ -244,7 +244,7 @@ public final class AquariumSeahorse: AquariumAnimals {
             for _ in 0..<8 where used.contains(a) { a = Int(rng.unit() * Float(grass.blades.count)) % grass.blades.count }
             used.insert(a)
             horses[i].anchor = a
-            horses[i].anchorF = rng.range(0.4, 0.62)
+            horses[i].anchorF = rng.range(0.5, 0.7)
             horses[i].tailBlade = a; horses[i].tailF = horses[i].anchorF
             horses[i].mode = .hold
             horses[i].grip = 1
@@ -283,7 +283,7 @@ public final class AquariumSeahorse: AquariumAnimals {
     func pickAnchor(for i: Int, near: SIMD3<Float>?, minD: Float, maxD: Float) -> (Int, Float)? {
         var best: (Int, Float, Float)?
         for b in grass.blades.indices {
-            let f = rng.range(0.38, 0.65)
+            let f = rng.range(0.5, 0.72)
             let p = grass.point(blade: b, at: f).p
             let d = simd_distance(p, horses[i].pos)
             if let nr = near { if simd_distance(p, nr) > maxD { continue } } else if d < minD || d > maxD { continue }
@@ -320,7 +320,7 @@ public final class AquariumSeahorse: AquariumAnimals {
                 // the body rests above the holdfast, upright, a little to its side; clutches in when frightened
                 let tether = holdTether(fear: s.fear)
                 // a little off the blade, belly toward it (the blade is beside the body, not through it)
-                let side = SIMD3<Float>(-cos(s.yaw), 0, sin(s.yaw)) * (2.3 * k)
+                let side = SIMD3<Float>(-cos(s.yaw), 0, sin(s.yaw)) * (1.6 * k)
                 let want = ap.p + SIMD3(0, tether, 0) + side
                 // spring-damper toward it plus the flow: the sway from the anchor
                 let fl = ctx.flow.flow(at: s.pos, time: now)
@@ -369,7 +369,7 @@ public final class AquariumSeahorse: AquariumAnimals {
                 s.grip = max(0, s.grip - h / 0.8)
                 let ap = grass.point(blade: s.anchor, at: s.anchorF)
                 let tether = holdTether(fear: 0)
-                let goal = ap.p + SIMD3(0, tether, 0) + SIMD3<Float>(-cos(s.yaw), 0, sin(s.yaw)) * (2.3 * k)
+                let goal = ap.p + SIMD3(0, tether, 0) + SIMD3<Float>(-cos(s.yaw), 0, sin(s.yaw)) * (1.6 * k)
                 var d = goal - s.pos
                 let dist = simd_length(d)
                 // arc over: aim above the goal while far
@@ -450,7 +450,7 @@ public final class AquariumSeahorse: AquariumAnimals {
                 let toModel: (SIMD3<Float>) -> SIMD3<Float> = { p in rot.inverse.act(p - s.pos) / self.k }
                 var want = SIMD3<Float>(rng.range(0.1, 1), rng.range(-0.5, 0.6), sg * rng.range(0.4, 1))
                 if let soc = world.society {
-                    let near = (soc.tetras + soc.angelfish + soc.puffers + soc.gouramis + soc.bottom).min { simd_distance($0.position, s.pos) < simd_distance($1.position, s.pos) }
+                    let near = (soc.tetras + soc.angelfish + soc.puffers + soc.gouramis + soc.bottom + soc.community).min { simd_distance($0.position, s.pos) < simd_distance($1.position, s.pos) }
                     if let f = near, simd_distance(f.position, s.pos) < 30 * k, rng.unit() < 0.6 { want = toModel(f.position) - eyePos[ei] }
                 }
                 if s.partner >= 0 || s.greet > 0, let j = horses.indices.first(where: { $0 != i && simd_distance(horses[$0].pos, s.pos) < 25 * k }), rng.unit() < 0.7 {
@@ -503,7 +503,7 @@ public final class AquariumSeahorse: AquariumAnimals {
         if far > reach * 0.95 { s.grip *= max(0, 1 - (far - reach * 0.95) / (reach * 0.3)) }
         if s.grip <= 0.001 { return free }
         let rc: Float = (s.mode == .link ? 0.8 : 0.62) * k   // the blade half width (0.48) plus the fine tail tip: 1.5 turns
-        let wrapN = 8
+        let wrapN = 9
         let approachN = NT - wrapN
         // circle frame round the axis, starting on the side facing the tail root
         var e1 = root - A; e1 -= axis * simd_dot(e1, axis)
@@ -516,11 +516,11 @@ public final class AquariumSeahorse: AquariumAnimals {
         var th: Float = 0, dn: Float = 0
         for j in 0...wrapN {
             let f = Float(j) / Float(wrapN)
-            let tr = (0.62 * (1 - f) + 0.1) * k
-            let r = (s.mode == .link ? 0.35 * k : 0.55 * k) + tr + 0.22 * k   // loose: the blade shows through the coil
+            let tr = (0.45 * (1 - f) + 0.16) * k
+            let r = (s.mode == .link ? 0.35 * k : 0.64 * k) + tr + 0.3 * k   // snug round the blade (1.25 cm wide since the plants pass): bands across it
             helix.append(A + (e1 * cos(th) + e2 * sin(th)) * r - axis * (dn - 0.9 * k))
             th += seg / r
-            dn += (2.6 * tr + 0.35 * k) * (seg / r) / (2 * .pi)   // the turns stand apart down the blade
+            dn += (2.6 * tr + 0.55 * k) * (seg / r) / (2 * .pi)   // an open spiral: reads from the couch   // turn beside turn down the blade
         }
         _ = rc
         let h0 = helix[0], ht = simd_normalize(helix[1] - helix[0])
@@ -630,7 +630,7 @@ public final class AquariumSeahorse: AquariumAnimals {
 
     /// How far above its holdfast the body hangs: the approach part of the tail (the rest coils), plus the tail root.
     func holdTether(fear: Float) -> Float {
-        (tailSeg * Float(NT - 8) * (0.85 - 0.2 * fear) + abs(tailPivots[0].y) + 0.3) * k
+        (tailSeg * Float(NT - 9) * (0.85 - 0.2 * fear) + abs(tailPivots[0].y) + 0.3) * k
     }
 
     /// Multipliers on the yellow generated skin: yellow, orange, a dark brown one.

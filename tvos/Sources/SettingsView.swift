@@ -22,6 +22,10 @@ enum SettingsRow: Int, CaseIterable {
     /// The Aquarium's frame-time HUD. Local to this TV only: stored straight in UserDefaults under
     /// `debug.aquariumHUD`, NOT in TVSettings, so the hub sync never sees it.
     case aquariumHUD
+    /// Round 4 (extras): how dirty the Aquarium's glass may get (the algae ceiling; it grows toward it over days and
+    /// a cleaning day resets it). Local only: UserDefaults `aquarium.algaeMax` (Clean 0, Light 0.35, Lived-in 0.7,
+    /// Grubby 1). Applies from the next tank build.
+    case aquariumAlgae
     /// Round 4: "Tap the Glass", try the knock without the vibration sensor: the center button leaves Settings and
     /// knocks once when the tank is back; left/right pick how hard (`aquarium.testTapStrength`, local only).
     case aquariumTapTest
@@ -66,6 +70,7 @@ final class SettingsNav: ObservableObject {
 struct SettingsView: View {
     /// Local only (see SettingsRow.aquariumHUD).
     @AppStorage("debug.aquariumHUD") private var aquariumHUD = false
+    @AppStorage("aquarium.algaeMax") private var aquariumAlgae = 0.7
     @AppStorage("aquarium.tank") private var aquariumTank = ""
     @AppStorage("aquarium.autoTank") private var aquariumAutoTank = 0
     @AppStorage("aquarium.followClock") private var aquariumFollowClock = false
@@ -132,6 +137,9 @@ struct SettingsView: View {
 
                         row(.aquariumHUD, label: "Aquarium Stats", W: W,
                             value: aquariumHUD ? "On" : "Off")
+
+                        row(.aquariumAlgae, label: "Glass Algae", W: W,
+                            value: AquariumGlassAlgae.levelNames[AquariumGlassAlgae.levelIndex(aquariumAlgae)])
 
                         row(.aquariumTapTest, label: "Tap the Glass", W: W,
                             value: AquariumHost.testTapStrengths[min(2, max(0, aquariumTapStrength))].name)

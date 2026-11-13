@@ -185,8 +185,8 @@ public struct AquariumMood: Equatable {
     /// Round 4c: reef light, crisp blue-white LEDs (about 14000 K), strong shimmer.
     // round 4e: brighter (reef tanks are bright), crisp shadows, strong shimmer
     public static let reef = AquariumMood(name: "Reef", keyColor: SIMD3(0.90, 0.95, 1.0), key: 1.6, keyTilt: 0.04, shadowRadius: 3.5,
-                                          barColor: SIMD3(0.85, 0.92, 1.0), bar: 1.2, ambient: 1.15, ambientTint: SIMD3(0.88, 0.98, 1.12),
-                                          shafts: 1.5, caustics: 1.8, haze: 0.7, hazeTint: SIMD3(0.8, 1.0, 1.2), exposure: 0.3, saturation: 1.15,
+                                          barColor: SIMD3(0.85, 0.92, 1.0), bar: 1.2, ambient: 1.35, ambientTint: SIMD3(0.92, 0.98, 1.06),
+                                          shafts: 1.5, caustics: 1.15, haze: 0.7, hazeTint: SIMD3(0.8, 1.0, 1.2), exposure: 0.3, saturation: 1.15,
                                           sleeveTint: 0.15, sleeveFloor: 1, fishActivity: 1, fluorescence: 1.2)
     /// Round 4c: the actinic dusk of a reef tank: only the blue channels on, the anemones and corals fluorescing.
     public static let actinic = AquariumMood(name: "Actinic", keyColor: SIMD3(0.30, 0.40, 1.0), key: 0.45, keyTilt: 0, shadowRadius: 9,
@@ -209,6 +209,12 @@ public struct AquariumMood: Equatable {
                                             barColor: SIMD3(0.85, 0.95, 0.70), bar: 0.35, ambient: 0.5, ambientTint: SIMD3(0.85, 1.05, 0.75),
                                             shafts: 1.6, caustics: 1.5, haze: 0.9, hazeTint: SIMD3(0.85, 1.15, 0.7), exposure: 0.1, saturation: 1.05,
                                             sleeveTint: 0.15, sleeveFloor: 0.9, fishActivity: 0.85)
+    /// Round 4g: Moon Pool's own night: the moonlight coming in low from the top left corner (soft slanting shafts).
+    public static var moonCorner: AquariumMood {
+        var m = AquariumMood.moonlight
+        m.name = "Moon Corner"; m.keyTilt = 0.42; m.shafts = 1.1; m.key = 0.24
+        return m
+    }
     public static let all: [AquariumMood] = [.lowSun, .canopy, .midday, .afternoon, .overcast, .dusk, .moonlight, .blackwater, .bright, .reef, .actinic, .jelly]
     public static func named(_ s: String) -> AquariumMood? {
         let k = s.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "-", with: "")
@@ -260,36 +266,48 @@ public final class AquariumMoodController {
 
     /// Appended to the rock's surface modifier on a reef (`rockTint`): coralline algae patches.
     static let corallineSurface = """
-    {   // aq_coralline (round 4e: live rock): bare rock cream, tan and grey, rough and pitted with holes, coralline in
-        // crusty blotches (pink, purple, maroon), crevices dark
+    {   // aq_coralline (round 4g: crusts and plates, not dots): bare rock cream and tan; coralline in large irregular
+        // patches with ragged borders that merge, most on lit upward faces and edges, coverage varying rock to rock;
+        // fine speckle; pits and pores only as dark detail in the normal and the occlusion
         float3 cwp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
         float3 cwn = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
         float3 base = _surface.diffuse.rgb;
         float lum = dot(base, float3(0.3, 0.5, 0.2));
-        // value noise from sines at unrelated frequencies on all three axes (blotches, not bands)
-        float b1 = sin(cwp.x * 0.37 + 1.3) * sin(cwp.y * 0.41 + 2.1) * sin(cwp.z * 0.39 + 0.7);
-        float b2 = sin(cwp.x * 0.93 + cwp.z * 0.21) * sin(cwp.y * 1.07 - cwp.x * 0.17) * sin(cwp.z * 0.89 + cwp.y * 0.23);
-        float b3 = sin(cwp.x * 2.3 + cwp.y * 0.7) * sin(cwp.y * 2.1 + cwp.z * 0.9) * sin(cwp.z * 2.7 + cwp.x * 0.4);
-        float blot = b1 * 0.6 + b2 * 0.3 + b3 * 0.15;
-        float3 bare = mix(float3(0.95, 0.80, 0.56), float3(0.80, 0.70, 0.55), saturate(b2 * 2.0 + 0.5)) * (0.78 + lum * 0.6);   // warm: the blue water cools it
-        float3 c = bare;
-        c = mix(c, float3(0.92, 0.40, 0.62) * (0.55 + lum * 0.7), smoothstep(0.16, 0.30, blot) * 0.9);
-        c = mix(c, float3(0.50, 0.22, 0.62) * (0.55 + lum * 0.7), smoothstep(0.30, 0.42, b2 * 0.7 + b1 * 0.5) * 0.85);
-        c = mix(c, float3(0.38, 0.10, 0.18) * (0.6 + lum * 0.6), smoothstep(0.28, 0.40, -blot) * 0.8);
-        // pits and small holes: high-frequency cells darkened, deep ones nearly black
-        float pit = sin(cwp.x * 4.1 + cwp.y * 1.3) * sin(cwp.y * 3.7 + cwp.z * 1.9) * sin(cwp.z * 4.3 + cwp.x * 0.8);
-        float holes = smoothstep(0.5, 0.72, pit) * smoothstep(-0.2, 0.3, b3);
-        c *= 1.0 - holes * 0.65;
-        // crevices and undersides dark (no SSAO on the TV): faces turned down and away from the light
-        c *= mix(0.35, 1.0, saturate(cwn.y * 0.6 + 0.65));
+        // smooth low-frequency field: sums of sines along rotated axes (no grid, no repeat in view)
+        float lo = sin(dot(cwp, float3(0.071, 0.043, 0.052)) + 1.7) + sin(dot(cwp, float3(-0.049, 0.067, 0.038)) + 0.4)
+                 + 0.7 * sin(dot(cwp, float3(0.112, -0.083, 0.095)) + 2.9);
+        float mid = sin(dot(cwp, float3(0.31, 0.27, -0.22)) + 0.3) * sin(dot(cwp, float3(-0.26, 0.33, 0.29)) + 1.1);
+        float hi = sin(dot(cwp, float3(1.13, 0.91, -0.77))) * sin(dot(cwp, float3(-0.83, 1.21, 0.97)) + 0.5);
+        float rockVar = sin(dot(cwp, float3(0.021, 0.0, 0.017)) * 3.0 + 0.8);       // coverage varies rock to rock
+        float up = saturate(cwn.y * 0.8 + 0.35);                                     // lit tops and edges
+        float field = lo * 0.45 + mid * 0.35 + hi * 0.12 + up * 0.55 + rockVar * 0.25;
+        float crust = smoothstep(-0.12, 0.16, field);                                 // ragged borders from mid/hi
+        float3 bare = mix(float3(0.95, 0.82, 0.60), float3(0.78, 0.70, 0.56), saturate(mid + 0.5)) * (0.78 + lum * 0.6);
+        float hue = saturate(lo * 0.4 + 0.35 + hi * 0.1);
+        float3 coral = mix(float3(0.88, 0.40, 0.60), float3(0.55, 0.26, 0.62), hue);   // pink to mauve
+        coral = mix(coral, float3(0.45, 0.13, 0.22), smoothstep(0.55, 0.9, -lo * 0.5 + mid * 0.4));   // maroon plates
+        float3 c = mix(bare, coral * (0.6 + lum * 0.6), crust);
+        // fine speckle: tiny light and dark flecks in the crust and on bare rock
+        float sp = sin(dot(cwp, float3(4.7, 3.9, -4.3))) * sin(dot(cwp, float3(-3.7, 5.1, 4.1)));
+        c *= 1.0 + sp * 0.08;
+        // undersides and crevices dark
+        c *= mix(0.4, 1.0, saturate(cwn.y * 0.6 + 0.65));
+        float cl = dot(c, float3(0.3, 0.5, 0.2));
+        c = max(float3(0.0), cl + (c - cl) * 1.35) * float3(1.06, 1.0, 0.9);
         _surface.diffuse.rgb = c;
-        _surface.roughness = saturate(_surface.roughness + holes * 0.1);
-        _surface.normal = normalize(_surface.normal + float3(b3, pit, b2) * 0.18);
+        // pits and pores: in the normal and the occlusion only
+        float pit = sin(dot(cwp, float3(2.9, 2.3, -2.6)) + mid * 3.0) * sin(dot(cwp, float3(-2.4, 3.1, 2.7)) + lo * 2.0);
+        _surface.ambientOcclusion *= 1.0 - smoothstep(0.55, 0.9, pit) * 0.3 * saturate(hi + 0.6);
+        _surface.normal = normalize(_surface.normal + float3(hi, pit * 0.4, mid) * 0.12);
+        _surface.roughness = saturate(_surface.roughness + crust * 0.08);
     }
     """
 
     /// The tank's water (the preset's style), applied once at init.
     public let water: AquariumWaterStyle
+    /// Round 4g: the water before the style (for a style that clears over time).
+    private var clearSigma = SIMD3<Float>(repeating: 0), clearHaze = SIMD3<Float>(repeating: 0)
+    private var clearStep = -1
     /// Round 4f: the live rock's materials (reef): darkened under actinic light so the glowing animals carry the tank.
     private var rockMaterials: [SCNMaterial] = []
 
@@ -297,6 +315,7 @@ public final class AquariumMoodController {
         self.scene = scene
         self.water = water
         self.mood = mood; self.from = mood; self.target = mood
+        clearSigma = scene.medium.sigma; clearHaze = scene.medium.haze
         scene.medium.sigma *= water.extinction
         scene.medium.haze *= water.haze
         if let f = scene.flowField as? AquariumFilterFlow {
@@ -319,14 +338,22 @@ public final class AquariumMoodController {
         if let t = water.substrate {
             // the bed's materials (AquariumSand's nodes; the gravel worker's bed keeps the "sand" names): tint and lift
             let lift = max(t.x, max(t.y, t.z))
+            // ripple marks on sand (the marine bed: a light one), none on a black floor
+            let ripAmp: Float = water.grainScale < 1 ? 0.07 : 0, ripBase: Float = 1
             let tint = t / max(lift, 1e-3)
             scene.scene.rootNode.enumerateHierarchy { n, _ in
                 guard (n.name ?? "").hasPrefix("sand"), let mats = n.geometry?.materials else { return }
                 for mat in mats {
+                    if water.grainScale != 1, let v = mat.value(forKey: "gv_param") as? NSValue {
+                        var g = v.scnVector4Value
+                        // SCNVector4's components are CGFloat on macOS and Float on tvOS
+                        g.w = type(of: g.w).init(Float(g.w) * water.grainScale); g.y = type(of: g.y).init(Float(g.y) * water.grainScale)
+                        mat.setValue(NSValue(scnVector4: g), forKey: "gv_param")
+                    }
                     if var mods = mat.shaderModifiers, let surf = mods[.surface], !surf.contains("aq_substrate") {
                         // round 4d: the gravel bed computes its albedo in its shader; recolour it there (desaturate and
                         // scale: white coral sand, a black floor)
-                        mods[.surface] = surf + "\n" + String(format: "{ // aq_substrate\n float sl = dot(_surface.diffuse.rgb, float3(0.3, 0.5, 0.2));\n _surface.diffuse.rgb = float3(%.3f, %.3f, %.3f) * 0.72 * clamp(0.92 + (sl - 0.22) * 0.6, 0.78, 1.12);\n _surface.emission.rgb *= 0.25;\n}", t.x, t.y, t.z)
+                        mods[.surface] = surf + "\n" + String(format: "{ // aq_substrate\n float sl = dot(_surface.diffuse.rgb, float3(0.3, 0.5, 0.2));\n _surface.diffuse.rgb = float3(%.3f, %.3f, %.3f) * 0.72 * clamp(0.95 + (sl - 0.22) * 0.25, 0.9, 1.05) * float3(1.0, 0.985, 0.96);\n _surface.emission.rgb *= 0.25;\n // MARKED (round 4g, remote): the gravel's macro darkening (mulm, contact shade) cut to a faint variation in this tint\n _surface.ambientOcclusion = 1.0 - (1.0 - _surface.ambientOcclusion) * 0.15;\n float3 rw = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;\n float rip = sin(rw.x * 0.85 + sin(rw.z * 0.23) * 2.4 + rw.z * 0.15);\n _surface.diffuse.rgb *= %.3f + %.3f * rip;\n}", t.x, t.y, t.z, ripBase, ripAmp)
                         mat.shaderModifiers = mods
                     } else {
                         // a plain textured material (the front cross-section strip when the gravel textures are not
@@ -416,6 +443,18 @@ public final class AquariumMoodController {
 
     public func update(time: Double) {
         now = time
+        // round 4g: a style that clears (the day after a water change): the milkiness fades over `clearsOver` seconds,
+        // in 24 steps (each step pushes the water values to the materials once)
+        if let span = water.clearsOver, let sc = scene {
+            let step = Int(min(1, time / span) * 24)
+            if step != clearStep {
+                clearStep = step
+                let f = Float(step) / 24 * 0.85
+                sc.medium.sigma = clearSigma * simd_mix(water.extinction, SIMD3(repeating: 1), SIMD3(repeating: f))
+                baseHaze = clearHaze * simd_mix(water.haze, SIMD3(repeating: 1), SIMD3(repeating: f))
+                lastApplied = nil; lastMaterialKey = nil; dirty = true
+            }
+        }
         if blendStart == -1 { blendStart = time }
         if blendSeconds > 0 && blendStart >= 0 {
             let t = Float(min(1, max(0, (time - blendStart) / blendSeconds)))
@@ -536,6 +575,10 @@ public struct AquariumWaterStyle: Equatable {
     public var substrate: SIMD3<Float>? = nil
     /// Round 4c: a tint over the rock (coralline algae on live rock: pink and mauve); nil leaves it.
     public var rockTint: SIMD3<Float>? = nil
+    /// Round 4g: the haze clears over this many seconds of running (nil: never).
+    public var clearsOver: Double? = nil
+    /// Round 4g: the bed's grain scale (marine sand finer than the gravel: about a third).
+    public var grainScale: Float = 1
 
     public static let clear = AquariumWaterStyle(name: "Clear", extinction: SIMD3(1, 1, 1), haze: SIMD3(1, 1, 1), particles: 1, flow: 1, surface: 1)
     /// A planted tank a week after the water change: a faint green cast.
@@ -544,12 +587,13 @@ public struct AquariumWaterStyle: Equatable {
     public static let tea = AquariumWaterStyle(name: "Tea-Stained", extinction: SIMD3(1.4, 3.4, 7.5), haze: SIMD3(1.6, 0.95, 0.38), particles: 1.6, flow: 0.8, surface: 0.8,
                                                substrate: SIMD3(0.55, 0.42, 0.30))   // a dark, silty creek bed under the leaves
     /// Just after a water change: faintly milky with fine particles.
-    public static let milky = AquariumWaterStyle(name: "Faintly Milky", extinction: SIMD3(2.6, 2.6, 2.5), haze: SIMD3(3.4, 3.5, 3.6), particles: 3.5, flow: 1.1, surface: 1.1)
+    public static let milky = AquariumWaterStyle(name: "Faintly Milky", extinction: SIMD3(2.6, 2.6, 2.5), haze: SIMD3(3.4, 3.5, 3.6), particles: 3.5, flow: 1.1, surface: 1.1, clearsOver: 600)
     /// A river tank: crystal clear, the pump turned up, the surface broken.
     /// Round 4c: reef water, very clear and blue (red light gone first).
     public static let marine = AquariumWaterStyle(name: "Marine", extinction: SIMD3(1.5, 0.7, 0.5), haze: SIMD3(0.6, 0.95, 1.35), particles: 0.8, flow: 1.4, surface: 1.5,
                                                   substrate: SIMD3(1.25, 1.24, 1.18),   // white coral sand
-                                                  rockTint: SIMD3(1.0, 0.92, 0.97))      // coralline on the live rock (patches in the shader)
+                                                  rockTint: SIMD3(1.0, 0.92, 0.97),      // coralline on the live rock (patches in the shader)
+                                                  grainScale: 0.3)                       // fine coral sand
     /// Round 4c: the jellyfish tank: deep blue haze, few particles, a slow circular current.
     public static let openWater = AquariumWaterStyle(name: "Open Water", extinction: SIMD3(3.0, 1.3, 0.6), haze: SIMD3(0.3, 0.9, 1.7), particles: 0.6, flow: 0.6, surface: 0.6,
                                                      substrate: SIMD3(0.012, 0.012, 0.016))   // a black floor
@@ -571,9 +615,18 @@ public struct AquariumTankPreset: Equatable {
     public var seed: UInt64
     /// Round 4 (extras): the treasure chest ornament (`AquariumTreasureChest`), on in a few tanks.
     public var treasureChest = false
+    /// Floating plant rafts as a share of the default (round 4d, plants); see `AquariumOptions.floatingPlants`.
+    public var floatingPlants: Float {
+        switch name {
+        case "Jungle": return 2
+        case "Blackwater Creek": return 1.7
+        case "River Rock", "Jellyfish", "Stone Garden": return 0   // (an iwagumi keeps a clear surface)
+        default: return 1
+        }
+    }
     /// Integration (lead, owner's taste): the anemones, urchins and feather dusters live in the classic planted tanks;
     /// the tanks that are a specific natural place (blackwater creek, iwagumi, river, jungle) have none.
-    public var livingDecor: Bool { !["Blackwater Creek", "Stone Garden", "River Rock", "Jungle"].contains(name) }
+    public var livingDecor: Bool { !["Blackwater Creek", "Stone Garden", "River Rock", "Jungle", "Mangrove"].contains(name) }
 
     public init(name: String, blurb: String, layout: AquariumLayoutChoice, stone: AquariumStone? = nil, background: AquariumBackground = .black,
                 community: AquariumTankCommunity, mood: AquariumMood, water: AquariumWaterStyle = .clear, seed: UInt64,
@@ -601,7 +654,7 @@ public struct AquariumTankPreset: Equatable {
         AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
                            layout: .i, stone: .dragon,
                            community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
-                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1),
+                                                             .init("octopus", 1), .init("nudibranch", 3), .init("shrimp", 4), .init("nerite_snail", 1),
                                                              .init("seahorse", 3), .init("gardeneel", 8), .init("mantis", 1)], named: "reef"),
                            mood: .reef, water: .marine, seed: 412),
         AquariumTankPreset(name: "Stone Garden", blurb: "An iwagumi: pale stones on an open carpet, bright clean light, one big school",
@@ -640,7 +693,7 @@ public struct AquariumTankPreset: Equatable {
                            layout: .c, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30), .init("angelfish", 2), .init("shrimp", 8),
                                                              .init("nerite_snail", 1)], named: "quiet"),
-                           mood: .moonlight, seed: 405),
+                           mood: .moonCorner, seed: 405),
         AquariumTankPreset(name: "Bright Water", blurb: "The wood arch against a lit backdrop, the day after a water change",
                            layout: .d, stone: .seiryu, background: .frosted,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 28), .init("harlequin_rasbora", 16), .init("pearl_gourami", 2),
@@ -672,12 +725,16 @@ extension AquariumStageConfig {
         o.stone = p.stone
         o.background = p.background
         o.sleeveScale = sleeveScale
+        // floating plants (round 4d, plants): dense on the jungle and blackwater surfaces, none in a river
+        // (the flow would carry them off) or anything marine (the plant bed builds none on a reef anyway)
+        o.floatingPlants = p.floatingPlants
         options = o
         seed = p.seed
         tankCommunity = p.community
         mood = p.mood
         water = p.water
         canopy = p.name == "Mangrove"
+        moonDisc = p.name == "Moon Pool"
         treasureChest = p.treasureChest
         if !p.livingDecor { quality.reefDensity = 0 }
     }
