@@ -50,6 +50,8 @@ public final class AquariumScene {
     public var net: AquariumNetState?
     public var netCaughtFish: AquariumNetCaughtFish?
     public var splashes: [AquariumSplash] = []
+    /// The album's sticker once it has peeled off (see `AquariumLooseSticker`); nil while it is on the sleeve.
+    public var looseSticker: AquariumLooseSticker?
     /// How lively the fish should be (round 4, set by the tank's lighting mood, `AquariumMoodController`; the fish
     /// components read it). The contract: 1 is the daytime behaviour. Below about 0.5 it is night: cruise speed and
     /// turn rate scale with it, darting and chasing stop, schools loosen, and each fish settles low (under a third of
