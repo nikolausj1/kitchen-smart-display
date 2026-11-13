@@ -283,6 +283,7 @@ enum AQSleeveShaders {
     float4 sl_causRect;
     float sl_causMode;
     float sl_clip;
+    float sl_ceiling;
     float sl_waterline;
     float sl_wet;
     float sl_wetGain;
@@ -298,6 +299,9 @@ enum AQSleeveShaders {
     if (sl_clip != 0.0) {
         float sl_wy = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).y;
         if (sl_clip * (sl_wy - sl_waterline) > 0.0) discard_fragment();
+        // round 4 (QA D12): above the tank's top rim the copy in the air is not drawn (it comes down from behind
+        // the rim and the light bar, never seen hanging in the room above the tank)
+        if (sl_clip < 0.0 && sl_wy > sl_ceiling) discard_fragment();
     }
     // Printed card: ink on board never reflects more than about 70 percent, and wet card behind film
     // looks a touch richer. A soft shoulder on the albedo keeps a pale cover from burning out to white
