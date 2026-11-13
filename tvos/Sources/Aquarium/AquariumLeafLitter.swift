@@ -7,7 +7,7 @@ import simd
 /// Real polygons (a leaf outline fan with a midrib crease, no texture, so no image for SceneKit to keep), vertex
 /// coloured, one draw call, water medium applied. Built once at assembly; static.
 enum AquariumLeafLitter {
-    static func build(in scene: AquariumScene, seed: UInt64, count: Int = 320) -> SCNNode {
+    static func build(in scene: AquariumScene, seed: UInt64, count: Int = 520) -> SCNNode {
         var r = AquariumRandom(seed: seed &+ 0x1EAF)
         var pos = [SIMD3<Float>](), nrm = [SIMD3<Float>](), col = [SIMD4<Float>](), idx = [UInt32]()
         let tank = scene.tank
@@ -23,12 +23,12 @@ enum AquariumLeafLitter {
             if abs(x) < 26 && z > -22 && r.unit() < 0.55 { continue }
             let p0 = SIMD3<Float>(x, 0, z)
             if let sc = scene.scape, sc.distance(to: SIMD3(x, scene.sandHeight(x: x, z: z) + 0.5, z)) < 0.6 { continue }
-            let len = r.range(5, 11), wid = len * r.range(0.38, 0.55)
+            let len = r.range(8, 17), wid = len * r.range(0.4, 0.58)   // catappa and oak leaves, big
             let yaw = r.range(0, 2 * .pi)
             let curl = r.range(0.15, 0.6)        // cm the edges lift
             let tip = r.range(-0.3, 0.8)         // the tip lifts a little
             let base = SIMD3<Float>(cos(yaw), 0, sin(yaw)), side = SIMD3<Float>(-sin(yaw), 0, cos(yaw))
-            let c = browns[Int(r.next() % UInt64(browns.count))] * r.range(0.8, 1.15)
+            let c = browns[Int(r.next() % UInt64(browns.count))] * r.range(0.45, 0.8)   // wet, tannin-dark
             let i0 = UInt32(pos.count)
             // midrib points along the leaf (u = 0 ... 1), two edge points either side
             let N = 6

@@ -254,7 +254,7 @@ public final class AquariumReef {
             let hostNow = comp.reefHost != nil && host == nil
             let name = hostNow ? "magnifica" : meshNames[placed % meshNames.count]
             // magnificent anemones are the big ones; bubble tips 17 to 22 cm
-            let D: Float = hostNow ? comp.reefHost! : (comp.marine ? rng.range(13, 18) : (name == "magnifica" ? rng.range(21, 25) : rng.range(17, 22)))
+            let D: Float = hostNow ? comp.reefHost! : (comp.marine ? rng.range(15, 20) : (name == "magnifica" ? rng.range(21, 25) : rng.range(17, 22)))
             guard free(st.p, D * 0.42 + 2) else { rej2[0] += 1; continue }
             guard usable(st.p, clear: D * 0.4) else { rej2[1] += 1; continue }
             guard abs(st.p.x) + D * 0.5 < 70 else { rej2[2] += 1; continue }

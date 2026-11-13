@@ -466,7 +466,8 @@ public struct AquariumWaterStyle: Equatable {
     /// A planted tank a week after the water change: a faint green cast.
     public static let green = AquariumWaterStyle(name: "Slightly Green", extinction: SIMD3(1.8, 1.0, 2.0), haze: SIMD3(0.85, 1.25, 0.8), particles: 1.3, flow: 1, surface: 1)
     /// Tannins from wood and leaves: blue and green absorbed, the water amber, the far side brown.
-    public static let tea = AquariumWaterStyle(name: "Tea-Stained", extinction: SIMD3(1.4, 3.4, 7.5), haze: SIMD3(1.6, 0.95, 0.38), particles: 1.6, flow: 0.8, surface: 0.8)
+    public static let tea = AquariumWaterStyle(name: "Tea-Stained", extinction: SIMD3(1.4, 3.4, 7.5), haze: SIMD3(1.6, 0.95, 0.38), particles: 1.6, flow: 0.8, surface: 0.8,
+                                               substrate: SIMD3(0.55, 0.42, 0.30))   // a dark, silty creek bed under the leaves
     /// Just after a water change: faintly milky with fine particles.
     public static let milky = AquariumWaterStyle(name: "Faintly Milky", extinction: SIMD3(2.6, 2.6, 2.5), haze: SIMD3(3.4, 3.5, 3.6), particles: 3.5, flow: 1.1, surface: 1.1)
     /// A river tank: crystal clear, the pump turned up, the surface broken.
