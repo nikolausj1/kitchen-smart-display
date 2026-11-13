@@ -1019,3 +1019,9 @@ expect about 7.7 and 8.6 ms).
 All nine community species with their TV fin textures: 19.3 MB (rummy-nose 1.92, harlequin 1.93, tiger barb 2.02, zebra
 danio 1.90, ram 2.13, clown loach 1.80, discus 3.68, hatchetfish 1.94, kuhli 2.01 MB). Spend in the second pass: two
 image calls and two Meshy tasks, about $1.40 (round 4 in all about $7.20).
+- **A gourami can be the catch** (about a third of the visits the puffer does not take, when it is within 60 cm of the
+  hoop as the net comes in): drawn in, it sags and thrashes in the bag, then squirts out under water (wriggleFree) or
+  flips out once the bag clears the water, arcs (from the air in view) and dives back with a splash, then hides.
+- **Waterline.** Every band near the surface follows the tank's waterline (the integrator lowered it to 73 cm): the
+  doors and arrival points (`AquariumPopulation.inWater`) and the school species' own depth band at build time.
+- **Open roster.** A `loner` slot for the betta is in `quiet` (skipped until `FishSpecies.named("betta")` exists).
