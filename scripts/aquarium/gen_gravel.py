@@ -136,7 +136,7 @@ stain = np.clip(n3 * pa[ids] * 0.5, 0, 1) * np.isin(st, ["mottle"])
 col = col * (1 - 0.18 * stain[..., None]) + np.array([0.55, 0.32, 0.18]) * 0.18 * stain[..., None]
 # granite speckle: dark and light dots
 g = (st == "granite")
-dots_dark = (speck > 1.6) & g; dots_light = (speck < -1.7) & g
+dots_dark = (speck > 1.9) & g; dots_light = (speck < -2.0) & g
 col = np.where(dots_dark[..., None], col * 0.45, col)
 col = np.where(dots_light[..., None], col * 0.6 + 0.4 * np.array([0.9, 0.88, 0.84]), col)
 # veins: thin pale lines across some grey stones
@@ -170,6 +170,9 @@ def srgb(x):
     x = np.clip(x, 0, 1)
     return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1 / 2.4) - 0.055)
 
+# natural aquarium gravel is muted: pull every stone a little toward its own grey
+lum = (alb_out * np.array([0.3, 0.55, 0.15])).sum(-1, keepdims=True)
+alb_out = lum + (alb_out - lum) * 0.8
 # palette values are display (sRGB-ish) values already: write them as they are
 alb8 = (np.clip(alb_out, 0, 1) * 255 + 0.5).astype(np.uint8)
 

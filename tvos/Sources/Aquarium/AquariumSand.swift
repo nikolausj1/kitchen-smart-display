@@ -85,9 +85,14 @@ public final class AquariumSand {
             let mx = (x - m.x) / m.z, mz = (z - m.y) / m.z
             h += m.w * exp(-(mx * mx + mz * mz))
         }
-        // gravel does not ripple like sand: low, uneven lumps where the stones were raked and settled
-        h += (AQNoise.fbm(x / 7.5 + 4, z / 7.5, octaves: 2, seed: seed &+ 7) - 0.5) * 0.55
-        h += (AQNoise.fbm(x / 2.6, z / 2.6, octaves: 2, seed: seed &+ 13) - 0.5) * 0.22
+        // a faint settling undulation (1.6 mm, under one grain: it does not read as sand ripples through the stones).
+        // Kept exactly as the round 3 bed's ripples: the sleeve planner's lean poses are sensitive to the height at
+        // the stones' feet, and with these the four layouts land as they did (checked with --sleeve-check).
+        let warp = AQNoise.fbm(x / 14, z / 14, octaves: 2, seed: seed &+ 7) * 7
+        let rip = sin((x * 0.92 + z * 0.38) * (2 * Float.pi / 3.1) + warp)
+        let mask = AQNoise.fbm(x / 22 + 9, z / 22, octaves: 2, seed: seed &+ 11)
+        h += rip * 0.16 * aqSmoothstep(0.35, 0.7, mask)
+        h += (AQNoise.fbm(x / 2.2, z / 2.2, octaves: 2, seed: seed &+ 13) - 0.5) * 0.18
         if !bank.isEmpty { h += bankAt(x, z) }
         return h
     }
@@ -110,8 +115,9 @@ public final class AquariumSand {
             let i0 = max(0, Int((o.x - reach + tank.width / 2) / step)), i1 = min(nx - 1, Int((o.x + reach + tank.width / 2) / step) + 1)
             let j0 = max(0, Int((-o.z - reach) / step)), j1 = min(nz - 1, Int((-o.z + reach) / step) + 1)
             guard i0 <= i1, j0 <= j1 else { continue }
-            let amp = min(0.7, 0.18 + 0.05 * o.r)
-            let w = max(1.2, 0.35 * o.r)
+            // kept low (0.15 to 0.4 cm, about two grains deep) so the sleeve's lean spots at the stones keep their poses
+            let amp = min(0.4, 0.12 + 0.03 * o.r)
+            let w = max(1.0, 0.25 * o.r)
             for j in j0...j1 { for i in i0...i1 {
                 let x = -tank.width / 2 + Float(i) * step, z = -Float(j) * step
                 let d = sqrt((x - o.x) * (x - o.x) + (z - o.z) * (z - o.z))
@@ -518,7 +524,127 @@ public final class AquariumSand {
     private func scatter() -> SCNNode {
         let root = SCNNode()
         root.name = "sand.scatter"
+        guard AquariumSand.gravelTextures() != nil else { return root }
+        var rng = AquariumRandom(seed: UInt64(seed) &+ 977).fork("gravel.scatter")
+        // pebbles: settled against the feet of the stones and roots (where the gravel was pushed when the scape was
+        // set), half sunk; none in the open foreground the sleeves and the corydoras use
+        let colours: [SIMD3<Float>] = [SIMD3(0.55, 0.47, 0.37), SIMD3(0.46, 0.45, 0.43), SIMD3(0.66, 0.60, 0.50),
+                                       SIMD3(0.30, 0.28, 0.27), SIMD3(0.56, 0.38, 0.27), SIMD3(0.78, 0.76, 0.72)]
+        let mats = colours.enumerated().map { (i, c) in AquariumSand.pebbleMaterial(c, seed: seed &+ UInt32(i)) }
+        let ball = SCNSphere(radius: 1)
+        ball.segmentCount = 18
+        var placed = 0
+        let cs = contacts.filter { $0.r > 2.5 && $0.z > -40 }
+        var tries = 0
+        while placed < 22 && tries < 400 && !cs.isEmpty {
+            tries += 1
+            let o = cs[Int(rng.range(0, Float(cs.count) - 0.001))]
+            let a = rng.range(0, 2 * .pi)
+            let d = o.r * rng.range(0.8, 1.15)
+            let x = o.x + cos(a) * d, z = o.z + sin(a) * d
+            if z > -2.5 || z < -tank.depth + 2 || abs(x) > tank.width / 2 - 2 { continue }
+            let dx = (x - scoop.x) / scoop.z, dz = (z - scoop.y) / scoop.w
+            if dx * dx + dz * dz < 1.2 { continue }
+            let r = rng.range(0.45, 1.0)
+            let g = ball.copy() as! SCNSphere
+            g.materials = [mats[Int(rng.range(0, Float(mats.count) - 0.001))]]
+            let n = SCNNode(geometry: g)
+            let sx = r * rng.range(0.9, 1.3), sz = r * rng.range(0.7, 1.0), sy = r * rng.range(0.45, 0.7)
+            n.simdScale = SIMD3(sx, sy, sz)
+            n.simdEulerAngles = SIMD3(rng.range(-0.15, 0.15), rng.range(0, 6.28), rng.range(-0.15, 0.15))
+            n.simdPosition = SIMD3(x, baseHeight(x: x, z: z) - sy * 0.35, z)
+            root.addChildNode(n)
+            placed += 1
+        }
+        // debris: leaf fragments (curled, brown, half translucent at the edges) and an empty snail shell
+        let leafImg = AquariumSand.leafImage(seed: seed)
+        for i in 0..<4 {
+            var x: Float = 0, z: Float = 0, ok = false
+            for _ in 0..<40 {
+                x = rng.range(-tank.width / 2 + 8, tank.width / 2 - 8); z = rng.range(-tank.depth + 8, -4)
+                let dx = (x - scoop.x) / scoop.z, dz = (z - scoop.y) / scoop.w
+                if dx * dx + dz * dz > 1.5 { ok = true; break }
+            }
+            guard ok else { continue }
+            let w = rng.range(1.4, 2.6)
+            let pl = SCNPlane(width: CGFloat(w), height: CGFloat(w * 0.6))
+            pl.widthSegmentCount = 4
+            let m = SCNMaterial()
+            m.lightingModel = .physicallyBased
+            m.diffuse.contents = leafImg
+            m.roughness.contents = NSNumber(value: 0.8)
+            m.isDoubleSided = true
+            m.transparencyMode = .aOne
+            m.blendMode = .alpha
+            m.writesToDepthBuffer = true
+            pl.materials = [m]
+            let n = SCNNode(geometry: pl)
+            n.simdEulerAngles = SIMD3(-.pi / 2 + rng.range(-0.12, 0.12), rng.range(0, 6.28), rng.range(-0.1, 0.1))
+            n.simdPosition = SIMD3(x, baseHeight(x: x, z: z) + 0.05, z)
+            n.name = "sand.leaf\(i)"
+            root.addChildNode(n)
+        }
+        if let a = CreatureAsset.load("snail") {
+            // an empty shell, bleached and dull, lying on its side half in the gravel near the back
+            let vs = SCNGeometrySource(vertices: a.pos.map { SCNVector3($0 * 0.42) })
+            let ns = SCNGeometrySource(normals: a.nrm.map { SCNVector3($0) })
+            let ts = SCNGeometrySource(textureCoordinates: a.uv.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) })
+            let g = SCNGeometry(sources: [vs, ns, ts], elements: [SCNGeometryElement(indices: a.idx, primitiveType: .triangles)])
+            let m = SCNMaterial()
+            m.lightingModel = .physicallyBased
+            m.diffuse.contents = a.albedo
+            m.multiply.contents = AQColor(red: 0.85, green: 0.82, blue: 0.74, alpha: 1)
+            m.roughness.contents = NSNumber(value: 0.75)
+            g.materials = [m]
+            let n = SCNNode(geometry: g)
+            let x = scoop.x + scoop.z * 1.3 * (rng.range(0, 1) < 0.5 ? -1 : 1), z: Float = -22
+            n.simdEulerAngles = SIMD3(1.2, rng.range(0, 6.28), 0.3)
+            n.simdPosition = SIMD3(max(-60, min(60, x)), baseHeight(x: x, z: z) + 0.25, z)
+            n.name = "sand.shell"
+            root.addChildNode(n)
+        }
         return root
+    }
+
+    static func pebbleMaterial(_ c: SIMD3<Float>, seed: UInt32) -> SCNMaterial {
+        let n = 64
+        var px = [UInt8](repeating: 255, count: n * n * 4)
+        for y in 0..<n { for x in 0..<n {
+            let u = Float(x) / Float(n), v = Float(y) / Float(n)
+            let g = AQNoise.fbm(u * 6, v * 6, octaves: 4, seed: seed &+ 5, period: 6)
+            let sp = AQNoise.value(u * 32, v * 32, seed: seed &+ 6, period: 32)
+            var k = c * (0.82 + 0.36 * g)
+            if sp > 0.82 { k *= 0.7 }
+            let o = (y * n + x) * 4
+            px[o] = AQBitmap.byte(k.x); px[o + 1] = AQBitmap.byte(k.y); px[o + 2] = AQBitmap.byte(k.z)
+        } }
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = AQBitmap.image(width: n, height: n, rgba: px)
+        m.roughness.contents = NSNumber(value: 0.62)
+        m.metalness.contents = NSNumber(value: 0.0)
+        return m
+    }
+
+    /// A broken bit of an old leaf: brown, veined, ragged edge (alpha), darker and more see-through toward the tears.
+    static func leafImage(seed: UInt32) -> CGImage? {
+        let w = 128, h = 80
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        for y in 0..<h { for x in 0..<w {
+            let u = Float(x) / Float(w) * 2 - 1, v = Float(y) / Float(h) * 2 - 1
+            let edge = AQNoise.fbm(Float(x) / 9, Float(y) / 9, octaves: 3, seed: seed &+ 61)
+            let shape = u * u * 0.9 + v * v * 1.1 + (edge - 0.5) * 0.9
+            guard shape < 0.85 else { continue }
+            let side: Float = abs(sin((u * 3 + abs(v) * 2.2) * 3.2)) < 0.12 ? 0.85 : 1
+            let mid: Float = abs(v) < 0.04 ? 0.7 : 1
+            let vein: Float = mid * side
+            let mott = AQNoise.fbm(Float(x) / 14, Float(y) / 14, octaves: 3, seed: seed &+ 62)
+            let c = SIMD3<Float>(0.36, 0.24, 0.13) * (0.7 + 0.6 * mott) * vein
+            let a = min(1, (0.85 - shape) * 8) * 0.95
+            let o = (y * w + x) * 4
+            px[o] = AQBitmap.byte(c.x * a); px[o + 1] = AQBitmap.byte(c.y * a); px[o + 2] = AQBitmap.byte(c.z * a); px[o + 3] = AQBitmap.byte(a)
+        } }
+        return AQBitmap.image(width: w, height: h, rgba: px)
     }
 
     // MARK: - Legacy (procedural fallback)
