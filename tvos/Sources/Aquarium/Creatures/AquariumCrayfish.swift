@@ -221,7 +221,7 @@ public final class AquariumCrayfish: AquariumAnimals {
     }
     /// Move a point out of everything solid (bed included) to `margin` cm clear.
     func pushOut(_ p: inout SIMD3<Float>, margin: Float, sleeves: Bool = true) {
-        for _ in 0..<3 {
+        for _ in 0..<6 {
             let d = solid3D(p, sleeves: sleeves)
             if d >= margin { break }
             p += solidGrad(p, sleeves: sleeves) * (margin - d + 0.02)
@@ -233,7 +233,7 @@ public final class AquariumCrayfish: AquariumAnimals {
     /// tail and the shoulders of the legs end up clear of stone, wood, the albums and the glass.
     func holdOutOfSolids() {
         let den0 = s.mode == .den && den.cave
-        let probes: [(SIMD3<Float>, Float)] = [(SIMD3(6, 0, 0), 1.0), (SIMD3(0, 0, 0), 1.4), (SIMD3(-5, 0, 0), 1.2), (SIMD3(-10, -0.2, 0), 0.8),
+        let probes: [(SIMD3<Float>, Float)] = [(SIMD3(6, 0, 0), 1.0), (SIMD3(0, 0, 0), 1.4), (SIMD3(-5, 0, 0), 1.2), (SIMD3(-10, -0.2, 0), 0.8), (SIMD3(-12.5, -0.3, 0), 0.6),
                                                (SIMD3(1, 0, 3.4), 0.8), (SIMD3(1, 0, -3.4), 0.8), (SIMD3(-3, 0, 3.2), 0.8), (SIMD3(-3, 0, -3.2), 0.8)]
         for _ in 0..<3 {
             var moved = false
@@ -608,7 +608,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             if abs(ang) > 0.2 { s.yawRate = max(-1.2, min(1.2, ang * 2)); s.vf = 0; return }
             s.yawRate = ang * 2
             let d = simd_dot(toIn, -faceOut)
-            s.vf = d > 1 ? -2.4 * k.squareRoot() : 0
+            // round 4: it stops a few cm short of the back (head and claws in the mouth, legs clear of the walls)
+            s.vf = d > 3.5 * k ? -2.4 * k.squareRoot() : 0
         } else {
             var toIn = den.inside - s.pos; toIn.y = 0
             if simd_length(toIn) > 2 { steerTo(den.inside, speed: 3); return }
@@ -1054,7 +1055,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                     var fw2 = toWorld(foot, q: q)
                     let gy = sand(fw2.x, fw2.z) + 0.3
                     if fw2.y < gy { fw2.y = gy }
-                    if solid3D(fw2, sleeves: !hauling) < 0.08 { pushOut(&fw2, margin: 0.14, sleeves: !hauling) }
+                    if solid3D(fw2) < 0.1 { pushOut(&fw2, margin: 0.18) }
                     foot = toBody(fw2, q: q)
                 }
                 let hip = leg.hip
