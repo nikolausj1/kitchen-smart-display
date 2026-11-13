@@ -368,10 +368,10 @@ public final class AquariumSand {
             gvTn = float3(0.0, 0.0, 1.0);
         } else {
             // dark fine sand of a blackwater creek: brown-black, silty
-            gvAlb = float3(0.20, 0.15, 0.10) * gvG * gvMac.b;
+            gvAlb = float3(0.11, 0.08, 0.055) * gvG * gvMac.b;
         }
         gvTn = normalize(mix(float3(0.0, 0.0, 1.0), gvTn, 0.35));
-        gvRough = 0.92;
+        gvRough = gv_style.x > 1.5 && gv_style.x < 2.5 ? 1.0 : 0.92;
     }
     // white sand bounces the reef light back into its own shade: lift the darks (no black gaps between the caustics)
     // (the reef preset's substrate tint scales emission by a quarter after this: about 0.35 of the albedo remains)
@@ -582,7 +582,7 @@ public final class AquariumSand {
         float gfL = dot(gfA, float3(0.3, 0.55, 0.15));
         float gfG = clamp(0.85 + gfL * 1.2, 0.6, 1.15) * mix(1.0, gf_style.x < 1.5 ? 0.82 : 0.6, gfDeep);
         float3 gfC = gf_style.x < 1.5 ? float3(0.82, 0.80, 0.75) * mix(float3(0.85, 0.9, 1.03), float3(1.0), gfH.g)
-                   : (gf_style.x < 2.5 ? float3(0.012, 0.012, 0.014) : float3(0.18, 0.13, 0.09));
+                   : (gf_style.x < 2.5 ? float3(0.012, 0.012, 0.014) : float3(0.10, 0.075, 0.05));
         gfA = gf_style.x > 1.5 && gf_style.x < 2.5 ? gfC : gfC * gfG;
         _surface.diffuse = float4(gfA * _surface.diffuse.rgb, 1.0);
         _surface.normal = normalize(mix(gfNv, _surface.normal, 0.35));
