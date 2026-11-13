@@ -529,330 +529,361 @@ public final class AquariumFishSchool: AquariumAnimals {
             }
         }
         let kMax = sp.topologicalNeighbours
-        var nd = [Float](repeating: 0, count: kMax + 1), nj = [Int](repeating: 0, count: kMax + 1)
-        for i in 0..<n {
-            if fish[i].visit.isAway { continue }
-            let me = fish[i].motor
-            let L = me.L
-            let visitSteer = fish[i].visit.steer(position: me.pos, dt: dt, backZ: -tank.depth, cruiseBL: sp.cruiseBL * 1.1)
-            if let ff = flowField { fish[i].flow = ff.flow(at: me.pos, time: simTime) }
-            let R = sp.schoolRadiusBL * L * (1 + 0.4 * alarm)
-            let R2 = R * R
-            // nearest k neighbours within R (no allocation: insertion into a short sorted list)
-            var cnt = 0
-            for j in 0..<n where j != i && !fish[j].visit.isAway {
-                let dv = fish[j].motor.pos - me.pos
-                let d2 = simd_dot(dv, dv)
-                if d2 >= R2 || (cnt == kMax && d2 >= nd[cnt - 1]) { continue }
-                var k = min(cnt, kMax - 1)
-                while k > 0 && nd[k - 1] > d2 { nd[k] = nd[k - 1]; nj[k] = nj[k - 1]; k -= 1 }
-                nd[k] = d2; nj[k] = j
-                if cnt < kMax { cnt += 1 }
+        // round 4 (debug stack): the per-fish brain is its own small, non-inlined function with the school's frame
+        // values on the heap (ThinkFrame); unoptimized Swift gave the one long think() a frame big enough, with the
+        // aggression and play calls on top, to overflow a 512 KB secondary thread's stack in the Debug build
+        let tf = ThinkFrame(sp: sp, n: n, dt: dt, t: t, big: big, others: others, activity: activity, nightK: nightK, kMax: kMax,
+                            cen: cen, calm: calm, modeSpeed: modeSpeed, alignK: alignK, goalK: goalK, wanderK: wanderK)
+        for i in 0..<n { thinkFish(i, tf) }
+        if let last = society?.nips.last?.time { nipSeen = max(nipSeen, min(last, simTime)) }
+    }
+
+
+    /// The school's frame values for one think, shared by every fish's brain (a class: on the heap, not on the stack).
+    fileprivate final class ThinkFrame {
+        let sp: FishSpecies; let n: Int; let dt: Float; let t: Float
+        let big: [FishBody]; let others: [(bodies: [FishBody], c: SIMD3<Float>, r: Float)]
+        let activity: Float; let nightK: Float; let kMax: Int; let cen: SIMD3<Float>; let calm: Float
+        let modeSpeed: Float; let alignK: Float; let goalK: Float; let wanderK: Float
+        var nd: [Float]; var nj: [Int]
+        init(sp: FishSpecies, n: Int, dt: Float, t: Float, big: [FishBody], others: [(bodies: [FishBody], c: SIMD3<Float>, r: Float)],
+             activity: Float, nightK: Float, kMax: Int, cen: SIMD3<Float>, calm: Float, modeSpeed: Float, alignK: Float,
+             goalK: Float, wanderK: Float) {
+            self.sp = sp; self.n = n; self.dt = dt; self.t = t; self.big = big; self.others = others; self.activity = activity
+            self.nightK = nightK; self.kMax = kMax; self.cen = cen; self.calm = calm; self.modeSpeed = modeSpeed
+            self.alignK = alignK; self.goalK = goalK; self.wanderK = wanderK
+            nd = [Float](repeating: 0, count: kMax + 1); nj = [Int](repeating: 0, count: kMax + 1)
+        }
+    }
+
+    /// One fish's brain for this think (see think()).
+    @inline(never)
+    fileprivate func thinkFish(_ i: Int, _ f: ThinkFrame) {
+        let sp = f.sp, n = f.n, dt = f.dt, t = f.t, big = f.big, others = f.others, activity = f.activity, nightK = f.nightK
+        let kMax = f.kMax, cen = f.cen, calm = f.calm, modeSpeed = f.modeSpeed, alignK = f.alignK, goalK = f.goalK, wanderK = f.wanderK
+        var nd = f.nd, nj = f.nj
+        defer { f.nd = nd; f.nj = nj }
+        _ = (n, activity, nightK, cen, calm, modeSpeed, alignK, goalK, wanderK, big, others, kMax, t)
+        if fish[i].visit.isAway { return }
+        let me = fish[i].motor
+        let L = me.L
+        let visitSteer = fish[i].visit.steer(position: me.pos, dt: dt, backZ: -tank.depth, cruiseBL: sp.cruiseBL * 1.1)
+        if let ff = flowField { fish[i].flow = ff.flow(at: me.pos, time: simTime) }
+        let R = sp.schoolRadiusBL * L * (1 + 0.4 * alarm)
+        let R2 = R * R
+        // nearest k neighbours within R (no allocation: insertion into a short sorted list)
+        var cnt = 0
+        for j in 0..<n where j != i && !fish[j].visit.isAway {
+            let dv = fish[j].motor.pos - me.pos
+            let d2 = simd_dot(dv, dv)
+            if d2 >= R2 || (cnt == kMax && d2 >= nd[cnt - 1]) { continue }
+            var k = min(cnt, kMax - 1)
+            while k > 0 && nd[k - 1] > d2 { nd[k] = nd[k - 1]; nj[k] = nj[k - 1]; k -= 1 }
+            nd[k] = d2; nj[k] = j
+            if cnt < kMax { cnt += 1 }
+        }
+        var align = SIMD3<Float>.zero, coh = SIMD3<Float>.zero, sep = SIMD3<Float>.zero
+        var wSum: Float = 0
+        // round 4: a loose shoal when calm, a tight school when alarmed
+        let sepD = sp.separationBL * L * (1.25 - 0.55 * alarm) * (1 + 0.6 * nightK)
+        let fear = fish[i].fear
+        for q in 0..<cnt {
+            let j = nj[q], d = sqrt(nd[q])
+            let o = fish[j].motor
+            // a fish schools mostly with fish about as frightened as itself: the calm ones break away first
+            var w = max(0.15, 1 - 1.6 * abs(fear - fish[j].fear))
+            // round 4: fish on their way in or out school with each other, hardly with the residents
+            if fish[j].visit.state != fish[i].visit.state { w *= 0.2 }
+            if fish[j].group != fish[i].group { w *= 0.45 + 0.55 * alarm }   // calm: sub-groups; alarmed: one school
+            align += o.forward * w
+            coh += o.pos * w
+            wSum += w
+            if d < sepD && d > 1e-4 { sep += (me.pos - o.pos) / d * (1 - d / sepD) * 2 }
+        }
+        var desire = SIMD3<Float>.zero
+        if cnt > 0 {
+            align /= wSum
+            coh = coh / wSum - me.pos
+            let wk = wSum / Float(cnt)
+            desire += align * sp.alignW * alignK * (1 + 0.8 * alarm) * wk
+            desire += coh / R * sp.cohesionW * (1 + 2.5 * alarm) * 2 * wk
+            desire += sep * sp.separationW
+        } else {
+            // a straggler heads back to the school
+            desire += simd_normalize(cen - me.pos + SIMD3(0, 0.001, 0)) * 0.9
+        }
+        // round 4: each sub-group heads for its own side of the goal; the offsets swell and shrink over minutes
+        // (the shoal splits into two or three and rejoins), and each fish keeps its own height in the school
+        let gGoal = goal + groupOffset(fish[i].group, t) * calm
+        // (round 4: a big, slow school fish (the discus) follows the goal more, or the group sits in one corner)
+        desire += simd_normalize(gGoal - me.pos + SIMD3(0, 0.001, 0)) * goalK * calm * (sp.lengthCM > 12 ? 2.5 : 1)
+        desire.y += max(-0.6, min(0.6, (gGoal.y + fish[i].depthBias - me.pos.y) / 18)) * calm * 0.5
+        // a frightened fish holds back toward the refuge; once over it, it goes to look (scouts first)
+        var scoutBoost: Float = 1
+        if fear > 0.2 {
+            desire += simd_normalize(refuge - me.pos + SIMD3(0, 0.001, 0)) * min(1.4, fear * 1.8)
+        } else if let c = curiosity, alarm < 0.7 {
+            // round 3: a fish over its fright goes to look on its own, even while the others still hide (a
+            // scout); it creeps, stops short of the thing, and its fear can flare up again (a start)
+            let toC = c - me.pos
+            let dC = simd_length(toC)
+            let pull: Float = dC > max(14 * K, 16) ? 1.0 : 0.25
+            desire += simd_normalize(toC + SIMD3(0, 0.001, 0)) * pull * (1 - fear / 0.2)
+            if pull > 0.5 { scoutBoost = 1.35 }   // round 4: a scout on its way swims with purpose
+        }
+        // personal wander: smooth, mostly horizontal
+        let seed = UInt32(fish[i].id * 37 + 11)
+        let wx = AQNoise.fbm(t * 0.21, 1.3, octaves: 2, seed: seed) - 0.5
+        let wz = AQNoise.fbm(t * 0.21, 7.9, octaves: 2, seed: seed) - 0.5
+        let wy = AQNoise.fbm(t * 0.13, 4.1, octaves: 2, seed: seed) - 0.5
+        desire += SIMD3(wx, wy * 0.35, wz) * 2 * sp.wanderW * wanderK
+        // flee the alarm point while frightened
+        let scare = max(fear, alarm * 0.45)
+        if scare > 0.15 {
+            var away = me.pos - alarmPoint; away.y *= 0.3
+            let dd = simd_length(away)
+            // (round 3: 70 cm, not scaled with the fish; 70 * 1.8 is the whole tank)
+            if dd < 70 { desire += simd_normalize(away + SIMD3(0, -0.001, 0)) * scare * 1.8 * (1 - dd / 70) }
+            desire.y -= scare * 0.25   // tetras dive a little when alarmed
+        }
+        // the big fish: part round them; bolt from one that comes at the school fast
+        var bigPush = SIMD3<Float>.zero
+        var pressedNow = false
+        for b in big {
+            let off = me.pos - b.position
+            let d = simd_length(off)
+            if d < 1e-3 { continue }
+            let u = off / d
+            let inFront = max(0, simd_dot(-u, b.forward))       // 1 straight ahead of it
+            let speedB = simd_length(b.velocity)
+            let Rb = b.radius * 1.2 + 2.2 * L + inFront * speedB * 0.7 + b.threat * b.radius
+            guard d < Rb else { continue }
+            let k = 1 - d / Rb
+            bigPush += u * k * sqrt(k) * (2.4 + 3 * b.threat)
+            let closing = simd_dot(b.velocity, u)                // > 0: it is coming my way
+            if closing > 2.5 * L || b.threat > 0.5 {
+                fish[i].fear = max(fish[i].fear, min(0.7, 0.25 + 0.4 * b.threat + closing / (30 * L)))
+                if d < b.radius + 1.6 * L { pressedNow = true }
             }
-            var align = SIMD3<Float>.zero, coh = SIMD3<Float>.zero, sep = SIMD3<Float>.zero
-            var wSum: Float = 0
-            // round 4: a loose shoal when calm, a tight school when alarmed
-            let sepD = sp.separationBL * L * (1.25 - 0.55 * alarm) * (1 + 0.6 * nightK)
-            let fear = fish[i].fear
-            for q in 0..<cnt {
-                let j = nj[q], d = sqrt(nd[q])
-                let o = fish[j].motor
-                // a fish schools mostly with fish about as frightened as itself: the calm ones break away first
-                var w = max(0.15, 1 - 1.6 * abs(fear - fish[j].fear))
-                // round 4: fish on their way in or out school with each other, hardly with the residents
-                if fish[j].visit.state != fish[i].visit.state { w *= 0.2 }
-                if fish[j].group != fish[i].group { w *= 0.45 + 0.55 * alarm }   // calm: sub-groups; alarmed: one school
-                align += o.forward * w
-                coh += o.pos * w
-                wSum += w
-                if d < sepD && d > 1e-4 { sep += (me.pos - o.pos) / d * (1 - d / sepD) * 2 }
+        }
+        desire += bigPush
+        // round 4 integration: a big school fish (the discus) keeps its screen disc off the other big fish's, like
+        // the angelfish and the puffer do (they read as one blob on the TV however far apart in depth)
+        if sp.lengthCM > 12, let soc = society {
+            for b in soc.angelfish + soc.puffers + soc.gouramis {
+                desire += FishSociety.screenPush(me.pos, 0.5 * L, from: b.position, b.radius, margin: 10) * 4
             }
-            var desire = SIMD3<Float>.zero
-            if cnt > 0 {
-                align /= wSum
-                coh = coh / wSum - me.pos
-                let wk = wSum / Float(cnt)
-                desire += align * sp.alignW * alignK * (1 + 0.8 * alarm) * wk
-                desire += coh / R * sp.cohesionW * (1 + 2.5 * alarm) * 2 * wk
-                desire += sep * sp.separationW
-            } else {
-                // a straggler heads back to the school
-                desire += simd_normalize(cen - me.pos + SIMD3(0, 0.001, 0)) * 0.9
+            // and the group's own discs do not stack on the TV either (a little overlap, as a real group shows)
+            for j in fish.indices where j != i && !fish[j].visit.isAway {
+                desire += FishSociety.screenPush(me.pos, 0.38 * L, from: fish[j].motor.pos, 0.38 * fish[j].motor.L, margin: 0) * 1.6
             }
-            // round 4: each sub-group heads for its own side of the goal; the offsets swell and shrink over minutes
-            // (the shoal splits into two or three and rejoins), and each fish keeps its own height in the school
-            let gGoal = goal + groupOffset(fish[i].group, t) * calm
-            // (round 4: a big, slow school fish (the discus) follows the goal more, or the group sits in one corner)
-            desire += simd_normalize(gGoal - me.pos + SIMD3(0, 0.001, 0)) * goalK * calm * (sp.lengthCM > 12 ? 2.5 : 1)
-            desire.y += max(-0.6, min(0.6, (gGoal.y + fish[i].depthBias - me.pos.y) / 18)) * calm * 0.5
-            // a frightened fish holds back toward the refuge; once over it, it goes to look (scouts first)
-            var scoutBoost: Float = 1
-            if fear > 0.2 {
-                desire += simd_normalize(refuge - me.pos + SIMD3(0, 0.001, 0)) * min(1.4, fear * 1.8)
-            } else if let c = curiosity, alarm < 0.7 {
-                // round 3: a fish over its fright goes to look on its own, even while the others still hide (a
-                // scout); it creeps, stops short of the thing, and its fear can flare up again (a start)
-                let toC = c - me.pos
-                let dC = simd_length(toC)
-                let pull: Float = dC > max(14 * K, 16) ? 1.0 : 0.25
-                desire += simd_normalize(toC + SIMD3(0, 0.001, 0)) * pull * (1 - fear / 0.2)
-                if pull > 0.5 { scoutBoost = 1.35 }   // round 4: a scout on its way swims with purpose
-            }
-            // personal wander: smooth, mostly horizontal
-            let seed = UInt32(fish[i].id * 37 + 11)
-            let wx = AQNoise.fbm(t * 0.21, 1.3, octaves: 2, seed: seed) - 0.5
-            let wz = AQNoise.fbm(t * 0.21, 7.9, octaves: 2, seed: seed) - 0.5
-            let wy = AQNoise.fbm(t * 0.13, 4.1, octaves: 2, seed: seed) - 0.5
-            desire += SIMD3(wx, wy * 0.35, wz) * 2 * sp.wanderW * wanderK
-            // flee the alarm point while frightened
-            let scare = max(fear, alarm * 0.45)
-            if scare > 0.15 {
-                var away = me.pos - alarmPoint; away.y *= 0.3
-                let dd = simd_length(away)
-                // (round 3: 70 cm, not scaled with the fish; 70 * 1.8 is the whole tank)
-                if dd < 70 { desire += simd_normalize(away + SIMD3(0, -0.001, 0)) * scare * 1.8 * (1 - dd / 70) }
-                desire.y -= scare * 0.25   // tetras dive a little when alarmed
-            }
-            // the big fish: part round them; bolt from one that comes at the school fast
-            var bigPush = SIMD3<Float>.zero
-            var pressedNow = false
-            for b in big {
-                let off = me.pos - b.position
-                let d = simd_length(off)
-                if d < 1e-3 { continue }
-                let u = off / d
-                let inFront = max(0, simd_dot(-u, b.forward))       // 1 straight ahead of it
-                let speedB = simd_length(b.velocity)
-                let Rb = b.radius * 1.2 + 2.2 * L + inFront * speedB * 0.7 + b.threat * b.radius
-                guard d < Rb else { continue }
-                let k = 1 - d / Rb
-                bigPush += u * k * sqrt(k) * (2.4 + 3 * b.threat)
-                let closing = simd_dot(b.velocity, u)                // > 0: it is coming my way
-                if closing > 2.5 * L || b.threat > 0.5 {
-                    fish[i].fear = max(fish[i].fear, min(0.7, 0.25 + 0.4 * b.threat + closing / (30 * L)))
-                    if d < b.radius + 1.6 * L { pressedNow = true }
+        }
+        // round 4 integration: other schools are soft obstacles (no passing through each other) and, when calm and
+        // for species that shoal loosely, some company (a little alignment with a near fish of another kind);
+        // alarmed, each keeps to its own kind. The smaller fish gives way more.
+        if !others.isEmpty {
+            var push = SIMD3<Float>.zero, comp = SIMD3<Float>.zero
+            var nComp: Float = 0
+            let reach = 2.2 * L
+            for o in others where simd_length(o.c - me.pos) < o.r + reach + 4 {
+                for b in o.bodies {
+                    let off = me.pos - b.position
+                    let d = simd_length(off)
+                    guard d < reach + b.radius, d > 1e-3 else { continue }
+                    let give = min(2, max(0.5, b.radius / max(0.5 * L, 0.1)))   // the smaller gives way
+                    let k = 1 - d / (reach + b.radius)
+                    push += off / d * k * k * give
+                    if d < 4 * L { comp += b.forward; nComp += 1 }
                 }
             }
-            desire += bigPush
-            // round 4 integration: a big school fish (the discus) keeps its screen disc off the other big fish's, like
-            // the angelfish and the puffer do (they read as one blob on the TV however far apart in depth)
-            if sp.lengthCM > 12, let soc = society {
-                for b in soc.angelfish + soc.puffers + soc.gouramis {
-                    desire += FishSociety.screenPush(me.pos, 0.5 * L, from: b.position, b.radius, margin: 10) * 4
-                }
-                // and the group's own discs do not stack on the TV either (a little overlap, as a real group shows)
-                for j in fish.indices where j != i && !fish[j].visit.isAway {
-                    desire += FishSociety.screenPush(me.pos, 0.38 * L, from: fish[j].motor.pos, 0.38 * fish[j].motor.L, margin: 0) * 1.6
-                }
+            desire += push * (1.6 + 1.2 * alarm)
+            if nComp > 0 && alarm < 0.2 { desire += comp / nComp * 0.25 * sp.alignW * (1 - fish[i].fear) }
+        }
+        fish[i].pressed = pressedNow ? fish[i].pressed + dt : min(0, fish[i].pressed + dt)
+        if fish[i].pressed > 0.05 && fish[i].pendingStartle == nil && fish[i].motor.escape == nil {
+            // too close: a C-start away from it
+            var away = bigPush; away.y = 0
+            if simd_length(away) > 1e-3 {
+                away = simd_normalize(away)
+                fish[i].pendingStartle = (simTime + Double(rng.range(0.01, 0.05)), atan2(-away.z, away.x) + rng.gauss() * 0.3, 0.6)
             }
-            // round 4 integration: other schools are soft obstacles (no passing through each other) and, when calm and
-            // for species that shoal loosely, some company (a little alignment with a near fish of another kind);
-            // alarmed, each keeps to its own kind. The smaller fish gives way more.
-            if !others.isEmpty {
-                var push = SIMD3<Float>.zero, comp = SIMD3<Float>.zero
-                var nComp: Float = 0
-                let reach = 2.2 * L
-                for o in others where simd_length(o.c - me.pos) < o.r + reach + 4 {
-                    for b in o.bodies {
-                        let off = me.pos - b.position
-                        let d = simd_length(off)
-                        guard d < reach + b.radius, d > 1e-3 else { continue }
-                        let give = min(2, max(0.5, b.radius / max(0.5 * L, 0.1)))   // the smaller gives way
-                        let k = 1 - d / (reach + b.radius)
-                        push += off / d * k * k * give
-                        if d < 4 * L { comp += b.forward; nComp += 1 }
-                    }
-                }
-                desire += push * (1.6 + 1.2 * alarm)
-                if nComp > 0 && alarm < 0.2 { desire += comp / nComp * 0.25 * sp.alignW * (1 - fish[i].fear) }
-            }
-            fish[i].pressed = pressedNow ? fish[i].pressed + dt : min(0, fish[i].pressed + dt)
-            if fish[i].pressed > 0.05 && fish[i].pendingStartle == nil && fish[i].motor.escape == nil {
-                // too close: a C-start away from it
-                var away = bigPush; away.y = 0
-                if simd_length(away) > 1e-3 {
-                    away = simd_normalize(away)
-                    fish[i].pendingStartle = (simTime + Double(rng.range(0.01, 0.05)), atan2(-away.z, away.x) + rng.gauss() * 0.3, 0.6)
-                }
-                fish[i].pressed = -2
-            }
-            if let vs = visitSteer {
-                // round 4: on the way out to the back (or in from it): the door wins over the school
-                desire = desire * 0.35 + vs.dir * 2.6
-            }
-            if let nv = netNow { netAvoid(nv, i, &desire) }
-            // round 4: a nip or a snap next to it: it bolts (a C-start away), pales with fright and keeps away a while
-            if let soc = society {
-                for nb in soc.nips where nb.time > nipSeen && nb.time <= simTime + 1e-6 {
-                    let off = me.pos - nb.position
-                    if simd_length(off) < 1.6 * L + 2, fish[i].pendingStartle == nil, fish[i].chaseLeft <= 0 {
-                        let a = SIMD3(off.x, 0, off.z)
-                        let away = simd_length(a) > 1e-3 ? a : SIMD3(cos(me.yaw + 2), 0, -sin(me.yaw + 2))
-                        fish[i].pendingStartle = (simTime + Double(rng.range(0.01, 0.06)), atan2(-away.z, away.x), 1.0)
-                        fish[i].fear = max(fish[i].fear, 0.7)
-                    }
+            fish[i].pressed = -2
+        }
+        if let vs = visitSteer {
+            // round 4: on the way out to the back (or in from it): the door wins over the school
+            desire = desire * 0.35 + vs.dir * 2.6
+        }
+        if let nv = netNow { netAvoid(nv, i, &desire) }
+        // round 4: a nip or a snap next to it: it bolts (a C-start away), pales with fright and keeps away a while
+        if let soc = society {
+            for nb in soc.nips where nb.time > nipSeen && nb.time <= simTime + 1e-6 {
+                let off = me.pos - nb.position
+                if simd_length(off) < 1.6 * L + 2, fish[i].pendingStartle == nil, fish[i].chaseLeft <= 0 {
+                    let a = SIMD3(off.x, 0, off.z)
+                    let away = simd_length(a) > 1e-3 ? a : SIMD3(cos(me.yaw + 2), 0, -sin(me.yaw + 2))
+                    fish[i].pendingStartle = (simTime + Double(rng.range(0.01, 0.06)), atan2(-away.z, away.x), 1.0)
+                    fish[i].fear = max(fish[i].fear, 0.7)
                 }
             }
-            if let d = aggression(i, me, dt: dt) { desire = desire * 0.2 + d * 3 }
-            if stickerSteerFree(i), let d = play(i, me, dt: dt) { desire = desire * 0.25 + d * 2.6 }
-            let stickerD = stickerSteer(i, me, dt: dt)
-            if let d = stickerD { desire = desire * 0.15 + d * 3.2 }
-            // round 4: feeding time. Surface and midwater fish go for the floating and sinking bits, bottom fish for what
-            // reaches the sand; the bold go at once, the shy hang back a few seconds and then dart in
-            var feeding = false
-            if fish[i].feedCooldown > 0 { fish[i].feedCooldown -= dt }
-            if let fs = society?.food?.feedStart, fs != feedSeen { feedSeen = fs; feedBites = 0 }
-            // (a school eats its share and is full: about one bite in five fish, so much of a pinch reaches the sand)
-            if visitSteer == nil, alarm < 0.35, fish[i].fear < 0.35, fish[i].feedCooldown <= 0, feedBites < max(4, n / 5),
-               let food = society?.food, let fs = food.feedStart {
-                let bottomFish = sp.depthBand.lowerBound < 10
-                let delay = 0.5 + Double(fish[i].fearTau) * (bottomFish ? 0.9 : 0.3)
-                if simTime - fs > delay, let b = food.nearest(to: me.pos, within: bottomFish ? 55 : 75, where: { bottomFish ? $0.state == .bottom : ($0.state != .bottom && $0.pos.y > sp.depthBand.lowerBound - 3 && ($0.kind == .flake || L >= 6)) }) {
-                    feeding = true
-                    let nose = me.pos + me.forward * (0.5 * L)
-                    let to = b.pos - nose
-                    let d = simd_length(to)
-                    desire = desire * 0.2 + simd_normalize(to + SIMD3(0, 1e-4, 0)) * 3.2
-                    fish[i].feedSpeed = d < 3 * L ? 1.2 : (fish[i].fearTau < 8 ? 2.6 : 1.8)
-                    if d < 0.3 * L + 0.4 {
-                        // the snatch: mouth open, the bit gone; now and then it is spat out and taken again
-                        if food.eat(b.id) {
-                            feedBites += 1
-                            fish[i].motor.gapeBias = 1; fish[i].gapeLeft = 0.25
-                            fish[i].feedCooldown = rng.range(1.5, 4)   // it swallows and chews before the next
-                            if b.kind == .flake && rng.unit() < 0.15 {
-                                food.spit(kind: b.kind, at: nose + me.forward * 0.3 * L, velocity: me.forward * 2 + SIMD3(0, 0.5, 0))
-                            }
+        }
+        if let d = aggression(i, me, dt: dt) { desire = desire * 0.2 + d * 3 }
+        if stickerSteerFree(i), let d = play(i, me, dt: dt) { desire = desire * 0.25 + d * 2.6 }
+        let stickerD = stickerSteer(i, me, dt: dt)
+        if let d = stickerD { desire = desire * 0.15 + d * 3.2 }
+        // round 4: feeding time. Surface and midwater fish go for the floating and sinking bits, bottom fish for what
+        // reaches the sand; the bold go at once, the shy hang back a few seconds and then dart in
+        var feeding = false
+        if fish[i].feedCooldown > 0 { fish[i].feedCooldown -= dt }
+        if let fs = society?.food?.feedStart, fs != feedSeen { feedSeen = fs; feedBites = 0 }
+        // (a school eats its share and is full: about one bite in five fish, so much of a pinch reaches the sand)
+        if visitSteer == nil, alarm < 0.35, fish[i].fear < 0.35, fish[i].feedCooldown <= 0, feedBites < max(4, n / 5),
+           let food = society?.food, let fs = food.feedStart {
+            let bottomFish = sp.depthBand.lowerBound < 10
+            let delay = 0.5 + Double(fish[i].fearTau) * (bottomFish ? 0.9 : 0.3)
+            if simTime - fs > delay, let b = food.nearest(to: me.pos, within: bottomFish ? 55 : 75, where: { bottomFish ? $0.state == .bottom : ($0.state != .bottom && $0.pos.y > sp.depthBand.lowerBound - 3 && ($0.kind == .flake || L >= 6)) }) {
+                feeding = true
+                let nose = me.pos + me.forward * (0.5 * L)
+                let to = b.pos - nose
+                let d = simd_length(to)
+                desire = desire * 0.2 + simd_normalize(to + SIMD3(0, 1e-4, 0)) * 3.2
+                fish[i].feedSpeed = d < 3 * L ? 1.2 : (fish[i].fearTau < 8 ? 2.6 : 1.8)
+                if d < 0.3 * L + 0.4 {
+                    // the snatch: mouth open, the bit gone; now and then it is spat out and taken again
+                    if food.eat(b.id) {
+                        feedBites += 1
+                        fish[i].motor.gapeBias = 1; fish[i].gapeLeft = 0.25
+                        fish[i].feedCooldown = rng.range(1.5, 4)   // it swallows and chews before the next
+                        if b.kind == .flake && rng.unit() < 0.15 {
+                            food.spit(kind: b.kind, at: nose + me.forward * 0.3 * L, velocity: me.forward * 2 + SIMD3(0, 0.5, 0))
                         }
                     }
                 }
             }
-            if !feeding { fish[i].feedSpeed = 0 }
-            if fish[i].gapeLeft > 0 { fish[i].gapeLeft -= dt; if fish[i].gapeLeft <= 0 { fish[i].motor.gapeBias = 0 } }
-            desire += avoid(me) * (visitSteer != nil && fish[i].visit.state == .leaving ? 0.4 : 1)
-            desire = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: desire, length: L,
-                                 radius: L * 0.3, range: 7 * K, side: fish[i].side)
-            // night: down to the lower third of the water, near cover, unless frightened
-            if nightK > 0 && fish[i].fear < 0.3 && alarm < 0.3 {
-                let low = (sp.depthBand.lowerBound < 10 ? sp.depthBand.lowerBound + 2
-                           : max(min(sp.depthBand.lowerBound, tank.waterline * 0.3), tank.waterline * 0.22)) + fish[i].depthBias * 0.3
-                desire.y += max(-1, min(1, (low - me.pos.y) / 12)) * nightK
-                desire.x *= 1 - 0.6 * nightK; desire.z *= 1 - 0.6 * nightK
-            }
-            // depth preference
-            let band = sp.depthBand
-            if stickerD == nil {   // (going for the sticker it leaves its own water: the sticker may lie on the gravel)
-                if me.pos.y < band.lowerBound { desire.y += (band.lowerBound - me.pos.y) / 8 * (1 - 0.8 * nightK) }   // (night: lower)
-                if me.pos.y > band.upperBound { desire.y -= (me.pos.y - band.upperBound) / 8 }
-            }
-            desire.y *= 0.8
-            if simd_length(desire) < 1e-4 { desire = me.forward }
-            var intent = FishIntent()
-            intent.direction = simd_normalize(desire)
-            let personal = fish[i].personal * (0.85 + 0.3 * (AQNoise.fbm(t * 0.3, 2.2, octaves: 2, seed: seed &+ 5)))
-            intent.speed = modeSpeed * L * personal * (1 + 1.6 * max(alarm, fish[i].fear)) * scoutBoost
-            intent.urgency = max(alarm, fish[i].fear)
-            intent.gait = sp.gait
-            let relaxed = alarm < 0.15 && fish[i].fear < 0.1
-            if mode == .pause && alarm < 0.2 {
-                // most hover, facing into the current and holding station; a few stay restless and shuffle about
-                let restless = AQNoise.fbm(t * 0.15, 9.7, octaves: 1, seed: seed &+ 9) > 0.62
-                intent.gait = restless ? sp.gait : .hover
-                if !restless {
-                    let fl = fish[i].flow
-                    let fs = simd_length(SIMD2(fl.x, fl.z))
-                    intent.speed = 0.25 * L + fs * 0.55
-                    // a hovering fish keeps facing with its neighbours, nose into the current; it sculls sideways
-                    // to make room rather than turning to face where it drifts
-                    var face = intent.direction * 0.4
-                    if simd_length(align) > 0.2 { face += align * 2 }
-                    if fs > 0.3 { face += -SIMD3(fl.x, 0, fl.z) / fs * 1.6 }
-                    if simd_length(face) > 1e-3 { intent.direction = simd_normalize(face) }
-                }
-            } else if fish[i].hang > 0 && relaxed {
-                // round 4 liveliness: one fish now and then drops out of the milling and hangs in the flow for a few
-                // seconds, nose into the current, fins working, before it rejoins (they were all busy all the time)
-                fish[i].hang -= dt
+        }
+        if !feeding { fish[i].feedSpeed = 0 }
+        if fish[i].gapeLeft > 0 { fish[i].gapeLeft -= dt; if fish[i].gapeLeft <= 0 { fish[i].motor.gapeBias = 0 } }
+        desire += avoid(me) * (visitSteer != nil && fish[i].visit.state == .leaving ? 0.4 : 1)
+        desire = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: desire, length: L,
+                             radius: L * 0.3, range: 7 * K, side: fish[i].side)
+        // night: down to the lower third of the water, near cover, unless frightened
+        if nightK > 0 && fish[i].fear < 0.3 && alarm < 0.3 {
+            let low = (sp.depthBand.lowerBound < 10 ? sp.depthBand.lowerBound + 2
+                       : max(min(sp.depthBand.lowerBound, tank.waterline * 0.3), tank.waterline * 0.22)) + fish[i].depthBias * 0.3
+            desire.y += max(-1, min(1, (low - me.pos.y) / 12)) * nightK
+            desire.x *= 1 - 0.6 * nightK; desire.z *= 1 - 0.6 * nightK
+        }
+        // depth preference
+        let band = sp.depthBand
+        if stickerD == nil {   // (going for the sticker it leaves its own water: the sticker may lie on the gravel)
+            if me.pos.y < band.lowerBound { desire.y += (band.lowerBound - me.pos.y) / 8 * (1 - 0.8 * nightK) }   // (night: lower)
+            if me.pos.y > band.upperBound { desire.y -= (me.pos.y - band.upperBound) / 8 }
+        }
+        desire.y *= 0.8
+        if simd_length(desire) < 1e-4 { desire = me.forward }
+        var intent = FishIntent()
+        intent.direction = simd_normalize(desire)
+        let personal = fish[i].personal * (0.85 + 0.3 * (AQNoise.fbm(t * 0.3, 2.2, octaves: 2, seed: seed &+ 5)))
+        intent.speed = modeSpeed * L * personal * (1 + 1.6 * max(alarm, fish[i].fear)) * scoutBoost
+        intent.urgency = max(alarm, fish[i].fear)
+        intent.gait = sp.gait
+        let relaxed = alarm < 0.15 && fish[i].fear < 0.1
+        if mode == .pause && alarm < 0.2 {
+            // most hover, facing into the current and holding station; a few stay restless and shuffle about
+            let restless = AQNoise.fbm(t * 0.15, 9.7, octaves: 1, seed: seed &+ 9) > 0.62
+            intent.gait = restless ? sp.gait : .hover
+            if !restless {
                 let fl = fish[i].flow
                 let fs = simd_length(SIMD2(fl.x, fl.z))
-                intent.gait = .hover
-                intent.speed = 0.15 * L + fs * 0.6
-                if fs > 0.3 { intent.direction = simd_normalize(-SIMD3(fl.x, 0, fl.z) / fs * 1.5 + intent.direction * 0.4) }
-            } else if mode == .mill && relaxed && simd_length(SIMD2(fish[i].flow.x, fish[i].flow.z)) > 0.5 {
-                // milling fish drift into the current more than across it
-                let fl = fish[i].flow
-                intent.direction = simd_normalize(intent.direction - SIMD3(fl.x, 0, fl.z) * 0.15)
+                intent.speed = 0.25 * L + fs * 0.55
+                // a hovering fish keeps facing with its neighbours, nose into the current; it sculls sideways
+                // to make room rather than turning to face where it drifts
+                var face = intent.direction * 0.4
+                if simd_length(align) > 0.2 { face += align * 2 }
+                if fs > 0.3 { face += -SIMD3(fl.x, 0, fl.z) / fs * 1.6 }
+                if simd_length(face) > 1e-3 { intent.direction = simd_normalize(face) }
             }
-            // round 4 liveliness: each fish has its own tempo (some drift, some bustle), and the hang above
-            intent.speed *= fish[i].tempo
-            fish[i].hangWait -= dt
-            if fish[i].hangWait <= 0 {
-                fish[i].hangWait = rng.range(18, 60)
-                if relaxed && mode != .travel && visitSteer == nil { fish[i].hang = rng.range(2, 6) }
-            }
-            if !relaxed { fish[i].hang = 0 }
-            // individual darts: now and then a fish flicks off sideways and rejoins (very tetra); none at night
-            if nightK > 0.5 { fish[i].dartWait = max(fish[i].dartWait, 3) }
-            fish[i].dartWait -= dt
-            if fish[i].dartWait <= 0 && alarm < 0.3 {
-                fish[i].dartWait = rng.range(sp.dartEvery.lowerBound, sp.dartEvery.upperBound)   // round 4: per species
-                fish[i].dartLeft = rng.range(0.25, 0.5) * sp.timeScale
-                let turn = (rng.unit() < 0.5 ? 1 : -1) * rng.range(0.6, 1.6)
-                let f = me.forward
-                let c = cos(turn), sn = sin(turn)
-                fish[i].dartDir = simd_normalize(field.steer(position: me.pos, velocity: me.vel, forward: me.forward,
-                                                             desire: SIMD3(f.x * c + f.z * sn, rng.range(-0.25, 0.25), -f.x * sn + f.z * c) + avoid(me) * 0.5,
-                                                             length: L, radius: L * 0.3, range: 9 * K, side: fish[i].side))
-            }
-            if fish[i].dartLeft > 0 {
-                fish[i].dartLeft -= dt
-                intent.direction = fish[i].dartDir
-                intent.speed = max(intent.speed, sp.cruiseBL * sp.dartSpeed * L)
-                intent.urgency = max(intent.urgency, 0.5)
-                intent.gait = sp.gait
-            }
-            if stickerD != nil {
-                // going for the sticker: straight there, whatever the school is doing (pausing, milling)
-                intent.direction = simd_normalize(desire + SIMD3(0, 1e-5, 0))
-                intent.speed = sp.cruiseBL * 1.5 * L
-                intent.gait = sp.gait == .scull ? .scull : .burstCoast
-                fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
-            }
-            if fish[i].feedSpeed > 0 {
-                intent.speed = max(intent.speed * 0.5, sp.cruiseBL * fish[i].feedSpeed * L * fish[i].personal)
-                intent.gait = sp.gait == .scull ? .scull : .burstCoast
-                intent.urgency = max(intent.urgency, 0.3)
-                fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
-            }
-            if let vs = visitSteer {
-                intent.speed = max(intent.speed, vs.speedBL * L * fish[i].personal)
-                intent.gait = sp.gait
-                fish[i].errand = .none; fish[i].dartLeft = 0
-            } else {
-                errands(i, &intent, relaxed: relaxed && mode != .travel, dt: dt)
-            }
-            if sp.gait == .scull { intent.gait = .scull }   // round 4 (species): a sculling species never switches to the tail gaits
-            if nightK > 0 && fish[i].fear < 0.3 && alarm < 0.3 && fish[i].feedSpeed <= 0 {
-                // night: nearly still, fins barely moving
-                intent.speed *= 0.25 + 0.75 * activity
-                if nightK > 0.6 && sp.gait != .scull { intent.gait = .hover; intent.speed = min(intent.speed, 0.2 * L) }
-                fish[i].chaseLeft = 0
-            }
-            if fish[i].aggroStage == 1 { intent.speed = 0.15 * L; intent.gait = .hover }   // the flare: holding still
-            if fish[i].aggroStage >= 1 {
-                // staged: straight at the victim whatever the school is doing (pausing, milling)
-                intent.direction = simd_normalize(desire + SIMD3(0, 1e-5, 0))
-                fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
-                if fish[i].aggroStage >= 2 { intent.gait = .burstCoast; intent.urgency = 0.8 }
-            }
-            if fish[i].chaseLeft > 0 {
-                intent.speed = max(intent.speed, sp.cruiseBL * (sp.id == "ram" ? 2.2 : (fish[i].aggroStage == 2 ? 4.2 : 2.8)) * L)
-                intent.urgency = max(intent.urgency, 0.6)
-                intent.gait = sp.gait == .scull ? .scull : .burstCoast
-            }
-            fish[i].intent = intent
+        } else if fish[i].hang > 0 && relaxed {
+            // round 4 liveliness: one fish now and then drops out of the milling and hangs in the flow for a few
+            // seconds, nose into the current, fins working, before it rejoins (they were all busy all the time)
+            fish[i].hang -= dt
+            let fl = fish[i].flow
+            let fs = simd_length(SIMD2(fl.x, fl.z))
+            intent.gait = .hover
+            intent.speed = 0.15 * L + fs * 0.6
+            if fs > 0.3 { intent.direction = simd_normalize(-SIMD3(fl.x, 0, fl.z) / fs * 1.5 + intent.direction * 0.4) }
+        } else if mode == .mill && relaxed && simd_length(SIMD2(fish[i].flow.x, fish[i].flow.z)) > 0.5 {
+            // milling fish drift into the current more than across it
+            let fl = fish[i].flow
+            intent.direction = simd_normalize(intent.direction - SIMD3(fl.x, 0, fl.z) * 0.15)
         }
-        if let last = society?.nips.last?.time { nipSeen = max(nipSeen, min(last, simTime)) }
+        // round 4 liveliness: each fish has its own tempo (some drift, some bustle), and the hang above
+        intent.speed *= fish[i].tempo
+        fish[i].hangWait -= dt
+        if fish[i].hangWait <= 0 {
+            fish[i].hangWait = rng.range(18, 60)
+            if relaxed && mode != .travel && visitSteer == nil { fish[i].hang = rng.range(2, 6) }
+        }
+        if !relaxed { fish[i].hang = 0 }
+        // individual darts: now and then a fish flicks off sideways and rejoins (very tetra); none at night
+        if nightK > 0.5 { fish[i].dartWait = max(fish[i].dartWait, 3) }
+        fish[i].dartWait -= dt
+        if fish[i].dartWait <= 0 && alarm < 0.3 {
+            fish[i].dartWait = rng.range(sp.dartEvery.lowerBound, sp.dartEvery.upperBound)   // round 4: per species
+            fish[i].dartLeft = rng.range(0.25, 0.5) * sp.timeScale
+            let turn = (rng.unit() < 0.5 ? 1 : -1) * rng.range(0.6, 1.6)
+            let f = me.forward
+            let c = cos(turn), sn = sin(turn)
+            fish[i].dartDir = simd_normalize(field.steer(position: me.pos, velocity: me.vel, forward: me.forward,
+                                                         desire: SIMD3(f.x * c + f.z * sn, rng.range(-0.25, 0.25), -f.x * sn + f.z * c) + avoid(me) * 0.5,
+                                                         length: L, radius: L * 0.3, range: 9 * K, side: fish[i].side))
+        }
+        if fish[i].dartLeft > 0 {
+            fish[i].dartLeft -= dt
+            intent.direction = fish[i].dartDir
+            intent.speed = max(intent.speed, sp.cruiseBL * sp.dartSpeed * L)
+            intent.urgency = max(intent.urgency, 0.5)
+            intent.gait = sp.gait
+        }
+        if stickerD != nil {
+            // going for the sticker: straight there, whatever the school is doing (pausing, milling)
+            intent.direction = simd_normalize(desire + SIMD3(0, 1e-5, 0))
+            intent.speed = sp.cruiseBL * 1.5 * L
+            intent.gait = sp.gait == .scull ? .scull : .burstCoast
+            fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
+        }
+        if fish[i].feedSpeed > 0 {
+            intent.speed = max(intent.speed * 0.5, sp.cruiseBL * fish[i].feedSpeed * L * fish[i].personal)
+            intent.gait = sp.gait == .scull ? .scull : .burstCoast
+            intent.urgency = max(intent.urgency, 0.3)
+            fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
+        }
+        if let vs = visitSteer {
+            intent.speed = max(intent.speed, vs.speedBL * L * fish[i].personal)
+            intent.gait = sp.gait
+            fish[i].errand = .none; fish[i].dartLeft = 0
+        } else {
+            errands(i, &intent, relaxed: relaxed && mode != .travel, dt: dt)
+        }
+        if sp.gait == .scull { intent.gait = .scull }   // round 4 (species): a sculling species never switches to the tail gaits
+        if nightK > 0 && fish[i].fear < 0.3 && alarm < 0.3 && fish[i].feedSpeed <= 0 {
+            // night: nearly still, fins barely moving
+            intent.speed *= 0.25 + 0.75 * activity
+            if nightK > 0.6 && sp.gait != .scull { intent.gait = .hover; intent.speed = min(intent.speed, 0.2 * L) }
+            fish[i].chaseLeft = 0
+        }
+        if fish[i].aggroStage == 1 { intent.speed = 0.15 * L; intent.gait = .hover }   // the flare: holding still
+        if fish[i].aggroStage >= 1 {
+            // staged: straight at the victim whatever the school is doing (pausing, milling)
+            intent.direction = simd_normalize(desire + SIMD3(0, 1e-5, 0))
+            fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
+            if fish[i].aggroStage >= 2 { intent.gait = .burstCoast; intent.urgency = 0.8 }
+        }
+        if fish[i].chaseLeft > 0 {
+            intent.speed = max(intent.speed, sp.cruiseBL * (sp.id == "ram" ? 2.2 : (fish[i].aggroStage == 2 ? 4.2 : 2.8)) * L)
+            intent.urgency = max(intent.urgency, 0.6)
+            intent.gait = sp.gait == .scull ? .scull : .burstCoast
+        }
+        fish[i].intent = intent
     }
 
     /// Small life: pecks at the sand or a stem, a yawn, a rare scratch on the sand.
@@ -1368,6 +1399,7 @@ extension AquariumScene {
 // into it, and now and then the two lock lips and push. The fish nipped bolts (FishSociety.nips).
 
 extension AquariumFishSchool {
+    @inline(never)
     fileprivate func aggression(_ i: Int, _ me: FishMotor, dt: Float) -> SIMD3<Float>? {
         let id = species.id
         guard id == "tigerbarb" || id == "ram", let soc = society, alarm < 0.3, fish[i].fear < 0.3, !fish[i].visit.isVisiting else {
@@ -1588,6 +1620,7 @@ extension AquariumFishSchool {
 extension AquariumFishSchool {
     fileprivate var stickerID: Int { species.id.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 1000 } * 1000 }   // (deterministic)
 
+    @inline(never)
     fileprivate func stickerSteer(_ i: Int, _ me: FishMotor, dt: Float) -> SIMD3<Float>? {
         guard let scene, let soc = society else { return nil }
         guard let st = scene.looseSticker else {
@@ -1674,6 +1707,7 @@ extension AquariumFishSchool {
 extension AquariumFishSchool {
     fileprivate func stickerSteerFree(_ i: Int) -> Bool { stickerCarrier != i }
 
+    @inline(never)
     fileprivate func play(_ i: Int, _ me: FishMotor, dt: Float) -> SIMD3<Float>? {
         guard let scene, alarm < 0.2, fish[i].fear < 0.2, !fish[i].visit.isVisiting, fish[i].aggroStage == 0, fish[i].feedSpeed <= 0 else {
             fish[i].ride = 0; return nil
