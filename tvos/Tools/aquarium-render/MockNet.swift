@@ -11,14 +11,14 @@ import Aquarium
 final class MockNet: AquariumAnimals {
     let node = SCNNode()
     weak var scene: AquariumScene?
-    let runs: [(plan: AquariumNetState.CatchPlan, t0: Double)]
+    let runs: [(plan: AquariumNetState.CatchPlan, t0: Double, mirror: Bool)]
     let hoop: SCNNode
     let half = SIMD2<Float>(15, 11)
     let depth: Float = 22
     var log: [String] = []
 
-    init(scene: AquariumScene, runs: [(AquariumNetState.CatchPlan, Double)]) {
-        self.scene = scene; self.runs = runs.map { (plan: $0.0, t0: $0.1) }
+    init(scene: AquariumScene, runs: [(AquariumNetState.CatchPlan, Double, Bool)]) {
+        self.scene = scene; self.runs = runs.map { (plan: $0.0, t0: $0.1, mirror: $0.2) }
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = NSColor(calibratedRed: 0.10, green: 0.42, blue: 0.16, alpha: 1)
@@ -72,11 +72,16 @@ final class MockNet: AquariumAnimals {
         if ProcessInfo.processInfo.environment["AQ_NET_LOG"] != nil { for l in log { print("net: " + l) } }
         log.removeAll()
         scene.splashes.removeAll()
-        guard let run = runs.last(where: { context.time >= $0.t0 }), let p = pose(context.time - run.t0) else {
+        guard let run = runs.last(where: { context.time >= $0.t0 }), var p = pose(context.time - run.t0) else {
             scene.net = nil; hoop.isHidden = true; return
         }
         let dt: Double = 1.0 / 30
-        let p2 = pose(context.time - run.t0 + dt).map { $0.2 } ?? p.2
+        var p2 = pose(context.time - run.t0 + dt).map { $0.2 } ?? p.2
+        if run.mirror {
+            // the same path from the right: x mirrored, the mouth facing -x
+            p.2.x = -p.2.x; p2.x = -p2.x
+            p.3 = simd_quatf(angle: .pi, axis: SIMD3(0, 1, 0)) * p.3
+        }
         let release = run.t0 + (run.plan == .leapFromNet ? 6.9 : 5.2)
         scene.net = AquariumNetState(phase: p.0, phaseTime: p.1, hoopCenter: p.2, hoopOrientation: p.3, hoopHalf: half,
                                      bagDepth: depth, velocity: (p2 - p.2) / Float(dt), catchPlan: run.plan, releaseTime: release)
@@ -84,7 +89,7 @@ final class MockNet: AquariumAnimals {
         hoop.simdPosition = p.2
         hoop.simdOrientation = p.3
         if ProcessInfo.processInfo.environment["AQ_NET_LOG"] != nil, let c = scene.netCaughtFish {
-            print(String(format: "net: t=%.2f caught fish at (%.1f, %.1f, %.1f) thrash %.2f %@", context.time, c.position.x, c.position.y, c.position.z, c.thrash, c.inBag ? "in bag" : "out"))
+            print(String(format: "net: t=%.2f caught fish (%.0f cm) at (%.1f, %.1f, %.1f) thrash %.2f %@", context.time, c.length, c.position.x, c.position.y, c.position.z, c.thrash, c.inBag ? "in bag" : "out"))
         }
     }
 }

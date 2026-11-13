@@ -97,7 +97,7 @@ struct Options {
     var crew = false
     var followCrew: String?
     var mockRetired: [Double] = []
-    var mockNet: [(AquariumNetState.CatchPlan, Double)] = []
+    var mockNet: [(AquariumNetState.CatchPlan, Double, Bool)] = []
     var forceHaul = false
     var songLength: Double?
     var songStarts: [Double] = []
@@ -219,11 +219,11 @@ func parse() -> Options {
         case "--crew-members": o.crewMembers = next()
         case "--mock-retired-sleeve": o.mockRetired.append(Double(next()) ?? 5)
         case "--mock-net":
-            // round 4: plan,t0 (plan none|nearMiss|wriggleFree|leapFromNet), repeatable
+            // round 4: plan,t0[,R] (plan none|nearMiss|wriggleFree|leapFromNet; R: the same path from the right), repeatable
             let v = next().split(separator: ",")
             let plans: [String: AquariumNetState.CatchPlan] = ["none": .none, "nearMiss": .nearMiss, "wriggleFree": .wriggleFree, "leapFromNet": .leapFromNet]
-            guard v.count == 2, let pl = plans[String(v[0])], let t0 = Double(v[1]) else { usage() }
-            o.mockNet.append((pl, t0))
+            guard v.count >= 2, let pl = plans[String(v[0])], let t0 = Double(v[1]) else { usage() }
+            o.mockNet.append((pl, t0, v.count > 2 && v[2] == "R"))
         case "--force-haul": o.forceHaul = true
         case "--song-length": o.songLength = Double(next())
         case "--song-start": o.songStarts.append(Double(next()) ?? 0)

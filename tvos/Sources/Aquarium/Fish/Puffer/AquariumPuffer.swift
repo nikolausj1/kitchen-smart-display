@@ -1146,7 +1146,7 @@ extension AquariumPuffer {
         netDone = true
         let pick = Int((net.releaseTime * 7.31).truncatingRemainder(dividingBy: 2))
         guard pick == 0, let i = fish.indices.first(where: { !fish[$0].visit.isAway && !fish[$0].visit.isVisiting }),
-              simd_length(fish[i].motor.pos - net.hoopCenter) < 80 else { return }
+              simd_length(fish[i].motor.pos - net.hoopCenter) < 75 else { return }
         society?.netClaim = "puffer"
         var c = FishNetCatch(fish: i, plan: net.catchPlan)
         c.bagUV = SIMD3(0, -0.4, 0.6)
