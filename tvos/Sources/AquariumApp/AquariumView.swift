@@ -172,7 +172,9 @@ final class AquariumHost: ObservableObject {
         quality = q
         baseRenderScale = q.renderScale
         let pin = d.object(forKey: "debug.aquariumTier") != nil ? d.integer(forKey: "debug.aquariumTier") : nil
-        director.governor = AquariumFrameGovernor(targetFPS: Double(q.framesPerSecond), pinned: pin)
+        // the last stable tier from an earlier launch (local to this TV; `aquarium.governorTier`)
+        director.governor = AquariumFrameGovernor(targetFPS: Double(q.framesPerSecond), pinned: pin,
+                                                  startTier: d.integer(forKey: AquariumDirector.savedTierKey))
         director.slowMs = d.double(forKey: "debug.aquariumSlowMs")
         let v = Self.makeView(q)
         // Anti-aliasing and the post pass are set per governor tier (setViewTier): round 4's TV preset is MSAA 4x
@@ -187,7 +189,7 @@ final class AquariumHost: ObservableObject {
         director.onRenderScale = { [weak self] tier in
             Task { @MainActor in self?.setViewTier(tier) }
         }
-        setViewTier(pin ?? 0)
+        setViewTier(director.governor.tier)
     }
 
     /// The view's part of a governor tier: MSAA, the post pass, the drawable. Main thread; SceneKit picks the
@@ -486,6 +488,8 @@ final class AquariumHost: ObservableObject {
 /// The SCNView's delegate. Everything here runs on SceneKit's render thread; the main thread only queues
 /// commands (`send`) and reads `stats()`, both under the lock.
 final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumCommandSink {
+    /// The governor's tier, saved at every change and read at the next launch (round 4 integration).
+    static let savedTierKey = "aquarium.governorTier"
     struct Stats {
         var fps = 0.0, frameMs = 0.0, updateMs = 0.0, renderMs = 0.0, worstUpdateMs = 0.0
         var clock = 0.0
@@ -618,6 +622,7 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
             if let nt = governor.frame(time: time, interval: time - lf, cpuMs: upd + stats().renderMs) {
                 stage.scene.applyPerformanceTier(min(nt, 3))
                 if old >= AquariumFrameGovernor.firstViewTier || nt >= AquariumFrameGovernor.firstViewTier { onRenderScale?(nt) }
+                if governor.pinned == nil { UserDefaults.standard.set(nt, forKey: Self.savedTierKey) }
                 let line = "aquarium governor: tier \(old) -> \(nt) (\(AquariumFrameGovernor.tierNames[nt])) at \(String(format: "%.1f", governor.fps)) fps, t=\(String(format: "%.0f", clock)) s"
                 AquariumModel.log.info("\(line, privacy: .public)")
                 print(line)

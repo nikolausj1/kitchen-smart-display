@@ -70,17 +70,22 @@ public final class AquariumFrameGovernor {
     private var upBlockedUntil = -1e9
     private var upBackoff: Double = 600
 
-    public init(targetFPS: Double = 30, pinned: Int? = nil) {
+    /// `startTier` (round 4 integration): the last stable tier from an earlier launch (the app keeps it in
+    /// UserDefaults), so the TV does not step down again at every launch. The first probe back up waits the full
+    /// `upHold` from the start, as after any change.
+    public init(targetFPS: Double = 30, pinned: Int? = nil, startTier: Int = 0) {
         self.targetFPS = targetFPS
         downFPS = targetFPS * 0.9
         self.pinned = pinned.map { min(Self.maxTier, max(0, $0)) }
-        tier = self.pinned ?? 0
+        tier = self.pinned ?? min(Self.maxTier, max(0, startTier))
+        startedLow = self.pinned == nil && tier > 0
     }
+    private var startedLow = false
 
     /// One delivered frame: `time` the render loop's clock (s), `interval` since the previous frame (s), `cpuMs`
     /// the CPU's work for it (update + encode). Returns the new tier when it changed.
     public func frame(time: Double, interval: Double, cpuMs cpu: Double) -> Int? {
-        if start == nil { start = time }
+        if start == nil { start = time; if startedLow { lastChange = time } }
         // a pause (backgrounded, a stall longer than half a second) starts the window again
         if interval > 0.5 || interval <= 0 { samples.removeAll(keepingCapacity: true); head = 0; return nil }
         samples.append((time, interval, cpu))
