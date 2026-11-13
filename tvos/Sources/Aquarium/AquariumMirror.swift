@@ -22,7 +22,17 @@ public final class AquariumSurfaceMirror {
     let plane: Float
     let renderer: SCNRenderer
     let cameraNode = SCNNode()
-    let colorTexture: MTLTexture
+    /// The texture the shaders sample (bound through `materialProperty`; offline it is the one rendered into).
+    var colorTexture: MTLTexture { textures[front] }
+    /// Round 4: live, the mirrors render on their OWN queue (SceneKit's compiled pipelines turned out to be per
+    /// command queue: on the view's queue the warm-up never counted and the first sleeve in the reflections
+    /// compiled inside an update, 200 to 400 ms). Without the queue's ordering the main pass could sample a
+    /// texture still being written, so live they rotate through three: the shaders see the last finished one.
+    private var textures: [MTLTexture]
+    private var front = 0
+    private var writing: (index: Int, cb: MTLCommandBuffer)?
+    /// The shaders' `aq_mirror` property: its contents move to each finished texture.
+    let materialProperty: SCNMaterialProperty
     private let depthTexture: MTLTexture
     private let queue: MTLCommandQueue
     private let pass = MTLRenderPassDescriptor()
@@ -64,8 +74,10 @@ public final class AquariumSurfaceMirror {
             dd.textureType = .type2DMultisample; dd.sampleCount = n
             if memoryless { dd.storageMode = .memoryless }
         }
-        guard let ct = device.makeTexture(descriptor: cd), let dt = device.makeTexture(descriptor: dd) else { return nil }
-        colorTexture = ct; depthTexture = dt
+        guard let ct = device.makeTexture(descriptor: cd), let c2 = device.makeTexture(descriptor: cd), let c3 = device.makeTexture(descriptor: cd),
+              let dt = device.makeTexture(descriptor: dd) else { return nil }
+        textures = [ct, c2, c3]; depthTexture = dt
+        materialProperty = SCNMaterialProperty(contents: ct)
         if n > 1 {
             let md = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: w, height: h, mipmapped: false)
             md.textureType = .type2DMultisample; md.sampleCount = n; md.usage = [.renderTarget]
@@ -142,10 +154,22 @@ public final class AquariumSurfaceMirror {
         guard due else { return false }
         if !allowRefresh && owed == 0 { owed += 1; return false }
         owed = 0
-        let useQ = liveQueue.map { AquariumSurfaceMirror.ownQueue ? queue : $0 } ?? queue
+        let live = liveQueue != nil
+        let useQ = liveQueue.map { AquariumSurfaceMirror.viewQueue ? $0 : queue } ?? queue
+        var target = front
+        if live && !AquariumSurfaceMirror.viewQueue {
+            // show what finished; a refresh still on the GPU stays owed (skip, try next frame)
+            if let w = writing {
+                guard w.cb.status == .completed || w.cb.status == .error else { owed = 1; return false }
+                front = w.index; materialProperty.contents = textures[front]; writing = nil
+            }
+            target = (front + 1) % textures.count   // never the shown one nor (two refreshes back) one still read
+        }
+        setTarget(textures[target])
         guard let cb = useQ.makeCommandBuffer() else { return false }
         renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: colorTexture.width, height: colorTexture.height),
                         commandBuffer: cb, passDescriptor: pass)
+        if live && !AquariumSurfaceMirror.viewQueue { writing = (target, cb) }
         if AquariumSurfaceMirror.timing {
             cb.addCompletedHandler { c in
                 let ms = (c.gpuEndTime - c.gpuStartTime) * 1000
@@ -157,7 +181,12 @@ public final class AquariumSurfaceMirror {
         return true
     }
     /// AQ_MIRROR_GPU=1: GPU ms of every mirror pass (the bench prints the median and p95).
-    static let ownQueue = ProcessInfo.processInfo.environment["AQ_MIRROR_OWNQ"] != nil
+    /// AQ_MIRROR_VIEWQ=1: the round 3 way (live passes on the view's queue, one texture), for comparison.
+    static let viewQueue = ProcessInfo.processInfo.environment["AQ_MIRROR_VIEWQ"] != nil
+    private func setTarget(_ t: MTLTexture) {
+        if pass.colorAttachments[0].resolveTexture != nil { pass.colorAttachments[0].resolveTexture = t }
+        else { pass.colorAttachments[0].texture = t }
+    }
     static let timing = ProcessInfo.processInfo.environment["AQ_MIRROR_GPU"] != nil
     static let lock = NSLock()
     static var gpu: [Double] = []
