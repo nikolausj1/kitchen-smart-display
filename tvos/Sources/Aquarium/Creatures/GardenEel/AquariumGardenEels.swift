@@ -90,6 +90,22 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
         var centres: [SIMD2<Float>] = [SIMD2(18, -15), SIMD2(-14, -16), SIMD2(22, -11), SIMD2(-20, -12), SIMD2(5, -18)]
         for x in stride(from: Float(-45), through: 45, by: 6) { for z in stride(from: Float(-22), through: -9, by: 3) { centres.append(SIMD2(x, z)) } }
         var best: [SIMD3<Float>]?
+        // the reef's open-sand patch first: the colony fills it (fewer eels if it is small)
+        if let p = critterOpenSandPatch(scene) {
+            var pts = [SIMD3<Float>]()
+            var tries = 0
+            let n = min(count, max(4, Int(p.radius * p.radius * 0.045)))
+            while pts.count < n && tries < 600 {
+                tries += 1
+                let a = rng.range(0, 2 * .pi), r = sqrt(rng.unit()) * max(2, p.radius - 1.5)
+                let x = p.center.x + cos(a) * r, z = p.center.z + sin(a) * r
+                let q = SIMD3(x, world.sand(x, z), z)
+                if world.sdf(q + SIMD3(0, 3, 0)) < 3 { continue }
+                if pts.contains(where: { simd_length(SIMD2($0.x - x, $0.z - z)) < 5 * k }) { continue }
+                pts.append(q)
+            }
+            if pts.count >= 4 { return pts }
+        }
         for c in centres {
             var pts = [SIMD3<Float>]()
             var tries = 0
@@ -303,7 +319,7 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
                 e.out = max(0, e.out - h * max(10 * k, e.out * 7))
                 if e.out <= 0.01 { e.mode = .hidden; e.out = 0 }
             case .hidden:
-                if now >= e.hiddenUntil && !covered && th.level < 0.2 {
+                if now >= e.hiddenUntil && !covered && th.level < 0.32 {
                     e.mode = .peek; e.t = rng.range(1.2, 2.8)
                     e.wantOut = 2.1 * k
                     if log { print(String(format: "eel %d: peeks at %.2f", i, now)) }
