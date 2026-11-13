@@ -58,10 +58,10 @@ final class MockNet: AquariumAnimals {
         case ..<1.6: return (.entering, Float(s), lerp(a, b, ease(s / 1.6)), side)
         case ..<3.0: return (.reaching, Float(s - 1.6), lerp(b, c, ease((s - 1.6) / 1.4)), side)
         case ..<4.6: return (.scooping, Float(s - 3), lerp(c, d, (s - 3) / 1.6), side)
-        case ..<6.0:
-            let k = ease((s - 4.6) / 1.4)
-            return (.lifting, Float(s - 4.6), lerp(d, e, k), simd_slerp(side, up, Float(k)))
-        case ..<7.5: return (.leaving, Float(s - 6), lerp(e, f, (s - 6) / 1.5), up)
+        case ..<7.4:
+            let k = ease((s - 4.6) / 2.8)
+            return (.lifting, Float(s - 4.6), lerp(d, e, k), simd_slerp(side, up, Float(min(1, k * 1.6))))
+        case ..<8.9: return (.leaving, Float(s - 7.4), lerp(e, f, (s - 7.4) / 1.5), up)
         default: return nil
         }
     }
@@ -77,7 +77,7 @@ final class MockNet: AquariumAnimals {
         }
         let dt: Double = 1.0 / 30
         let p2 = pose(context.time - run.t0 + dt).map { $0.2 } ?? p.2
-        let release = run.t0 + (run.plan == .leapFromNet ? 6.2 : 4.3)
+        let release = run.t0 + (run.plan == .leapFromNet ? 6.9 : 5.2)
         scene.net = AquariumNetState(phase: p.0, phaseTime: p.1, hoopCenter: p.2, hoopOrientation: p.3, hoopHalf: half,
                                      bagDepth: depth, velocity: (p2 - p.2) / Float(dt), catchPlan: run.plan, releaseTime: release)
         hoop.isHidden = false
