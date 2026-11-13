@@ -119,6 +119,18 @@ func runTankBench() {
     func build(_ p: AquariumTankPreset, progress: Float = 0.35) -> (AquariumStage, Double) {
         let s = Date()
         let st = AquariumStage.assembleForSwap(device: device, config: base, preset: p, arrival: arrival(progress))
+        if let nm = ProcessInfo.processInfo.environment["AQ_DUMP_MODS"] {
+            st.scene.scene.rootNode.enumerateHierarchy { n, _ in
+                guard n.name == nm else { return }
+                for m in n.geometry?.materials ?? [] {
+                    print("mods \(nm): keys \(m.shaderModifiers?.keys.map { $0.rawValue } ?? []), substrate \(m.shaderModifiers?.values.contains { $0.contains("aq_substrate") } ?? false), hidden \(n.isHidden), geomID \(ObjectIdentifier(n))")
+                }
+            }
+        }
+        // AQ_HIDE=name,name: hide nodes by name (look development: which node is that?)
+        for nm in (ProcessInfo.processInfo.environment["AQ_HIDE"] ?? "").split(separator: ",") {
+            st.scene.scene.rootNode.enumerateHierarchy { n, _ in if n.name == String(nm) { n.isHidden = true } }
+        }
         return (st, Date().timeIntervalSince(s))
     }
     /// Advance a stage to `t` at 30 Hz from `from`, without rendering the main pass.

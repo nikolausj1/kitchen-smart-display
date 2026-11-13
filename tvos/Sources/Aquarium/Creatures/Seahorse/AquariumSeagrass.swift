@@ -27,11 +27,13 @@ final class AquariumSeagrass {
     var pivots: [SIMD3<Float>] = []
     private(set) var triangleCount = 0
     let width: Float
+    weak var world: CritterWorld?
 
     /// Clumps at the given spots (true cm, on the sand), `count` blades each.
-    init(world: CritterWorld, spots: [SIMD3<Float>], count: Int, random: AquariumRandom, scale k: Float) {
+    init(world: CritterWorld, spots: [SIMD3<Float>], count: Int, random: AquariumRandom, scale k: Float, medium: AquariumMedium? = nil) {
         var rng = random
-        width = 0.95 * k
+        self.world = world
+        width = 1.25 * k   // (plants worker, round 4c: turtle grass blades are about 1 to 1.5 cm wide)
         node.name = "seagrass"
         var m = CreatureMesh()
         for c in spots {
@@ -55,6 +57,7 @@ final class AquariumSeagrass {
                 let rings = segs * 3
                 let v0 = UInt32(m.pos.count)
                 let tone = rng.range(0.85, 1.15)
+                let twist = rng.range(-1.2, 1.2)   // (plants worker: a slow twist along the blade, as the tapes)
                 for i in 0...rings {
                     let f = Float(i) / Float(rings)
                     let y = len * f
@@ -65,11 +68,16 @@ final class AquariumSeagrass {
                     let w1: Float = fr > 0.7 && s0 != s1 ? (fr - 0.7) / 0.6 : 0
                     // green, paler and browner toward the tip (old leaf), a little epiphyte fuzz
                     let brown = max(0, f - 0.75) * 2.5
-                    var g = SIMD4<Float>(0.045 * tone, 0.15 * tone, 0.03, 1)
-                    g += SIMD4(0.10, 0.03, -0.01, 0) * brown + SIMD4(0.02, 0.03, 0.0, 0) * (1 - f)
+                    // (plants worker, round 4c: the Vallisneria tape palette, olive, darker at the sand, browning tip)
+                    var g = SIMD4<Float>(0.13 * tone, 0.21 * tone, 0.07, 1) * (0.5 + 0.5 * min(1, f * 3.5))
+                    g *= 1 + 0.09 * sin(f * 11 + bl.phase * 3)
+                    g += SIMD4(0.12, 0.05, -0.01, 0) * brown
+                    g.w = 1
+                    let ta = twist * f
+                    let sd = side * cos(ta) + flat * sin(ta), fl = flat * cos(ta) - side * sin(ta)
                     for e: Float in [-1, 1] {
-                        m.pos.append(b + SIMD3(0, y, 0) + side * (w * 0.5 * e))
-                        m.nrm.append(flat)
+                        m.pos.append(b + SIMD3(0, y, 0) + sd * (w * 0.5 * e))
+                        m.nrm.append(fl)
                         m.uv.append(SIMD2(e * 0.5 + 0.5, f * len / 6))
                         m.col.append(g)
                         m.bi.append(SIMD2(UInt16(bones[s0]), UInt16(bones[s1]))); m.bw.append(SIMD2(1 - w1, w1))
@@ -90,6 +98,14 @@ final class AquariumSeagrass {
         mat.roughness.contents = NSNumber(value: 0.45)
         mat.metalness.contents = NSNumber(value: 0)
         mat.isDoubleSided = true
+        if let md = medium {
+            // (plants worker, round 4c) the plant bed's fragment: thin-leaf transmission when backlit, the plant
+            // grade (darker, bluer shaded side) and the water medium, which the blades lacked (they read black)
+            md.apply(to: mat, fragment: AQPlantShaders.fragment)
+            mat.setValue(NSValue(scnVector3: SCNVector3(0.45, 0.32, 0.08)), forKey: "aq_trans")
+            mat.setValue(NSValue(scnVector3: SCNVector3(0.88, 0.55, 1.0)), forKey: "aq_grade")
+            mat.roughness.contents = NSNumber(value: 0.7)
+        }
         let built = m.build(material: mat, name: "seagrass")
         node.addChildNode(built.skeleton)
         built.skeleton.addChildNode(built.node)
@@ -149,6 +165,8 @@ final class AquariumSeagrass {
                 let want = b.base + SIMD3(0, b.length * f, 0) + tip * (f * f)
                 let d = simd_normalize(want - p)
                 p += d * segL
+                // never into the glass or the rock (the blade bends round it)
+                if let w = world { p = w.resolve(p, radius: 0.4, solids: [], floorOnly: false) }
                 joints.append(p)
             }
             b.joints = joints

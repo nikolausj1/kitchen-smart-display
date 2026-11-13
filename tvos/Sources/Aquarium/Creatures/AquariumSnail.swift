@@ -110,6 +110,7 @@ public final class AquariumSnail: AquariumAnimals {
         head.addChildNode(built.headNode)
         head.addChildNode(mouth)
         mouth.addChildNode(built.mouthNode)
+        built.mouthNode.isHidden = true   // round 4: on the glass, never seen in profile (one draw fewer)
         for t in tentacles { head.addChildNode(t) }
         head.simdPosition = SIMD3(1.85 * k, 0, 0)
         mouth.simdPosition = SIMD3(0.35 * k, 0, 0.02)
@@ -232,8 +233,11 @@ public final class AquariumSnail: AquariumAnimals {
             progress = v.progress; playing = v.playing; rate = v.rate; stamp = time
         }
         // a sleeve landing (or any strong startle): clamp down for a few seconds
-        for d in context.disturbances where d.time > lastDisturb && d.time <= time {
-            lastDisturb = d.time
+        for d0 in context.disturbances where d0.time > lastDisturb && d0.time <= time {
+            lastDisturb = d0.time
+            // a knock on the glass is felt through the glass it clings to (AquariumTapGlass.swift)
+            var d = d0.felt(at: position)
+            if d0.glassTap != nil && simd_length(d0.position - position) < 30 { d.strength = max(d.strength, 0.45) }
             if d.strength > 0.3 { clampUntil = max(clampUntil, d.time + 0.4 + Double(d.strength) * 4.5) }
             else if d.strength > 0.05 { alarm = 1 }
         }

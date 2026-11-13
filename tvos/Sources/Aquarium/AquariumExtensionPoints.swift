@@ -292,3 +292,11 @@ public struct AquariumLooseSticker {
         self.grip = grip; self.claimedBy = claimedBy; self.carriedTo = carriedTo
     }
 }
+
+/// Round 4: patches of the bed something lives on (the garden eel colony, the seahorses' seagrass): no album rests on
+/// them and the net's path keeps off them. Any component (an animal, or `AquariumScene.sandClaimSources`) that
+/// adopts this is read by the sleeve planner; the critters' `AquariumCritters.sandClaims` can adopt it with a one-line
+/// extension at integration.
+public protocol AquariumSandClaims: AnyObject {
+    var sandClaimDiscs: [(center: SIMD3<Float>, radius: Float)] { get }
+}

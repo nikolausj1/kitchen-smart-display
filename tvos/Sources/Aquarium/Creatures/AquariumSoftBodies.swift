@@ -12,6 +12,11 @@ import simd
 // `--soft octopus,moon_jelly:12`.
 
 public enum AquariumSoftBodies {
+    /// Level of detail for the soft bodies' meshes: 1 full (default), 0 the cheaper level (about half the
+    /// triangles: fewer bell segments and fringe tentacles, fewer sides round the octopus's arms). Set before building;
+    /// `AQ_SOFT_LOD=0` in the environment.
+    public static var detail: Float = Float(ProcessInfo.processInfo.environment["AQ_SOFT_LOD"] ?? "") ?? 1
+    static var full: Bool { detail >= 0.5 }
     /// Keys the builders know, with each one's default count.
     public static let defaults: [String: Int] = ["octopus": 1, "moon_jelly": 12, "sea_nettle": 3, "nudibranch": 3, "cuttlefish": 1]
 

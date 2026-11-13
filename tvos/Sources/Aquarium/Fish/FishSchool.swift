@@ -24,6 +24,9 @@ import simd
 // Deterministic: fixed 1/120 s steps from t = 0 (a seek backwards re-simulates).
 
 public final class AquariumFishSchool: AquariumAnimals {
+    /// Integration: the one-line switch for the batched schools (`FishBatch`: two draws per school). false: a node per
+    /// fish, the old way (`AQ_FISH_BATCH=0` does the same for one run).
+    public static var batchByDefault = true
     public let node = SCNNode()
     public let species: FishSpecies
     /// Optional signed distance to the hardscape (cm, positive outside), for avoidance.
@@ -177,7 +180,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         for m in methods { guard let tp = FishTemplate.make(species, method: m, scene: scene) else { return nil }; t.append(tp) }
         templates = t
         // (AQ_FISH_BATCH=0: a node per fish, the old way; a line-up keeps its nodes)
-        if t.count == 1, ProcessInfo.processInfo.environment["AQ_FISH_BATCH"] != "0", let b = FishBatch(template: t[0], count: count) {
+        if t.count == 1, AquariumFishSchool.batchByDefault, ProcessInfo.processInfo.environment["AQ_FISH_BATCH"] != "0", let b = FishBatch(template: t[0], count: count) {
             batch = b
         }
         field = FishObstacleField(scene: scene)
@@ -1425,7 +1428,9 @@ extension AquariumFishSchool {
                 p += simd_normalize(g) * (0.2 * L - d)
             }
         }
-        if let sh = sandHeight, p.y < sh(p.x, p.z) + 0.3 * L { p.y = sh(p.x, p.z) + 0.3 * L; v.y = max(v.y, 0) }
+        // (a tall disc, the discus, keeps its lower edge off the sand: about half its length below the centre)
+        let keel: Float = species.scull != nil ? 0.58 : 0.3
+        if let sh = sandHeight, p.y < sh(p.x, p.z) + keel * L { p.y = sh(p.x, p.z) + keel * L; v.y = max(v.y, 0) }
         for s in [Float(0.47), -0.47] {
             let q = p + f * (s * L)
             // the glass: front, back and the side panes

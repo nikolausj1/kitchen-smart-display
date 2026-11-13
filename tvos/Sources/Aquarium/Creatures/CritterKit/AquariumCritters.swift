@@ -28,6 +28,9 @@ public final class AquariumCritters {
     }()
 
     public private(set) var animals: [String: AquariumAnimals] = [:]
+    /// The sand the critters took at the last install (the seagrass clumps, the eel colony, the mantis burrow), true cm
+    /// discs in x/z: for the layout and the album to keep clear of (or not: the eels duck round the album).
+    public static var sandClaims: [(centre: SIMD2<Float>, radius: Float)] { critterClaims }
     public var seahorses: AquariumSeahorse? { animals["seahorse"] as? AquariumSeahorse }
 
     /// Build every critter the community (plus `extra`) asks for and add it to the scene.
@@ -36,6 +39,8 @@ public final class AquariumCritters {
                                society: FishSociety?, skip: Set<String> = [], wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> AquariumCritters {
         let c = AquariumCritters()
         critterClaims = []
+        // cost measurement: AQ_CRITTERS_OFF=1 builds none of them
+        if ProcessInfo.processInfo.environment["AQ_CRITTERS_OFF"] != nil { return c }
         var want = [String: Int]()
         for m in community?.members ?? [] where keys.contains(m.species) { want[m.species, default: 0] += m.count }
         for (k, n) in extra { want[k] = n }
@@ -70,7 +75,7 @@ public final class AquariumCritters {
         case "seahorse":
             let spots = seagrassSpots(world: world, scene: scene)
             guard !spots.isEmpty else { print("Aquarium: seahorse: no room for seagrass"); return nil }
-            let grass = AquariumSeagrass(world: world, spots: spots, count: 6, random: scene.random.fork("seagrass.\(seed)"), scale: k)
+            let grass = AquariumSeagrass(world: world, spots: spots, count: 6, random: scene.random.fork("seagrass.\(seed)"), scale: k, medium: scene.medium)   // medium: plants worker, round 4c
             guard let s = AquariumSeahorse(scene: scene, scale: scale, count: max(1, min(4, count)), seed: seed &+ 71, grass: grass, world: world) else { return nil }
             s.node.addChildNode(grass.node)
             for p in spots { critterClaims.append((SIMD2(p.x, p.z), 7)) }

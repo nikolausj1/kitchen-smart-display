@@ -91,6 +91,7 @@ final class AquariumSleeveModel {
     private(set) var cornerRadii: [Float] = []
 
     init(cover: CGImage?, title: String, artist: String, physics: AquariumSleevePhysics, seed: UInt32, scene: AquariumScene) {
+        tankTop = scene.tank.height + 0.3
         self.physics = physics
         self.seed = seed
         var r = AquariumRandom(seed: UInt64(seed) &* 0x9E37_79B9 &+ 17)
@@ -152,6 +153,7 @@ final class AquariumSleeveModel {
             m.setValue(NSNumber(value: 0), forKey: "sl_silt")
             m.setValue(NSNumber(value: 0.07), forKey: "sl_pocketGain")   // round 3b: the record ring under the wrap read as a big silver hoop
             m.setValue(NSNumber(value: 0), forKey: "sl_clip")
+            m.setValue(NSNumber(value: 1e4), forKey: "sl_ceiling")
             m.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
             m.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
             m.setValue(NSNumber(value: 0), forKey: "sl_wet")
@@ -200,6 +202,8 @@ final class AquariumSleeveModel {
     /// caustic. While it crosses the surface the sleeve is drawn twice: this node in `waterRoot` clipped
     /// to below the waterline, and a copy in `airRoot` (true depth) clipped to above it.
     private(set) var airCopy: SCNNode?
+    /// The tank's top rim (true cm): the air copy is not drawn above it (QA D12).
+    private let tankTop: Float
 
     func makeAirCopy() -> SCNNode {
         if let a = airCopy { return a }
@@ -214,6 +218,7 @@ final class AquariumSleeveModel {
                 m.shaderModifiers = mods
                 if mods[.surface] != nil {
                     m.setValue(NSNumber(value: -1), forKey: "sl_clip")
+                    m.setValue(NSNumber(value: tankTop), forKey: "sl_ceiling")
                     m.setValue(NSNumber(value: 0), forKey: "sl_causMode")
                 }
                 return m

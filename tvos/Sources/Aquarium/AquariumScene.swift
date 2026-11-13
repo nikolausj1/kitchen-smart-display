@@ -66,6 +66,9 @@ public final class AquariumScene {
     public var populationBudget: Float = 1
     /// Round 4c: the host anemone for the clownfish (reef layout I): crown centre (true cm) and radius; nil elsewhere.
     public var hostAnemone: (position: SIMD3<Float>, radius: Float)?
+    /// Round 4f: an open-sand patch kept clear (the reef's front left): centre on the sand (true cm) and radius; nil when
+    /// the layout has none. For the garden eels and the seagrass with its seahorses.
+    public var openSandPatch: (center: SIMD3<Float>, radius: Float)?
     /// Round 4c: the octopus den, the hardscape cave: its mouth on the sand and a point inside (true cm), width and
     /// height; nil when the layout has no cave. Set at assembly (`AquariumStage.assemble`).
     public var octopusDen: (mouth: SIMD3<Float>, inside: SIMD3<Float>, width: Float, height: Float)?
@@ -400,6 +403,7 @@ public final class AquariumScene {
         tankGlass.build(medium: medium, random: random, mirrors: sides, background: options.background)
         waterRoot.addChildNode(tankGlass.waterNode)
         airRoot.addChildNode(tankGlass.airNode)
+        tankGlass.addWallLight(caustics: caustics)
         let algae = AquariumGlassAlgae(tank: tank, device: device, random: random, sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         let film = AquariumGlassFilm(tank: tank, algae: algae, seed: seed)
         if ProcessInfo.processInfo.environment["AQ_FILM_OFF"] == nil { waterRoot.addChildNode(film.node) }
@@ -567,6 +571,15 @@ public final class AquariumScene {
         plantPushers.removeAll(keepingCapacity: true)
         plants?.update(context: ctx)
         mark("plants+reef")
+        // round 4 (extras): splashes (consumed by the sleeve below) and the net coming out wet the glass under the bar
+        if let gf = glassFilm {
+            gf.decay(to: time)
+            for sp in splashes where !sp.entering || sp.strength > 0.5 { gf.splash(x: sp.x, strength: sp.strength, time: time) }
+            if let n = net, n.phase == .leaving || n.phase == .lifting, n.hoopCenter.y > tank.waterline, dt > 0 {
+                gf.splash(x: n.hoopCenter.x, strength: Float(dt) * 0.4, time: time, base: 0)
+            }
+            gf.pushWet()
+        }
         // the sleeve first: its disturbances and obstacles reach the fish in the same frame
         movingObstacles.removeLast(min(mergedAnimalObstacles, movingObstacles.count))
         sleeve?.update(context: ctx)
@@ -581,6 +594,7 @@ public final class AquariumScene {
             ga.live = live
             ga.update(time: time, dt: dt, grazers: animals.compactMap { $0 as? AquariumGlassGrazer })
             glassFilm?.setLight(Float(lighting.key.intensity / baseKeyIntensity))
+            tankGlass.setWallLight(Float(lighting.key.intensity / baseKeyIntensity))
         }
         mark("glass")
         equipment?.update(context: ctx)
