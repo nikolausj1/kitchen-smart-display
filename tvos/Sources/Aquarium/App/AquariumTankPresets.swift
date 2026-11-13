@@ -672,6 +672,9 @@ extension AquariumTankCommunity {
         "bristlenose_pleco": "pleco", "angelfish": "angelfish", "puffer": "puffer", "discus": "discus", "ram": "ram",
         "zebra_danio": "zebradanio", "tiger_barb": "tigerbarb", "clown_loach": "clownloach", "hatchetfish": "hatchet",
         "kuhli_loach": "kuhli", "betta": "betta",
+        // the fish community's own keys pass through
+        "tetra": "tetra", "rummynose": "rummynose", "harlequin": "harlequin", "gourami": "gourami", "pleco": "pleco",
+        "zebradanio": "zebradanio", "tigerbarb": "tigerbarb", "clownloach": "clownloach", "hatchet": "hatchet", "kuhli": "kuhli",
         // marine (the reef preset only)
         "clownfish": "clownfish", "bluetang": "bluetang", "chromis": "chromis",
     ]
