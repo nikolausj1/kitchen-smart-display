@@ -383,7 +383,12 @@ public final class AquariumFishSchool: AquariumAnimals {
                     * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
                 // (a fish in the net is drawn by its own node: netPublish puts it in the scene)
                 let caught = netCatch.map { $0.fish == fi && $0.stage != .marked } ?? false
-                batch?.set(fi, uniforms: m.uniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway || caught)
+                if species.scull != nil {
+                    batch?.set(fi, uniforms: m.scullUniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway || caught,
+                               scull: m.scull.finUniform, vent: m.scull.ventUniform)
+                } else {
+                    batch?.set(fi, uniforms: m.uniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway || caught)
+                }
             }
             if !batched { f.shade?.set(f.visit.murk) }
             if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }

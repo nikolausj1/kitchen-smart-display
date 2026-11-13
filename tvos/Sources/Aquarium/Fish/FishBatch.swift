@@ -12,7 +12,7 @@ import simd
 // The school's own per-fish nodes stay (hidden) so its brain, its API and the bodies it publishes are unchanged.
 
 final class FishBatch {
-    static let texelsPerFish = 9
+    static let texelsPerFish = 11
     let node: SCNNode
     private let count: Int
     private let texture: MTLTexture
@@ -21,7 +21,7 @@ final class FishBatch {
     /// nil when the template cannot be batched (not the merged two-element mesh build) or there is no Metal device.
     init?(template: FishTemplate, count: Int) {
         let g = template.geometry
-        guard count > 1, template.method == .mesh, template.species.scull == nil, g.elements.count <= 2,
+        guard count > 1, template.method == .mesh || template.species.scull != nil,
               let device = MTLCreateSystemDefaultDevice() else { return nil }
         self.count = count
         let w = count * Self.texelsPerFish
@@ -94,7 +94,8 @@ final class FishBatch {
     }
 
     /// One fish's state for this frame (`hidden`: away; collapses it).
-    func set(_ i: Int, uniforms u: FishSwimUniforms, position: SIMD3<Float>, orientation q: simd_quatf, length: Float, murk: Float, hidden: Bool) {
+    func set(_ i: Int, uniforms u: FishSwimUniforms, position: SIMD3<Float>, orientation q: simd_quatf, length: Float, murk: Float, hidden: Bool,
+             scull: SIMD4<Float> = .zero, vent: SIMD4<Float> = .zero) {
         guard i < count else { return }
         var o = i * Self.texelsPerFish * 4
         func put(_ v: SIMD4<Float>) { data[o] = v.x; data[o + 1] = v.y; data[o + 2] = v.z; data[o + 3] = v.w; o += 4 }
@@ -105,6 +106,7 @@ final class FishBatch {
         let scale = hidden ? 0 : length * (1 - 0.42 * ss(0.1, 0.95, murk)) * (1 - ss(0.85, 1, murk))
         put(SIMD4(position.x, position.y, position.z, scale))
         put(SIMD4(murk, u.flash, 0, 0))
+        put(scull); put(vent)   // (sculling species: the tall fins' springs and the ventral filaments)
     }
 
     func commit() {
@@ -116,7 +118,7 @@ final class FishBatch {
 
     // MARK: shader rewrites
 
-    private static let perFishUniforms = ["fs_wave", "fs_bend", "fs_fins", "fs_life", "fs_eye", "fs_look"]
+    private static let perFishUniforms = ["fs_wave", "fs_bend", "fs_fins", "fs_life", "fs_eye", "fs_look", "fs_scull", "fs_vent"]
 
     private static func stripArguments(_ src: String, _ names: [String]) -> String {
         var s = src
@@ -133,7 +135,7 @@ final class FishBatch {
         #pragma body
         float fsb_u0 = _geometry.texcoords[0].x;
         uint fsb_i = uint(max(0.0, floor(fsb_u0 * 0.25)));
-        uint fsb_b = fsb_i * 9u;
+        uint fsb_b = fsb_i * 11u;
         float fsb_u = fsb_u0 - float(fsb_i) * 4.0;
         float4 fs_wave = fs_data.read(uint2(fsb_b + 0u, 0u));
         float4 fs_bend = fs_data.read(uint2(fsb_b + 1u, 0u));
@@ -142,6 +144,8 @@ final class FishBatch {
         float4 fs_eye = fs_data.read(uint2(fsb_b + 4u, 0u));
         float4 fsb_q = fs_data.read(uint2(fsb_b + 6u, 0u));
         float4 fsb_t = fs_data.read(uint2(fsb_b + 7u, 0u));
+        float4 fs_scull = fs_data.read(uint2(fsb_b + 9u, 0u));
+        float4 fs_vent = fs_data.read(uint2(fsb_b + 10u, 0u));
 
         """
         s = s.replacingOccurrences(of: "#pragma body\n", with: head)
@@ -177,8 +181,8 @@ final class FishBatch {
         float2 fsb_tc = _surface.diffuseTexcoord;
         uint fsb_i = uint(max(0.0, floor(fsb_tc.x * 0.25)));
         fsb_tc.x -= float(fsb_i) * 4.0;
-        float4 fs_look = fs_data.read(uint2(fsb_i * 9u + 5u, 0u));
-        float4 fsb_m = fs_data.read(uint2(fsb_i * 9u + 8u, 0u));
+        float4 fs_look = fs_data.read(uint2(fsb_i * 11u + 5u, 0u));
+        float4 fsb_m = fs_data.read(uint2(fsb_i * 11u + 8u, 0u));
         float fs_flash = fsb_m.y;
 
         """
