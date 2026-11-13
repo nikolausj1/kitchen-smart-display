@@ -36,6 +36,9 @@ public final class AquariumScene {
 
     /// Camera distance from the front glass (cm).
     public let viewDistance: Float = 350
+    /// The frame's height at the front glass over the tank's height (`AquariumOptions.framing`, `AQ_FRAMING`; 1 is
+    /// the old edge-to-edge framing). Everything that crops by the main camera's NDC (the mirror bands) divides by it.
+    public let framing: Float
 
     // Extension points (see AquariumExtensionPoints.swift). Set them before the first update.
     public var flowField: AquariumFlowField
@@ -50,9 +53,22 @@ public final class AquariumScene {
     public var net: AquariumNetState?
     public var netCaughtFish: AquariumNetCaughtFish?
     public var splashes: [AquariumSplash] = []
-    /// How lively the fish should be, 1 by day ... about 0.3 at night (round 4: set by the tank's lighting mood,
-    /// `AquariumMoodController`; the fish components read it once their integration lands).
+    /// The album's sticker once it has peeled off (see `AquariumLooseSticker`); nil while it is on the sleeve.
+    public var looseSticker: AquariumLooseSticker?
+    /// How lively the fish should be (round 4, set by the tank's lighting mood, `AquariumMoodController`; the fish
+    /// components read it). The contract: 1 is the daytime behaviour. Below about 0.5 it is night: cruise speed and
+    /// turn rate scale with it, darting and chasing stop, schools loosen, and each fish settles low (under a third of
+    /// the water height) near plants, wood or rock and hangs nearly still, fins barely moving; startles still wake
+    /// them (a sleeve drop). Moonlight is 0.25, dusk 0.6, daytime moods 0.8 to 1. Change it smoothly (the mood blends).
     public var fishActivity: Float = 1
+    /// The frame governor's "fewer fish" tier (integration): the fish population keeps the schools' in-view numbers
+    /// at this fraction of their range (1 normal, 0.5 when the device cannot hold its frame rate).
+    public var populationBudget: Float = 1
+    /// Round 4c: the host anemone for the clownfish (reef layout I): crown centre (true cm) and radius; nil elsewhere.
+    public var hostAnemone: (position: SIMD3<Float>, radius: Float)?
+    /// Round 4c: the octopus den, the hardscape cave: its mouth on the sand and a point inside (true cm), width and
+    /// height; nil when the layout has no cave. Set at assembly (`AquariumStage.assemble`).
+    public var octopusDen: (mouth: SIMD3<Float>, inside: SIMD3<Float>, width: Float, height: Float)?
     public private(set) var disturbances: [AquariumDisturbance] = []
     /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
     /// each update, before the animals move.
@@ -81,6 +97,13 @@ public final class AquariumScene {
     public private(set) var plantBed: AquariumPlantBed?
     /// Filter pipes, heater, airstone and bubbles, thermometer. `equipment?.airPumpOn` is the play state.
     public private(set) var equipment: AquariumEquipment?
+    /// Round 4 (extras): the algae film on the inside of the glass, as tank state the cleaners graze
+    /// (`AquariumGlassGrazer`); see `AquariumGlassFilm.swift`.
+    public private(set) var glassAlgae: AquariumGlassAlgae?
+    var glassFilm: AquariumGlassFilm?
+    /// Round 4 (extras): the treasure chest prop when this tank has one (an obstacle and a perch; `lastBurst`).
+    public weak var treasureChest: AquariumTreasureChest?
+    private var baseKeyIntensity: CGFloat = 1
     public let caustics: AquariumCaustics?
     let surfaceMirror: AquariumSurfaceMirror?
     let sideMirrors: [AquariumSurfaceMirror]
@@ -247,6 +270,12 @@ public final class AquariumScene {
         /// front glass (cm) the parallax reaches before it fades out.
         public var gravelParallaxSteps = 14
         public var gravelParallaxReach: Float = 80
+        /// Round 4 (species stream): the fish's level of detail. 0 the full generated meshes; 1 the cheaper meshes and
+        /// atlases shipped for the A15 (`fish.json` `mesh.tv`), where a species has one.
+        public var fishLOD = 0
+        /// Round 4 (fishlife, integration): this is the Apple TV preset (the fish community builds its lean counts and
+        /// keeps the big school out of the mirror passes). Explicit, not inferred from the plant density.
+        public var appleTVPreset = false
         // Hints for the host view (the scene itself does not read these): MSAA samples (1, 2, 4), the drawable
         // as a fraction of the panel's native 3840 x 2160, and the frame-rate cap.
         public var antialiasing = 4
@@ -260,6 +289,8 @@ public final class AquariumScene {
         public var dither = true
         /// Longest side of any shipped texture as decoded (0: as authored); see `AquariumAssets.maxTextureSize`.
         public var maxTextureSize = 0
+        /// Bubbles the bubbler may hold at once (round 4, extras): its stream, fines, bursts and the outflow's micro-bubbles.
+        public var bubbleBudget = 700
         public init() {}
         public static let mac = Quality()
         /// Apple TV 4K (A15), round 2 frame budget (tvos/Sources/Aquarium/README.md, "In the app"): 30 fps at 1080p
@@ -285,6 +316,9 @@ public final class AquariumScene {
             q.maxTextureSize = 1024   // round 4 memory: the 2048 fish maps decode at 1024 (no visible change at 1080p)
             q.plantPushers = 4; q.reefDensity = 0.75
             q.gravelParallaxSteps = 8; q.gravelParallaxReach = 15   // gravel: parallax on the front 15 cm only
+            q.fishLOD = 1
+            q.appleTVPreset = true
+            q.bubbleBudget = 380
             return q
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).
@@ -295,6 +329,7 @@ public final class AquariumScene {
                 options: AquariumOptions = AquariumOptions()) {
         self.options = options
         self.seed = seed
+        framing = max(0.8, min(1.5, Float(ProcessInfo.processInfo.environment["AQ_FRAMING"] ?? "") ?? options.framing))
         baseQuality = quality
         self.tank = tank
         self.random = AquariumRandom(seed: seed)
@@ -351,8 +386,8 @@ public final class AquariumScene {
             let back = D / (D + tank.depth * zs)
             for sgn: Float in [-1, 1] {
                 if let m = AquariumSurfaceMirror(device: d, scene: scene, axis: .x, plane: sgn * tank.width / 2,
-                                                 width: quality.mirrorWidth, bandCenter: sgn * (1 + back) / 2,
-                                                 bandHalf: (1 - back) / 2 + 0.02,
+                                                 width: quality.mirrorWidth, bandCenter: sgn * (1 + back) / 2 / framing,
+                                                 bandHalf: (1 - back) / 2 / framing + 0.02,
                                                  categoryMask: AquariumScene.reflectedCategory | AquariumScene.surfaceCategory,
                                                  samples: quality.mirrorSamples, shared: mirrorShared) {
                     m.refreshInterval = quality.mirrorRefreshInterval
@@ -365,6 +400,10 @@ public final class AquariumScene {
         tankGlass.build(medium: medium, random: random, mirrors: sides, background: options.background)
         waterRoot.addChildNode(tankGlass.waterNode)
         airRoot.addChildNode(tankGlass.airNode)
+        let algae = AquariumGlassAlgae(tank: tank, device: device, random: random, sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
+        let film = AquariumGlassFilm(tank: tank, algae: algae, seed: seed)
+        if ProcessInfo.processInfo.environment["AQ_FILM_OFF"] == nil { waterRoot.addChildNode(film.node) }
+        glassAlgae = algae; glassFilm = film
 
         water.particleCount = quality.particles
         water.shaftSheets = quality.shafts ? quality.shaftSheets : 0
@@ -372,8 +411,8 @@ public final class AquariumScene {
         if let d = device, quality.surfaceMirror {
             let D = viewDistance, zs = tank.apparentDepthScale
             let half = tank.height / 2
-            let front = (tank.waterline - half) / half
-            let back = (tank.waterline - half) * D / (D + tank.depth * zs) / half
+            let front = (tank.waterline - half) / half / framing
+            let back = (tank.waterline - half) * D / (D + tank.depth * zs) / half / framing
             surfaceMirror = AquariumSurfaceMirror(device: d, scene: scene, axis: .y, plane: tank.waterline, width: quality.mirrorWidth,
                                                   bandCenter: (front + back) / 2, bandHalf: (front - back) / 2 + 0.035,
                                                   categoryMask: AquariumScene.reflectedCategory, samples: quality.mirrorSamples, shared: mirrorShared)
@@ -398,7 +437,8 @@ public final class AquariumScene {
 
         // Opaque things in the water are what the mirrors show.
         sand.node.enumerateHierarchy { c, _ in c.categoryBitMask = 1 | AquariumScene.reflectedCategory }
-        if let hs = scape, let c = comp {
+        if let hs = scape, var c = comp {
+            c.airstone = AquariumEquipment.chooseAirstone(comp: c, scape: hs, tank: tank, sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
             hardscape = hs; attach(hs, replacing: nil)
             let f = AquariumFilterFlow(tank: tank, outflow: c.outflow, direction: c.outflowDir, intake: c.intake)
             flowField = f
@@ -407,12 +447,18 @@ public final class AquariumScene {
             pb.density = quality.plantDensity
             pb.pusherSlots = quality.plantPushers
             pb.reefDensity = quality.reefDensity
+            // the bubbler's plume, baked into the GPU flow the plants sway in (AquariumFilterFlow.bakedPlume)
+            AquariumFilterFlow.bakedPlume = SIMD4(c.airstone.x, c.airstone.y, sand.height(x: c.airstone.x, z: c.airstone.y) + 1,
+                                                  AquariumEquipment.plumeSpeed * 0.6)
+            defer { AquariumFilterFlow.bakedPlume = nil }
             pb.build(medium: medium)
             plantBed = pb
             plants = pb; attach(pb, replacing: nil)
             let eq = AquariumEquipment(composition: c, tank: tank, flow: f, random: random,
                                        sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
-            let thermo = eq.build(medium: medium)
+            eq.bubbleBudget = quality.bubbleBudget
+            eq.scene = self
+            let thermo = eq.build(medium: medium, device: device)
             airRoot.addChildNode(thermo)
             waterRoot.addChildNode(eq.node)
             eq.node.enumerateHierarchy { n, _ in n.categoryBitMask |= 1 | AquariumScene.reflectedCategory }
@@ -434,13 +480,14 @@ public final class AquariumScene {
         }
 
         buildCamera(quality: quality)
+        baseKeyIntensity = max(1, lighting.key.intensity)
         update(time: 0)
     }
 
     private func buildCamera(quality: Quality) {
         let cam = SCNCamera()
         cam.projectionDirection = .vertical
-        cam.fieldOfView = CGFloat(2 * atan(tank.height / 2 / viewDistance) * 180 / Float.pi)
+        cam.fieldOfView = CGFloat(2 * atan(tank.height * framing / 2 / viewDistance) * 180 / Float.pi)
         cam.zNear = 100
         cam.zFar = 800
         cam.wantsHDR = true
@@ -493,6 +540,11 @@ public final class AquariumScene {
     /// Raise a startle (sleeve splash, landing). Kept for 90 s.
     public func disturb(_ d: AquariumDisturbance) { disturbances.append(d) }
 
+    /// Round 4, tap the glass (AquariumTapGlass.swift): recent knocks (habituation) and the plant shiver in flight.
+    var tapGlassState = AquariumTapGlassState()
+    /// The time of the last update (nil before the first).
+    var lastUpdateTime: TimeInterval? { lastTime }
+
     /// Advance every animation to `time` (seconds). Deterministic: the same seed and time give the same
     /// frame. Call once per rendered frame.
     public func update(time: TimeInterval) {
@@ -510,6 +562,7 @@ public final class AquariumScene {
         let ctx = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,
                                   sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         hardscape?.update(context: ctx)
+        stepTapGlass(time: time)
         (plants as? AquariumPlantInteraction)?.setPushers(plantPushers)
         plantPushers.removeAll(keepingCapacity: true)
         plants?.update(context: ctx)
@@ -524,6 +577,12 @@ public final class AquariumScene {
                                       sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         for a in animals { a.update(context: ctxFish) }
         mark("fish")
+        if let ga = glassAlgae {
+            ga.live = live
+            ga.update(time: time, dt: dt, grazers: animals.compactMap { $0 as? AquariumGlassGrazer })
+            glassFilm?.setLight(Float(lighting.key.intensity / baseKeyIntensity))
+        }
+        mark("glass")
         equipment?.update(context: ctx)
         mark("equipment")
         stepWarmup()

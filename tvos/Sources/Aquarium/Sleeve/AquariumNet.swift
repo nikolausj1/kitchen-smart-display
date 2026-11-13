@@ -101,6 +101,7 @@ final class AquariumNet {
     var disturb: (SIMD3<Float>, Float) -> Void = { _, _ in }
     var splash: (AquariumSplash) -> Void = { _ in }
     var log = false
+    let hitchLimit = Double(ProcessInfo.processInfo.environment["AQ_SLEEVE_HITCH"] ?? "")
     let trace = ProcessInfo.processInfo.environment["AQ_NET_TRACE"] != nil
 
     // visuals
@@ -292,7 +293,7 @@ final class AquariumNet {
             tSlip = t + 0.45 * k
             key(t + 0.95 * k, catchC + Y * 7 + nh * 6, nHook + Y * 0.3)
             key(t + 1.45 * k, hookCentre(0) + nh * 4 + Y * 2, nHook)
-            let t2 = t + 1.8 * k
+            let t2 = t + 1.5 * k
             key(t2, hookCentre(0), nHook, stop: true)
             tCatch2 = take(t2)
             t = tCatch2 + 0.7 * k
@@ -492,6 +493,11 @@ final class AquariumNet {
     /// Advance to scene time `time` in fixed 1/120 s steps.
     func update(time: Float, caught: AquariumNetCaughtFish?) {
         guard active || drops.count > 0 else { return }
+        let u0 = DispatchTime.now().uptimeNanoseconds
+        defer {
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - u0) / 1e6
+            if let lim = hitchLimit, ms > lim / 2 { print(String(format: "net slow t=%.2f: %.1f ms, clock %.2f, %@, drops %d, active %@", time, ms, clock, "\(state?.phase ?? .leaving)", drops.count, active ? "yes" : "no")) }
+        }
         let h: Float = 1.0 / 120
         if time < sceneTime { return }
         acc += time - sceneTime
@@ -1083,6 +1089,16 @@ final class AquariumNet {
         airNode.enumerateHierarchy { n, _ in n.categoryBitMask = 1 }
     }
 
+    /// Nodes for `AquariumScene.registerWarmup`: the wire and binding (water and air variants), the bag primers
+    /// with both mesh materials, the drops primer.
+    func warmupNodes() -> [SCNNode] {
+        var out: [SCNNode] = []
+        for w in [wireWater, wireAir].compactMap({ $0 }) { let c = w.clone(); c.simdScale = SIMD3(repeating: 1); out.append(c) }
+        for g in [bagPrimer, bagPrimerAir].compactMap({ $0 }) { out.append(SCNNode(geometry: g)) }
+        if let d = drops.primerGeometry { out.append(SCNNode(geometry: d)) }
+        return out
+    }
+
     /// Per-frame visuals: the hoop's transform, the bag's mesh, the drops.
     func updateVisuals(camera: SIMD3<Float>) {
         guard buildVisuals else { return }
@@ -1275,6 +1291,7 @@ final class AquariumAirDrops {
         g.materials = [m]
         return g
     }()
+    var primerGeometry: SCNGeometry? { primer }
     let maxDrops = 900
     var count: Int { drops.count }
 

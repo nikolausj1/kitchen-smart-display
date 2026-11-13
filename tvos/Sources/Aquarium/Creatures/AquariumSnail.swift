@@ -63,6 +63,15 @@ public final class AquariumSnail: AquariumAnimals {
     var heading: Float = 0            // in the glass plane: 0 up, pi down, positive toward the front glass
     var simTime: Double = 0
     public var log = ProcessInfo.processInfo.environment["AQ_SNAIL_LOG"] != nil
+    // the faint film on the pane and the cleaned trail the snail leaves through it (vertex colours, multiply blend)
+    let film = SCNNode()
+    var filmPos: [SIMD3<Float>] = []
+    var filmIdx: [UInt32] = []
+    var filmDensity: [Float] = []
+    var filmCols = 0, filmRows = 0
+    var filmLast: (y: Float, t: Double) = (-999, -999)
+    var oldTrail: (a: Float, b: Float, since: Double)?
+    let filmMat = SCNMaterial()
     /// Cruising and top speeds (true cm/s): a nerite crawls about 0.2 to 0.3 cm/s and can hurry to about 1.5.
     public var cruise: Float = 0.25
     public var topSpeed: Float = 1.4
@@ -71,7 +80,8 @@ public final class AquariumSnail: AquariumAnimals {
 
     public init(scene: AquariumScene, scale: Float, seed: UInt64) {
         self.scene = scene
-        self.k = scale / 1.8
+        // a little larger than life (round 4 review): its height on the pane has to read from the couch
+        self.k = scale / 1.8 * 1.35
         self.seed = seed
         let tank = scene.tank
         let env = ProcessInfo.processInfo.environment["AQ_SNAIL_SIDE"]?.lowercased()
@@ -109,6 +119,8 @@ public final class AquariumSnail: AquariumAnimals {
         y = yMin + r.range(0, 1.5)
         travelStart = y; dir = 1
         heading = 0
+        buildFilm()
+        scene.waterRoot.addChildNode(film)   // not under `node`: the film stays on the glass
     }
 
     /// The meander of the track on the glass (z as a function of height).
@@ -130,6 +142,7 @@ public final class AquariumSnail: AquariumAnimals {
 
     /// A new song: the snail sets off the other way from where it is (it turns round on the glass first).
     public func newSong() {
+        oldTrail = (min(travelStart, y), max(travelStart, y), simTime)
         dir = y > (yMin + yMax) / 2 ? -1 : 1
         travelStart = y
         song += 1
@@ -147,6 +160,64 @@ public final class AquariumSnail: AquariumAnimals {
         }
         if n == 0 { step(context, at: context.time, dt: 0) }
         pose()
+        updateFilm()
+    }
+
+    // MARK: - The film and the trail
+
+    /// A narrow band of faint diatom film on the pane along the snail's track (about 10 cm wide), patchy, soft edged.
+    func buildFilm() {
+        let z0 = zPath - 5, z1 = zPath + 5, ya = yMin - 3, yb = yMax + 1.5
+        filmCols = 26; filmRows = max(2, Int((yb - ya) / 0.8))
+        let xg = paneX - side * 0.02
+        filmPos = []; filmDensity = []; filmIdx = []
+        for r in 0...filmRows {
+            let yy = ya + (yb - ya) * Float(r) / Float(filmRows)
+            for c in 0...filmCols {
+                let zz = z0 + (z1 - z0) * Float(c) / Float(filmCols)
+                filmPos.append(SIMD3(xg, yy, zz))
+                let blot = AQNoise.fbm(yy / 2.4, zz / 1.8, octaves: 4, seed: 177)
+                let edge = smooth(z0, z0 + 2.5, zz) * (1 - smooth(z1 - 2.5, z1, zz)) * smooth(ya, ya + 3, yy) * (1 - smooth(yb - 2, yb, yy))
+                filmDensity.append(edge * (0.35 + 0.65 * smooth(0.38, 0.7, blot)))
+            }
+        }
+        let w = UInt32(filmCols + 1)
+        for r in 0..<UInt32(filmRows) { for c in 0..<UInt32(filmCols) {
+            let a = r * w + c, b = a + 1, cc = a + w, d = cc + 1
+            filmIdx += [a, cc, b, b, cc, d]
+        } }
+        filmMat.lightingModel = .constant
+        filmMat.blendMode = .multiply
+        filmMat.writesToDepthBuffer = false
+        filmMat.isDoubleSided = true
+        film.name = "snail.film"
+        film.castsShadow = false
+        film.renderingOrder = 4
+        film.isHidden = ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] == "0"
+    }
+
+    /// Rebuild the film's colours when the snail has moved 0.4 cm (or while the last trail grows back).
+    func updateFilm() {
+        let regrowing = oldTrail.map { simTime - $0.since < 30 } ?? false
+        if abs(y - filmLast.y) < 0.4 && !(regrowing && simTime - filmLast.t > 1) && filmLast.t > -999 { return }
+        filmLast = (y, simTime)
+        let a = min(travelStart, y), b = max(travelStart, y)
+        let oldK: Float = oldTrail.map { 1 - Float(min(1, (simTime - $0.since) / 30)) } ?? 0
+        let half = 1.0 * k
+        let tint = SIMD3<Float>(0.80, 0.86, 0.70)   // full film: a faint green-brown darkening
+        var cols = [SIMD4<Float>](); cols.reserveCapacity(filmPos.count)
+        for (i, p) in filmPos.enumerated() {
+            let off = abs(p.z - zAt(p.y))
+            let band = 1 - smooth(half * 0.75, half * 1.15, off)
+            var clean = band * smooth(a - 0.6, a, p.y) * (1 - smooth(b, b + 0.6, p.y))
+            if let o = oldTrail { clean = max(clean, band * oldK * smooth(o.a - 0.6, o.a, p.y) * (1 - smooth(o.b, o.b + 0.6, p.y))) }
+            let d = filmDensity[i] * (1 - 0.92 * clean)
+            let c = SIMD3<Float>(1, 1, 1) - (SIMD3<Float>(1, 1, 1) - tint) * d
+            cols.append(SIMD4(c.x, c.y, c.z, 1))
+        }
+        let g = SCNGeometry(sources: [AQGeometry.source(filmPos, .vertex), AQGeometry.colors(cols)], elements: [AQGeometry.element(filmIdx)])
+        g.materials = [filmMat]
+        film.geometry = g
     }
 
     @inline(__always) func wrapAngle(_ a: Float) -> Float { atan2(sin(a), cos(a)) }
@@ -265,6 +336,12 @@ public final class AquariumSnail: AquariumAnimals {
 
     func newSongIfNeeded(_ s: Int) { while song < s { newSong() } }
 
+    /// Penetration probes for the render tool's `--solid-check` (round 4): the shell's far side, the head, the foot.
+    public var limbPoints: [SIMD3<Float>] {
+        let inward = SIMD3<Float>(-side, 0, 0)
+        return [position + inward * 0.05, position + inward * 2.2 * k, position + headingVector() * 2.6 * k + inward * 0.4 * k]
+    }
+
     @inline(__always) func smooth(_ a: Float, _ b: Float, _ x: Float) -> Float {
         let t = min(1, max(0, (x - a) / max(1e-4, b - a))); return t * t * (3 - 2 * t)
     }
@@ -357,13 +434,16 @@ public final class AquariumSnail: AquariumAnimals {
         shell.name = "snail.shell"
         // the head: a rounded lobe, the snout pressed on the glass
         // round 4 (seen in profile): a rounded snout standing off the glass, the skin grey with dark mottling
-        let hd = SCNSphere(radius: CGFloat(k))
-        hd.segmentCount = 20
+        // the snout: a tapered, rounded trunk reaching forward along the glass from under the shell, the
+        // tentacles rising from its top near the front
+        let hd = SCNCapsule(capRadius: CGFloat(0.42 * k), height: CGFloat(1.75 * k))
+        hd.radialSegmentCount = 16; hd.heightSegmentCount = 4; hd.capSegmentCount = 8
         let hm = skinMaterial(scene: scene)
         hd.materials = [hm]
         let headNode = SCNNode(geometry: hd)
-        headNode.simdScale = SIMD3(1.0, 0.66, 0.46)
-        headNode.simdPosition = SIMD3(-0.12 * k, 0, -0.38 * k)
+        headNode.simdEulerAngles = SIMD3(0, 0, -.pi / 2)        // along +x
+        headNode.simdScale = SIMD3(1.0, 1.0, 0.78)              // a little flattened toward the glass
+        headNode.simdPosition = SIMD3(-0.15 * k, 0, -0.36 * k)
         // the mouth: a dark slit that opens and shuts
         let md = disc(rx: 0.16 * k, ry: 0.3 * k, segs: 14, rings: 2, dome: 0, z0: 0.005)
         let mm = SCNMaterial()
@@ -375,7 +455,7 @@ public final class AquariumSnail: AquariumAnimals {
         var tents = [SCNNode]()
         for sg: Float in [1, -1] {
             let t = SCNNode()
-            t.simdPosition = SIMD3(0.25 * k, sg * 0.4 * k, -0.62 * k)
+            t.simdPosition = SIMD3(0.4 * k, sg * 0.26 * k, -0.6 * k)
             let tm = SCNMaterial()
             tm.lightingModel = .physicallyBased
             tm.diffuse.contents = AQColor(red: 0.52, green: 0.49, blue: 0.44, alpha: 1)
@@ -408,7 +488,7 @@ public final class AquariumSnail: AquariumAnimals {
         }
         // the side of the foot (what the camera sees in profile): a skirt round the sole from the glass back to
         // the body, a little drawn in toward the shell, pale and translucent-looking at the rim
-        let skirt = SCNNode(geometry: skirtGeometry(rx: fl / 2, ry: fw / 2, depth: 0.62 * k, segs: 48))
+        let skirt = SCNNode(geometry: skirtGeometry(rx: fl / 2, ry: fw / 2, depth: 0.78 * k, segs: 48))
         let skm = skinMaterial(scene: scene, pale: true)
         skm.isDoubleSided = true
         skirt.geometry?.materials = [skm]
@@ -456,7 +536,9 @@ public final class AquariumSnail: AquariumAnimals {
             let bulge: Float = 1 + 0.06 * sin(f * .pi)
             for s in 0...segs {
                 let a = Float(s) / Float(segs) * 2 * .pi
-                let x = cos(a) * rx * shrink * bulge, y = sin(a) * ry * shrink * bulge
+                // behind, the foot runs out into a pointed tail past the shell
+                let back = max(0, -cos(a))
+                let x = cos(a) * rx * shrink * bulge * (1 + 0.45 * back), y = sin(a) * ry * shrink * bulge * (1 - 0.35 * back * back)
                 v.append(SCNVector3(x, y, -depth * f))
                 let nn = simd_normalize(SIMD3<Float>(cos(a) / rx, sin(a) / ry, -0.25 - 0.6 * f))
                 n.append(SCNVector3(nn))
