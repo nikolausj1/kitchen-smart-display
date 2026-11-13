@@ -99,6 +99,7 @@ struct Options {
     var mockRetired: [Double] = []
     /// round 4: --mock-net-fish, a stand-in fish that acts out the net's catch plan (MockNetFish.swift)
     var mockNetFish = false
+    var mockStickerFish = false
     var forceHaul = false
     var songLength: Double?
     var songStarts: [Double] = []
@@ -220,6 +221,7 @@ func parse() -> Options {
         case "--crew-members": o.crewMembers = next()
         case "--mock-retired-sleeve": o.mockRetired.append(Double(next()) ?? 5)
         case "--mock-net-fish": o.mockNetFish = true
+        case "--mock-sticker-fish": o.mockStickerFish = true
         case "--force-haul": o.forceHaul = true
         case "--song-length": o.songLength = Double(next())
         case "--song-start": o.songStarts.append(Double(next()) ?? 0)
@@ -501,6 +503,7 @@ if let f = opt.followCrew, f.hasPrefix("shrimp"), let s = crew?.shrimp { let n =
 // crayfish's haul before the real sleeve side is merged)
 var mockSleeve: MockRetiredSleeve?
 if opt.mockNetFish { aq.addAnimals(MockNetFish(scene: aq)) }
+if opt.mockStickerFish { aq.addAnimals(MockStickerFish(scene: aq)) }
 if !opt.mockRetired.isEmpty {
     let m = MockRetiredSleeve(scene: aq, appearAt: opt.mockRetired, side: AquariumSleevePhysics.lpSide * opt.options.sleeveScale)
     aq.addAnimals(m)
