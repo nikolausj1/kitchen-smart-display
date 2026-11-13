@@ -343,7 +343,7 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
             // a neighbour about to come up waits a little longer, each by its own amount: they return one by one
             for j in eels.indices where j != i && eels[j].mode == .hidden && simd_distance(eels[i].burrow, eels[j].burrow) < 16 * k
                 && eels[j].hiddenUntil < now + 0.05 {
-                eels[j].hiddenUntil = now + Double(rng.range(0.5, 2.5))
+                eels[j].hiddenUntil = now + Double(rng.range(0.3, 1.1))
             }
         }
     }
