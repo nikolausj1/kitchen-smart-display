@@ -538,6 +538,23 @@ for spec in opt.fish {
 }
 // the bottom crew: the stage's (with --cast), or installed here with --crew
 let crew: AquariumBottomCrew? = show?.bottomCrew ?? (opt.crew ? AquariumBottomCrew.install(in: aq, scale: opt.castScale, cast: nil) : nil)
+// AQ_STATS=1 (round 4): the bottom crew's draw calls per pass (main, shadow, per mirror)
+if ProcessInfo.processInfo.environment["AQ_STATS"] != nil, let c = crew {
+    func count(_ name: String, _ n: SCNNode?) {
+        guard let n else { return }
+        var calls = 0, sh = 0, mi = 0, tris = 0
+        n.enumerateHierarchy { x, _ in
+            guard let g = x.geometry, !x.isHidden else { return }
+            calls += g.elements.count
+            for e in g.elements { tris += e.primitiveCount }
+            if x.castsShadow { sh += g.elements.count }
+            if x.categoryBitMask & AquariumScene.reflectedCategory != 0 { mi += g.elements.count }
+        }
+        print("stats crew \(name): \(calls) draws main, \(sh) shadow, \(mi) per mirror, \(tris) tris")
+    }
+    count("crayfish", c.crayfish?.node); count("corydoras", c.corydoras?.node); count("shrimp", c.shrimp?.node)
+    count("snail", c.snail?.node)
+}
 if let c = crew?.crayfish {
     c.forceHaul = opt.forceHaul
     print("crew: crayfish \(c.triangleCount) tris")

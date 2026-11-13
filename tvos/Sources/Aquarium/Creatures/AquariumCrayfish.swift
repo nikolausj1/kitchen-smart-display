@@ -559,12 +559,15 @@ public final class AquariumCrayfish: AquariumAnimals {
             if let food = AquariumFood.current, s.pickT >= 0 {
                 let sg: Float = s.pickSide == 0 ? -1 : 1
                 let reach = toWorld(SIMD3<Float>(7.4, 0, sg * 1.6))
-                if let b = food.nearest(to: reach, within: 3.5 * k, where: { $0.state == .bottom }) {
-                    if s.pickT >= 0.6 { _ = food.eat(b.id); s.picksLeft = max(s.picksLeft, 1) }
-                } else if s.pickT < 0.05, let b = food.nearest(to: s.pos, within: 11 * k, where: { $0.state == .bottom }) {
-                    // the morsel is on the other side: pick with that leg
-                    let rgt = simd_dot(b.pos - s.pos, right) > 0
-                    s.pickSide = rgt ? 1 : 0
+                if let b = food.nearest(to: reach, within: 5 * k, where: { $0.state == .bottom }) {
+                    if s.pickT >= 0.6 { _ = food.eat(b.id); s.picksLeft = max(s.picksLeft, 1); say("ate a morsel") }
+                } else if let b = food.nearest(to: s.pos, within: 16 * k, where: { $0.state == .bottom }) {
+                    // the morsel is beside or ahead: turn to it (and creep up) between picks, pick with that leg
+                    var to = b.pos - s.pos; to.y = 0
+                    s.yawRate = max(-0.9, min(0.9, angleDiff(atan2(-to.z, to.x), s.yaw) * 2))
+                    if simd_length(to) > 8.5 * k { s.vf = 1.2 * k.squareRoot() }
+                    if s.pickT < 0.05 { s.pickSide = simd_dot(b.pos - s.pos, right) > 0 ? 1 : 0 }
+                    s.picksLeft = max(s.picksLeft, 1)
                 }
             }
             if s.pickT < 0 {
@@ -1262,8 +1265,15 @@ public final class AquariumCrayfish: AquariumAnimals {
         // the leaves part round it
         sc.plantPushers.append(AquariumPlantPusher(position: s.pos + forward * 2 * k, radius: 7 * k, velocity: v))
         // the fish steer round it as round a moving box; flagged as an animal so nothing reads it as a sleeve
-        sc.animalObstacles.append(AquariumMovingObstacle(center: s.pos + forward * 1.5 * k, orientation: simd_quatf(angle: s.yaw, axis: SIMD3(0, 1, 0)),
-                                                         half: SIMD3(10, 2.2, 4.5) * k, velocity: v + SIMD3(0, 1e-3, 0), falling: false, animal: true))
+        // round 4: three boxes that follow the body instead of one coarse one (carapace, tail, the claws' reach), so a
+        // cory or a shrimp can come close beside it without being "inside" it
+        let q = simd_quatf(angle: s.yaw, axis: SIMD3(0, 1, 0))
+        let vv = v + SIMD3(0, 1e-3, 0)
+        for (off, half) in [(SIMD3<Float>(1.5, 0.1, 0), SIMD3<Float>(4.6, 1.7, 2.7)), (SIMD3(-6.2, -0.1, 0), SIMD3(4.0, 1.3, 2.0)),
+                            (SIMD3(9.2, -0.4, 0), SIMD3(3.6, 1.0, 3.6))] {
+            sc.animalObstacles.append(AquariumMovingObstacle(center: s.pos + q.act(off * k), orientation: q, half: half * k,
+                                                             velocity: vv, falling: false, animal: true))
+        }
     }
 
     // MARK: - Haul
