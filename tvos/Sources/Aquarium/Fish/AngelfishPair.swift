@@ -267,6 +267,12 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 field.resolve(position: &mp, velocity: &mv, radius: L * 0.42)
                 society?.resolveSolids(&mp, &mv, radius: L * 0.3)
+                // round 4: nor through a discus (two tall discs crossing read as one fish swimming through the other)
+                for b in society?.schools["discus"] ?? [] {
+                    let d = mp - b.position
+                    let l = simd_length(d), need = 0.45 * L + b.radius * 0.6
+                    if l < need { mp += (l > 1e-3 ? d / l : SIMD3(0, 1, 0)) * (need - l) }
+                }
                 // round 4: the two discs never pass through each other
                 if fish.count > 1 {
                     let j = (i + 1) % fish.count
@@ -588,7 +594,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             // glass, floor, surface; then wood, rock and sleeves (slide along them, never through); the depth band
             var push = avoid(me)
             // the puffer gets room (a lot of it when it has puffed up); round 4 integration: the discus too
-            for b in (society?.puffers ?? []) + (society?.schools["discus"] ?? []) {
+            for b in (society?.puffers ?? []) + (society?.schools["discus"].map { $0.map { var d = $0; d.radius *= 1.25; return d } } ?? []) {
                 let off = me.pos - b.position
                 let d = simd_length(off)
                 let R = b.radius * 1.3 + 0.9 * L + b.threat * b.radius

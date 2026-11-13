@@ -143,7 +143,7 @@ public final class AquariumFood: AquariumAnimals {
         guard let scene else { return }
         let t = scene.tank
         let x0 = rng.range(-28, 28), z0 = rng.range(-14, -6)
-        let flakes = 30 + Int(rng.unit() * 10), pellets = 8 + Int(rng.unit() * 4)
+        let flakes = 30 + Int(rng.unit() * 10), pellets = 11 + Int(rng.unit() * 4)
         for k in 0..<(flakes + pellets) {
             guard let n = free.popLast() else { break }
             let pellet = k >= flakes
@@ -151,7 +151,7 @@ public final class AquariumFood: AquariumAnimals {
             let r = pellet ? 3 : 7
             let p = SIMD3<Float>(x0 + rng.gauss() * Float(r) * 0.6, t.waterline - 0.08, min(-1.5, z0 + rng.gauss() * Float(r) * 0.4))
             bits.append(Bit(id: nextID, kind: pellet ? .pellet : .flake, state: .floating, pos: p, vel: .zero,
-                            soak: pellet ? rng.range(0.6, 2.5) : rng.range(3, 18), sink: pellet ? rng.range(3.5, 5.5) : rng.range(0.7, 2.2),
+                            soak: pellet ? rng.range(1.5, 4) : rng.range(3, 14), sink: pellet ? rng.range(3.0, 4.5) : rng.range(2.4, 4.0),
                             phase: rng.range(0, 6.28), flutter: pellet ? 0.15 : rng.range(0.6, 1.8), node: n))
             nextID += 1
         }

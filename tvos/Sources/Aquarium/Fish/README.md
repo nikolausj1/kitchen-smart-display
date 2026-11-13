@@ -1214,3 +1214,20 @@ schools now cost about what the round 3 tank did in draw time.
   frames at the spawn points); the discus no longer touches the gravel; the angelfish's length is off the glass.
 - Night (`AQ_FISH_ACTIVITY=0.25`): the cardinals and rummy-noses settle low and loose; the discus and angelfish go
   below their daytime band; bottom fish keep theirs.
+
+### Last hour: staging, play, the tail of feeding
+
+- **Staged nips (tiger barbs).** One event per school at a time, 20 to 35 s apart, only in open water at the front
+  (z above -32 cm, inside the side panes): the aggressor holds still and flares (fins up, its stripe lit), makes a run-up
+  of one to four body lengths, darts at 4.2 cruise and makes contact with the victim's tail; the victim C-starts (the
+  flank flashes) and bolts, the aggressor chases it for a second, then both settle. Layout E, `barbs`, 120 s: four
+  flares, four nips, 1.3 to 4 s from flare to contact (`AQ_AGGRO_LOG=1`). Rams swim out to open sand 12 cm behind the
+  front glass to lock lips.
+- **Play.** Small fish ride the bubbler's column (`equipment.bubbleColumn`): in low, lifted by the plume, peel off
+  near the top, and four times in ten come round again; one rider at a time, every 12 to 30 s. When the chest opens
+  (`scene.treasureChest.lidAngle`) the bold ones come to look from a few body lengths; its burst (`lastBurst`)
+  scatters whoever is within 30 cm.
+- **Never born in a stone.** A school fish's start point is lifted out of the hardscape before it swims (the rummy-nose
+  wedged under layout C's left ledge had spawned there).
+- **Feeding's tail.** Flakes sink at 2.4 to 4 cm/s after soaking (the last ones are down 15 to 30 s after the frenzy),
+  pellets after 1.5 to 4 s at the surface; more pellets, and the puffer goes for them faster and chews for less time.
