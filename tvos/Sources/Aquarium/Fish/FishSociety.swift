@@ -45,6 +45,8 @@ public final class FishSociety {
     /// Round 4: which component has the net's catch this visit ("puffer", "tetra"; nil: not decided). The bigger fish
     /// decide first (they are updated first); reset when the net is gone.
     public var netClaim: String?
+    /// Round 4: the food at feeding time (AquariumFood), nil without one.
+    public weak var food: AquariumFood?
     public init() {}
 
     /// Put a fish of body radius `radius` that got inside a solid back out; its velocity into it is removed.

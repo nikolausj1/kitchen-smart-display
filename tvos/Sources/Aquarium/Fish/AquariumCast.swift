@@ -69,6 +69,10 @@ public final class AquariumCast {
         let society = FishSociety()
         // round 4 (species stream): what the eyes look at (the net, falling sleeves, disturbances, other fish), refreshed first each frame
         scene.addAnimals(FishLookField(scene: scene, society: society))
+        // round 4: feeding time (AquariumFood), before the fish so they see this frame's food
+        let food = AquariumFood(scene: scene, label: "fish.food" + salt)
+        scene.addAnimals(food)
+        society.food = food
         let envC = ProcessInfo.processInfo.environment["AQ_COMMUNITY"]
         // (a named community by AQ_COMMUNITY=name for look development; the lean preset builds each member's countLean)
         let lean = scene.baseQuality.appleTVPreset

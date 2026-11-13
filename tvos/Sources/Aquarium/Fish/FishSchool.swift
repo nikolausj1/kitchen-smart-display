@@ -89,6 +89,10 @@ public final class AquariumFishSchool: AquariumAnimals {
         /// the school (the school has volume, not a sheet).
         var group = 0
         var depthBias: Float = 0
+        /// Round 4: feeding (its rush speed in cruise multiples while it goes for a bit, 0 otherwise) and the open mouth.
+        var feedSpeed: Float = 0
+        var gapeLeft: Float = 0
+        var feedCooldown: Float = 0
         var hang: Float = 0
         var hangWait: Float = 20
     }
@@ -573,6 +577,34 @@ public final class AquariumFishSchool: AquariumAnimals {
                 desire = desire * 0.35 + vs.dir * 2.6
             }
             if let nv = netNow { netAvoid(nv, i, &desire) }
+            // round 4: feeding time. Surface and midwater fish go for the floating and sinking bits, bottom fish for what
+            // reaches the sand; the bold go at once, the shy hang back a few seconds and then dart in
+            var feeding = false
+            if fish[i].feedCooldown > 0 { fish[i].feedCooldown -= dt }
+            if visitSteer == nil, alarm < 0.35, fish[i].fear < 0.35, fish[i].feedCooldown <= 0, let food = society?.food, let fs = food.feedStart {
+                let bottomFish = sp.depthBand.lowerBound < 10
+                let delay = 0.5 + Double(fish[i].fearTau) * (bottomFish ? 0.9 : 0.3)
+                if simTime - fs > delay, let b = food.nearest(to: me.pos, within: bottomFish ? 55 : 75, where: { bottomFish ? ($0.state == .bottom || $0.pos.y < 14) : ($0.state != .bottom && $0.pos.y > sp.depthBand.lowerBound - 3) }) {
+                    feeding = true
+                    let nose = me.pos + me.forward * (0.5 * L)
+                    let to = b.pos - nose
+                    let d = simd_length(to)
+                    desire = desire * 0.2 + simd_normalize(to + SIMD3(0, 1e-4, 0)) * 3.2
+                    fish[i].feedSpeed = d < 3 * L ? 1.2 : (fish[i].fearTau < 8 ? 2.6 : 1.8)
+                    if d < 0.3 * L + 0.4 {
+                        // the snatch: mouth open, the bit gone; now and then it is spat out and taken again
+                        if food.eat(b.id) {
+                            fish[i].motor.gapeBias = 1; fish[i].gapeLeft = 0.25
+                            fish[i].feedCooldown = rng.range(1.5, 4)   // it swallows and chews before the next
+                            if b.kind == .flake && rng.unit() < 0.15 {
+                                food.spit(kind: b.kind, at: nose + me.forward * 0.3 * L, velocity: me.forward * 2 + SIMD3(0, 0.5, 0))
+                            }
+                        }
+                    }
+                }
+            }
+            if !feeding { fish[i].feedSpeed = 0 }
+            if fish[i].gapeLeft > 0 { fish[i].gapeLeft -= dt; if fish[i].gapeLeft <= 0 { fish[i].motor.gapeBias = 0 } }
             desire += avoid(me) * (visitSteer != nil && fish[i].visit.state == .leaving ? 0.4 : 1)
             desire = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: desire, length: L,
                                  radius: L * 0.3, range: 7 * K, side: fish[i].side)
@@ -644,6 +676,12 @@ public final class AquariumFishSchool: AquariumAnimals {
                 intent.speed = max(intent.speed, sp.cruiseBL * sp.dartSpeed * L)
                 intent.urgency = max(intent.urgency, 0.5)
                 intent.gait = sp.gait
+            }
+            if fish[i].feedSpeed > 0 {
+                intent.speed = max(intent.speed * 0.5, sp.cruiseBL * fish[i].feedSpeed * L * fish[i].personal)
+                intent.gait = sp.gait == .scull ? .scull : .burstCoast
+                intent.urgency = max(intent.urgency, 0.3)
+                fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
             }
             if let vs = visitSteer {
                 intent.speed = max(intent.speed, vs.speedBL * L * fish[i].personal)
