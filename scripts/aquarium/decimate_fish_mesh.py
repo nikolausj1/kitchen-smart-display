@@ -20,6 +20,8 @@ args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src = Path(args[0]).resolve()
 ratio = float(args[1]) if len(args) > 1 else 0.15
 size = int(args[2]) if len(args) > 2 else 1024
+# round 4: an optional output prefix (fish_tv for the cheaper .appleTV level of detail)
+prefix = args[3] if len(args) > 3 else "fish_lod"
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.wm.obj_import(filepath=str(src / "fish.obj"))
@@ -116,15 +118,15 @@ def bake(kind, name, colorspace="sRGB", image_path=None):
     img.save()
 
 
-bake("DIFFUSE", "fish_lod_albedo", image_path=src / "Image_0.png")
-bake("DIFFUSE", "fish_lod_orm", image_path=src / "Image_1.png")
-bake("NORMAL", "fish_lod_normal", colorspace="Non-Color")
+bake("DIFFUSE", prefix + "_albedo", image_path=src / "Image_0.png")
+bake("DIFFUSE", prefix + "_orm", image_path=src / "Image_1.png")
+bake("NORMAL", prefix + "_normal", colorspace="Non-Color")
 
 # export the low mesh alone
 for o in bpy.context.scene.objects:
     o.select_set(False)
 low.select_set(True)
 bpy.context.view_layer.objects.active = low
-bpy.ops.wm.obj_export(filepath=str(src / "fish_lod.obj"), export_selected_objects=True, export_materials=False,
+bpy.ops.wm.obj_export(filepath=str(src / (prefix + ".obj")), export_selected_objects=True, export_materials=False,
                       export_normals=True, export_uv=True, forward_axis="NEGATIVE_Z", up_axis="Y")
-print(f"decimate: {before} -> {after} triangles (welded to {welded} vertices) (ratio {ratio}), re-baked at {size} px -> {src / 'fish_lod.obj'}")
+print(f"decimate: {before} -> {after} triangles (welded to {welded} vertices) (ratio {ratio}), re-baked at {size} px -> {src / (prefix + '.obj')}")

@@ -59,6 +59,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Authored spots that do not hold the 47 cm sleeve readable (round 3, `--sleeve-check`, 10 seeds): the plate
     /// beds in a few degrees flatter and a few cm deeper than planned and a twig or the anubias crosses the art
     /// (A's wood), or it never settles against the stone (E's centre stone). Used only while another spot is free.
+    /// Round 4c: layouts where only the authored spots are used (no scanned extra lean spots).
+    public static var authoredSpotsOnly: Set<AquariumLayoutChoice> = [.i]
+
     public static var weakSpots: [AquariumLayoutChoice: Set<String>] = [:]   // (round 4: the weak spots are back in the mix)
 
     /// How a sleeve flies on the way down (set from the arrival).
@@ -631,6 +634,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// real 31.4 cm sleeve). Spots closer than half a sleeve to an earlier one are dropped.
     private func discoverSpots(avoiding authored: [AquariumLandingSpot]) -> [AquariumLandingSpot] {
         guard let g = ground, !(g is AquariumOpenSandGround) else { return [] }
+        // round 4c: layouts whose authored spots are the only ones (the reef: the album stands in the sand channel,
+        // never on the host anemone's rock or in front of the reef)
+        if let l = scene?.options.layout, AquariumSleeveDrop.authoredSpotsOnly.contains(l) { return [] }
         let t0 = Date()
         var found: [(score: Float, spot: AquariumLandingSpot)] = []
         var stats = [Int](repeating: 0, count: 5)

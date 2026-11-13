@@ -153,8 +153,48 @@ public struct AquariumDisturbance {
     public var position: SIMD3<Float>
     public var strength: Float
     public var time: TimeInterval
+    /// Round 4 (tap the glass, `AquariumScene.tapGlass`): set when this is a knock on the glass rather than a
+    /// splash. `position` is then the knock point on the glass, so a reader that ignores this field still sees a
+    /// sensible point startle there; a reader that wants the whole tank to flinch asks `felt(at:)` per animal.
+    public var glassTap: AquariumGlassTap?
     public init(position: SIMD3<Float>, strength: Float, time: TimeInterval) {
         self.position = position; self.strength = strength; self.time = time
+    }
+}
+
+/// A knock on the glass (see `AquariumTapGlass.swift`): which pane, where it was struck, which way is into the tank,
+/// and how fast the flinch sweeps through the water (cm/s, nearest animals first).
+public struct AquariumGlassTap {
+    public var side: AquariumGlassSide
+    public var knock: SIMD3<Float>
+    public var inward: SIMD3<Float>
+    public var sweepSpeed: Float
+    public init(side: AquariumGlassSide, knock: SIMD3<Float>, inward: SIMD3<Float>, sweepSpeed: Float) {
+        self.side = side; self.knock = knock; self.inward = inward; self.sweepSpeed = sweepSpeed
+    }
+}
+
+public enum AquariumGlassSide: String, CaseIterable {
+    case left, right, front, unknown
+}
+
+extension AquariumDisturbance {
+    /// What an animal at `p` feels of this disturbance. A plain (point) disturbance is returned unchanged. A glass
+    /// tap becomes a point startle just behind the animal on the knock's side, so every animal is in reach and turns
+    /// away from the struck glass; it arrives when the sweep from the knock point reaches the animal (nearest
+    /// first, a few hundred ms across the tank), and it is a little weaker far from the knock. A soft tap is placed
+    /// a little further back, so reach-graded readers (crayfish freeze or flip, pleco clamp or dart) grade it softer.
+    /// The one-line use in a reader's per-animal loop: `let d = d.felt(at: myPosition)`.
+    public func felt(at p: SIMD3<Float>) -> AquariumDisturbance {
+        guard let g = glassTap else { return self }
+        var away = p - g.knock
+        let dist = simd_length(away)
+        away = dist > 1e-3 ? away / dist : g.inward
+        var dir = away * 0.55 + g.inward * 0.45
+        dir = simd_length(dir) > 1e-3 ? simd_normalize(dir) : g.inward
+        let s = max(0, min(1, strength)) * (1 - 0.3 * min(1, dist / 160))
+        let back = 6 + 24 * (1 - max(0, min(1, strength)))
+        return AquariumDisturbance(position: p - dir * back, strength: s, time: time + Double(dist / max(50, g.sweepSpeed)))
     }
 }
 

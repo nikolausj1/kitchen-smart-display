@@ -25,7 +25,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     public var lineupYaw: Float = 0 { didSet { reset() } }
     /// Where the pair is (true cm), for framing.
     public private(set) var centroid = SIMD3<Float>(0, 40, -25)
-    public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
+    public var positions: [SIMD3<Float>] { fish.filter { !$0.visit.isAway }.map { $0.motor.pos } }
 
     enum Act: Int { case hover, glide, peck, face, flee, hide, peek, creep, chase, posture }
 
@@ -57,6 +57,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         var pinT: Float = 0
         var ghost: Float = 0
         var ghostDir = SIMD3<Float>(0, 1, 0)
+        /// Round 4: its visit (AquariumPopulation) and its shade in the murk.
+        var visit = FishVisit()
+        var shade: FishShade? = nil
         var crowd: Float = 0      // round 3: seconds its screen disc has sat on the puffer's
         var fear: Float = 0
         var home = SIMD3<Float>.zero        // where it was before the fright
@@ -70,6 +73,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     private let count: Int
     private let start: SIMD3<Float>
     private var fish: [Fish] = []
+    private var netWatch = FishNetWatch()
     private var rng: AquariumRandom
     private var simTime: Double = 0
     private var stepIndex = 0
@@ -140,6 +144,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             f.actLeft = rng.range(2, 5)
             f.tiltSeed = UInt32(101 + i * 17)
             f.dartWait = rng.range(14, 34)
+            f.shade = FishShade(node: n)
             fish.append(f)
         }
         postureWait = rng.range(25, 70)
@@ -153,7 +158,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     public func react(to d: AquariumDisturbance) {
         let reach = (45 + 60 * d.strength) * sqrt(K)
         for i in fish.indices {
+            if fish[i].visit.isAway { continue }
             let m = fish[i].motor
+            let d = d.felt(at: m.pos)   // tap the glass (AquariumTapGlass.swift)
             let r = simd_length(m.pos - d.position)
             if r > reach { continue }
             let lat = Double(0.08 + 0.12 * rng.unit() + r / 300)
@@ -199,6 +206,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
             }
             let tb = FishProfiler.now()
+            if stepIndex % 4 == 0, let d = netWatch.firstSight(scene, time: simTime) { react(to: d) }   // round 4: the net
             if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
             FishProfiler.add(.angelBrain, since: tb)
             let tm = FishProfiler.now()
@@ -234,6 +242,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     fish[i].motor.pos = lu[i]
                     continue
                 }
+                if fish[i].visit.isAway { continue }   // round 4: out at the back, not simulated
                 fish[i].motor.scull.faceYaw = fish[i].faceYaw
                 fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
                 constrain(&fish[i].motor)
@@ -268,7 +277,12 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         defer { FishProfiler.add(.angelApply, since: ta) }
         var c = SIMD3<Float>.zero
         var bodies: [FishBody] = []
+        var present = 0
         for f in fish {
+            f.shade?.set(f.visit.murk)
+            if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
+            if f.visit.isAway { continue }
+            present += 1
             let m = f.motor
             c += m.pos
             f.node.simdPosition = m.pos
@@ -276,13 +290,15 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
             let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
             m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
-            bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.55,
-                                   threat: f.act == .chase ? 1 : 0))
+            if f.visit.murk < 0.6 {
+                bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.55,
+                                       threat: f.act == .chase ? 1 : 0))
+            }
             // tall fins part the leaves on both sides
             if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * 0.7, velocity: m.vel) }
         }
         society?.angelfish = bodies
-        centroid = c / Float(max(1, fish.count))
+        if present > 0 { centroid = c / Float(present) }
     }
 
     static let trace = ProcessInfo.processInfo.environment["AQ_ANGEL_TRACE"] != nil
@@ -338,7 +354,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             g.z = min(-16, max(-tank.depth + 10, g.z))
             if let ob = obstacle, ob(g) < 9 + species.lengthCM / species.sizeScale * (K - 1) { continue }
             if let s = sleeveNear(g, within: 14) { _ = s; continue }
-            if FishSociety.artExit(g, radius: 0.5 * species.lengthCM, obstacles: field.moving(), margin: 6) != nil && attempt < 28 { continue }
+            if FishSociety.artRuleStrict, FishSociety.artExit(g, radius: 0.5 * species.lengthCM, obstacles: field.moving(), margin: 6) != nil && attempt < 28 { continue }
             // round 3: its own half of the picture
             if attempt < 26 && FishSociety.intoAngelHalf(g.x, at: simTime) < 20 { continue }
             if let n = near, simd_length(g - n) > 55 && attempt < 20 { continue }
@@ -547,8 +563,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             }
             // glass, floor, surface; then wood, rock and sleeves (slide along them, never through); the depth band
             var push = avoid(me)
-            // the puffer gets room (a lot of it when it has puffed up)
-            for b in society?.puffers ?? [] {
+            // the puffer gets room (a lot of it when it has puffed up); round 4 integration: the discus too
+            for b in (society?.puffers ?? []) + (society?.schools["discus"] ?? []) {
                 let off = me.pos - b.position
                 let d = simd_length(off)
                 let R = b.radius * 1.3 + 0.9 * L + b.threat * b.radius
@@ -602,7 +618,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 if f.act == .hide || f.act == .peek { f.cover = o }
             }
             // round 3, the album rule: out of the cover art's way (up, or past an edge), whatever it was doing
-            if f.act != .flee, let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving(), ceiling: species.depthBand.upperBound - 3, halfWidth: tank.width / 2 - 0.6 * L) {
+            if f.act != .flee, !FishSociety.mayLinger(simTime, salt: 11 + i), let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving(), ceiling: species.depthBand.upperBound - 3, halfWidth: tank.width / 2 - 0.6 * L) {
                 it.direction = simd_normalize(it.direction * 0.3 + ex.dir)
                 it.speed = max(it.speed, 0.6 * L)
                 f.faceYaw = nil
@@ -632,6 +648,24 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 if me.pos.z > -1.0 * L { it.direction.z -= 0.5 * min(1, (me.pos.z + 1.0 * L) / (0.4 * L)); it.speed = max(it.speed, 0.2 * L) }
             }
             if f.motor.scull.dart > 0 { it.urgency = max(it.urgency, 0.6) }
+            // round 4: the net. Out of its way early, at a dart if it is close (its own cover comes from react(to:))
+            if let na = FishNetWatch.turnAway(scene, position: me.pos, length: L) {
+                it.direction = simd_normalize(it.direction * (1 - na.urgency) + na.dir * (0.5 + na.urgency))
+                it.speed = max(it.speed, (0.6 + 1.6 * na.urgency) * L)
+                it.urgency = max(it.urgency, na.urgency)
+                if na.urgency > 0.5 && f.motor.scull.dart <= 0 { f.motor.scull.dartRequest = max(f.motor.scull.dartRequest, 0.7) }
+                f.faceYaw = nil
+            }
+            // round 4: on its way out into the murk at the back, or in from it (AquariumPopulation)
+            if let vs = f.visit.steer(position: me.pos, dt: dt, backZ: -tank.depth, cruiseBL: 0.55) {
+                let w = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: vs.dir, length: L,
+                                    radius: L * 0.42, range: 0.8 * L, side: i % 2 == 0 ? 1 : -1, fallingRange: 30)
+                it.direction = simd_normalize(vs.dir * 0.6 + simd_normalize(w + SIMD3(0, 1e-5, 0)) * 0.4)
+                it.speed = vs.speedBL * L
+                f.faceYaw = nil; f.leaf = nil
+                if f.act == .peck || f.act == .face || f.act == .posture || f.act == .chase { f.act = .glide; f.actLeft = 3 }
+                f.target = me.pos + it.direction * 10
+            }
             if simd_length(it.direction) < 1e-4 { it.direction = me.forward }
             it.direction = simd_normalize(it.direction)
             f.intent = it
@@ -716,5 +750,36 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         let top = tank.waterline - m.L * 0.8
         if ahead.y > top { push.y -= pow((ahead.y - top) / 6, 2) * 2 }
         return push
+    }
+}
+
+
+// MARK: - Round 4: visits (AquariumPopulation). The pair comes and goes as a pair (the community's group size).
+
+extension AquariumAngelfishPair: AquariumVisitorGroup {
+    public var visitorCount: Int { fish.count }
+    public func visitState(_ i: Int) -> FishVisitState { fish[i].visit.state }
+    public func beginLeaving(_ i: Int, door: SIMD3<Float>) {
+        // the partner keeps beside the leader: a little to the side of the same door
+        fish[i].visit.leave(door: door + SIMD3(Float(i) * 8 - 4, Float(i) * 3, 0))
+    }
+    public func beginArriving(_ i: Int, door: SIMD3<Float>, toward: SIMD3<Float>) {
+        let dd = door + SIMD3(Float(i) * 9 - 4, Float(i) * 3, Float(i) * 2)
+        fish[i].visit.arrive(door: dd, toward: toward + SIMD3(Float(i) * 12 - 6, 0, 0))
+        var m = fish[i].motor
+        m.pos = dd
+        let d = toward - dd
+        m.yaw = atan2(-d.z, d.x)
+        m.vel = m.forward * 0.4 * m.L
+        m.pitch = 0; m.roll = 0
+        fish[i].motor = m
+        fish[i].act = .glide; fish[i].actLeft = 6; fish[i].target = toward; fish[i].home = toward
+        fish[i].fear = 0; fish[i].pendingFlee = nil; fish[i].faceYaw = nil
+        fish[i].shade?.set(1)
+    }
+    public func setAway(_ i: Int) {
+        fish[i].visit.goAway()
+        fish[i].node.isHidden = true
+        fish[i].shade?.set(1)
     }
 }
