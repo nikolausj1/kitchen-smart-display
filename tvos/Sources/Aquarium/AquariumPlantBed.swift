@@ -15,6 +15,10 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
     public let node = SCNNode()
     public private(set) var coverPoints: [(position: SIMD3<Float>, radius: Float)] = []
     public private(set) var triangleCount = 0
+    /// How much of a resting cover plants keep clear (cm added to the sleeve's half width; negative keeps only the
+    /// middle). The owner (round 4, 23:30): plants in front of a cover's corner or edge, grass round its foot, a
+    /// leaf leaning on it ground it in the tank; only never bury the whole cover.
+    static let coverKeep: Float = -9
     public private(set) var drawCalls = 0
     /// Fraction of the dense instances (stems, carpet, ribbons) to build; set before `build`.
     public var density: Float = 1
@@ -126,7 +130,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                     if clear.contains(where: { q.x > $0.x && q.x < $0.y && q.y > $0.z && q.y < $0.w }) { continue }
                     let y = sandHeight(q.x, q.y)
                     let isSword = r.unit() < 0.3
-                    if sc.inSleeveVolume(SIMD3(q.x, y + 2, q.y), margin: isSword ? 12 : 8) { continue }
+                    if sc.inSleeveVolume(SIMD3(q.x, y + 2, q.y), margin: AquariumPlantBed.coverKeep) { continue }
                     if sc.distance(to: SIMD3(q.x, y + 0.5, q.y)) < 0.8 { continue }
                     let sc0 = isSword ? r.range(0.55, 0.75) : r.range(0.7, 1.0)
                     var m = mesh(isSword ? "sword" : "crypt"); rosette(&m, at: q, scale: sc0, kind: isSword ? .sword : .crypt)
@@ -141,7 +145,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             var ferns = 0
             var usedRocks = Set<Int>()
             for a in sc.rockAnchors.shuffledDeterministic(&r) where ferns < 3 && a.n.y > 0.3 && a.n.z > -0.3 && !usedRocks.contains(a.rock) {
-                if sc.inSleeveVolume(a.p, margin: 12) || sc.inLandingColumn(a.p, margin: 8) { continue }
+                if sc.inSleeveVolume(a.p, margin: AquariumPlantBed.coverKeep) || sc.inLandingColumn(a.p, margin: 2) { continue }
                 if a.p.y > tank.waterline - 20 { continue }
                 var m = mesh("fern"); javaFern(&m, at: a.p, n: a.n); meshes["fern"] = m
                 pushers.markPlant(x: a.p.x, z: a.p.z, r: 10, y: a.p.y + 10)
@@ -152,7 +156,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             // round 4b: Java fern on the wood too (up-facing points on the branches, away from covers)
             var woodFerns = 0
             for spot in sc.mossSpots.shuffledDeterministic(&r) where woodFerns < 3 && spot.n.y > 0.5 && spot.r > 1.2 {
-                if sc.inSleeveVolume(spot.p, margin: 12) || sc.inLandingColumn(spot.p, margin: 8) || spot.p.y > tank.waterline - 15 { continue }
+                if sc.inSleeveVolume(spot.p, margin: AquariumPlantBed.coverKeep) || sc.inLandingColumn(spot.p, margin: 2) || spot.p.y > tank.waterline - 15 { continue }
                 var m = mesh("fern"); javaFern(&m, at: spot.p, n: spot.n); meshes["fern"] = m
                 pushers.markPlant(x: spot.p.x, z: spot.p.z, r: 10, y: spot.p.y + 10)
                 woodFerns += 1
@@ -181,7 +185,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         // transparent border, so edges and mips never fringe dark) and the mesh follows each leaf's outline, so
         // the cut only drops the empty corners (0.1, was 0.4) and the soft antialiased rim of the scan stays.
         let specs: [(String, String?, Float, SIMD3<Float>, Float, Float)] = [
-            ("vallis", nil, 0.36, SIMD3(0.55, 0.40, 0.09), 0, 1),
+            ("vallis", nil, 0.36, SIMD3(0.48, 0.34, 0.08), 0, 1),
             ("stems", nil, 0.72, SIMD3(0.24, 0.09, 0.02), 0, 0.6),
             ("sword", "textures/sword_rgba.png", 0.38, SIMD3(0.42, 0.24, 0.025), 0.1, 0),
             ("crypt", "textures/crypt_rgba.png", 0.45, SIMD3(0.36, 0.22, 0.03), 0.1, 0),
@@ -193,7 +197,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         for (key, tex, rough, trans, cut, detail) in specs {
             guard let m = meshes[key], m.vertexCount > 0 else { continue }
             let g = m.geometry()
-            let mat = material(tex: tex, roughness: rough, trans: trans, cut: cut, geo: geoShader, medium: medium, detail: detail)
+            let mat = material(tex: tex, roughness: rough, trans: trans, cut: cut, geo: geoShader, medium: medium, detail: detail,
+                               thinLeaf: key == "stems" || key == "vallis" || key == "grass")
             g.materials = [mat]
             let n = SCNNode(geometry: g)
             n.name = "plants.\(key)"
@@ -231,7 +236,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         return AQBitmap.image(width: 4, height: 4, rgba: px)
     }()
 
-    private func material(tex: String?, roughness: Float, trans: SIMD3<Float>, cut: Float, geo: String, medium: AquariumMedium, detail: Float = 0) -> SCNMaterial {
+    private func material(tex: String?, roughness: Float, trans: SIMD3<Float>, cut: Float, geo: String, medium: AquariumMedium, detail: Float = 0, thinLeaf: Bool = false) -> SCNMaterial {
         let m = SCNMaterial()
         // round 4: Lambert, no specular. Under water a leaf barely reflects (leaf 1.45 against water 1.33: about
         // 0.2 percent at normal incidence, not the 4 percent of air), and the PBR sheen on every upturned
@@ -252,6 +257,10 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         m.roughness.contents = NSNumber(value: roughness)
         m.metalness.contents = NSNumber(value: 0)
         var extra: [SCNShaderModifierEntryPoint: String] = [.geometry: geo]
+        if thinLeaf && ProcessInfo.processInfo.environment["AQ_PL_CAP"] != "0" {
+            extra[.lightingModel] = AQPlantShaders.lighting
+            m.setValue(NSNumber(value: 1.9), forKey: "aq_causticCap")
+        }
         if cut > 0 { extra[.surface] = AQPlantShaders.surface }
         else if detail > 0 { extra[.surface] = AQPlantShaders.surfaceNoDiscard }
         medium.apply(to: m, fragment: AQPlantShaders.fragment, extra: extra)
@@ -304,7 +313,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 q.x = min(max(q.x, z.rect.x), z.rect.y); q.y = min(max(q.y, z.rect.z), z.rect.w)
                 if clear.contains(where: { q.x > $0.x && q.x < $0.y && q.y > $0.z && q.y < $0.w }) { continue }
                 let y = sandHeight(q.x, q.y)
-                if let s = scape, s.inSleeveVolume(SIMD3(q.x, y + 2, q.y), margin: 4) || s.distance(to: SIMD3(q.x, y + 0.5, q.y)) < 1.5 { continue }
+                if let s = scape, s.inSleeveVolume(SIMD3(q.x, y + 2, q.y), margin: AquariumPlantBed.coverKeep) || s.distance(to: SIMD3(q.x, y + 0.5, q.y)) < 1.5 { continue }
                 pts.append(q); mul.append(hMul * r.range(0.9, 1.05))
             }
         }
@@ -341,7 +350,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 if clear.contains(where: { p.x > $0.x && p.x < $0.y && p.y > $0.z && p.y < $0.w }) { continue }
                 // keep the plant's reach (leaves spread) out of a sleeve and the column in front of its cover
                 let reach: Float = z.kind == .sword ? 14 : (z.kind == .crypt ? 8 : 4)
-                if let s = scape, s.inSleeveVolume(SIMD3(p.x, y + 2, p.y), margin: reach) { continue }
+                if let s = scape, s.inSleeveVolume(SIMD3(p.x, y + 2, p.y), margin: AquariumPlantBed.coverKeep + reach * 0.3) { continue }
             }
             if let s = scape, s.distance(to: SIMD3(p.x, y + 0.5, p.y)) < (z.kind == .hairgrass ? 0.6 : 1.5) { continue }
             grid[key(p), default: []].append(pts.count)
@@ -371,7 +380,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         for c in 0..<crowns {
             let cp = p + runD * (Float(c) * r.range(2.0, 3.6)) + SIMD2(r.gauss(), r.gauss()) * 0.5
             // a runner never puts a crown into a sleeve's volume or the column in front of its cover
-            if c > 0, let s = scape, s.inSleeveVolume(SIMD3(cp.x, sandHeight(cp.x, cp.y) + 2, cp.y), margin: 5) { continue }
+            if c > 0, let s = scape, s.inSleeveVolume(SIMD3(cp.x, sandHeight(cp.x, cp.y) + 2, cp.y), margin: AquariumPlantBed.coverKeep) { continue }
             if cp.x < -tank.width / 2 + 0.8 || cp.x > tank.width / 2 - 0.8 || cp.y > -1.5 || cp.y < -tank.depth + 0.6 { continue }
             let mother = c == 0
             let n = mother ? Int(r.range(5, 9.99)) : Int(r.range(2, 5.99))
@@ -446,7 +455,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 var hit = false
                 // nor lean out toward the front glass (a big ribbon close to the camera read as a paper strip)
                 let frontLimit: Float = -14
-                for i in 1...rowsN { advance(i, &q, &d); if sc.inSleeveVolume(q, margin: 4) || q.z > frontLimit { hit = true; break } }
+                for i in 1...rowsN { advance(i, &q, &d); if q.z > frontLimit { hit = true; break } }   // (owner 23:30: a tape may cross a cover's edge)
                 if !hit { ok = true; break }
                 if attempt == 0 { leanAmt *= 0.3 } else { break }   // (standing it up and trailing it back made lone arcs)
             }
@@ -499,7 +508,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let a = r.range(0, 6.28)
         let q = p + SIMD2(cos(a), sin(a)) * r.range(3, 9)
         if let s = scape {
-            if s.inSleeveVolume(SIMD3(q.x, sandHeight(q.x, q.y) + 1, q.y), margin: 10) { return }
+            if s.inSleeveVolume(SIMD3(q.x, sandHeight(q.x, q.y) + 1, q.y), margin: -10) { return }   // may lie at a cover's foot
             if s.distance(to: SIMD3(q.x, sandHeight(q.x, q.y) + 0.5, q.y)) < 2 { return }
         }
         if q.x < -tank.width / 2 + 2 || q.x > tank.width / 2 - 2 || q.y > -3 || q.y < -tank.depth + 2 { return }
@@ -906,7 +915,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let edge = min(p.x - zone.rect.x, zone.rect.y - p.x, (zone.rect.w - p.y) * 2) / 6
         var Hm = 1.5 * (2.2 + 3.6 * back) * min(1, 0.35 + max(0, edge)) * (0.6 + 0.8 * AQNoise.fbm(p.x / 5, p.y / 5, octaves: 2, seed: 93)) * r.range(0.75, 1.2)
         // short in front of a cover and under a sleeve (a trimmed lawn there; the cover stays readable)
-        if let s = scape, s.inSleeveVolume(root, margin: 1) { Hm = min(Hm, 2.2) * 0.8 }
+        if let s = scape, s.inSleeveVolume(root, margin: -6) { Hm = min(Hm, 3.5) }   // grass around a cover's foot, short in the middle
         // fewer, fuller tufts (a real clump is 10 to 20 blades from one runner node)
         let n = Int(r.range(10, 19))
         let phase = r.unit()

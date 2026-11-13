@@ -72,6 +72,18 @@ enum AQPlantShaders {
             float gust = 0.8 + 0.35 * sin(t * 0.31 + root.x * 0.02) * sin(t * 0.13 + 1.7);
             float3 off = (F * 0.85 * stiff * gust + float3(fl, 0.0, fz) * (0.35 + 0.45 * sp)) * amp * h * h * aq_swayGain;
             off.y *= 0.35;
+            if (amp > 2.0) {
+                // Vallisneria tapes (round 4c): not a rigid swing. A wave runs up each tape and along the part that
+                // trails under the surface (about 24 cm long, 8 cm/s, neighbours out of phase), and the tape rolls
+                // slowly about its midrib (the edges move along the normal, opposite each other).
+                float wk = smoothstep(0.12, 0.85, h);
+                float wph = L * 0.26 - aq_flowD.w * 2.2 + sw.y * 6.2832;
+                float2 side2 = float2(-fd.y, fd.x);
+                off.xz += side2 * sin(wph) * 0.9 * wk;
+                off.y += cos(wph) * 0.35 * wk;
+                float uu = fract(_geometry.texcoords[0].x) - 0.5;
+                off += _geometry.normal * (uu * 1.5 * sin(L * 0.12 - aq_flowD.w * 1.1 + sw.y * 9.0) * wk);
+            }
             // bodies pushing through: bend away, drag along, spring back (springs integrated on the CPU)
             float3 push = float3(0.0);
             Pw = P + off + aq_offset;
@@ -127,6 +139,15 @@ enum AQPlantShaders {
         float m1 = sin(v * 3.1 + u * 1.7 + hsh * 6.0) * sin(v * 1.3 + 2.0);
         float3 c = _surface.diffuse.rgb * shade * (1.0 + 0.10 * m1);
         c = mix(c, c * float3(1.18, 1.16, 0.92) + 0.01, mid * 0.6 * aq_detail);
+        if (aq_detail > 0.9) {
+            // Vallisneria (round 4c): darker and algae-dusted low down, clean and bright toward the top, blotchy
+            // along the length; the midrib and the parallel veins lighter and a little glossier
+            float lowK = 1.0 - smoothstep(0.6, 6.0, v);
+            float blot = 0.5 + 0.5 * sin(v * 2.3 + hsh * 6.0) * sin(v * 0.9 + u * 3.0 + 1.3);
+            c = mix(c, c * float3(0.78, 0.74, 0.55), lowK * (0.35 + 0.35 * blot));
+            c *= 0.92 + 0.16 * blot * (1.0 - lowK);
+            c = mix(c, c * float3(1.1, 1.12, 0.96), (1.0 - smoothstep(0.0, 0.05, abs(u - 0.5))) * 0.5);
+        }
         if (aq_detail < 0.8) {
             // stem leaves (aq_detail 0.6): pinnate, not parallel. Side veins leave the midrib at an angle toward
             // the tip, sunk a little darker between lighter blade, the blade darker toward its margin
@@ -153,6 +174,21 @@ enum AQPlantShaders {
     """
     }
 
+    /// Thin-leaf lighting (round 4c): Lambert, but the key light's caustic hot spots are compressed before they
+    /// light a thin leaf (aq_causticCap, in the light's intensity units; the key is about 1.5 times a caustic gain
+    /// of mean 1), so stem leaves in a hot spot stay green instead of washing to cream. A division by a value of
+    /// at least 1, so it can never make an infinite or undefined pixel.
+    static let lighting = """
+    #pragma arguments
+    float aq_causticCap;
+
+    #pragma body
+    float3 aqI = _light.intensity.rgb;
+    float aqM = max(aqI.r, max(aqI.g, aqI.b));
+    aqI = aqI / (1.0 + max(0.0, aqM - aq_causticCap) * 0.9);
+    _lightingContribution.diffuse += aqI * max(0.0, dot(_surface.normal, _light.direction));
+    """
+
     static let fragment = AQShaders.mediumFunctions + "\n" + """
 
     #pragma arguments
@@ -175,7 +211,7 @@ enum AQPlantShaders {
     // ribbons glow, the brightest and most saturated green in the tank)
     float depthK = 0.35 + 0.95 * smoothstep(5.0, aq_waterY, aq_wp.y);
     float3 sat = alb * normalize(alb + 0.001);
-    float3 transCol = mix(sat, sat * float3(1.25, 1.15, 0.55), 0.35);
+    float3 transCol = mix(sat, sat * float3(1.2, 1.12, 0.6), 0.2);   // less lime (round 4c)
     _output.color.rgb *= 1.0 - 0.22 * backSide;   // the underside of a leaf is darker
     _output.color.rgb += transCol * 1.9 * tr * depthK;
     // round 4 grade: real plants under a tank light read less saturated and more olive than the albedo
