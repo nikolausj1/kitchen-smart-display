@@ -355,7 +355,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let young = cls < 0.14, old = cls >= 0.66 && cls < 0.84, algae = cls >= 0.84 && cls < 0.93, torn = cls >= 0.93
         // not a curtain: about a third stop well short of the surface, the rest reach it and trail
         let L = (r.unit() < 0.35 ? r.range(18, 55) : r.range(55, 110)) * scale * (young ? r.range(0.3, 0.55) : 1)
-        let W = r.range(0.55, 1.25) * (young ? 0.7 : 1) * (0.8 + 0.3 * inner)
+        let W = r.range(0.5, 1.1) * (young ? 0.7 : 1) * (0.8 + 0.3 * inner)
         let age = young ? r.range(0, 0.1) : r.range(0.15, 1)
         let fanSide = (Float(li) / Float(max(1, n - 1)) - 0.5) * 2
         let lean = simd_normalize(SIMD2<Float>(cos(fanA), sin(fanA)) * fanSide + SIMD2(r.gauss(), r.gauss()) * 0.35 + SIMD2(0, 0.15))
@@ -403,7 +403,9 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             for attempt in 0..<3 {
                 var q = root, d = simd_normalize(SIMD3<Float>(lean.x * leanAmt, 1, lean.y * leanAmt))
                 var hit = false
-                for i in 1...rowsN { advance(i, &q, &d); if sc.inSleeveVolume(q, margin: 4) { hit = true; break } }
+                // nor lean out toward the front glass (a big ribbon close to the camera read as a paper strip)
+                let frontLimit = min(-14, root.z + 8)
+                for i in 1...rowsN { advance(i, &q, &d); if sc.inSleeveVolume(q, margin: 4) || q.z > frontLimit { hit = true; break } }
                 if !hit { ok = true; break }
                 if attempt == 0 { leanAmt *= 0.3 } else { sDir = simd_normalize(SIMD2(sDir.x * 0.5, -1)); leanAmt = 0.02 }
             }
@@ -429,7 +431,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             let ao = (0.42 + 0.58 * aqSmoothstep(0, 0.35, s)) * crownAO
             var c = tint * (1 + 0.1 * sin(s * 7.3 + phase * 11) + 0.05 * sin(s * 23 + phase * 3))
             c = simd_mix(c, SIMD3(0.36, 0.36, 0.24), SIMD3(repeating: (1 - aqSmoothstep(0, 0.05, s)) * 0.55))
-            c = simd_mix(c, oldC, SIMD3(repeating: aqSmoothstep(yellowFrom, yellowFrom + 0.3, s) * 0.85))
+            // yellowing in blotches along the leaf, not one flat straw colour
+            c = simd_mix(c, oldC, SIMD3(repeating: aqSmoothstep(yellowFrom, yellowFrom + 0.3, s) * (0.35 + 0.25 * sin(s * 19 + phase * 7))))
             let tipBrown = aqSmoothstep(0.82, 1, s) * age * 0.9 + (torn ? aqSmoothstep(tornAt - 0.1, tornAt, s) * 0.8 : 0)
             c = simd_mix(c, SIMD3(0.27, 0.21, 0.10), SIMD3(repeating: min(1, tipBrown) * 0.8)) * ao
             // the cross-section: a shallow V along the midrib (a keel), the edges curling a little forward;
