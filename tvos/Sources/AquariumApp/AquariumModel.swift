@@ -21,6 +21,8 @@ enum AquariumCommand {
     /// The song's progress for the snail (nil: radio or unknown), whether it plays, progress per second while it
     /// plays, and a serial that changes with the song.
     case playback(Float?, Bool, Float, Int)
+    /// A knock on the glass (round 4, AquariumTapListener / the Settings test row): the pane and how hard, 0...1.
+    case tap(AquariumGlassSide, Float)
 }
 
 /// One sleeve's worth of track: what the hype sticker prints and where the art comes from.

@@ -81,7 +81,7 @@ final class CrayfishSilt {
             let r = q.r * (1 + f * 1.5)
             let b = UInt32(v.count)
             v += [q.p + SIMD3(-r, -r, 0), q.p + SIMD3(r, -r, 0), q.p + SIMD3(r, r, 0), q.p + SIMD3(-r, r, 0)]
-            let col = SIMD4<Float>(0.62, 0.55, 0.44, a)
+            let col = SIMD4<Float>(0.54, 0.51, 0.45, a)   // round 4: grey-brown mulm off the gravel
             c += [col, col, col, col]
             t += [CGPoint(x: 0, y: 1), CGPoint(x: 1, y: 1), CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 0)]
             idx += [b, b + 1, b + 2, b, b + 2, b + 3]

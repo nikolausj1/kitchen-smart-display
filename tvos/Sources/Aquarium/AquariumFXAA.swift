@@ -22,6 +22,33 @@ public enum AquariumFXAA {
 
     static float aq_luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 
+    // Round 4: dither before the 8-bit store. The dark water's slow gradient banded into visible steps on the
+    // TV. Interleaved gradient noise (Jimenez), static (no temporal shimmer, no film grain), +-1 code value in
+    // the display's sRGB encoding, so it is the same strength in the blacks as in the mids. AQ_DITHER_TEST
+    // scales the colour instead (checks what space COLOR is in).
+    static float3 aq_dither(float3 c, float2 pos, float amount) {
+        float n = fract(52.9829189 * fract(dot(pos, float2(0.06711056, 0.00583715))));
+        float n2 = fract(52.9829189 * fract(dot(pos + 17.0, float2(0.06711056, 0.00583715))));
+        float d = (n + n2 - 1.0) * amount / 255.0;           // triangular, -1..1 code values
+        float3 sc = max(c, 0.0);
+        float3 srgb = select(1.055 * pow(sc, 1.0 / 2.4) - 0.055, sc * 12.92, sc < 0.0031308);
+        srgb = max(srgb + d, 0.0);
+        return select(pow((srgb + 0.055) / 1.055, 2.4), srgb / 12.92, srgb < 0.04045);
+    }
+
+    // The glass (round 4): a very slight lateral colour fringe toward the corners (red out, blue in), what the
+    // thick front pane and a camera lens give a photo of a tank: 0.6 px each way at the corners at 1080p, almost nothing in the
+    // middle third. Two extra taps.
+    fragment half4 aq_dither_fragment(FXOut in [[stage_in]], texture2d<float, access::sample> colorSampler [[texture(0)]]) {
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float2 d = in.uv - 0.5;
+        float2 off = d * dot(d, d) * (0.6 / float(colorSampler.get_width()) / 0.354);
+        float3 c = colorSampler.sample(s, in.uv).rgb;
+        c.r = colorSampler.sample(s, in.uv + off).r;
+        c.b = colorSampler.sample(s, in.uv - off).b;
+        return half4(half3(aq_dither(c, in.position.xy, 1.0)), 1.0);
+    }
+
     fragment half4 aq_fxaa_fragment(FXOut in [[stage_in]], texture2d<float, access::sample> colorSampler [[texture(0)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         float2 px = 1.0 / float2(colorSampler.get_width(), colorSampler.get_height());
@@ -36,7 +63,7 @@ public enum AquariumFXAA {
         float lMax = max(lM, max(max(lN, lS), max(lE, lW)));
         float range = lMax - lMin;
         // flat areas and dark noise: leave alone
-        if (range < max(0.0312, lMax * 0.125)) { return half4(half3(rgbM), 1.0); }
+        if (range < max(0.0312, lMax * 0.125)) { return half4(half3(aq_dither(rgbM, in.position.xy, 1.0)), 1.0); }
         float lNW = aq_luma(colorSampler.sample(s, uv + float2(-px.x, -px.y)).rgb);
         float lNE = aq_luma(colorSampler.sample(s, uv + float2(px.x, -px.y)).rgb);
         float lSW = aq_luma(colorSampler.sample(s, uv + float2(-px.x, px.y)).rgb);
@@ -75,12 +102,18 @@ public enum AquariumFXAA {
         float sub2 = (-2.0 * sub + 3.0) * sub * sub;
         fo = max(fo, sub2 * sub2 * 0.75);
         float2 fuv = uv; if (horiz) fuv.y += fo * step; else fuv.x += fo * step;
-        return half4(half3(colorSampler.sample(s, fuv).rgb), 1.0);
+        return half4(half3(aq_dither(colorSampler.sample(s, fuv).rgb, in.position.xy, 1.0)), 1.0);
     }
     """
 
-    /// The technique, or nil if the Metal source does not compile.
-    public static func technique(device: MTLDevice?) -> SCNTechnique? {
+    /// The post pass for a view: FXAA with dither, or dither alone (with MSAA, which already smooths the
+    /// geometry; +0.05 ms or so). nil if the Metal source does not compile.
+    public static func technique(device: MTLDevice?, fxaa: Bool) -> SCNTechnique? {
+        fxaa ? technique(device: device) : technique(device: device, fragment: "aq_dither_fragment")
+    }
+
+    /// The FXAA technique, or nil if the Metal source does not compile.
+    public static func technique(device: MTLDevice?, fragment: String = "aq_fxaa_fragment") -> SCNTechnique? {
         guard let d = device ?? MTLCreateSystemDefaultDevice(), let lib = try? d.makeLibrary(source: source, options: nil) else {
             print("Aquarium: FXAA shaders did not compile"); return nil
         }
@@ -88,7 +121,7 @@ public enum AquariumFXAA {
             "passes": ["aq_fxaa": [
                 "draw": "DRAW_QUAD",
                 "metalVertexShader": "aq_fxaa_vertex",
-                "metalFragmentShader": "aq_fxaa_fragment",
+                "metalFragmentShader": fragment,
                 "inputs": ["colorSampler": "COLOR"],
                 "outputs": ["color": "COLOR"],
             ] as [String: Any]],

@@ -44,6 +44,12 @@ public struct FishScullSpec {
     public var meshVentralSqueeze: Float = 0.22
     /// The Meshy mesh's own eye (s, h, |z| of the centre, radius), for the built eyes laid over it.
     public var meshEye = SIMD4<Float>(0.117, 0.039, 0.031, 0.027)
+    /// Round 4: the built eye's look (nil: the angelfish's own painted eye).
+    public var meshEyeLook: FishEyeLook?
+    /// How much wider than the thread the filament's root membrane is (round 4: the gourami's read as a pale stub).
+    public var ventralRootFlare: Float = 0.88
+    /// Round 4: drop thin body and fin triangles hanging below the belly between these fractions of the length.
+    public var meshStubCut: SIMD2<Float>?
     /// Round 3: lay built eyes over the mesh's painted ones (the angelfish); the gourami keeps its painted eye.
     public var meshBuiltEyes = true
     /// Round 3: the mesh build's median-fin opacity and body relief strength (the angelfish's 0.55 and 0.7).
@@ -143,7 +149,7 @@ extension FishSpecies {
         s.gillS = 0.19
         s.mouthS = 0.035
         s.eye = SIMD4(0.084, 0.012, 0.027, 0.034)
-        s.depthBand = 44...64   // the upper water (round 2; round 3 44 cm up): the puffer keeps low, below 29 cm
+        s.depthBand = 40...64   // the upper water (round 2; round 3 44 cm up; round 4 at 1.3x 40 cm up): the puffer keeps low
         s.cruiseBL = 0.45
         s.escapeSpeedBL = 3
         s.sectionPow = SIMD3(0.7, 0.66, 0.8)
@@ -172,6 +178,18 @@ extension FishSpecies {
         case "tetra", "cardinal", "cardinaltetra": return .cardinalTetra
         case "angelfish", "angel": return .angelfish
         case "gourami", "pearlgourami": return .pearlGourami
+        // round 4: the community species
+        case "rummynose", "rummy": return .rummyNose
+        case "harlequin": return .harlequin
+        case "tigerbarb", "barb": return .tigerBarb
+        case "zebradanio", "danio": return .zebraDanio
+        case "ram", "germanblueram": return .germanBlueRam
+        case "clownloach", "loach": return .clownLoach
+        case "discus": return .discus
+        case "hatchet", "hatchetfish": return .hatchetfish
+        case "kuhli", "kuhliloach": return .kuhliLoach
+        case "clownfish", "clown": return .clownfish
+        case "bluetang", "tang": return .blueTang
         default: return nil
         }
     }
@@ -334,11 +352,9 @@ extension FishMotor {
         // ---- breathing and eyes (slow, calm; faster after a dart)
         exert *= exp(-h / 12)
         breath += 2 * .pi * sp.breathHz * (1 + 1.0 * exert) * h
-        eyeWait -= h
-        if eyeWait <= 0 { eyeTarget = SIMD2(rng.range(-0.3, 0.3), rng.range(-0.15, 0.12)); eyeWait = rng.range(0.6, 2.6) * sp.timeScale }
-        let lead = max(-0.35, min(0.35, yawRate * 0.25))
-        eyeYaw += (eyeTarget.x + lead - eyeYaw) * min(1, h * 25)
-        eyePitch += (eyeTarget.y - eyePitch) * min(1, h * 25)
+        // round 4: each eye on its own (Eyes/FishGaze.swift)
+        gaze.step(h, pos: pos, yaw: yaw, pitch: pitch, L: L, ts: sp.timeScale, alert: min(1, exert * 2))
+        look.step(h, fright: max(intent.urgency, scull.dartRequest > 0 ? 0.6 : 0))
         scull.gape += (0 - scull.gape) * min(1, h * 6)
     }
 
