@@ -105,6 +105,7 @@ struct Options {
     var mockRetired: [Double] = []
     /// round 4: --mock-net-fish, a stand-in fish that acts out the net's catch plan (MockNetFish.swift)
     var mockNetFish = false
+    var mockStickerFish = false
     var mockNet: [(AquariumNetState.CatchPlan, Double, Bool)] = []
     var feed: [Double] = []
     var forceHaul = false
@@ -243,6 +244,7 @@ func parse() -> Options {
         case "--crew-members": o.crewMembers = next()
         case "--mock-retired-sleeve": o.mockRetired.append(Double(next()) ?? 5)
         case "--mock-net-fish": o.mockNetFish = true
+        case "--mock-sticker-fish": o.mockStickerFish = true
         case "--feed": o.feed.append(Double(next()) ?? 5)   // round 4: feeding time at t (repeatable)
         case "--mock-net":
             // round 4: plan,t0[,R] (plan none|nearMiss|wriggleFree|leapFromNet; R: the same path from the right), repeatable
@@ -549,6 +551,7 @@ for a in softBodies {
 // crayfish's haul before the real sleeve side is merged)
 var mockSleeve: MockRetiredSleeve?
 if opt.mockNetFish { aq.addAnimals(MockNetFish(scene: aq)) }
+if opt.mockStickerFish { aq.addAnimals(MockStickerFish(scene: aq)) }
 if !opt.mockNet.isEmpty { aq.addAnimals(MockNet(scene: aq, runs: opt.mockNet)) }
 if !opt.feed.isEmpty, let food = AquariumFood.current { food.forced = (food.forced + opt.feed).sorted() }
 if !opt.mockRetired.isEmpty {

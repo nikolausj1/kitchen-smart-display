@@ -850,6 +850,26 @@ came up in 24 lean runs: the existing candidates (set back at most 12 cm, a clea
 anything. Real variety (wedged, behind plants, flatter) needs new candidates, not just cheaper ones: next pass.
 `--sleeve-check` lines add `partly-hidden`.
 
+**The sticker peels off (round 4, Justin 00:15: "Stickers peel off over a long song and a fish carries one away").**
+`AquariumStickerPeel.swift`. On about 60 percent of songs, 2.5 to 4 minutes after the album comes to rest (seeded per
+song; `AQ_STICKER_PEEL=s` forces it s seconds after rest), the sticker's farthest corner lifts and curls away from the
+board, the peel front creeps across over about 20 s, it hangs by its last edge flapping in the flow for 6 to 14 s,
+then comes free and drifts as a thin flexible sheet (a 7 x 5 verlet grid with bending springs, the flow field plus a
+flutter, slightly heavier than water) until it settles on the bed, where it stops costing anything. The die-cut outline
+and its print (the sleeve's own `MTLTexture`, double-sided) are drawn through the grid. While loose it is published as
+`AquariumScene.looseSticker` (`AquariumLooseSticker`: position, orientation, size, resting, grip, `claimedBy`,
+`carriedTo`): a fish that sets `claimedBy` and writes `carriedTo` each frame holds it by `grip` and it trails behind
+like a flag; it is removed when the carrier reaches the back glass. The next landing's silt covers one lying on the bed
+(removed); one still peeling when the net comes tears free and stays. Render tool: `--mock-sticker-fish`.
+
+**Stutter (integrator, 00:15).** Net visits on the merged tank showed 47 to 67 ms sleeve updates. Cause: when a sleeve
+came to rest it eased itself off a stone the baked field had let it sink into, in one update, with a loop of full cover
+checks (up to 12 x 841 exact distance samples plus 49 rays); the at-rest check also ran the full test up to twice a
+frame. Now the ease is one 15 x 15 twig test per update, the rest check runs at most once per 0.4 s and once per update
+with coarser samples, and the bubbles and silt step at 60 Hz. Worst sleeve update on C: 24 to 78 ms before, 4.6 ms after
+(app bench, `.appleTV`, a song every 9 s, per 30 Hz frame). `AQ_SLEEVE_HITCH` splits splashes and ease, pending,
+solver, post, bubbles and the net.
+
 **The net** (`AquariumNet.swift`). A 25 x 19 cm rectangular hoop of plastic-coated twisted wire (the tube's section has
 two lobes that turn once a centimetre, so the coating catches a spiral of highlights), a short neck, and a twisted
 handle 150 cm long that pivots about a hand above the tank (never seen) on the net's side, so it stays steep and leaves
