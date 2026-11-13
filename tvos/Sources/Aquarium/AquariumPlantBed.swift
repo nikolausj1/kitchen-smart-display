@@ -317,6 +317,9 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let runD = SIMD2<Float>(cos(runA), sin(runA))
         for c in 0..<crowns {
             let cp = p + runD * (Float(c) * r.range(2.0, 3.6)) + SIMD2(r.gauss(), r.gauss()) * 0.5
+            // a runner never puts a crown into a sleeve's volume or the column in front of its cover
+            if c > 0, let s = scape, s.inSleeveVolume(SIMD3(cp.x, sandHeight(cp.x, cp.y) + 2, cp.y), margin: 5) { continue }
+            if cp.x < -tank.width / 2 + 0.8 || cp.x > tank.width / 2 - 0.8 || cp.y > -1.5 || cp.y < -tank.depth + 0.6 { continue }
             let mother = c == 0
             let n = mother ? Int(r.range(5, 9.99)) : Int(r.range(2, 5.99))
             let crownScale = scale * (mother ? 1 : r.range(0.55, 0.9))
@@ -343,7 +346,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let age = young ? r.range(0, 0.1) : r.range(0.15, 1)
         let fanSide = (Float(li) / Float(max(1, n - 1)) - 0.5) * 2
         let lean = simd_normalize(SIMD2<Float>(cos(fanA), sin(fanA)) * fanSide + SIMD2(r.gauss(), r.gauss()) * 0.35 + SIMD2(0, 0.15))
-        let leanAmt = r.range(0.05, 0.24) + 0.3 * abs(fanSide) * (1 - inner)
+        var leanAmt = min(0.38, r.range(0.05, 0.24) + 0.3 * abs(fanSide) * (1 - inner))
         let twist = r.gauss() * 1.1 + (r.unit() < 0.35 ? r.range(1.5, 3.2) : 0)   // some spiral (V. spiralis habit)
         let wave = r.range(0.4, 1.8), wf = r.range(0.8, 2.4)
         let phase = r.unit()
@@ -360,30 +363,46 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let yellowFrom: Float = old ? r.range(0.3, 0.65) : 2
         let tornAt: Float = torn ? r.range(0.55, 0.9) : 1
         let jag = r.range(0.2, 0.6)
-        var pos = root
-        var dir = simd_normalize(SIMD3<Float>(lean.x * leanAmt, 1, lean.y * leanAmt))
         let top = tank.waterline - 0.8
         // the leaf starts to bow over a few cm under the surface (floats, buoyant tip), wider for wide leaves
         let bendFrom = top - r.range(3, 7)
-        var rows = [UInt32]()
         let step = L / Float(seg)
         let rowsN = max(4, Int(Float(seg) * tornAt))
         let ub: Float = algae ? 2 : 0
+        var sDir = surfaceDir
+        func advance(_ i: Int, _ pos: inout SIMD3<Float>, _ dir: inout SIMD3<Float>) {
+            let s = Float(i) / Float(seg)
+            if pos.y >= bendFrom {
+                // a wide arc into the current, then flat along the surface
+                let k = aqSmoothstep(bendFrom, top, pos.y)
+                let want = simd_normalize(SIMD3<Float>(sDir.x, -0.03 + 0.25 * (1 - k), sDir.y + lean.y * 0.25))
+                dir = simd_normalize(simd_mix(dir, want, SIMD3(repeating: 0.12 + 0.3 * k)))
+            } else {
+                dir = simd_normalize(dir + SIMD3<Float>(sin(s * Float.pi * wf + phase * 6) * wave * 0.03, 0.004, cos(s * 4.3 + phase * 9) * 0.018))
+            }
+            pos += dir * step
+            pos.y = min(pos.y, top + 0.15 * sin(s * 9 + phase * 5))
+        }
+        // keep every leaf out of a resting cover's face: walk the path first; if it enters a sleeve's volume
+        // (with room for the sway), stand it up and trail it backward, and if that still fails drop the leaf
+        if let sc = scape {
+            var ok = false
+            for attempt in 0..<3 {
+                var q = root, d = simd_normalize(SIMD3<Float>(lean.x * leanAmt, 1, lean.y * leanAmt))
+                var hit = false
+                for i in 1...rowsN { advance(i, &q, &d); if sc.inSleeveVolume(q, margin: 4) { hit = true; break } }
+                if !hit { ok = true; break }
+                if attempt == 0 { leanAmt *= 0.3 } else { sDir = simd_normalize(SIMD2(sDir.x * 0.5, -1)); leanAmt = 0.02 }
+            }
+            if !ok { return }
+        }
+        var pos = root
+        var dir = simd_normalize(SIMD3<Float>(lean.x * leanAmt, 1, lean.y * leanAmt))
+        var rows = [UInt32]()
         var flatK: Float = 0
         for i in 0...rowsN {
             let s = Float(i) / Float(seg)
-            if i > 0 {
-                if pos.y >= bendFrom {
-                    // a wide arc into the current, then flat along the surface
-                    let k = aqSmoothstep(bendFrom, top, pos.y)
-                    let want = simd_normalize(SIMD3<Float>(surfaceDir.x, -0.03 + 0.25 * (1 - k), surfaceDir.y + lean.y * 0.25))
-                    dir = simd_normalize(simd_mix(dir, want, SIMD3(repeating: 0.12 + 0.3 * k)))
-                } else {
-                    dir = simd_normalize(dir + SIMD3<Float>(sin(s * Float.pi * wf + phase * 6) * wave * 0.03, 0.004, cos(s * 4.3 + phase * 9) * 0.018))
-                }
-                pos += dir * step
-                pos.y = min(pos.y, top + 0.15 * sin(s * 9 + phase * 5))
-            }
+            if i > 0 { advance(i, &pos, &dir) }
             flatK = max(flatK, aqSmoothstep(top - 2.5, top, pos.y))
             var w = W * (s < 0.04 ? 0.55 + 11 * s : (s > 0.9 ? sqrt(max(0, (1 - s) / 0.1)) * 0.92 + 0.04 : 1))
             if torn && i >= rowsN - 1 { w *= i == rowsN ? jag : 0.85 }   // ragged end where it tore or melted
