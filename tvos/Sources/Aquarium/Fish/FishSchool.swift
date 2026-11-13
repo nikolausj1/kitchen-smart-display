@@ -98,6 +98,8 @@ public final class AquariumFishSchool: AquariumAnimals {
     }
 
     private let templates: [FishTemplate]
+    /// Draw calls (species stream): the whole school in one geometry, two draws (FishBatch.swift). nil: a node per fish.
+    private var batch: FishBatch?
     private let tank: AquariumTankSpec
     private weak var scene: AquariumScene?
     private let baseRandom: AquariumRandom
@@ -156,6 +158,10 @@ public final class AquariumFishSchool: AquariumAnimals {
         var t = [FishTemplate]()
         for m in methods { guard let tp = FishTemplate.make(species, method: m, scene: scene) else { return nil }; t.append(tp) }
         templates = t
+        // (AQ_FISH_BATCH=0: a node per fish, the old way; a line-up keeps its nodes)
+        if t.count == 1, ProcessInfo.processInfo.environment["AQ_FISH_BATCH"] != "0", let b = FishBatch(template: t[0], count: count) {
+            batch = b
+        }
         field = FishObstacleField(scene: scene)
         if let hs = scene.hardscape { obstacle = { hs.distance(to: $0) } }
         node.name = label
@@ -187,7 +193,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             var yaw0 = heading + rng.gauss() * 0.35
             if let lu = lineup, i < lu.count { p = lu[i]; yaw0 = lineupYaw }
             let (n, g) = tp.instance(lengthCM: L)
-            node.addChildNode(n)
+            if batch == nil || lineup != nil { node.addChildNode(n) }   // (batched: the node stays out of the scene)
             let m = FishMotor(species: species, length: L, position: p, yaw: yaw0, rng: rng.fork("fish\(i)"))
             var f = Fish(motor: m, node: n, geometry: g, masks: tp.uniformMasks, id: i, personal: 0.85 + 0.3 * rng.unit())
             f.dartWait = rng.range(2, 14)
@@ -208,6 +214,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         // categories: the parent was marked reflected when attached; keep new children in step
         let mask = node.categoryBitMask
         for f in fish { f.node.categoryBitMask = mask }
+        batch?.node.categoryBitMask = mask
         mirrorDirty = true
     }
 
@@ -315,17 +322,26 @@ public final class AquariumFishSchool: AquariumAnimals {
         defer { FishProfiler.add(.tetraApply, since: ta) }
         if mirrorDirty && !mirrored {
             mirrorDirty = false
-            for f in fish {
-                if mirrored { f.node.categoryBitMask |= AquariumScene.reflectedCategory }
-                else { f.node.categoryBitMask &= ~AquariumScene.reflectedCategory }
+            for n in fish.map({ $0.node }) + (batch.map { [$0.node] } ?? []) {
+                if mirrored { n.categoryBitMask |= AquariumScene.reflectedCategory }
+                else { n.categoryBitMask &= ~AquariumScene.reflectedCategory }
             }
         }
         var c = SIMD3<Float>.zero
         var bodies: [FishBody] = []
         bodies.reserveCapacity(fish.count)
         var present = 0
-        for f in fish {
-            f.shade?.set(f.visit.murk)
+        let batched = batch != nil && lineup == nil
+        if let b = batch, b.node.parent == nil, lineup == nil { node.addChildNode(b.node) }
+        for (fi, f) in fish.enumerated() {
+            if batched {
+                // draw calls: the fish's state goes to the school's batch, not to a node of its own
+                let m = f.motor
+                let q = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
+                    * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
+                batch?.set(fi, uniforms: m.uniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway)
+            }
+            if !batched { f.shade?.set(f.visit.murk) }
             if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
             if f.visit.isAway { continue }
             let m = f.motor
@@ -334,7 +350,9 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.node.simdPosition = m.pos
             f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
-            if species.scull != nil {
+            if batched {
+                // (the batch already has its state)
+            } else if species.scull != nil {
                 // round 4 (species): a sculling species swum as a school (the discus): its fins' springs and ripple too
                 let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
                 m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
@@ -345,6 +363,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             // leaves part as it passes
             if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * 0.55, velocity: m.vel) }
         }
+        if batched { batch?.commit() }
         // round 4 (species): a community species publishes under its own id (FishSociety.schools), the tetras as before
         if species.id == "tetra" { society?.tetras = bodies } else { society?.schools[species.id] = bodies }
         if present > 0 { centroid = c / Float(present) }
