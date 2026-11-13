@@ -176,6 +176,17 @@ enum AQPlantShaders {
             c = mix(c, c * float3(0.78, 0.74, 0.55), lowK * (0.35 + 0.35 * blot));
             c *= 0.92 + 0.16 * blot * (1.0 - lowK);
             c = mix(c, c * float3(1.1, 1.12, 0.96), (1.0 - smoothstep(0.0, 0.05, abs(u - 0.5))) * 0.5);
+            // vein bump (round 4c): the midrib a raised ridge and seven faint parallel veins tilt the normal across
+            // the tape, so they catch the light as the tape rolls. The across direction comes from the screen
+            // derivatives of u; every normalize has a floor, and the bump fades out where the veins get finer
+            // than a pixel (no crawling on the TV).
+            float fw = fwidth(u);
+            float vis = 1.0 - smoothstep(0.03, 0.09, fw);
+            float du = u - 0.5;
+            float slope = -sign(du) * (1.0 - smoothstep(0.02, 0.07, abs(du))) * 0.45 - sin(u * 6.2832 * 7.0) * 0.12;
+            float3 T = dfdx(_surface.position) * dfdx(u) + dfdy(_surface.position) * dfdy(u);
+            T = T / max(length(T), 1e-6);
+            _surface.normal = normalize(_surface.normal + T * slope * vis + float3(0.0, 0.0, 1e-5));
         }
         if (aq_detail < 0.8) {
             // stem leaves (aq_detail 0.6): pinnate, not parallel. Side veins leave the midrib at an angle toward

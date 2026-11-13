@@ -471,7 +471,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             if i > 0 { advance(i, &pos, &dir) }
             if i == rowsN / 2 && li % 4 == 1 && pos.y < tank.waterline - 8 { pearlSites.append(pos) }
             flatK = max(flatK, aqSmoothstep(top - 2.5, top, pos.y))
-            var w = W * (s < 0.04 ? 0.55 + 11 * s : (s > 0.9 ? sqrt(max(0, (1 - s) / 0.1)) * 0.92 + 0.04 : 1))
+            // a rounded tip (an ellipse over the last 7 percent), not a point or a square end
+            var w = W * (s < 0.04 ? 0.55 + 11 * s : (s > 0.93 ? sqrt(max(0, 1 - pow((s - 0.93) / 0.07, 2))) * 0.97 + 0.03 : 1))
             if torn && i >= rowsN - 1 { w *= i == rowsN ? jag : 0.85 }   // ragged end where it tore or melted
             let ang = twist * s + phase * 6.28
             var side = simd_normalize(simd_cross(dir, SIMD3(0, 1, 0)) + SIMD3(0.001, 0, 0.001))
@@ -484,7 +485,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             c = simd_mix(c, SIMD3(0.36, 0.36, 0.24), SIMD3(repeating: (1 - aqSmoothstep(0, 0.05, s)) * 0.55))
             // yellowing in blotches along the leaf, not one flat straw colour
             c = simd_mix(c, oldC, SIMD3(repeating: aqSmoothstep(yellowFrom, yellowFrom + 0.3, s) * (0.35 + 0.25 * sin(s * 19 + phase * 7))))
-            let tipBrown = aqSmoothstep(0.82, 1, s) * age * 0.9 + (torn ? aqSmoothstep(tornAt - 0.1, tornAt, s) * 0.8 : 0)
+            let tipBrown = aqSmoothstep(0.82, 1, s) * age * 0.9 + aqSmoothstep(0.95, 1, s) * 0.3 + (torn ? aqSmoothstep(tornAt - 0.1, tornAt, s) * 0.8 : 0)
             c = simd_mix(c, SIMD3(0.27, 0.21, 0.10), SIMD3(repeating: min(1, tipBrown) * 0.8)) * ao
             // the cross-section: a shallow V along the midrib (a keel), the edges curling a little forward;
             // flat where it floats
