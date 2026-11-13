@@ -1015,6 +1015,11 @@ extension AquariumFishSchool {
             let net = nv!.net
             if c.plan == .wriggleFree && simTime >= net.releaseTime - 0.8 {
                 c.stage = .squirt; c.t = 0; c.from = c.pos
+            } else if c.plan == .leapFromNet && c.pos.y <= waterline && simTime >= net.releaseTime {
+                // QA (round 4): the release time came with the bag still under water. A leap from there never reached
+                // the surface, so nothing caught it and the fish fell through the bed (seen at y -170 to -630, and out
+                // through the front glass). Out over the rim under water instead, like wriggleFree.
+                c.stage = .squirt; c.t = 0; c.from = c.pos
             } else if c.plan == .leapFromNet && ((c.pos.y > waterline + 0.5 && netAirTime > 0.12) || simTime >= net.releaseTime) {
                 // as soon as the bag clears the water it flips out, off toward open water, turning over two or three
                 // times on the way. The arc is kept low (6 to 10 cm): from this camera everything more than about 2 cm
@@ -1048,7 +1053,13 @@ extension AquariumFishSchool {
             c.vel.y -= 981 * h
             c.pos += c.vel * h
             c.thrash = max(0, 1 - c.t * 2)
-            if c.pos.y < waterline && wasAbove {
+            // QA (round 4): inside the glass on every side, whatever the arc (it flew out through the front pane)
+            netKeepInside(&c.pos, &c.vel, L)
+            if c.pos.y < waterline && !wasAbove && c.vel.y < 0 {
+                // under water and sinking without ever having cleared the surface: just swim on (no splash)
+                c.stage = .dive; c.t = 0
+                c.vel *= 0.45
+            } else if c.pos.y < waterline && wasAbove {
                 scene?.splashes.append(AquariumSplash(x: c.pos.x, z: c.pos.z, strength: 0.3, entering: true))
                 c.stage = .dive; c.t = 0
                 c.vel *= 0.45
@@ -1056,9 +1067,13 @@ extension AquariumFishSchool {
         case .dive:
             c.vel *= exp(-h / 0.25)
             c.pos += c.vel * h
+            netKeepInside(&c.pos, &c.vel, L)
+            if let sh = sandHeight { c.pos.y = max(c.pos.y, sh(c.pos.x, c.pos.z) + L * 0.3) }
             c.thrash = 0.3
             if c.t > 0.45 { c.stage = .done }
         }
+        // QA (round 4): never in front of the glass, in any stage (the squirt over the rim aimed at the camera once)
+        if c.stage != .marked { netKeepInside(&c.pos, &c.vel, L) }
         // the fish's own splash as it is lifted out in the bag
         if c.stage == .inBag && !c.exitSplashed && c.pos.y > waterline && !wasAbove {
             c.exitSplashed = true
@@ -1094,6 +1109,13 @@ extension AquariumFishSchool {
         } else {
             netCatch = c
         }
+    }
+
+    /// QA (round 4): keep the caught fish inside the glass (x and z), turning its velocity back off a pane.
+    private func netKeepInside(_ p: inout SIMD3<Float>, _ v: inout SIMD3<Float>, _ L: Float) {
+        let mx = tank.width / 2 - L * 0.4, zFront = -L * 0.4, zBack = -tank.depth + L * 0.4
+        if p.x > mx { p.x = mx; v.x = -abs(v.x) * 0.3 } else if p.x < -mx { p.x = -mx; v.x = abs(v.x) * 0.3 }
+        if p.z > zFront { p.z = zFront; v.z = -abs(v.z) * 0.3 } else if p.z < zBack { p.z = zBack; v.z = abs(v.z) * 0.3 }
     }
 
     /// Back to its own brain: away from the net with a C-start, frightened for a long while (it hides, breathing
