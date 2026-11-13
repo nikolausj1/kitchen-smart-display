@@ -458,6 +458,15 @@ public final class AquariumPuffer: AquariumAnimals {
             thinkOne(i, dt, now)
             let m = fish[i].motor
             if let c = netCatch, c.fish == i { netMarked(i); continue }
+            // round 4: something swims right under its nose: a snap (mouth wide, a lunge); the small fish bolts
+            if fish[i].crunch <= 0, !m.puffing, let soc = society, rng.unit() < dt * 0.5 {
+                let nose = m.pos + m.forward * (0.5 * m.L)
+                if let b = (soc.tetras + soc.schools.values.flatMap { $0 }).first(where: { simd_length($0.position - nose) < 0.3 * m.L }) {
+                    soc.nip(at: b.position, time: now)
+                    fish[i].crunch = 0.35
+                    fish[i].cmd.burst = true
+                }
+            }
             // round 4: feeding time. It goes for a pellet (a flake is beneath it) and crunches it: mouth working, a pause
             if fish[i].crunch > 0 {
                 fish[i].crunch -= dt

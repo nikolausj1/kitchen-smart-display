@@ -47,6 +47,13 @@ public final class FishSociety {
     public var netClaim: String?
     /// Round 4: the food at feeding time (AquariumFood), nil without one.
     public weak var food: AquariumFood?
+    /// Round 4 (owner: "nipping another fish ... to show interactivity"): recent nips and snaps (where, when). A fish
+    /// next to one bolts, pales (its fear) and hides a while. Each component appends; kept 1.5 s.
+    public var nips: [(position: SIMD3<Float>, time: Double)] = []
+    public func nip(at p: SIMD3<Float>, time: Double) {
+        nips.removeAll { $0.time < time - 1.5 }
+        nips.append((p, time))
+    }
     public init() {}
 
     /// Put a fish of body radius `radius` that got inside a solid back out; its velocity into it is removed.
