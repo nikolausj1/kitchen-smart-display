@@ -1,8 +1,8 @@
 ---
 title: "STATUS - Smart Display"
 created: 2026-07-24
-modified: 2026-11-11
-version: 5.31
+modified: 2026-11-13
+version: 5.32
 author: Claude Fable 5.1 (claude-fable-5-1)
 tags:
 ---
@@ -18,6 +18,8 @@ Kitchen Smart Display covers the family's screens, all fed by one hub (FrameServ
 Active Development. Five screens are registered with the hub (plus `dev-mac` for testing): the kitchen Pi, the Living Room Apple TV, and three Echo Shows running the kitchen web app in Silk: the family-room Echo Show 10 (which now follows the Apple TV's Plex playback), the Echo Show 15 by the front door (the Entry board, its home view) and the office Echo Show 5 (its Today is the flip clock). All five were polling the hub at 13:05 on 2026-09-27. Every screen depends on FrameServer on the NUC and nothing else on the LAN. The work since 2026-08-18 is committed on `feature/echo-hub` (110 commits at `736683e`) and deployed, not merged or pushed.
 
 ## Health
+
+**2026-11-13: the kitchen Pi fell off Wi-Fi overnight and now reconnects by itself.** At 03:06 the eero restarted and refused the Pi for about 90 s; NetworkManager took that for a wrong password, found nobody to ask, and stopped trying, so the kitchen sat off the network until Justin's second restart at about 08:27 (a first one at 07:24 failed the same way on its first handshake). Not a power problem: no undervoltage on any recent boot and the Wi-Fi profile intact. A watchdog on the Pi (`pi/wifi-watchdog.sh`, a one-minute timer) now re-ups the Wi-Fi profile once it has been off for two checks and keeps trying; installed at 09:06 and proved by dropping the Pi's Wi-Fi on purpose (back by itself in 137 s). The kitchen's app bundle was not touched; committed on `feature/music-videos`. One thing is new on the network since 03:06 and is Justin's to look at: handshakes failing with `RSNXE mismatch`, which points at WPA3 on the eero (Waiting on Me).
 
 **2026-10-31: the Apple TV Photos view got a center-button music toggle and a bare full-bleed mode; installed on the Living Room TV at 13:19, not committed.** The Siri Remote center button now turns the album-art corner thumbnail and the handwritten track lines on and off, with a short "Music On" / "Music Off" toast; on an art-album artwork with the mat on it keeps its old job of cycling Art Display. The setting (`photosMusicThumbnail`) lives only on the TV and survives relaunches. With the mat off the white location and date caption is gone, so mat off plus music off shows a bare full-bleed picture with nothing on it. The Xcode 27.2 update had dropped the Metal Toolchain again (840 MB, re-downloaded once); the simulator build and the device build were both green after that. Not yet tried from the couch: a center press on a family photo, then Photos Mat off for the bare picture.
 
@@ -65,6 +67,8 @@ The other remaining risk is unchanged: the full-permission `immich-go-import` AP
 
 ## Waiting on Me
 
+- [ ] **Check whether WPA3 is on in the eero app** - the `journey24` network advertises mixed WPA2/WPA3, and since the eero restarted at 03:06 on 2026-11-13 the kitchen Pi's first Wi-Fi handshake after each boot has failed with `RSNXE mismatch` (none in the 208 connections logged before that). If WPA3 is on and nothing in the house needs it, turn it off in the eero app's network settings; or say to leave it (~2 min)
+      - unblocks: the Pi's handshakes passing first time. The new Wi-Fi watchdog brings it back either way, so this is tidying, not urgent.
 - [ ] **Give the Family Room Playbar a DHCP reservation on the router** - MAC `94:9F:3E:61:11:84`, currently 192.168.4.64. On 2026-10-23 it moved from .67 and the Sonos service on the NUC kept the old address for six days, so the kitchen could not change its volume or group it (~5 min)
       - unblocks: the Family Room staying controllable across reboots and lease renewals without a service restart.
 - [ ] **Replace the kitchen Pi's power supply (urgent)** - it runs off a USB-A port built into a wall outlet (~12W, no USB-C PD negotiation); a Pi 5 needs the official 27W USB-C PD supply in a real AC socket, and the panel should keep the outlet's USB port. The new heartbeat shows it is not only at boot: 201 undervoltage dips this boot by 08:42 on 2026-09-25, about 2 s each, and still dipping: 262 by 13:14 on 2026-09-26, 312 by 13:04 on 2026-09-27, the latest at about 10:49 (~10 min)
@@ -239,6 +243,7 @@ Append-only, newest first. Locked product decisions also live in `PRD - Smart Di
 
 Newest first.
 
+- **2026-11-13 - Kitchen Wi-Fi watchdog.** After the eero's 03:06 restart left the kitchen Pi off Wi-Fi until it was restarted twice, `pi/wifi-watchdog.sh` on a one-minute timer re-ups the Wi-Fi profile once the Pi has been off for two checks, and keeps trying. On the Pi since 09:06 (watchdog files only), wired into `deploy.sh pi`, 14 tests; proved by dropping the Wi-Fi on purpose (back in 137 s). Committed on `feature/music-videos`.
 - **2026-09-25 - Flip clock, full width.** On the office Echo Show 5 the time now runs across the screen (numerals about a third bigger), with no AM/PM and a bigger date on the bottom edge, hairlines dropped. Hub 09:43. Design: `docs/designs/today-layouts.md`.
 - **2026-09-25 - Pi outage evidence.** The kitchen Pi's journal survives reboots; `pi/kiosk-server.py` sends the hub a heartbeat every minute (throttle flags, temperature, uptime, the kernel's undervoltage dip count, build) and the dashboard shows a Power line per screen plus a Power events list. Hub 08:24, Pi 08:41. It showed at once that the dips are ongoing (201 this boot).
 - **2026-09-25 - Hub test suite and a deploy gate.** 345 tests on `node:test`; `deploy.sh` runs them before every target (`SKIP_TESTS=1` bypasses).
@@ -296,6 +301,8 @@ Newest first.
 
 ## Lessons
 
+- **NetworkManager stops reconnecting for good after a `no-secrets` failure on a headless machine (2026-11-13).** When an access point refuses a few associations in a row (a mesh restarting overnight is enough), NetworkManager treats it as a wrong password, asks for a new one, and with no secret agent on a kiosk fails the profile with reason `no-secrets`. That blocks autoconnect until someone activates the profile by hand: `connection.autoconnect-retries 0` does not cover it, and a reboot can strand it again on its first handshake. The sign is `state change: ... failed (reason 'no-secrets')` followed by silence in the journal. Cure: a one-minute systemd timer that runs `nmcli connection up id <profile>` once the interface has been not-connected for two checks (`pi/wifi-watchdog.sh`).
+- **`LogLevelMax=notice` keeps a once-a-minute systemd oneshot out of the journal (2026-11-13).** It drops systemd's own Starting and Finished lines for the unit as well as the script's stdout, so a healthy run writes nothing; the script logs what matters with `logger -p user.notice`. Add `SuccessExitStatus=1` if a "tried and failed" exit should not be reported as a unit failure every minute.
 - **Bambu Studio's CLI slices without the GUI, but only with flattened user presets (2026-10-24).** `BambuStudio.app/Contents/MacOS/BambuStudio` arranges, orients, slices and exports `.gcode.3mf` from STLs, but it refuses the bundled system presets because they use `inherits` chains and its compatibility check compares the process's `compatible_printers` against the printer's `inherits`, not its name. Flatten each chain into one JSON, keep `inherits` set to the system name, and pass `--export-3mf` a bare file name with `--outputdir` as the folder. `--arrange` will stack two objects that cannot share a bed rather than refuse, so verify plate extents from the 3mf. Full recipe in the agent's memory and `scripts/frame/README.md`.
 - **Build time fixtures that cannot land on a clock change (2026-09-27).** Two weather tests built 48 hours with local `new Date(y, m, d, h)` from 1 pm on 2026-09-26, which in Pacific/Auckland crosses New Zealand's clock change at 2 am on 2026-09-27: the stamps skip an hour and repeat one, and the tests fail there while passing in the house's zone. Build fixtures from a fixed offset (or dates with no clock change anywhere tested), and run date-bound suites under a few `TZ` values (`TZ=Pacific/Auckland node --test ...`) before calling them green.
 - **One swipe path for finger and mouse: pointer events, `touch-action: pan-y`, and swallow the swipe's click (2026-09-27).** With `touch-action: pan-y` the browser keeps vertical scrolling and hands sideways drags to the page as pointer events, so touch (Silk, Chromium) and a laptop's mouse share one code path; lock the axis once either passes a small slop (a tie to vertical), never start on a control or inside a sideways scroller, and swallow the click that follows a committed swipe for a moment, or a mouse drag ends in a click that opens whatever a tap opens.

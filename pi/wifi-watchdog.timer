@@ -1,0 +1,16 @@
+# Run the Wi-Fi watchdog once a minute. The first run waits three minutes
+# after boot so NetworkManager has its own go first (on 2026-11-13 it took two
+# minutes of a fresh boot to give up). With the script's two-check grace, a
+# stranded Pi is back on the network two to three minutes after it drops
+# (137 s when tested on 2026-11-13), or about five minutes after a boot that
+# failed to connect.
+[Unit]
+Description=Check kitchen Wi-Fi every minute
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

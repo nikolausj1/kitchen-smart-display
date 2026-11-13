@@ -1,8 +1,8 @@
 ---
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
-modified: 2026-11-11
-version: 9.11
+modified: 2026-11-13
+version: 9.12
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -606,6 +606,43 @@ progress bar). Remaining:
   2.4A budget across both ports. A Pi 5 alone wants more than the whole outlet
   can give, so the panel should keep the USB port and the Pi should get its own
   27W charger, not the other way round.
+- **Kitchen Pi strands itself off Wi-Fi after a failed handshake** (BUILT and
+  DEPLOYED 2026-11-13; the eero's WPA3 setting waits on Justin) - not a power
+  problem this time (no undervoltage on any recent boot, the Wi-Fi profile
+  intact). At 03:06 on 2026-11-13 the eero restarted: it kicked the Pi and
+  every radio refused it for about 90 s. NetworkManager read that as a wrong
+  password, asked for a new one, found nobody to ask and failed the profile
+  with reason `no-secrets`, which blocks autoconnect until someone activates
+  the profile by hand (`connection.autoconnect-retries 0` does not cover it).
+  The Pi made no attempt for four hours. A restart at 07:24 did not help: the
+  first handshake of that boot failed with `RSNXE mismatch` (the network
+  advertises mixed WPA2/WPA3; the beacon carries an RSNXE the handshake does
+  not) and NetworkManager gave up the same way two minutes in. Justin's
+  restart at about 08:27 hit the same mismatch and got through on the retry
+  3 s later. The mismatch is new since 03:06 (none in the 208 connections
+  logged before it, one on each boot since), so an eero firmware update is the
+  likely cause; nothing on the Pi can switch that check off. The Pi roams
+  between eero radios many times a day (192 connections in the boot of
+  2026-11-09 to 12) and each one is a handshake that can end this way.
+  **Built:** `pi/wifi-watchdog.sh` + `wifi-watchdog.service` +
+  `wifi-watchdog.timer` (installed and enabled by `deploy.sh pi`). Once a
+  minute: connected, nothing; not connected for two checks in a row,
+  `nmcli connection up` the Wi-Fi profile, again every minute until it works;
+  the radio off and on before every fifth attempt; no profile at all, hand
+  over to `wifi-selfheal.sh`. It never reboots the Pi. Only transitions are
+  logged (`journalctl -t wifi-watchdog`, `/home/pi/wifi-watchdog.log`); a
+  healthy minute writes nothing. Tests: `pi/test_wifi_watchdog.py` (14, a fake
+  `nmcli`), run with `python3 -m unittest discover -s pi`. **Proved on the Pi
+  the same morning:** `nmcli device disconnect wlan0` at 09:06:59 (which, like
+  the real failure, leaves NetworkManager not retrying); the watchdog saw it
+  at 09:07:32, stepped in at 09:08:37 and the Pi was back at 09:09:16, 137 s
+  after the drop, 39 s of that the association itself (four refusals first).
+  The activation wait was raised from 45 s to 90 s after seeing that.
+  **Left:** (1) Justin checks WPA3 in the eero app (STATUS, Waiting on Me).
+  (2) The watchdog only knows "NetworkManager says connected"; a link that is
+  up but passes no traffic would need a ping of the hub as a second test.
+  (3) The dashboard could show the watchdog's heals beside the Power line,
+  from one more field in the kiosk heartbeat.
 - **No logs survived the outage** (DONE 2026-09-25, VERIFY at the next reboot) -
   `journalctl --list-boots` showed only the current boot because Raspberry Pi
   OS ships `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`,
@@ -929,6 +966,15 @@ Append-only, newest first. Locked product decisions also live in
 `PRD - Smart Displays.md` ("Decisions Made") and `docs/Apple-TV-Display-PRD.md`; this log
 captures decisions made during working sessions.
 
+- **2026-11-13 - The kitchen Pi's Wi-Fi watchdog reconnects; it never reboots.**
+  When the Pi has been off Wi-Fi for two one-minute checks, the watchdog runs
+  `nmcli connection up` and keeps trying every minute, with the radio off and
+  on before every fifth attempt. Chosen over a reboot as the last resort: a
+  reboot did not fix the 2026-11-13 outage (the first handshake of the new
+  boot failed the same way), and a boot loop on the underpowered Pi is how
+  the Wi-Fi profile was truncated on 2026-10-20. It was installed on the Pi
+  by copying its three files, not with `deploy.sh pi`, so the kitchen's app
+  bundle stayed on build `5c762f0`.
 - **2026-10-31 - Apple TV Photos: the center button splits by photo type; mat
   off means no caption; music off hides the corner and the lines; the setting
   stays on the TV.** On an art-album artwork with the mat on, the center button
@@ -1464,6 +1510,15 @@ captures decisions made during working sessions.
 
 Newest first.
 
+- **2026-11-13 - Kitchen Wi-Fi watchdog.** The kitchen fell off Wi-Fi at 03:06
+  when the eero restarted, NetworkManager stopped retrying 90 s later, and two
+  restarts were needed to get it back. `pi/wifi-watchdog.sh` on a one-minute
+  timer now re-ups the Wi-Fi profile once the Pi has been off for two checks,
+  and keeps trying. Installed on the Pi by hand at 09:06 (the three watchdog
+  files only; the app bundle on the Pi was not touched) and wired into
+  `deploy.sh pi`; committed on `feature/music-videos`. Proved by dropping the Pi's Wi-Fi on purpose:
+  back by itself in 137 s. Detail: Shared / infrastructure,
+  "Kitchen Pi strands itself off Wi-Fi after a failed handshake".
 - **2026-10-31 - Apple TV Photos: center button toggles the music presence, and
   a bare full-bleed mode** (`feature/music-videos`; installed on the Living
   Room TV at 13:19; not committed). On the
