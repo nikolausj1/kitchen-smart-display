@@ -73,7 +73,11 @@ public final class AquariumSand {
 
     /// The bed as built, without dents. The crowns of the top stones are at this height (the parallax pushes the
     /// voids between them down, never the stones up), so whatever stands on it stands on the stones.
-    public func baseHeight(x: Float, z: Float) -> Float {
+    public func baseHeight(x: Float, z: Float) -> Float { baseHeight(x: x, z: z, undulation: true) }
+
+    /// `undulation: false` is the bed as drawn: the 1.6 mm round 3 undulation stays in the physics height (the
+    /// sleeve's poses depend on it) but drawn it lit up as sand ripples through the gravel.
+    func baseHeight(x: Float, z: Float, undulation: Bool) -> Float {
         let t = max(0, min(1, -z / tank.depth))
         var h: Float = 4.6 + 8.0 * pow(t, 1.35)
         // broad drifts
@@ -91,7 +95,7 @@ public final class AquariumSand {
         let warp = AQNoise.fbm(x / 14, z / 14, octaves: 2, seed: seed &+ 7) * 7
         let rip = sin((x * 0.92 + z * 0.38) * (2 * Float.pi / 3.1) + warp)
         let mask = AQNoise.fbm(x / 22 + 9, z / 22, octaves: 2, seed: seed &+ 11)
-        h += rip * 0.16 * aqSmoothstep(0.35, 0.7, mask)
+        if undulation { h += rip * 0.16 * aqSmoothstep(0.35, 0.7, mask) }
         h += (AQNoise.fbm(x / 2.2, z / 2.2, octaves: 2, seed: seed &+ 13) - 0.5) * 0.18
         if !bank.isEmpty { h += bankAt(x, z) }
         return h
@@ -140,7 +144,7 @@ public final class AquariumSand {
             for i in 0..<nx {
                 let x = -tank.width / 2 + Float(i) * step
                 let z = -Float(j) * step
-                let y = baseHeight(x: x, z: z)
+                let y = baseHeight(x: x, z: z, undulation: false)
                 hgt.append(y)
                 pos.append(SIMD3(x, y, z))
                 uv.append(SIMD2(x / tileCm, z / tileCm))
@@ -326,7 +330,9 @@ public final class AquariumSand {
     _surface.diffuse = float4(gvAlb * _surface.diffuse.rgb, 1.0);
     _surface.normal = normalize(gvT * gvTn.x + gvBt * gvTn.y + gvN * gvTn.z);
     _surface.ambientOcclusion = gvHao.g;
-    _surface.roughness = mix(gvHao.b, 0.95, gvMulm);
+    // stone under water has almost no sheen (the stone to water step in index is small): at grazing views the
+    // bed would otherwise pick up a pale specular band along the front glass
+    _surface.roughness = mix(1.0, mix(gvHao.b, 0.95, gvMulm), smoothstep(0.08, 0.45, gvVt.z));
     """
 
     /// Merge two surface modifiers (each optionally with a function prefix, `#pragma arguments` and `#pragma body`)
@@ -432,7 +438,9 @@ public final class AquariumSand {
         let rows = 8
         for i in 0..<n {
             let x = -tank.width / 2 + Float(i) * step
-            let top = baseHeight(x: x, z: 0) + 0.12
+            // the strip stands a few mm proud of the bed's edge: its top stones, outlined by the discard, are what
+            // the eye sees along the glass (the bed's first few mm behind them are seen nearly edge-on)
+            let top = baseHeight(x: x, z: 0, undulation: false) + 0.45
             for r in 0...rows {
                 let f = Float(r) / Float(rows)
                 let y = top * f
@@ -500,7 +508,7 @@ public final class AquariumSand {
     float2 gfUv = float2(gfP.y + 3.7, gfP.x + 1.3) / 10.0;
     float4 gfH = gf_hao.sample(gfS, gfUv);
     // the top edge: the topmost stones' outlines, the voids between them open onto the bed behind
-    if (gfP.y < (1.0 - gfH.r) * 0.32) { discard_fragment(); }
+    if (gfP.y < (1.0 - gfH.r) * 0.6) { discard_fragment(); }
     float3 gfA = gf_alb.sample(gfS, gfUv).rgb;
     float3 gfN = gf_nrm.sample(gfS, gfUv).xyz * 2.0 - 1.0;
     gfN = float3(gfN.y, gfN.x, gfN.z);

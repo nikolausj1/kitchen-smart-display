@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.3
+version: 2.4
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -55,7 +55,7 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumMirror.swift` | Band-cropped planar reflections (surface underside, side panes) via a second `SCNRenderer` |
 | `AquariumWater.swift` | The surface seen from below, light shafts, suspended particles |
 | `AquariumTank.swift` | Side panes, back film, silicone seams, meniscus, mineral line, room wall, light bar |
-| `AquariumSand.swift` | Height-field bed, procedural tileable grain (albedo + normal), detritus, contact darkening, the cross-section at the front glass |
+| `AquariumSand.swift` | The substrate (round 4: fine river gravel): height-field bed, baked pebble tile drawn with parallax occlusion, macro mulm/algae/contact texture, loose pebbles and debris, the cross-section at the front glass |
 | `AquariumLayout.swift` | `AquariumOptions` (layout A to E, background black / frosted, stone), `AquariumLayoutChoice.random(seed:)`, compositions A and B |
 | `AquariumLayoutsMore.swift` | Round 2 compositions C (iwagumi), D (wood arch), E (slope and ledge) |
 | `AquariumAssets.swift` | Loads shipped textures from `Resources/Aquarium` (procedural fallbacks if missing) |
@@ -376,12 +376,40 @@ The tetras are 108k triangles and 75 of the 157 draw calls (three elements per f
   30 s. The bench drains an autorelease pool per frame, as the app's render thread does (without it SceneKit's
   per-frame geometry data piles up and looks like a leak).
 
+## Round 4: gravel substrate (the `gravel` stream)
+
+The owner chose fine natural river gravel over sand ("the sand looks very fake still").
+
+- **The tile.** `scripts/aquarium/gen_gravel.py` packs about 3000 rounded, lumpy pebbles (2 to 5 mm, max-composited
+  so they overlap and interlock, voids deep) into a seamless 10 cm tile at 1024 px, in mixed wet-stone colours (tan,
+  cream, grey, blue-grey, rust, brown, a few dark, granite speckle, veins, milky quartz), muted 20 percent. Outputs in
+  `tvos/Resources/Aquarium/textures/`: `gravel_albedo.jpg`, `gravel_normal.jpg`, `gravel_hao.jpg` (height, AO,
+  roughness), 1.9 MB together. Loaded once as Metal textures (`MTKTextureLoader`, mipmapped).
+- **The bed shader** (`AquariumSand.gravelSurface`, surface modifier): parallax occlusion over a 3.6 mm relief with
+  two layers of the tile (B larger, turned 37 degrees) height-blended stone by stone by a low-frequency mask, so no
+  repeat can be followed; the march samples one mip level and runs only where the relief moves the picture by more
+  than about a pixel. A macro texture (0.5 cm grid, built at scene build) adds mulm in hollows, corners and along the
+  back (in the voids), a faint algae tint on stone crowns, colour drift and contact shade. The sleeve's dents
+  modifier is merged after it (`AquariumSand.mergeSurface`, called from `AquariumSandDents.install`).
+- **The front cross-section**: the same stones seen side-on through the glass, darker lower down, voids deep, the top
+  edge broken by the stones (discard). It must be opaque (`blendMode = .replace`): SceneKit treated it as transparent
+  and the bed behind showed through its top as a pale haze band.
+- **The surface**: the round 3 height field is kept exactly (the sleeve planner's lean poses are sensitive to it;
+  `--sleeve-check` lean and glide on A, C, D, E land on the same spots as before), plus gravel heaped 0.15 to 0.4 cm
+  against the foot of every stone and root (`contacts`). A few loose pebbles at stone feet, leaf fragments and an
+  empty snail shell (`sand.scatter`).
+- **Silt off gravel** (colour and count parameters in `Sleeve/`): a thinner, grey-brown puff (380 x k fine instead of
+  620), 45 x k heavier grains on short hops, grey mulm deposit film, darker bed bounce; the crayfish's puffs grey-brown.
+- **Quality.** `Quality.gravelParallaxSteps` / `gravelParallaxReach`: Mac 14 steps over the whole bed, `.appleTV` 8
+  steps on the front 15 cm only. `AQ_GRAVEL_POM=N` overrides the steps (0: normal-mapped only).
+- **The snail** moved to an end pane, see `Creatures/README.md`.
+
 ## Known limits
 
 - The snail on the front glass passes in front of the album's bottom edge for about a third of each song.
 
-- The sand grain texture is generated on the CPU at scene build (1024 x 1024 Voronoi): fast in
-  release, slow in a debug build. Bake it to `tvos/Resources/Aquarium/` if startup matters.
+- The gravel tile is baked offline (`scripts/aquarium/gen_gravel.py`); the old procedural sand is only the fallback
+  when the textures are missing (`AQ_GRAVEL_OFF=1` forces it).
 - Motes, bubbles and floaters are simulated on the CPU in fixed steps from t = 0; a still at a late time
   re-simulates from the start (cheap), a backwards seek resets.
 - Bubble, mote and floater geometry is rebuilt per frame (small); move to MTLBuffer-backed sources if it
