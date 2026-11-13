@@ -518,7 +518,7 @@ public struct AquariumTankPreset: Equatable {
                                                              .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1)]),
                            mood: .reef, water: .marine, seed: 412),
         AquariumTankPreset(name: "Stone Garden", blurb: "An iwagumi: pale stones on an open carpet, bright clean light, one big school",
-                           layout: .c, stone: .seiryu,
+                           layout: .k, stone: .seiryu,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 45, groupSize: 45), .init("rummynose_tetra", 20), .init("otocinclus", 4),
                                                              .init("shrimp", 8), .init("nerite_snail", 1)]),
                            mood: .bright, seed: 402),

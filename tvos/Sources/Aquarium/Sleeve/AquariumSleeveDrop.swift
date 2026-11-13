@@ -51,6 +51,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         .h: [.tumble, .stack, .knock],
         .i: [.tumble, .stack, .knock],
         .j: [.tumble, .stack, .knock],
+        .k: [.tumble, .stack, .knock],
     ]
 
     /// Authored spots that do not hold the 47 cm sleeve readable (round 3, `--sleeve-check`, 10 seeds): the plate

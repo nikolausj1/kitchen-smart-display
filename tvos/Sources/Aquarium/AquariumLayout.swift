@@ -27,6 +27,8 @@ public enum AquariumLayoutChoice: String, CaseIterable {
     /// jellyfish tank (bare dark floor).
     case i = "I"
     case j = "J"
+    /// Round 4d: K a real iwagumi (three bold stones and their family on a full carpet, nothing tall).
+    case k = "K"
 
     /// Layouts with open sand front and centre and at least three lean spots: what the app picks from.
     public static let openSandPool: [AquariumLayoutChoice] = [.a, .c, .d, .e]
@@ -51,6 +53,7 @@ public enum AquariumLayoutChoice: String, CaseIterable {
         case .h: return "jungle: dense tall plants, a clearing in the middle"
         case .i: return "reef: live rock arch and ledges, anemones and a host anemone"
         case .j: return "jellyfish: open water over a bare dark floor"
+        case .k: return "iwagumi: bold stones on a full carpet, open water"
         }
     }
 }
@@ -163,6 +166,7 @@ struct AquariumComposition {
         case .h: self.stone = stone ?? .seiryu; buildH(&r)
         case .i: self.stone = stone ?? .dragon; buildI(&r)
         case .j: self.stone = stone ?? .seiryu; buildJ(&r)
+        case .k: self.stone = stone ?? .seiryu; buildK(&r)
         }
         for i in wood.indices { wood[i].seed = UInt32(truncatingIfNeeded: r.next()) }
         for i in rocks.indices { rocks[i].seed = UInt32(truncatingIfNeeded: r.next()) }
