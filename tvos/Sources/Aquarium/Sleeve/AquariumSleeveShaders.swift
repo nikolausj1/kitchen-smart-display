@@ -250,7 +250,8 @@ enum AQSleeveShaders {
         // the bed's colours: coarse sand a warm tan, the fine silt a little paler; each grain varies a touch
         // round 4 (gravel): the fine part is grey-brown mulm off the gravel, the coarse part a few hopping stones
         // of the bed's mixed colours (darker, more varied)
-        float3 alb = kind > 0.5 ? float3(0.60, 0.56, 0.49) : float3(0.56, 0.48, 0.39);
+        // (QA D8: tinted by the tank's bed, sl_u.silt.xyz: coral sand, the jelly tank's dark floor, gravel)
+        float3 alb = (kind > 0.5 ? float3(0.60, 0.56, 0.49) : float3(0.56, 0.48, 0.39)) * (sl_u.silt.xyz / float3(0.46, 0.42, 0.36));
         alb *= kind > 0.5 ? (0.86 + 0.28 * speck2) : (0.55 + 0.9 * speck2);
         float3 col = alb * (sun * sl_u.silt.w * 1.1 + amb * 1.0) * a;
         col = sl_medium(col, a, in.world, cam, sl_u);

@@ -1039,6 +1039,24 @@ solver, post, bubbles and the net.
 - **Look**: seams down the bag's sides (vertex colour, darker); the face starts to turn once the album is upright and
   the turn runs through 1.5 s of the lift (smoother, and no second of the cover square to the room).
 
+**QA fixes (cycle 2).**
+- **D11, the album carried from hook to exit**: it hangs from just below its top edge, high in the bag, so its top stays
+  at the hoop; the hoop is still in view when the album's top edge reaches the surface; slow through the surface and a
+  steady climb out (26 to 34 cm/s, no last dash); the visit ends only once the album has left the frame (the hoop keeps
+  rising), and the hanging foot trails away from the glass. After a slip the album is re-tipped (it used to snap back
+  into the bag). `--sleeve-check` prints an `invariants:` line: net faults (the album's grip more than 14 cm from the
+  bag's pocket once it hangs free, or the visit ending with the album in view) and albums removed in view; run over
+  layouts A to K x clean, careful, miss, slip, imperfect and the catch plans: 0 removed in view.
+- **D12**: the air copy of a sleeve is not drawn above the tank's top rim (`sl_ceiling`): a new album comes down from
+  behind the rim and the light bar, through the air strip, into the water.
+- **D8**: the silt, bubbles, grains and drops follow the tank's mood each update (the key's strength, the surround's
+  level, the water's haze; the silt's lit side and ambient scaled by the light level) and the silt takes the bed's
+  tint (coral sand on I, the jelly tank's dark floor, gravel). `AQ_MOOD_DEBUG=1` prints the levels.
+- **D15**: the bag's water medium adds the haze in proportion to the mesh's coverage (it was an opaque dark blue sheet
+  in the Jellyfish and Moon Pool tanks).
+- `AquariumSandClaims` (protocol, in `AquariumExtensionPoints.swift`): patches of bed claimed by animals (the garden
+  eels, the seagrass); no album rests on them. The critters can adopt it with a one-line extension.
+
 **The net** (`AquariumNet.swift`). A 25 x 19 cm rectangular hoop of plastic-coated twisted wire (the tube's section has
 two lobes that turn once a centimetre, so the coating catches a spiral of highlights), a short neck, and a twisted
 handle 150 cm long that pivots about a hand above the tank (never seen) on the net's side, so it stays steep and leaves
