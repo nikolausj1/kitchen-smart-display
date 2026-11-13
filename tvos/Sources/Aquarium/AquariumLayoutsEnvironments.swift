@@ -103,17 +103,21 @@ extension AquariumComposition {
                 let s = r.range(size.lowerBound, size.upperBound)
                 cobbles.append(AQRockSpec(x: x, z: z, radii: P(s * r.range(1.0, 1.4), s * r.range(0.5, 0.7), s * r.range(0.8, 1.1)),
                                           yaw: r.range(0, 6.28), tiltX: r.range(-0.12, 0.12), tiltZ: r.range(-0.15, 0.15),
-                                          sink: r.range(0.25, 0.4), detail: 4))
+                                          sink: r.range(0.08, 0.18), detail: 4))   // round 4e: the gravel bed is deeper: less sunk
             }
         }
-        drift(-70, -20, -54, -44, 9, 4.5...8)       // the back left bank
-        drift(18, 70, -54, -44, 9, 4.5...8)         // the back right bank
+        drift(-70, -20, -54, -42, 12, 5...9)        // the back left bank
+        drift(18, 70, -54, -42, 12, 5...9)          // the back right bank
         drift(-14, 14, -54, -48, 3, 4...6)          // behind the centre stone
-        drift(-71, -58, -54, -38, 5, 3...6)         // the left back corner (the side spots' sleeves need the front clear)
-        drift(58, 71, -54, -38, 5, 3...6)           // the right back corner
+        // round 4e: the album stands in the middle only (centre stone or open sand), so the cobbles come forward
+        // down both sides to the glass, where they are large on screen
+        drift(-71, -30, -40, -4, 16, 3...7)         // the left side, to the glass
+        drift(30, 71, -40, -4, 16, 3...7)           // the right side
         drift(-36, -24, -40, -26, 3, 2.5...4)       // pebbles between the stones
         drift(24, 36, -40, -26, 3, 2.5...4)
         rocks += cobbles
+        landings = landings.filter { $0.kind == .openSand || $0.name == "lean on the centre stone" }
+        rockPlants = false   // the current keeps it bare
         mounds = [SIMD4(-46, -52, 30, 4.0), SIMD4(46, -52, 30, 4.0), SIMD4(0, -54, 22, 2.5)]
         plants = [
             AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -60, -54.5, -50), count: 6, scale: 0.7...0.95),
