@@ -411,6 +411,11 @@ public final class AquariumPleco: AquariumAnimals {
             }
         }
         c1.z = min(c1.z, -0.4 * L); c2.z = min(c2.z, -0.4 * L)
+        // QA (round 4): the lift over wood and stone raised the control points up to 45 cm, so the swim arced out of
+        // the water (seen at y 73 to 84, above the 81 cm tank top). A cubic Bezier stays inside its control points'
+        // hull: keeping both controls under the surface keeps the whole swim in the water.
+        let top = tank.waterline - 0.5 * L
+        c1.y = min(c1.y, top); c2.y = min(c2.y, top)
         path = (a, c1, c2, dEnd)
         let speed = (fast ? 2.6 : 1.1) * L / sqrt(L / 12)     // body lengths per second, dynamically similar
         pathDur = max(0.8, bezLength() / speed)
