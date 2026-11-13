@@ -49,6 +49,7 @@ public final class AquariumCritters {
         for (k, n) in extra { want[k] = n }
         let order = ["seahorse", "gardeneel", "mantis", "axolotl"]
         for k in want.keys.sorted(by: { (order.firstIndex(of: $0) ?? 9) < (order.firstIndex(of: $1) ?? 9) }) {
+            if (ProcessInfo.processInfo.environment["AQ_CRITTERS_SKIP"] ?? "").split(separator: ",").contains(Substring(k)) { continue }
             guard !skip.contains(k), let n = want[k], n > 0, let a = build(k, count: n, in: scene, scale: scale, society: society) else { continue }
             scene.addAnimals(wrap?(a) ?? a)
             c.animals[k] = a
@@ -91,7 +92,7 @@ public final class AquariumCritters {
             critterClaims.append((SIMD2(e.colonyCentre.x, e.colonyCentre.z), e.colonyRadius + 2))
             return e
         case "mantis":
-            guard let m = AquariumMantisShrimp(scene: scene, scale: scale, seed: seed &+ 97, world: world) else { return nil }
+            guard let m = AquariumMantisShrimp(scene: scene, scale: scale * 1.25, seed: seed &+ 97, world: world) else { return nil }
             for n in m.warmupNodes { scene.registerWarmup(n) }
             critterClaims.append((SIMD2(m.burrow.x, m.burrow.z), 12))
             return m
