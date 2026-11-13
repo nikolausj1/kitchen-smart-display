@@ -186,6 +186,7 @@ extension FishSpecies {
         case "ram", "germanblueram": return .germanBlueRam
         case "clownloach", "loach": return .clownLoach
         case "discus": return .discus
+        case "hatchet", "hatchetfish": return .hatchetfish
         default: return nil
         }
     }

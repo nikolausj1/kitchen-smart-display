@@ -15,20 +15,20 @@ public enum AquariumCommunity {
     /// Named species lists with counts (all species, old and new), for the cast and integration to choose from.
     public static let presets: [String: [(String, Int)]] = [
         // South American soft water: the two red tetras school at different heights, the discus glide above
-        "amazon": [("tetra", 25), ("rummynose", 14), ("discus", 3), ("angelfish", 2), ("pleco", 1), ("cory", 6)],
+        "amazon": [("tetra", 25), ("rummynose", 14), ("hatchet", 8), ("discus", 3), ("angelfish", 2), ("pleco", 1), ("cory", 6)],
         // South-east Asian stream: copper harlequins mid water, danios racing at the top, loaches on the sand
         "asian": [("harlequin", 14), ("zebradanio", 8), ("clownloach", 3), ("gourami", 2), ("pleco", 1)],
         // A lively barb tank: no long-finned fish (barbs nip them)
         "barbs": [("tigerbarb", 7), ("zebradanio", 8), ("clownloach", 3), ("pleco", 1), ("cory", 6)],
         // The gentle planted community: small schools, a pair of rams on the sand, the angelfish over them
-        "gentle": [("tetra", 20), ("harlequin", 12), ("ram", 2), ("angelfish", 2), ("pleco", 1), ("cory", 6)],
+        "gentle": [("tetra", 20), ("harlequin", 12), ("ram", 2), ("hatchet", 7), ("angelfish", 2), ("pleco", 1), ("cory", 6)],
         // Everything peaceful at once (the show reel; busier than a real tank of this size would be)
         "showcase": [("tetra", 18), ("rummynose", 12), ("harlequin", 10), ("ram", 2), ("clownloach", 3), ("discus", 2),
                      ("gourami", 2), ("pleco", 1)],
     ]
 
     /// The round 4 species ids this installer builds.
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach"]
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet"]
 
     /// The list asked for by the environment (AQ_SPECIES wins over AQ_COMMUNITY), else nil.
     public static func fromEnvironment() -> [(String, Int)]? {
