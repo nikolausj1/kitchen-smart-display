@@ -407,6 +407,14 @@ was fine: mipmapped, trilinear, anisotropic 8.
   and live, a due refresh waits one frame when the update has already spent `mirrorBudgetMs` (4 ms; half of it for
   a second pass in the same frame; never deferred twice in a row; `AQ_MIRROR_BUDGET`). The mirror matrices go to
   the shaders only when they change (the camera never moves), not every frame.
+- **The first-song freeze.** The biggest single hitch was in the mirror passes when the first sleeve entered the
+  reflections: 200 to 400 ms of pipeline compiling inside an update, every run. SceneKit's compiled pipelines turned
+  out to be per command queue: the build-time prepare ran on the mirrors' queue, the live passes on the view's, so
+  nothing carried over. Live, the mirrors now render on their own queue (one shared by all of them) into three
+  rotating targets (the shaders get the last finished one, so the main pass never reads a texture being written),
+  and at build each mirror draws the whole tank once in its own pass (`AquariumSurfaceMirror.warm`; the band crop
+  used to cull the sleeve primer). `AQ_MIRROR_VIEWQ=1` restores the old way for comparison. Measured: the song-entry
+  hitches (223 and 204 ms in the same run) gone, the window's worst update 9.5 ms.
 - **Warm-up registry** (`AquariumScene.registerWarmup(node)`): anything not in the scene at load but drawn later
   (a puffed puffer, the net, a splash, a new effect) registers a node at build. The scene parks a clone, shrunk, a
   hair under the sand for the first 90 updates, so the view and the mirrors really draw it (real lights, shadows and
@@ -440,7 +448,60 @@ The torture test: `aquarium-render --app-bench --layout C --drop 4 --arrival gli
 `--present` resamples to the panel (bilinear, as the TV's compositor), `--crop` and `--zoomk` enlarge with hard
 pixels. `--aa N`, `AQ_FXAA=0|1`, `AQ_POST=none` pick the variant. `--app-bench` now defaults to the preset's MSAA.
 
-STUTTER_TABLE
+**Stutter, 5 minute bench** (`AQ_DROP_EVERY=20 aquarium-render --app-bench --layout C --at 302 --frames 9000`, a new
+song every 20 s, 15 songs, live, frame by frame; the Mac was shared with six other workers, so these are noisy and
+pessimistic. "Before" is this build switched back to round 3's settings: FXAA, 960 mirrors without MSAA, no mirror
+budget, mirrors on the view's queue for the first-song compile):
+
+| | before (round 3 settings) | after |
+|---|---|---|
+| worst update in the window | 233 ms (mirrors 214 ms) | 31 ms (a landing: sleeve 15, equipment 5, mirrors 4) |
+| first song's entry into the reflections | 389 ms (mirror compile) | no hitch (none over 50 ms in 5 minutes) |
+| update p95 / mean | 40 / 16.6 ms | 11.6 / 8.3 ms |
+| main pass GPU p95 / max | 44 / 270 ms | 14.5 / 86 ms |
+| governor MSAA step | 1.4 s freeze (compile) | warmed while hidden |
+
+The one remaining long update is the scene's very first live update (about 0.4 s of mirror compiling), which the
+app runs in its build task before the tank is on screen. The targets (no frame over 33 ms under `AQ_GPU_X=4`, update
+worst under 8 ms) could not be judged tonight: with the GPU 60 to 70 percent busy from other jobs, even 1x missed
+vsyncs and the vsync-emulating governor test (`AQ_GOVERNOR=300`, now with `AQ_DROP_EVERY` and a worst-frame report)
+fell to 13 fps at every tier. Rerun it on an idle Mac. The update's worst frames are landings (sleeve contact
+physics, the sleeve stream's) and mirror passes.
+
+**Memory (round 4).** The Apple TV 4K has 4 GB, and the Mac ran out of memory once tonight. `AQ_MEMREPORT=1` in
+`--app-bench` lists what the scene holds (textures counted once by size, geometry by component). Found and cut:
+
+| | before | after | how |
+|---|---|---|---|
+| fish textures (2048 maps on the puffer and angelfish) | 231 MB of textures | 167 MB | `Quality.maxTextureSize` 1024 on the TV preset: every shipped texture decodes through `AquariumAssets.decode`, filtered down to 1024 (no visible change at 1080p, checked at 2x zoom). Mac preset unchanged |
+| three mirror `SCNRenderer`s | each held its own GPU copy of the scene (mirrors off: -220 MB) | one shared renderer and queue | `AquariumSurfaceMirror(shared:)` |
+| footprint after frames, `.appleTV`, layout C, a sleeve on show (Mac, noisy +-50 MB) | 1061 MB | 913 MB | |
+
+Biggest holders now (Mac bench, `.appleTV`): textures 167 MB on the GPU (SceneKit also keeps the decoded CPU copy
+of every `CGImage`: about as much again), geometry 78 MB (plants 40, hardscape 17, tetras 5.5) plus the renderer
+copies, each sleeve 31 MB (a 2448 x 1497 cover, 20 MB, and two 1024 maps; two sleeves while one retires), the
+main targets (1080p MSAA 4x: about 66 MB colour + 33 MB depth unless tvOS keeps them memoryless, plus the resolve,
+bloom chain and three drawables, about 60 MB), mirrors about 10 MB (three rotating band textures each; their
+MSAA and depth targets are memoryless), caustics 3 MB.
+
+Memory budget for the integration (footprint on the Mac bench at `.appleTV`; the TV app should stay under about
+1.5 GB so the system never ends it):
+
+| item | budget |
+|---|---|
+| this branch, everything on, one sleeve on show | 913 MB measured |
+| new plants (textures at most 1024, ASTC or shared atlases where possible) | 120 MB |
+| new gravel and substrate | 40 MB |
+| new species | 60 MB |
+| net and splash | 20 MB |
+| headroom (second sleeve, silt, transient build of a song) | 300 MB |
+| total | about 1.45 GB |
+
+Still to cut (other streams' files): the sleeve's 2448 x 1497 cover texture (1280 wide is plenty at 1080p: -15 MB
+per sleeve), and decoded `CGImage` contents in general (SceneKit keeps a CPU copy; `MTLTexture` contents, as the
+sleeve does with `AQSleeveTexture`, keep only the GPU copy, and ASTC would quarter them). The fish worker's 2048
+sources could ship at 1024.
+
 
 **Only the TV can confirm.** Whether SceneKit on tvOS keeps the view's MSAA targets memoryless (on the Mac they are
 not, so the Mac's +2.3 ms may overstate it); that `SCNView` applies MSAA when a technique (the dither pass) is set
