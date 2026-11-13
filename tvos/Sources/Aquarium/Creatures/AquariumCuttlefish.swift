@@ -453,7 +453,7 @@ enum AQCuttleShaders {
         // a faint iridescent sheen on the back
         float3 cuV = normalize(_surface.view);
         float cuNV = abs(dot(normalize(_surface.normal), cuV));
-        cuC += float3(0.05, 0.10, 0.14) * pow(1.0 - cuNV, 3.0) * cuTop;
+        cuC += float3(0.05, 0.10, 0.14) * pow(max(0.0, 1.0 - cuNV), 3.0) * cuTop;
     }
     if (cuPart > 2.5) { cuC = mix(cuC, cuPaleC * 0.8, 0.2); }
     _surface.diffuse.rgb = cuC;

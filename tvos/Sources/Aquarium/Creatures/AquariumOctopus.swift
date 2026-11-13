@@ -48,8 +48,8 @@ public final class AquariumOctopus: AquariumAnimals {
     var den: (mouth: SIMD3<Float>, inside: SIMD3<Float>, open: SIMD3<Float>) = (.zero, .zero, SIMD3(0, 0, 1))
     var tank: AquariumTankSpec
 
-    enum Mode: String { case den, peek, crawl, sit, touch, jet, parachute, flee }
-    enum ArmTask { case lie, reach, planted, trail, explore, coil, touch, bundle, umbrella, tuck }
+    enum Mode: String { case den, peek, crawl, sit, touch, jet, parachute, flee, wrap, fetch, drop }
+    enum ArmTask { case lie, reach, planted, trail, explore, coil, touch, bundle, umbrella, tuck, drape }
 
     struct Arm {
         var x = [SIMD3<Float>](repeating: .zero, count: AquariumOctopus.N)
@@ -65,6 +65,7 @@ public final class AquariumOctopus: AquariumAnimals {
         var curlTarget: Float = 0.3
         var len: Float = 17
         var seg: Float = 1.5
+        var collide = true
         func segLen(_ i: Int) -> Float { len * OctopusModel.segFrac(i) }
     }
 
@@ -93,7 +94,24 @@ public final class AquariumOctopus: AquariumAnimals {
         var touchArm = 0
         var stride: Float = 0
         var walkPhase: Float = 0
+        // the album climb (mode wrap): the face's frame and the corner it holds
+        var fwdOverride: SIMD3<Float>? = nil
+        var wrapFrom = SIMD3<Float>.zero
+        var wrapSide: Float = 1
+        // props: the one it is carrying (tucked under the web), the one it reaches for
+        var carry: Int? = nil
+        var propGoal = -1
+        var touchTarget: SIMD3<Float>? = nil
+        var coverBlend: Float = 0
     }
+
+    /// Shells and pebbles round the den that it picks up, carries and sets down at its doorway (a midden).
+    struct Prop { var node: SCNNode; var pos: SIMD3<Float>; var r: Float; var atMidden = false; var held = false }
+    var props: [Prop] = []
+    var propStart: [SIMD3<Float>] = []
+    /// Integration: the album cover's mean colour (linear), if the sleeve publishes it. While it clings to the album
+    /// the skin moves toward it. nil: it mottles and waves instead.
+    public static var coverColour: ((AquariumScene) -> SIMD3<Float>?)?
     var s = State()
 
     public init(scene: AquariumScene, seed: UInt64) {
@@ -120,6 +138,7 @@ public final class AquariumOctopus: AquariumAnimals {
         built.mesh.boundingBox = (SCNVector3(-scene.tank.width / 2 - 10, -5, -scene.tank.depth - 10), SCNVector3(scene.tank.width / 2 + 10, scene.tank.height, 10))
         scene.registerWarmup(node)
         findDen()
+        makeProps(medium: scene.medium)
         reset()
     }
 
@@ -266,13 +285,14 @@ public final class AquariumOctopus: AquariumAnimals {
         }
         simTime = 0
         started = true
+        for i in props.indices { props[i].pos = propStart[i]; props[i].held = false; props[i].atMidden = false }
         if s.mode == .den { setArmTasksForMode() }
     }
 
     // MARK: - Body frame
 
     var forward: SIMD3<Float> {
-        let f = SIMD3<Float>(cos(s.heading), 0, -sin(s.heading))
+        let f = s.fwdOverride ?? SIMD3<Float>(cos(s.heading), 0, -sin(s.heading))
         return simd_normalize(f - s.up * simd_dot(f, s.up))
     }
     var right: SIMD3<Float> { simd_normalize(simd_cross(forward, s.up)) }
@@ -306,6 +326,8 @@ public final class AquariumOctopus: AquariumAnimals {
 
     func setMode(_ m: Mode, dur: Float) {
         if s.mode != m { say("\(s.mode.rawValue) -> \(m.rawValue) (\(String(format: "%.0f", dur)) s)") }
+        if m != .wrap { s.fwdOverride = nil }
+        if m == .jet || m == .den, let c = s.carry { dropProp(c, at: s.crown) }
         s.mode = m; s.modeT = 0; s.modeDur = dur
         setArmTasksForMode()
     }
@@ -388,6 +410,9 @@ public final class AquariumOctopus: AquariumAnimals {
             if flat < arrive || s.modeT > 45 {
                 if s.goalKind == 4 { setMode(.den, dur: rng.range(45, 110)); s.hide = 0.9; return }
                 if s.goalKind == 2 { setMode(.touch, dur: rng.range(5, 9)); return }
+                if s.goalKind == 6 { s.wrapFrom = s.crown; setMode(.wrap, dur: rng.range(18, 32)); return }
+                if s.goalKind == 5 { setMode(.fetch, dur: 2.4); return }
+                if s.goalKind == 7 { setMode(.drop, dur: 1.4); return }
                 setMode(.sit, dur: s.goalKind == 1 ? rng.range(10, 20) : rng.range(5, 11))
             }
         case .sit, .touch:
@@ -396,6 +421,25 @@ public final class AquariumOctopus: AquariumAnimals {
             if s.modeT > s.modeDur {
                 s.stops -= 1
                 if s.stops <= 0 { goHome(); setMode(.crawl, dur: 60) } else { pickGoal(); setMode(.crawl, dur: 60) }
+            }
+        case .wrap:
+            // clinging to the album: mottled, then toward the cover's colours
+            s.paleT = 0.15; s.mottleT = 0.8; s.papillaeT = 0.8; s.waveT = 0.35
+            if s.modeT > s.modeDur { s.stops -= 1; if s.stops <= 0 { goHome() } else { pickGoal() }; setMode(.crawl, dur: 60) }
+        case .fetch:
+            if s.modeT > s.modeDur {
+                if s.propGoal >= 0 && s.propGoal < props.count {
+                    s.carry = s.propGoal; props[s.propGoal].held = true; props[s.propGoal].atMidden = false
+                    s.goal = middenSpot(s.propGoal); s.goalKind = 7; say("carrying prop \(s.propGoal) to the doorway")
+                } else { pickGoal() }
+                setMode(.crawl, dur: 60)
+            }
+        case .drop:
+            if s.modeT > s.modeDur {
+                if let c = s.carry { dropProp(c, at: s.crown + forward * 1.5); props[c].atMidden = true }
+                s.stops -= 1
+                if s.stops <= 0 { goHome() } else { pickGoal() }
+                setMode(.crawl, dur: 60)
             }
         case .jet:
             if s.modeT > s.modeDur { setMode(.parachute, dur: 6) }
@@ -415,7 +459,29 @@ public final class AquariumOctopus: AquariumAnimals {
         defer { rng = r }
         var roll = r.unit()
         // look development: AQ_OCTO_GOAL=album|animal|rock|sand forces the next goal's kind
-        switch ProcessInfo.processInfo.environment["AQ_OCTO_GOAL"] { case "album": roll = 0; case "animal": roll = 0.4; case "rock": roll = 0.6; case "sand": roll = 0.9; default: break }
+        var climb = r.unit() < 0.5
+        switch ProcessInfo.processInfo.environment["AQ_OCTO_GOAL"] {
+        case "album": roll = 0; climb = false
+        case "climb": roll = 0; climb = true
+        case "prop": roll = 0.36
+        case "animal": roll = 0.55; case "rock": roll = 0.7; case "sand": roll = 0.9
+        default: break }
+        // the album standing (or leaning): climb it and cling to a top corner
+        if roll < 0.35, climb, let o = sc.sleeveObstacles.first(where: { !$0.falling }), o.orientation.act(SIMD3(0, 1, 0)).y > 0.6 {
+            let f = albumFrame(o)
+            s.wrapSide = simd_dot(s.crown - o.center, f.right) > 0 ? 1 : -1
+            let foot = o.center + f.right * (s.wrapSide * o.half.x * 0.6) + f.normal * (o.half.z + 6)
+            s.goal = SIMD3(foot.x, ground(foot.x, foot.z), foot.z); s.goalKind = 6
+            clampGoal(); say("goal: climb the album"); return
+        }
+        // a shell or a pebble that is not at the doorway yet: the one nearest an animal's nose, if one is close
+        if roll >= 0.35 && roll < 0.5, let i = pickProp() {
+            s.propGoal = i
+            let p = props[i].pos
+            let d = simd_normalize(SIMD3(s.crown.x - p.x, 0, s.crown.z - p.z) + SIMD3(1e-3, 0, 0))
+            s.goal = p + d * 4; s.goal.y = ground(s.goal.x, s.goal.z); s.goalKind = 5
+            clampGoal(); say("goal: prop \(i)"); return
+        }
         // the album: touch it with an arm tip
         if roll < 0.35, let o = sc.sleeveObstacles.first(where: { !$0.falling }) {
             var p = o.center
@@ -431,7 +497,7 @@ public final class AquariumOctopus: AquariumAnimals {
             clampGoal(); say("goal: the album"); return
         }
         // an animal on the bottom (a shrimp, the crayfish)
-        if roll < 0.5 {
+        if roll < 0.6 {
             for a in sc.animals {
                 if let c = a as? AquariumCrayfish { s.goal = c.position; s.goalKind = 3; break }
                 if let sh = a as? AquariumShrimp, let p = sh.positions.first { s.goal = p; s.goalKind = 3; break }
@@ -439,7 +505,7 @@ public final class AquariumOctopus: AquariumAnimals {
             if s.goalKind == 3 { s.goal.y = ground(s.goal.x, s.goal.z); clampGoal(); say("goal: an animal"); return }
         }
         // the top of a rock in view
-        if roll < 0.8 {
+        if roll < 0.85 {
             var best: SIMD3<Float>?
             var bh: Float = 3.5
             for _ in 0..<40 {
@@ -464,6 +530,78 @@ public final class AquariumOctopus: AquariumAnimals {
     }
 
     func goHome() { s.goal = den.mouth; s.goalKind = 4 }
+
+    /// The standing album's frame: across, up the cover, and the face's normal toward the front glass.
+    func albumFrame(_ o: AquariumMovingObstacle) -> (right: SIMD3<Float>, up: SIMD3<Float>, normal: SIMD3<Float>) {
+        var n = o.orientation.act(SIMD3<Float>(0, 0, 1))
+        if n.z < 0 { n = -n }
+        return (o.orientation.act(SIMD3<Float>(1, 0, 0)), o.orientation.act(SIMD3<Float>(0, 1, 0)), n)
+    }
+
+    // MARK: Props
+
+    /// Two or three shells and a few pebbles scattered within about 25 cm of the den, in view.
+    func makeProps(medium: AquariumMedium) {
+        var r = (scene?.random ?? AquariumRandom(seed: seed)).fork("octopus.props.\(seed)")
+        let side = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), den.open) + SIMD3(1e-4, 0, 0))
+        for i in 0..<6 {
+            let shell = i < 3
+            var p = den.mouth
+            for _ in 0..<30 {
+                p = den.mouth + den.open * r.range(8, 26) + side * r.range(-18, 18)
+                p.x = max(-tank.width / 2 + 8, min(tank.width / 2 - 8, p.x)); p.z = max(-tank.depth + 6, min(-5, p.z))
+                p.y = sand(p.x, p.z)
+                if sdf(p + SIMD3(0, 1, 0)) > 2.5 { break }
+            }
+            let rad: Float = shell ? 1.3 : r.range(0.8, 1.3)
+            let g = shell ? OctopusProps.shell(seed: UInt32(i * 17 + 3), len: r.range(2.4, 3.2)) : OctopusProps.pebble(seed: UInt32(i * 29 + 5), r: rad)
+            let m = SCNMaterial()
+            m.lightingModel = .physicallyBased
+            m.diffuse.contents = AquariumPlantBed.whiteTexture ?? AQColor.white
+            m.roughness.contents = NSNumber(value: shell ? 0.35 : 0.7)
+            m.metalness.contents = NSNumber(value: 0)
+            medium.apply(to: m)
+            g.materials = [m]
+            let n = SCNNode(geometry: g)
+            n.name = "octopus.prop\(i)"
+            n.simdOrientation = simd_quatf(angle: r.range(0, 6.28), axis: SIMD3(0, 1, 0))
+            node.addChildNode(n)
+            p.y += rad * 0.5
+            props.append(Prop(node: n, pos: p, r: rad))
+        }
+        propStart = props.map(\.pos)
+    }
+
+    func middenSpot(_ i: Int) -> SIMD3<Float> {
+        let side = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), den.open) + SIMD3(1e-4, 0, 0))
+        var p = den.mouth + den.open * 4 + side * (Float(i % 3) - 1) * 2.5 + den.open * Float(i / 3) * 2
+        p.y = ground(p.x, p.z)
+        return p
+    }
+
+    func dropProp(_ i: Int, at p0: SIMD3<Float>) {
+        guard i < props.count else { return }
+        var p = p0
+        p.y = ground(p.x, p.z, from: p.y + 1) + props[i].r * 0.5
+        props[i].pos = p; props[i].held = false
+        if s.carry == i { s.carry = nil }
+    }
+
+    /// A prop not at the doorway: the one nearest a crayfish's or a shrimp's nose when one is within 25 cm (theft),
+    /// else a random one.
+    func pickProp() -> Int? {
+        let free = props.indices.filter { !props[$0].atMidden && !props[$0].held }
+        guard !free.isEmpty else { return nil }
+        var noses = [SIMD3<Float>]()
+        for a in scene?.animals ?? [] {
+            if let c = a as? AquariumCrayfish { noses.append(c.position) }
+            if let sh = a as? AquariumShrimp { noses += sh.positions }
+        }
+        var best: (Int, Float)?
+        for i in free { for n in noses { let d = simd_length(props[i].pos - n); if d < 25, best == nil || d < best!.1 { best = (i, d) } } }
+        if let b = best { return b.0 }
+        return free[Int(rng.range(0, Float(free.count) - 0.001))]
+    }
 
     // MARK: Body
 
@@ -521,6 +659,32 @@ public final class AquariumOctopus: AquariumAnimals {
             // the mantle trails behind and up
             let md = simd_normalize(-forward * 0.9 + s.up * 0.45)
             s.mantleDir = simd_normalize(s.mantleDir + (md - s.mantleDir) * min(1, h * 2))
+        case .wrap:
+            guard let o = scene?.sleeveObstacles.first(where: { !$0.falling }) else { setMode(.crawl, dur: 60); goHome(); return }
+            let f = albumFrame(o)
+            // the corner it holds: near the top, on its side; it climbs the face over the first 4 s
+            let corner = o.center + f.right * (s.wrapSide * o.half.x * 0.7) + f.up * (o.half.y - 3) + f.normal * (o.half.z + 1.5)
+            let k = aqSmoothstep(0, 4.5, s.modeT)
+            let base = s.wrapFrom + (corner - s.wrapFrom) * k
+            // a slow shift of its grip while it sits there
+            let sway = f.right * (0.6 * sin(simTimeF * 0.31)) + f.up * (0.4 * sin(simTimeF * 0.23))
+            s.vel = (base + sway - s.crown) / h
+            s.crown = base + sway
+            s.up = simd_normalize(s.up + (f.normal - s.up) * min(1, h * 1.5))
+            s.fwdOverride = simd_normalize(f.up - s.up * simd_dot(f.up, s.up) + SIMD3(0, 1e-4, 0))
+            let md = simd_normalize(-f.up * 0.75 + f.normal * 0.55)
+            s.mantleDir = simd_normalize(s.mantleDir + (md - s.mantleDir) * min(1, h * 1.5))
+        case .fetch, .drop:
+            let g = ground(s.crown.x, s.crown.z, from: s.crown.y + 2)
+            s.crown.y += (g + 1.1 + 0.15 * breathe - s.crown.y) * min(1, h * 3)
+            s.vel = .zero
+            if s.mode == .fetch, s.propGoal >= 0, s.propGoal < props.count {
+                let d = props[s.propGoal].pos - s.crown
+                s.heading += angleDiff(atan2(-d.z, d.x), s.heading) * min(1, h * 2)
+            }
+            s.up = simd_normalize(s.up + (surfaceNormal(s.crown) - s.up) * min(1, h * 2))
+            let md = simd_normalize(-forward * 0.8 + s.up * 0.62)
+            s.mantleDir = simd_normalize(s.mantleDir + (md - s.mantleDir) * min(1, h * 1.2))
         case .sit, .touch:
             let g = ground(s.crown.x, s.crown.z, from: s.crown.y + 2)
             s.crown.y += (g + 1.1 + 0.15 * breathe - s.crown.y) * min(1, h * 3)
@@ -596,7 +760,8 @@ public final class AquariumOctopus: AquariumAnimals {
             case .peek: arm.task = (a == 0 || a == 7) ? .explore : .tuck
             case .crawl, .flee: arm.task = isFront(a) ? .reach : .trail
             case .sit: arm.task = (a == 0 || a == 6) ? .explore : .lie
-            case .touch: arm.task = .lie
+            case .touch, .fetch, .drop: arm.task = .lie
+            case .wrap: arm.task = .lie
             case .jet: arm.task = .bundle
             case .parachute: arm.task = .umbrella
             }
@@ -607,10 +772,21 @@ public final class AquariumOctopus: AquariumAnimals {
             let a = Int(rng.range(0, 7.99))
             s.arms[a].task = .explore
         }
+        s.touchTarget = nil
         if s.mode == .touch {
             // the front arm nearer the album reaches out to it
             s.touchArm = rng.unit() < 0.5 ? 0 : 7
             s.arms[s.touchArm].task = .touch
+        }
+        if s.mode == .fetch, s.propGoal >= 0, s.propGoal < props.count {
+            // the front arm reaches for the shell and curls round it
+            s.touchArm = 0
+            s.touchTarget = props[s.propGoal].pos
+            s.arms[0].task = .touch
+        }
+        if s.mode == .wrap {
+            // the front arms go over the top edge and down the back; the rest spread over the face
+            for a in [0, 7, 1] { s.arms[a].task = .drape }
         }
         if s.mode == .crawl || s.mode == .flee {
             // stagger the front arms' reach cycles
@@ -706,7 +882,9 @@ public final class AquariumOctopus: AquariumAnimals {
             // reach to the album's face and feel along it with the tip
             arm.taskT += h
             var target = root + forward * 10
-            if let ob = scene?.sleeveObstacles.first(where: { !$0.falling }) {
+            if let tt = s.touchTarget {
+                target = tt + SIMD3(0, 0.6, 0)
+            } else if let ob = scene?.sleeveObstacles.first(where: { !$0.falling }) {
                 // the nearest point of the board to the root, a little above the sand
                 var q = ob.orientation.inverse.act(root + SIMD3(0, 3, 0) - ob.center)
                 q = simd_clamp(q, -ob.half, ob.half)
@@ -719,6 +897,23 @@ public final class AquariumOctopus: AquariumAnimals {
             tg = curve(dir: toT / max(dist, 0.01), lift: 0.05, curl: arm.curl, cs: 0.8, wave: 0.35, reach: min(1, dist / arm.len * 1.05))
             k = (0..<N).map { 2.5 + 2.0 * Float($0) / Float(N - 1) }
             weight = 1
+        case .drape:
+            // over the album's top edge: up the face, over the edge, down the back (the box keeps it on the board)
+            if let ob = scene?.sleeveObstacles.first(where: { !$0.falling }) {
+                let f = albumFrame(ob)
+                let lat = simd_dot(o, f.right) * 3
+                let edge = ob.center + f.right * (simd_dot(root - ob.center, f.right) + lat) + f.up * (ob.half.y + 0.4)
+                let toEdge = simd_length(edge - root)
+                for i in 0..<N {
+                    let d = OctopusModel.fracs[i] * arm.len * 0.95
+                    tg[i] = d < toEdge ? root + (edge - root) * (d / max(toEdge, 0.01)) + f.normal * 0.3
+                                       : edge - f.normal * (d - toEdge) * 0.4 - f.up * (d - toEdge) * 0.9
+                }
+                k = (0..<N).map { 2.0 + 1.5 * Float($0) / Float(N - 1) }
+            } else {
+                tg = curve(dir: o, lift: -0.2, curl: 0.4, cs: 0.5, wave: 0.6, reach: 0.8)
+            }
+            weight = 4
         case .bundle:
             // jetting: all arms together behind the head, streamlined
             let back = -s.jetDir
@@ -761,7 +956,8 @@ public final class AquariumOctopus: AquariumAnimals {
                 let v = (arm.x[i] - arm.xp[i]) * 0.86
                 arm.xp[i] = arm.x[i]
                 var p = arm.x[i] + v + fl
-                p.y -= weight * h * h * 6
+                // weight: down, or into the surface it clings to (the album's face)
+                p -= (s.mode == .wrap ? s.up : SIMD3<Float>(0, 1, 0)) * (weight * h * h * 6)
                 p += (tg[i] - p) * (1 - exp(-k[i] * h))
                 arm.x[i] = p
             }
@@ -773,7 +969,49 @@ public final class AquariumOctopus: AquariumAnimals {
                 arm.x[i] += (m - arm.x[i]) * 0.3
             }
             lengthPass(&arm, root: root)
-            // surfaces: sand and stone (with the arm's radius), the glass, the album
+            arm.collide = collide
+            collideArm(&arm, sleeves: sleeves)
+            s.arms[a] = arm
+        }
+        // arms keep off each other (and the head)
+        for a in 0..<8 {
+            for b in (a + 1)..<8 {
+                for i in 2..<N {
+                    let pa = s.arms[a].x[i]
+                    for j in 2..<N {
+                        let d = s.arms[b].x[j] - pa
+                        let rr = model.radius(j: i) + model.radius(j: j) + 0.05
+                        let l2 = simd_length_squared(d)
+                        if l2 < rr * rr, l2 > 1e-8 {
+                            let l = l2.squareRoot()
+                            let push = d / l * (rr - l) * 0.35
+                            s.arms[a].x[i] -= push; s.arms[b].x[j] += push
+                        }
+                    }
+                }
+            }
+        }
+        let head = s.crown + s.up * 1.3
+        for a in 0..<8 {
+            for i in 3..<N {
+                let d = s.arms[a].x[i] - head
+                let l = simd_length(d)
+                if l < 1.7, l > 1e-4 { s.arms[a].x[i] += d / l * (1.7 - l) }
+            }
+            // the segments are rigid in the skin: end on exact lengths, in order from the root, then out of the
+            // surfaces once more (lengths change by a hair; nothing ends inside stone, the bed or the album)
+            var arm = s.arms[a]
+            collideArm(&arm, sleeves: sleeves)
+            lengthPass(&arm, root: rootWorld(a))
+            collideArm(&arm, sleeves: sleeves)
+            s.arms[a] = arm
+        }
+    }
+
+    /// Surfaces: sand and stone (with the arm's radius), the glass, the album.
+    func collideArm(_ arm: inout Arm, sleeves: [AquariumMovingObstacle]) {
+        let N = AquariumOctopus.N
+        let collide = arm.collide
             for i in 1..<N {
                 let r = model.radius(j: i)
                 var p = arm.x[i]
@@ -803,38 +1041,6 @@ public final class AquariumOctopus: AquariumAnimals {
                 p.y = min(p.y, tank.waterline - 1)
                 arm.x[i] = p
             }
-            s.arms[a] = arm
-        }
-        // arms keep off each other (and the head)
-        for a in 0..<8 {
-            for b in (a + 1)..<8 {
-                for i in 2..<N {
-                    let pa = s.arms[a].x[i]
-                    for j in 2..<N {
-                        let d = s.arms[b].x[j] - pa
-                        let rr = model.radius(j: i) + model.radius(j: j) + 0.05
-                        let l2 = simd_length_squared(d)
-                        if l2 < rr * rr, l2 > 1e-8 {
-                            let l = l2.squareRoot()
-                            let push = d / l * (rr - l) * 0.35
-                            s.arms[a].x[i] -= push; s.arms[b].x[j] += push
-                        }
-                    }
-                }
-            }
-        }
-        let head = s.crown + s.up * 1.3
-        for a in 0..<8 {
-            for i in 3..<N {
-                let d = s.arms[a].x[i] - head
-                let l = simd_length(d)
-                if l < 1.7, l > 1e-4 { s.arms[a].x[i] += d / l * (1.7 - l) }
-            }
-            // the segments are rigid in the skin: end on exact lengths, in order from the root
-            var arm = s.arms[a]
-            lengthPass(&arm, root: rootWorld(a))
-            s.arms[a] = arm
-        }
     }
 
     /// Hold every segment to its length from the root outward; a planted arm is solved from both ends (FABRIK).
@@ -930,7 +1136,22 @@ public final class AquariumOctopus: AquariumAnimals {
         else { s.look = s.crown + forward * 20 + SIMD3(0, 6, 0) }
         // skin
         material.setValue(NSValue(scnVector4: SCNVector4(s.pale, s.mottle, s.papillae, simTimeF)), forKey: "aq_oskin")
-        material.setValue(NSValue(scnVector4: SCNVector4(s.wave, 0, 0, 0)), forKey: "aq_owave")
+        // while it clings to the album: the cover's colour (if published), blended in over 6 s
+        var cov = SIMD4<Float>(s.wave, 0, 0, 0)
+        if s.mode == .wrap, let sc = scene, let c = AquariumOctopus.coverColour?(sc) {
+            s.coverBlend = min(1, s.coverBlend + 1.0 / 180)
+            cov = SIMD4(s.wave, c.x, c.y, c.z) ; cov.x = s.wave
+            material.setValue(NSNumber(value: s.coverBlend * 0.7), forKey: "aq_ocover")
+        } else {
+            s.coverBlend = max(0, s.coverBlend - 1.0 / 120)
+            material.setValue(NSNumber(value: s.coverBlend * 0.7), forKey: "aq_ocover")
+        }
+        material.setValue(NSValue(scnVector4: SCNVector4(cov.x, cov.y, cov.z, cov.w)), forKey: "aq_owave")
+        // props: where they lie, or tucked under the web while carried
+        for i in props.indices {
+            if props[i].held { props[i].pos = s.crown - s.up * 0.45 + forward * 0.5 }
+            props[i].node.simdPosition = props[i].pos
+        }
         eyeMaterial.setValue(NSValue(scnVector4: SCNVector4(s.pale, 0, 0, 0)), forKey: "aq_oskin")
     }
 
@@ -1117,6 +1338,7 @@ final class OctopusModel {
         medium.apply(to: mat, fragment: AQOctopusShaders.fragment, extra: [.surface: AQOctopusShaders.surface])
         mat.setValue(NSValue(scnVector4: SCNVector4(0, 0.3, 0.3, 0)), forKey: "aq_oskin")
         mat.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_owave")
+        mat.setValue(NSNumber(value: 0), forKey: "aq_ocover")
         let built = m.build(material: mat, name: "octopus")
 
         // the eyes
@@ -1187,6 +1409,7 @@ enum AQOctopusShaders {
     #pragma arguments
     float4 aq_oskin;
     float4 aq_owave;
+    float aq_ocover;
 
     #pragma body
     float2 ocUV = _surface.diffuseTexcoord;
@@ -1253,6 +1476,9 @@ enum AQOctopusShaders {
         ocC *= 1.0 - 0.25 * smoothstep(0.31, 0.40, ocD) * smoothstep(0.48, 0.40, ocD) * step(abs(ocX), 1.2);
     }
     if (ocPart >= 1.0 && ocPart < 2.0) { ocC *= 0.4; }
+    // camouflage on the album: toward the cover's colour (keeping the mottle's light and dark)
+    float ocL = dot(ocC, float3(0.3, 0.5, 0.2));
+    ocC = mix(ocC, aq_owave.yzw * (0.6 + 1.6 * ocL), aq_ocover * (1.0 - ocVent * 0.5));
     ocC *= ocAO;
     _surface.diffuse.rgb = ocC;
     _surface.clearCoatNormal = normalize(_surface.normal);
@@ -1260,7 +1486,7 @@ enum AQOctopusShaders {
     _surface.roughness = 0.62;
     // the skin scatters a little red light (it is not plastic)
     float ocNV = abs(dot(ocN, normalize(_surface.view)));
-    _surface.emission.rgb += ocC * (0.03 + 0.10 * pow(1.0 - ocNV, 2.0)) * float3(1.0, 0.4, 0.3);
+    _surface.emission.rgb += ocC * (0.03 + 0.10 * pow(max(0.0, 1.0 - ocNV), 2.0)) * float3(1.0, 0.4, 0.3);
     """
 
     static let fragment = AQShaders.mediumFragment
@@ -1285,4 +1511,65 @@ enum AQOctopusShaders {
     _surface.diffuse.rgb = eyC;
     _surface.roughness = mix(0.6, 0.15, eyIris);
     """
+}
+
+
+/// The octopus's props: a small conch shell (a spiral cone with a flared lip) and pebbles.
+enum OctopusProps {
+    static func build(_ pos: [SIMD3<Float>], _ nrm: [SIMD3<Float>], _ col: [SIMD4<Float>], _ idx: [UInt32]) -> SCNGeometry {
+        let cd = col.withUnsafeBufferPointer { Data(buffer: $0) }
+        let cs = SCNGeometrySource(data: cd, semantic: .color, vectorCount: col.count, usesFloatComponents: true,
+                                   componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16)
+        return SCNGeometry(sources: [SCNGeometrySource(vertices: pos.map { SCNVector3($0) }), SCNGeometrySource(normals: nrm.map { SCNVector3($0) }), cs],
+                           elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
+    }
+
+    static func shell(seed: UInt32, len: Float) -> SCNGeometry {
+        var pos = [SIMD3<Float>](), nrm = [SIMD3<Float>](), col = [SIMD4<Float>](), idx = [UInt32]()
+        let n = 40, sides = 10
+        let turns: Float = 3.2
+        for i in 0...n {
+            let f = Float(i) / Float(n)
+            let a = f * turns * 2 * .pi
+            let rr = len * 0.28 * pow(f, 1.2)             // whorl radius grows toward the aperture
+            let tube = len * 0.05 + len * 0.20 * pow(f, 1.6) * (1 + 0.25 * aqSmoothstep(0.92, 1, f))
+            let c = SIMD3<Float>(cos(a) * rr, len * 0.45 * (1 - f), sin(a) * rr)
+            let t = simd_normalize(SIMD3<Float>(-sin(a) * rr * turns * 2 * .pi, -len * 0.45, cos(a) * rr * turns * 2 * .pi) + SIMD3(1e-4, 0, 0))
+            let sd = simd_normalize(simd_cross(t, SIMD3(0, 1, 0)) + SIMD3(0, 0, 1e-4)), up = simd_cross(sd, t)
+            for k in 0...sides {
+                let b = Float(k) / Float(sides) * 2 * .pi
+                let nn = sd * cos(b) + up * sin(b)
+                pos.append(c + nn * tube); nrm.append(nn)
+                // cream with brown bands that follow the growth lines
+                let band = 0.5 + 0.5 * sin(f * 60 + Float(seed % 7))
+                let base = SIMD3<Float>(0.80, 0.70, 0.56)
+                let brown = SIMD3<Float>(0.42, 0.24, 0.12)
+                col.append(SIMD4(simd_mix(base, brown, SIMD3(repeating: band * 0.55 * aqSmoothstep(0.2, 0.6, f))), 1))
+            }
+        }
+        let rs = UInt32(sides + 1)
+        for i in 0..<UInt32(n) { for k in 0..<UInt32(sides) { let a = i * rs + k, b = a + 1, c = a + rs, d = c + 1; idx += [a, b, c, b, d, c, a, c, b, b, c, d] } }
+        // lie on its side
+        let q = simd_quatf(angle: 1.35, axis: SIMD3(1, 0, 0))
+        return build(pos.map { q.act($0) }, nrm.map { q.act($0) }, col, idx)
+    }
+
+    static func pebble(seed: UInt32, r: Float) -> SCNGeometry {
+        var pos = [SIMD3<Float>](), nrm = [SIMD3<Float>](), col = [SIMD4<Float>](), idx = [UInt32]()
+        let nu = 14, nv = 9
+        let tint = SIMD3<Float>(0.45, 0.42, 0.38) * (0.7 + 0.5 * AQNoise3.value(SIMD3(Float(seed), 0, 0), seed: seed))
+        for j in 0...nv {
+            let v = Float(j) / Float(nv) * .pi
+            for i in 0...nu {
+                let u = Float(i) / Float(nu) * 2 * .pi
+                let d = SIMD3<Float>(sin(v) * cos(u), cos(v), sin(v) * sin(u))
+                let bump = 1 + 0.12 * (AQNoise3.value(d * 1.7, seed: seed) - 0.5)
+                pos.append(d * SIMD3(r * 1.2, r * 0.6, r) * bump); nrm.append(simd_normalize(d / SIMD3(1.2, 0.6, 1)))
+                col.append(SIMD4(tint * (0.85 + 0.3 * AQNoise3.value(d * 5, seed: seed &+ 1)), 1))
+            }
+        }
+        let rs = UInt32(nu + 1)
+        for j in 0..<UInt32(nv) { for i in 0..<UInt32(nu) { let a = j * rs + i, b = a + 1, c = a + rs, d = c + 1; idx += [a, b, c, b, d, c] } }
+        return build(pos, nrm, col, idx)
+    }
 }
