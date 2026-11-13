@@ -793,21 +793,28 @@ extension AquariumEquipment {
         for z in [Float(-47), -42, -36] {
             for x in xs {
                 var score: Float = 0
-                for spot in hs.landingSpots where abs(spot.base.x - x) < half { score += 10 }
+                for spot in hs.landingSpots where abs(spot.base.x - x) < half { score += 25 }
                 for px in [comp.heater.x, comp.intake.x, comp.outflow.x] where abs(px - x) < 9 { score += 6 }
                 let y = sandHeight(x, z)
                 let d = hs.distance(to: SIMD3(x, y + 2.5, z))
                 if d < 3.5 { score += 8 }
                 for h in stride(from: Float(12), through: tank.waterline - 6, by: 12) where hs.distance(to: SIMD3(x, h, z)) < 2 { score += 3 }
-                // the column should be seen: count the heights where wood or stone stands between it and the couch
-                for h in stride(from: y + 8, through: tank.waterline - 4, by: 6) {
-                    var zz = z + 3
-                    while zz < -1 {
-                        let xx = x * (350 - zz * 0.75) / (350 - z * 0.75)
-                        if hs.distance(to: SIMD3(xx, h, zz)) < 0.8 { score += 1.5; break }
-                        zz += 2.5
+                // the column must be seen: rays from the camera to points up the column, blocked by stone or wood
+                let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
+                var hidden: Float = 0, probes: Float = 0
+                for h in [y + 1.5, y + 8, y + 18, y + 30, y + 44, tank.waterline - 6] {
+                    probes += 1
+                    let q = SIMD3<Float>(x, h, z)
+                    let dv = cam - q
+                    var t: Float = 0.01
+                    while true {
+                        let pt = q + dv * t
+                        if pt.z > -0.5 { break }
+                        if hs.exactDistance(to: pt) < 0.3 { hidden += 1; break }
+                        t += 1.5 / simd_length(dv)
                     }
                 }
+                score += hidden / probes * 40
                 score += abs(abs(x) - 44) * 0.05
                 // tall plants at the stone or between it and the couch hide the stream
                 for pz in comp.plants where [AQPlantKind.vallisneria, .rotala, .ludwigia, .sword].contains(pz.kind) {
