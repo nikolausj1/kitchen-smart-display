@@ -81,6 +81,7 @@ final class AquariumPlantPearls {
         // gone at the surface, and quietly faded in the last few cm under it
         float top = \(String(format: "%.3f", tank.waterline - 0.3));
         rad *= 1.0 - smoothstep(top - 3.0, top, P.y);
+        rad = min(rad, 0.08);
         _geometry.position.xyz = P + float3(corner.x, corner.y, 0.0) * rad * 1.3;
         """
     }
