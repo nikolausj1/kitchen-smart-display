@@ -214,7 +214,7 @@ public final class AquariumSand {
         let p = SCNMaterialProperty(contents: c)
         p.wrapS = .repeat; p.wrapT = .repeat
         p.minificationFilter = .linear; p.magnificationFilter = .linear; p.mipFilter = .linear
-        p.maxAnisotropy = 8
+        p.maxAnisotropy = 4
         return p
     }
 
@@ -248,7 +248,8 @@ public final class AquariumSand {
     float4 gv_macroRect;
 
     #pragma body
-    constexpr sampler gvS(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+    constexpr sampler gvS(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
+    constexpr sampler gvH(filter::linear, mip_filter::linear, address::repeat);
     constexpr sampler gvC(filter::linear, address::clamp_to_edge);
     float2 gvXZ = _surface.diffuseTexcoord * 8.0;
     float4 gvMac = gv_macro.sample(gvC, (gvXZ - gv_macroRect.xy) * gv_macroRect.zw);
@@ -273,6 +274,13 @@ public final class AquariumSand {
     float3 gvVt = float3(dot(gvV, gvT), dot(gvV, gvBt), dot(gvV, gvN));
     // parallax occlusion: march down the view ray until it passes under the combined height
     float gvSteps = gv_param.x * (1.0 - smoothstep(gv_param.z * 0.7, gv_param.z, -gvXZ.y));
+    // only where the relief moves the picture by more than about a pixel: the largest shift (uv) over the pixel's
+    // footprint (uv); steep views need fewer steps than grazing ones
+    float gvFoot = max(length(gvDxA), length(gvDyA)) + 1e-6;
+    float gvShiftPx = gv_param.y / max(gvVt.z, 0.18) / gvFoot;
+    gvSteps *= smoothstep(0.8, 2.5, gvShiftPx) * mix(0.45, 1.0, saturate(1.0 - gvVt.z));
+    // the march samples one mip level (no anisotropy): the level the pixel footprint asks for
+    float gvLod = max(0.0, log2(gvFoot * 1024.0));
     float2 gvUv = gvA;
     if (gvSteps >= 1.0) {
         float gvN_ = ceil(gvSteps);
@@ -283,8 +291,8 @@ public final class AquariumSand {
         float2 gvPrevUv = gvUv;
         float gvH = 1.0;
         for (int gvI = 0; gvI < 24; gvI++) {
-            float gvHa = gv_hao.sample(gvS, gvUv, gradient2d(gvDxA, gvDyA)).r - gvLa;
-            float gvHb = gv_hao.sample(gvS, gvR * gvUv * gvBs + gvBo, gradient2d(gvDxB, gvDyB)).r - gvLb;
+            float gvHa = gv_hao.sample(gvH, gvUv, level(gvLod)).r - gvLa;
+            float gvHb = gv_hao.sample(gvH, gvR * gvUv * gvBs + gvBo, level(max(0.0, gvLod + 0.3))).r - gvLb;
             gvH = max(gvHa, gvHb);
             if (gvDepth >= 1.0 - gvH || float(gvI) >= gvN_) { break; }
             gvPrevUv = gvUv; gvPrevH = gvH; gvPrevDepth = gvDepth;
