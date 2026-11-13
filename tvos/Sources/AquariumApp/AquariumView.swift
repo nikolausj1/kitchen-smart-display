@@ -244,6 +244,8 @@ final class AquariumHost: ObservableObject {
         wantedIndex = tankIndex
         cfg.apply(AquariumTankPreset.all[tankIndex])
         startHourly()
+        clockMood = nil
+        followClock(seconds: 0)
         let log = AquariumModel.log
         Task.detached(priority: .userInitiated) { [weak self] in
             let m0 = AquariumMemory.footprintMB()
@@ -340,11 +342,32 @@ final class AquariumHost: ObservableObject {
         hourly?.invalidate()
         hourly = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, UserDefaults.standard.integer(forKey: Self.autoKey) == 2,
+                guard let self else { return }
+                self.followClock(seconds: 600)
+                guard UserDefaults.standard.integer(forKey: Self.autoKey) == 2,
                       Date().timeIntervalSince(self.lastChange) >= 3600 else { return }
                 self.step(1)
             }
         }
+    }
+
+    static let clockKey = "aquarium.followClock"
+    private var clockMood: String?
+    /// The optional day cycle (`aquarium.followClock`, off by default): the tank's light follows the real clock,
+    /// the preset's own mood by day, late afternoon from 16:00, dusk from 19:00, moonlight from 21:00 to 6:00,
+    /// each change blended over ten minutes. Off: the preset's mood.
+    func followClock(seconds: Double) {
+        let preset = AquariumTankPreset.all[tankIndex]
+        var m = preset.mood
+        if UserDefaults.standard.bool(forKey: Self.clockKey) {
+            let h = Calendar.current.component(.hour, from: Date())
+            if h >= 21 || h < 6 { m = .moonlight } else if h >= 19 { m = .dusk } else if h >= 16 { m = .afternoon }
+        }
+        guard m.name != clockMood else { return }
+        let first = clockMood == nil
+        clockMood = m.name
+        if first && m == preset.mood { return }
+        director.setMood(m, seconds: first ? 0 : seconds)
     }
 
     private func showCard(_ p: AquariumTankPreset) {
@@ -468,6 +491,8 @@ final class AquariumHost: ObservableObject {
         retire(old)
         stage = st
         tankIndex = index
+        clockMood = nil
+        followClock(seconds: 0)
         if model?.shownKey != songKey { model?.resendShown() }   // the song changed while it was being built
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) { withExtendedLifetime(old) {} }
     }
@@ -540,6 +565,10 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
     private var lighting: (() -> Void)?                                   // render thread
     private var pendingOnLit: (() -> Void)?                               // under the lock
 
+    private var pendingMood: (AquariumMood, Double)?   // under the lock
+    /// Blend the current tank's mood (the day cycle); applied on the render thread.
+    func setMood(_ m: AquariumMood, seconds: Double) { lock.withLock { pendingMood = (m, seconds) } }
+
     /// Dim the current tank's light; `onDark` (render thread) once it is off, `onLit` once the new tank is lit.
     func beginSwap(onDark: @escaping () -> Void, onLit: @escaping () -> Void) {
         lock.withLock { swapRequest = (onDark, onLit) }
@@ -561,6 +590,9 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
             let l = u ? pendingOnLit : nil
             if u { pendingOnLit = nil }
             return (r, u, l)
+        }
+        if let (m, secs) = lock.withLock({ () -> (AquariumMood, Double)? in let p = pendingMood; pendingMood = nil; return p }) {
+            stage.mood?.set(m, seconds: secs)
         }
         if let r = req {
             dimming = (r.onDark, r.onLit, false)

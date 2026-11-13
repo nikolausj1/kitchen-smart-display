@@ -660,7 +660,35 @@ the community through `AquariumCommunityAdapter` and makes `stage.mood` (`Aquari
   `AQ_SWAP_PREPARE=1`: 1364, 1740, 1996 MB at the end of each cycle of eight). It now compiles on a throwaway
   `SCNRenderer` on the build thread (`AquariumHost.compile`; bench `AQ_SWAP_PREPARE=2`: 1427, 1479, 1516 MB, flat).
   Every stage the app lets go is tracked weakly and the log prints how many are still alive after each change
-  ("let-go stages still alive": always 0 in the simulator runs).
+  ("let-go stages still alive": always 0 in the simulator runs). Even so, one SCNView carried across changes crept
+  in the simulator (with the throwaway compile: 278, 457 after eight changes, 756 after twelve). Each new tank now
+  goes on a fresh SCNView (`AquariumHost.makeView`, `viewGeneration`); the same 14-change run reads 271, 415 after
+  eight, then 475, 413, 434, 502, 504, 541 MB (simulator footprint, Release, demo songs held so only tank changes
+  happen). Still a slow rise of about 15 MB a change in the second cycle: watch it on the device with the HUD.
+
+### Round 4b: places, water, night
+
+- **Environments** (`AquariumLayoutsEnvironments.swift`, layouts F, G, H; preset-only, not in the random pool). All
+  three keep the open sand front and centre and stand on D's three proven lean stones; the rest is a different place:
+  F blackwater creek (a tangle of roots and fallen branches from both sides and across the back, a root lying on the
+  sand at the front, crypts and moss only), G river rock (about 40 water-worn cobbles, low detail, in banks behind
+  and beside the open sand, almost no plants), H jungle (stems and ribbons packed down both sides, across the back
+  and forward to the glass, a narrow clearing for the album). Per the owner's 23:30 note, roots and leaves may stand
+  partly in front of an album. `--sleeve-check` (47 cm sleeve, one already standing, seeds 1 to 10): F, G and H
+  lean, glide and dive 10 of 10 readable, before and after the foreground root and plants (F and H rechecked).
+- **Water** (`AquariumWaterStyle`, a preset field): extinction per channel, in-scatter per channel, particles, filter
+  flow, surface drift. Clear, Slightly Green, Tea-Stained (amber, the far side brown), Faintly Milky (the day after a
+  water change), River (clear, pump x2.4, broken surface). Applied once by the mood controller (`aq_sigma` and
+  `aq_haze` on every medium material, the particle gain, `AquariumFilterFlow`, `AquariumCaustics.drift`).
+- **Moods**: new Blackwater (dim amber dapple) and Bright (iwagumi). Dusk moved to rose and violet, apart from the
+  golden afternoon. Moonlight: the album lit dimly by the room (white key at 0.2, no tint), the fish's sheen and
+  backlit glow fall with the square of the light, stronger caustic shimmer on the bed, exposure lower.
+  `AquariumScene.fishActivity` has a written contract (see its comment): 0.25 at moonlight means rest low and still.
+- **Tanks now**: Cardinal Stream (A, midday), Blackwater Creek (F, tea), Stone Garden (C iwagumi, bright), Jungle
+  (H, afternoon, green), River Rock (G, river), Twilight Ledge (E, dusk), Moon Pool (C dragon, moonlight), Bright
+  Water (D frosted, milky). Adjacent tanks in swipe order are the least alike.
+- **Day cycle** (optional, `aquarium.followClock`, Settings "Tank Light"): the preset's mood by day, late afternoon
+  from 16:00, dusk from 19:00, moonlight 21:00 to 6:00, each change blended over ten minutes.
 
 Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),

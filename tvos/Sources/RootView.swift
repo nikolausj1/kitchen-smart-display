@@ -351,6 +351,7 @@ struct RootView: View {
         case .autoDim:   tvSettings.autoDim.toggle()
         case .aquariumTank:     stepAquariumTank(1)
         case .aquariumAutoTank: stepAquariumAutoTank(1, wrap: true)
+        case .aquariumDayCycle: UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "aquarium.followClock"), forKey: "aquarium.followClock")
         case .aquariumHUD:   // local only, never synced (not in TVSettings)
             UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "debug.aquariumHUD"), forKey: "debug.aquariumHUD")
         default: break
@@ -377,6 +378,7 @@ struct RootView: View {
             if !tvSettings.autoDim { tvSettings.stepBrightness(dir) }
         case .aquariumTank:     stepAquariumTank(dir)                        // local only
         case .aquariumAutoTank: stepAquariumAutoTank(dir, wrap: false)       // local only
+        case .aquariumDayCycle: UserDefaults.standard.set(dir > 0, forKey: "aquarium.followClock")   // local only
         case .aquariumHUD:   UserDefaults.standard.set(dir > 0, forKey: "debug.aquariumHUD")   // local only
         }
     }

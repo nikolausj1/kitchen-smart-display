@@ -17,6 +17,8 @@ enum SettingsRow: Int, CaseIterable {
     /// 5 songs, every hour). Local to this TV: UserDefaults `aquarium.tank` / `aquarium.autoTank`, NOT TVSettings.
     case aquariumTank
     case aquariumAutoTank
+    /// Round 4b: the tank light follows the real clock (`aquarium.followClock`, local only).
+    case aquariumDayCycle
     /// The Aquarium's frame-time HUD. Local to this TV only: stored straight in UserDefaults under
     /// `debug.aquariumHUD`, NOT in TVSettings, so the hub sync never sees it.
     case aquariumHUD
@@ -63,6 +65,7 @@ struct SettingsView: View {
     @AppStorage("debug.aquariumHUD") private var aquariumHUD = false
     @AppStorage("aquarium.tank") private var aquariumTank = ""
     @AppStorage("aquarium.autoTank") private var aquariumAutoTank = 0
+    @AppStorage("aquarium.followClock") private var aquariumFollowClock = false
     @EnvironmentObject var tvSettings: TVSettings
     @EnvironmentObject var model: AppModel
     @ObservedObject var nav: SettingsNav
@@ -119,6 +122,9 @@ struct SettingsView: View {
 
                         row(.aquariumAutoTank, label: "Change Tank", W: W,
                             value: ["Off", "Every 5 Songs", "Every Hour"][min(2, max(0, aquariumAutoTank))])
+
+                        row(.aquariumDayCycle, label: "Tank Light", W: W,
+                            value: aquariumFollowClock ? "Follows the Clock" : "Tank's Own")
 
                         row(.aquariumHUD, label: "Aquarium Stats", W: W,
                             value: aquariumHUD ? "On" : "Off")

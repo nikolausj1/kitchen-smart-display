@@ -210,9 +210,9 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             drawCalls += 1
             if ProcessInfo.processInfo.environment["AQ_STATS"] != nil { print("Aquarium: plants.\(key) \(m.triangleCount) tris") }
         }
-        buildFloaters(medium: medium, geo: geoShader)
+        if !comp.marine { buildFloaters(medium: medium, geo: geoShader) }   // round 4c: no floating plants on a reef
         var pr = r.fork("pearls")
-        if let pl = AquariumPlantPearls(sites: pearlSites, count: ProcessInfo.processInfo.environment["AQ_PEARLS"] == "0" ? 0 : Int(Float(pearlCount) * density), tank: tank, flow: flow, medium: medium, random: &pr) {
+        if !comp.marine, let pl = AquariumPlantPearls(sites: pearlSites, count: ProcessInfo.processInfo.environment["AQ_PEARLS"] == "0" ? 0 : Int(Float(pearlCount) * density), tank: tank, flow: flow, medium: medium, random: &pr) {
             node.addChildNode(pl.node)
             pearls = pl
             triangleCount += pl.triangleCount
