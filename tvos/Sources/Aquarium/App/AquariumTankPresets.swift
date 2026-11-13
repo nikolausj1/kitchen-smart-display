@@ -501,8 +501,15 @@ public struct AquariumTankPreset: Equatable {
         self.community = community; self.mood = mood; self.water = water; self.seed = seed
     }
 
-    /// The tanks, in swipe order (right goes forward, wrapping).
-    public static let all: [AquariumTankPreset] = [
+    /// The tanks the swipe offers (right goes forward, wrapping): the catalog without the tanks whose animals are not
+    /// in this build yet (round 4 integration: an empty reef or jellyfish tank must not reach the TV).
+    public static let all: [AquariumTankPreset] = catalog.filter { $0.community.hasBuiltAnimals }
+    /// Animal keys built outside the fish community (soft-bodied animals and the like) that exist in this build; the
+    /// component that builds them adds its key (e.g. "jelly", "octopus") so tanks of only those animals are offered.
+    public static var otherAnimals: Set<String> = []
+
+    /// Every tank, in swipe order.
+    public static let catalog: [AquariumTankPreset] = [
         AquariumTankPreset(name: "Cardinal Stream", blurb: "Spiderwood and a dragon-stone cave, the full community, bright midday",
                            layout: .a, community: .classic, mood: .midday, seed: 401),
         AquariumTankPreset(name: "Blackwater Creek", blurb: "Roots and fallen branches in tea-stained water, dappled amber light",
@@ -667,16 +674,22 @@ extension AquariumTankCommunity {
     /// in the ready-made communities (or the role's defaults), with the preset's count; on the lean (Apple TV) preset the
     /// count shrinks as that species does there. A key nobody builds yet is skipped with a log line, so every preset
     /// builds whatever is merged.
-    public func fishCommunity(name: String) -> AquariumCommunity {
+    /// Any animal of the roster (besides the bottom crew) is built in this build.
+    public var hasBuiltAnimals: Bool {
+        !fishCommunity(name: "check", quiet: true).members.isEmpty
+            || members.contains { $0.count > 0 && AquariumTankPreset.otherAnimals.contains($0.species) }
+    }
+
+    public func fishCommunity(name: String, quiet: Bool = false) -> AquariumCommunity {
         var templates: [String: AquariumCommunity.Member] = [:]
         for c in [AquariumCommunity.southAmerican, .asian, .barbs, .centrepiece, .quiet, .planted, .bigSchool] {
             for m in c.members where templates[m.species] == nil { templates[m.species] = m }
         }
         var out: [AquariumCommunity.Member] = []
         for m in members where m.count > 0 && !Self.notFish.contains(m.species) {
-            guard let key = Self.fishKeys[m.species] else { print("Aquarium preset: unknown species '\(m.species)', skipped"); continue }
+            guard let key = Self.fishKeys[m.species] else { if !quiet { print("Aquarium preset: unknown species '\(m.species)', skipped") }; continue }
             guard Self.baseFish.contains(key) || AquariumCast.speciesBuilders[key] != nil else {
-                print("Aquarium preset: species '\(key)' is not built in this build yet, skipped"); continue
+                if !quiet { print("Aquarium preset: species '\(key)' is not built in this build yet, skipped") }; continue
             }
             var t = templates[key] ?? AquariumCommunity.Member(species: key, role: Self.defaultRole(key), count: m.count)
             let k = Float(m.count) / Float(max(1, t.count))
