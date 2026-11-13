@@ -94,6 +94,17 @@ public final class AquariumGlassAlgae {
     private let offlineCleanAt: Double?
     static let defaultsKey = "aquarium.glassAlgae.v1"
     static let maxKey = "aquarium.algaeMax"
+    /// The Settings row's steps (local only).
+    public static let levels: [Double] = [0, 0.35, 0.7, 1.0]
+    public static let levelNames = ["Clean", "Light", "Lived-in", "Grubby"]
+    public static func levelIndex(_ v: Double) -> Int { levels.indices.min { abs(levels[$0] - v) < abs(levels[$1] - v) } ?? 2 }
+    public static func stepCeiling(_ dir: Int, wrap: Bool) {
+        let d = UserDefaults.standard
+        let cur = levelIndex(d.object(forKey: maxKey) as? Double ?? 0.7)
+        var n = cur + dir
+        n = wrap ? (n % levels.count + levels.count) % levels.count : min(levels.count - 1, max(0, n))
+        d.set(levels[n], forKey: maxKey)
+    }
 
     init(tank: AquariumTankSpec, device: MTLDevice?, random: AquariumRandom, sandHeight: (Float, Float) -> Float) {
         self.tank = tank
@@ -453,6 +464,29 @@ final class AquariumGlassFilm {
                 fCol = fCol * (1.0 - da) + dc * da;
                 fA = fA + da * (1.0 - fA);
             }
+        }
+    }
+    // --- a few drops run down toward the waterline, a wet trail behind them
+    if (fy > fWL + 0.3 && aq_filmWet.x > 0.05) {
+        float colW = 1.6;
+        float ci = floor(fx / colW);
+        float2 h = fract(sin(float2(ci * 17.13 + aq_filmWet.z, ci * 41.7 + 3.1)) * 43758.5453);
+        float near = exp(-abs(fx - aq_filmWet.y) / 30.0);
+        if (h.x < aq_filmWet.x * near * 0.35) {
+            float top = aq_filmA.y - 0.6 - h.y * 2.0;                     // where it started, under the top edge
+            float run = top - fWL - 0.4;
+            float k = fract(scn_frame.time * (0.04 + 0.05 * h.y) + h.x * 7.0);
+            float yd = top - run * k * k;                                 // slow start, then it runs
+            float xd = (ci + 0.5) * colW + sin(yd * 1.7 + h.y * 6.0) * 0.15;
+            float2 d2 = float2(fx - xd, (fy - yd) * 0.75) / 0.14;
+            float d = length(d2);
+            float trail = (fy > yd && fy < top) ? (1.0 - smoothstep(0.03, 0.07, abs(fx - xd - sin(fy * 1.7 + h.y * 6.0) * 0.15 + sin(yd * 1.7 + h.y * 6.0) * 0.15 - (sin(fy * 1.7 + h.y * 6.0) - sin(yd * 1.7 + h.y * 6.0)) * 0.15))) * 0.10 : 0.0;
+            float drop = 1.0 - smoothstep(0.8, 1.0, d);
+            float hl = exp(-dot(d2 - float2(-0.3, 0.4), d2 - float2(-0.3, 0.4)) / 0.04);
+            float da = clamp(drop * 0.45 + trail + hl * 0.6, 0.0, 0.8);
+            float3 dc = float3(0.03) * drop + float3(0.25, 0.27, 0.27) * trail + float3(0.85) * hl;
+            fCol = fCol * (1.0 - da) + dc * da;
+            fA = fA + da * (1.0 - fA);
         }
     }
     // --- the room, faintly, in the front pane (a soft window-shaped sheen high on the left; very subtle)
