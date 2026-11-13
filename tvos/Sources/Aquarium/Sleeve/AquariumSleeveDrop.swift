@@ -161,11 +161,17 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         guard let sc = scene else { return }
         let k = Float(sc.lighting.key.intensity) / 1000
         fx.uniforms.key.x = 1.0 * k; fx.uniforms.key.y = 0.975 * k; fx.uniforms.key.z = 0.94 * k
-        let amb = Float(sc.scene.lightingEnvironment.intensity) / 2.4
+        // (the surround's level times the key's: in the moonlit and actinic tanks the camera does not lift the
+        // sprites, so their ambient must fall with the light as the lit materials' does)
+        let level = max(0.12, min(1, k / 1.5))
+        let amb = Float(sc.scene.lightingEnvironment.intensity) / 2.4 * level
         fx.uniforms.ambHigh = SIMD4(baseAmbHigh.x * amb, baseAmbHigh.y * amb, baseAmbHigh.z * amb, baseAmbHigh.w)
         fx.uniforms.ambLow = SIMD4(baseAmbLow.x * amb, baseAmbLow.y * amb, baseAmbLow.z * amb, baseAmbLow.w)
         fx.uniforms.haze = SIMD4(sc.medium.haze, tank.waterline)
         net.drops.lightLevel = min(1, max(0.05, k / 1.5 * 0.7 + amb * 0.3))
+        if ProcessInfo.processInfo.environment["AQ_MOOD_DEBUG"] != nil, Int(simTime) % 5 == 0, Int(simTime * 30) % 30 == 0 {
+            print(String(format: "mood dbg t=%.1f key %.3f env %.3f level %.3f silt %d", simTime, k, amb, level, silt.particles.count))
+        }
     }
     private var siltTick = 0
     /// Round 4: the net that lifts the old album out (AquariumNet.swift).
