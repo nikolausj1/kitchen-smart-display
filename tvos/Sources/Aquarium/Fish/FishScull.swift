@@ -190,6 +190,10 @@ extension FishSpecies {
         case "kuhli", "kuhliloach": return .kuhliLoach
         case "clownfish", "clown": return .clownfish
         case "bluetang", "tang": return .blueTang
+        case "lionfish": return .lionfish
+        case "betta": return .betta
+        case "mandarin": return .mandarin
+        case "archerfish", "archer": return .archerfish
         default: return nil
         }
     }

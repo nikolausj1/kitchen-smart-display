@@ -42,10 +42,12 @@ public struct AquariumStageConfig {
     public var tankCommunity: AquariumTankCommunity?
     /// The lighting mood (nil: midday, no mood controller).
     public var mood: AquariumMood?
-    /// Round 4 (extras): put the treasure chest in this tank (a preset field). `AQ_CHEST=1|0` overrides it.
-    public var treasureChest = false
     /// Round 4b: the tank's water (tint, haze, particles, flow, surface); nil: clear.
     public var water: AquariumWaterStyle?
+    /// Round 4f: the mangrove's roots through the surface and overhanging leaves (Mangrove preset).
+    public var canopy = false
+    /// Round 4 (extras): put the treasure chest in this tank (a preset field). `AQ_CHEST=1|0` overrides it.
+    public var treasureChest = false
     /// The sleeve drop's own seed (nil: `seed`), physics overrides (look development; its scale is replaced by
     /// the scene's sleeve size) and whether it builds visuals (off for the physics-only checks).
     public var sleeveSeed: UInt64?
@@ -90,6 +92,9 @@ public final class AquariumStage {
     public let cast: AquariumCast?
     /// The bottom crew (crayfish, the progress snail): `Creatures/AquariumBottomCrew.swift`.
     public internal(set) var bottomCrew: AquariumBottomCrew?
+    /// Round 4 (critters): seahorses, garden eels, the mantis shrimp, the axolotl, by community key
+    /// (`Creatures/CritterKit/AquariumCritters.swift`).
+    public internal(set) var critters: AquariumCritters?
     /// The lighting mood and the tank light's level (round 4); call `mood?.update(time:)` before each scene update.
     public internal(set) var mood: AquariumMoodController?
     /// Round 4: the scene time a swapped-in stage was warmed to (`assembleForSwap`); its clock carries on from here.
@@ -120,12 +125,14 @@ public final class AquariumStage {
         let aq = AquariumScene(device: device, seed: config.seed, tank: tank, quality: config.quality, options: options)
         // round 4c: what the clownfish and the octopus look for
         aq.hostAnemone = aq.plantBed?.reef?.host
+        if let o = aq.scape?.comp.openSandPatch { aq.openSandPatch = (SIMD3(o.x, aq.sandHeight(x: o.x, z: o.y), o.y), o.z) }
         // integration: the clownfish home on the reef's host anemone
         AquariumClownfishPair.hostProvider = { $0.hostAnemone }
         if let c = aq.scape?.cave, c.width > 0 { aq.octopusDen = c }
         aq.live = config.live
         let profile = config.profile ? AquariumUpdateProfile() : nil
         var cast: AquariumCast?
+        AquariumCritters.register()   // round 4 (critters): seahorse, gardeneel, mantis, axolotl in AquariumCast.speciesBuilders
         // round 4 integration: a preset's roster decides the fish community and the bottom crew
         let plan = config.tankCommunity.map { AquariumCommunityAdapter.plan($0) }
         let fishCommunity = config.tankCommunity.map { $0.fishCommunity(name: "preset") } ?? config.community
@@ -135,6 +142,15 @@ public final class AquariumStage {
         }
         let crew = config.fish && config.castScale > 0 ? AquariumBottomCrew.install(in: aq, scale: config.castScale, cast: cast, members: plan?.crew,
                                                                                      wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a }) : nil
+        // round 4 (softbody): the octopus and the jellyfish, by community key (Creatures/AquariumSoftBodies.swift)
+        // (integration: from the preset's roster; "jelly" is the moon jelly)
+        if config.fish, let c = config.tankCommunity {
+            for m in c.members {
+                let key = m.species == "jelly" ? "moon_jelly" : m.species
+                if AquariumSoftBodies.builders[key] != nil { AquariumSoftBodies.build(key, count: m.count, in: aq) }
+            }
+        }
+        if let spec = AquariumSoftBodies.environmentSpec { AquariumSoftBodies.install(spec: spec, in: aq) }
         let chestEnv = ProcessInfo.processInfo.environment["AQ_CHEST"]
         if chestEnv.map({ $0 == "1" }) ?? config.treasureChest, let chest = AquariumTreasureChest.install(in: aq, seed: config.seed) {
             if let at = ProcessInfo.processInfo.environment["AQ_CHEST_AT"].flatMap(Double.init) { chest.openAt(at) }
@@ -149,10 +165,26 @@ public final class AquariumStage {
         }
         // live: compile every material for the mirror renderers now (off the render thread), puff and all, so
         // nothing first seen later (the puffed puffer, a grain sprite) compiles inside an update
+        // round 4c: marine tanks keep their equipment in the sump (none in view); the jellyfish tank also loses the
+        // gravel strip at the front glass and gets its blue backlight
+        if options.layout == .i || options.layout == .j { aq.equipment?.node.isHidden = true }
+        if options.layout == .j {
+            aq.scene.rootNode.childNode(withName: "sand.frontSection", recursively: true)?.isHidden = true
+            aq.waterRoot.addChildNode(AquariumLeafLitter.jellyGlow(in: aq))
+        }
+        // round 4f: the mangrove canopy (in the air strip and over the water: the airRoot, unscaled)
+        if config.canopy { aq.airRoot.addChildNode(AquariumLeafLitter.mangroveCanopy(in: aq, seed: config.seed)) }
+        // round 4c: the blackwater creek's bed of fallen leaves
+        if options.layout == .f { aq.waterRoot.addChildNode(AquariumLeafLitter.build(in: aq, seed: config.seed)) }
         if config.live { aq.prepare(aq.scene.rootNode) }
         let stage = AquariumStage(scene: aq, sleeve: drop, cast: cast, config: config, profile: profile,
                                   buildSeconds: Date().timeIntervalSince(t0))
         stage.bottomCrew = crew
+        if config.fish && config.castScale > 0 {
+            stage.critters = AquariumCritters.install(in: aq, scale: config.castScale, community: config.tankCommunity, society: cast?.society,
+                                                      skip: Set(cast?.extras.keys.map { $0 } ?? []),
+                                                      wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a })
+        }
         if let m = config.mood { stage.mood = AquariumMoodController(scene: aq, mood: m, water: config.water ?? .clear) }
         return stage
     }

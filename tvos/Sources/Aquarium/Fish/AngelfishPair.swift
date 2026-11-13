@@ -74,6 +74,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     private let start: SIMD3<Float>
     private var fish: [Fish] = []
     private var netWatch = FishNetWatch()
+    private var nipSeen: Double = -1
     private var rng: AquariumRandom
     private var simTime: Double = 0
     private var stepIndex = 0
@@ -160,6 +161,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         for i in fish.indices {
             if fish[i].visit.isAway { continue }
             let m = fish[i].motor
+            let d = d.felt(at: m.pos)   // tap the glass (AquariumTapGlass.swift)
             let r = simd_length(m.pos - d.position)
             if r > reach { continue }
             let lat = Double(0.08 + 0.12 * rng.unit() + r / 300)
@@ -206,6 +208,15 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             }
             let tb = FishProfiler.now()
             if stepIndex % 4 == 0, let d = netWatch.firstSight(scene, time: simTime) { react(to: d) }   // round 4: the net
+            // round 4: nipped (a barb at its fins): it darts off to cover and hides a while
+            if stepIndex % 4 == 0, let soc = society {
+                for nb in soc.nips where nb.time > nipSeen && nb.time <= simTime {
+                    if fish.contains(where: { simd_length($0.motor.pos - nb.position) < $0.motor.L * 1.2 }) {
+                        react(to: AquariumDisturbance(position: nb.position, strength: 0.3, time: simTime))
+                    }
+                }
+                if let last = soc.nips.last?.time { nipSeen = max(nipSeen, min(last, simTime)) }
+            }
             if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
             FishProfiler.add(.angelBrain, since: tb)
             let tm = FishProfiler.now()
@@ -256,6 +267,20 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 field.resolve(position: &mp, velocity: &mv, radius: L * 0.42)
                 society?.resolveSolids(&mp, &mv, radius: L * 0.3)
+                // round 4: the two discs never pass through each other
+                if fish.count > 1 {
+                    let j = (i + 1) % fish.count
+                    let d = mp - fish[j].motor.pos
+                    let l = simd_length(d), need = 0.7 * L
+                    if l < need { mp += (l > 1e-3 ? d / l : SIMD3(1, 0, 0)) * (need - l) * 0.5 }
+                }
+                // and the tall disc's top, bottom, nose and tail stay out of the glass
+                let f = fish[i].motor.forward
+                for q in [mp + f * 0.55 * L, mp - f * 0.55 * L] {
+                    if q.z > -0.4 { mp.z -= q.z + 0.4 }
+                    if q.z < -tank.depth + 0.4 { mp.z += -tank.depth + 0.4 - q.z }
+                    if abs(q.x) > tank.width / 2 - 0.4 { mp.x -= (abs(q.x) - (tank.width / 2 - 0.4)) * (q.x > 0 ? 1 : -1) }
+                }
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
                 let wants = fish[i].intent.speed > 0.2 * L && fish[i].act != .hide
                 if simd_length(mp - fish[i].anchor) > 0.6 || !wants {
@@ -665,6 +690,12 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 if f.act == .peck || f.act == .face || f.act == .posture || f.act == .chase { f.act = .glide; f.actLeft = 3 }
                 f.target = me.pos + it.direction * 10
             }
+            // round 4: night (fishActivity under 0.5): slow, low, nearly still unless frightened
+            if let act = scene?.fishActivity, act < 0.6, f.fear < 0.3, f.act != .flee {
+                let k = max(0, min(1, (0.6 - act) / 0.35))
+                it.speed *= 0.3 + 0.7 * act
+                if me.pos.y > tank.waterline * 0.4 { it.direction.y -= 0.35 * k }
+            }
             if simd_length(it.direction) < 1e-4 { it.direction = me.forward }
             it.direction = simd_normalize(it.direction)
             f.intent = it
@@ -686,7 +717,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 for i in 0..<2 { fish[i].act = .posture; fish[i].actLeft = dur; fish[i].faceYaw = nil }
             }
         }
-        let tetras = society?.tetras ?? []
+        // (round 4: any small fish loitering in front of it, the community species too)
+        let tetras = (society?.tetras ?? []) + (society?.schools.filter { $0.key != "discus" }.flatMap { $0.value } ?? [])
         guard !tetras.isEmpty else { return }
         for i in fish.indices {
             let m = fish[i].motor
@@ -707,6 +739,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     fish[i].motor.scull.dartRequest = 0.45
                     fish[i].faceYaw = nil
                     fish[i].loiter = -10     // not again straight away
+                    society?.nip(at: b.position, time: simTime)   // round 4: the one it charges bolts
                 }
             } else {
                 fish[i].loiter = fish[i].loiter > 0 ? max(0, fish[i].loiter - dt) : fish[i].loiter + dt

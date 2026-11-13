@@ -153,8 +153,48 @@ public struct AquariumDisturbance {
     public var position: SIMD3<Float>
     public var strength: Float
     public var time: TimeInterval
+    /// Round 4 (tap the glass, `AquariumScene.tapGlass`): set when this is a knock on the glass rather than a
+    /// splash. `position` is then the knock point on the glass, so a reader that ignores this field still sees a
+    /// sensible point startle there; a reader that wants the whole tank to flinch asks `felt(at:)` per animal.
+    public var glassTap: AquariumGlassTap?
     public init(position: SIMD3<Float>, strength: Float, time: TimeInterval) {
         self.position = position; self.strength = strength; self.time = time
+    }
+}
+
+/// A knock on the glass (see `AquariumTapGlass.swift`): which pane, where it was struck, which way is into the tank,
+/// and how fast the flinch sweeps through the water (cm/s, nearest animals first).
+public struct AquariumGlassTap {
+    public var side: AquariumGlassSide
+    public var knock: SIMD3<Float>
+    public var inward: SIMD3<Float>
+    public var sweepSpeed: Float
+    public init(side: AquariumGlassSide, knock: SIMD3<Float>, inward: SIMD3<Float>, sweepSpeed: Float) {
+        self.side = side; self.knock = knock; self.inward = inward; self.sweepSpeed = sweepSpeed
+    }
+}
+
+public enum AquariumGlassSide: String, CaseIterable {
+    case left, right, front, unknown
+}
+
+extension AquariumDisturbance {
+    /// What an animal at `p` feels of this disturbance. A plain (point) disturbance is returned unchanged. A glass
+    /// tap becomes a point startle just behind the animal on the knock's side, so every animal is in reach and turns
+    /// away from the struck glass; it arrives when the sweep from the knock point reaches the animal (nearest
+    /// first, a few hundred ms across the tank), and it is a little weaker far from the knock. A soft tap is placed
+    /// a little further back, so reach-graded readers (crayfish freeze or flip, pleco clamp or dart) grade it softer.
+    /// The one-line use in a reader's per-animal loop: `let d = d.felt(at: myPosition)`.
+    public func felt(at p: SIMD3<Float>) -> AquariumDisturbance {
+        guard let g = glassTap else { return self }
+        var away = p - g.knock
+        let dist = simd_length(away)
+        away = dist > 1e-3 ? away / dist : g.inward
+        var dir = away * 0.55 + g.inward * 0.45
+        dir = simd_length(dir) > 1e-3 ? simd_normalize(dir) : g.inward
+        let s = max(0, min(1, strength)) * (1 - 0.3 * min(1, dist / 160))
+        let back = 6 + 24 * (1 - max(0, min(1, strength)))
+        return AquariumDisturbance(position: p - dir * back, strength: s, time: time + Double(dist / max(50, g.sweepSpeed)))
     }
 }
 
@@ -222,4 +262,41 @@ public struct AquariumSplash {
     public var strength: Float      // 0.2 a small fish ... 1 the album
     public var entering: Bool       // true going into the water, false coming out
     public init(x: Float, z: Float, strength: Float, entering: Bool) { self.x = x; self.z = z; self.strength = strength; self.entering = entering }
+}
+
+/// The album's hype sticker once it has peeled off (round 4, Justin: "Stickers peel off over a long song and a fish
+/// carries one away"). The sleeve code writes `AquariumScene.looseSticker` every frame while the sticker is loose
+/// (drifting, lying on the gravel, or carried) and sets it to nil when it is gone. A fish may take it: it sets
+/// `claimedBy` to its own id and writes `carriedTo` (its mouth, true cm) every frame; the sleeve code then draws the
+/// sticker held there by `grip`, trailing behind like a flag. Writing `carriedTo = nil` (with `claimedBy` still set
+/// or cleared) lets it go; the sticker is removed when its carrier takes it out through the back of the tank
+/// (`carriedTo.z` within 4 cm of the back glass).
+public struct AquariumLooseSticker {
+    public var id: Int
+    /// Centre (true cm) and orientation of the sheet: it lies in local x/y, its printed face toward local +z.
+    public var position: SIMD3<Float>
+    public var orientation: simd_quatf
+    /// Width and height (cm).
+    public var size: SIMD2<Float>
+    /// Lying still on the gravel or caught on a plant (an easy target for a curious fish).
+    public var resting: Bool
+    /// The point of the edge a fish should bite (true cm).
+    public var grip: SIMD3<Float>
+    /// Set by a fish that takes it (its own id), nil when nobody holds it.
+    public var claimedBy: Int?
+    /// Written by the carrier every frame: its mouth (true cm). nil drops it.
+    public var carriedTo: SIMD3<Float>?
+    public init(id: Int, position: SIMD3<Float>, orientation: simd_quatf, size: SIMD2<Float>, resting: Bool, grip: SIMD3<Float>,
+                claimedBy: Int? = nil, carriedTo: SIMD3<Float>? = nil) {
+        self.id = id; self.position = position; self.orientation = orientation; self.size = size; self.resting = resting
+        self.grip = grip; self.claimedBy = claimedBy; self.carriedTo = carriedTo
+    }
+}
+
+/// Round 4: patches of the bed something lives on (the garden eel colony, the seahorses' seagrass): no album rests on
+/// them and the net's path keeps off them. Any component (an animal, or `AquariumScene.sandClaimSources`) that
+/// adopts this is read by the sleeve planner; the critters' `AquariumCritters.sandClaims` can adopt it with a one-line
+/// extension at integration.
+public protocol AquariumSandClaims: AnyObject {
+    var sandClaimDiscs: [(center: SIMD3<Float>, radius: Float)] { get }
 }

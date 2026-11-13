@@ -110,6 +110,7 @@ public final class AquariumSnail: AquariumAnimals {
         head.addChildNode(built.headNode)
         head.addChildNode(mouth)
         mouth.addChildNode(built.mouthNode)
+        built.mouthNode.isHidden = true   // round 4: on the glass, never seen in profile (one draw fewer)
         for t in tentacles { head.addChildNode(t) }
         head.simdPosition = SIMD3(1.85 * k, 0, 0)
         mouth.simdPosition = SIMD3(0.35 * k, 0, 0.02)
@@ -193,11 +194,13 @@ public final class AquariumSnail: AquariumAnimals {
         film.name = "snail.film"
         film.castsShadow = false
         film.renderingOrder = 4
-        film.isHidden = ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] == "0"
+        // the pane is seen edge-on, so a trail on it cannot be seen: off unless asked for (AQ_SNAIL_FILM=1)
+        film.isHidden = ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] != "1"
     }
 
     /// Rebuild the film's colours when the snail has moved 0.4 cm (or while the last trail grows back).
     func updateFilm() {
+        if film.isHidden { return }
         let regrowing = oldTrail.map { simTime - $0.since < 30 } ?? false
         if abs(y - filmLast.y) < 0.4 && !(regrowing && simTime - filmLast.t > 1) && filmLast.t > -999 { return }
         filmLast = (y, simTime)
@@ -230,8 +233,11 @@ public final class AquariumSnail: AquariumAnimals {
             progress = v.progress; playing = v.playing; rate = v.rate; stamp = time
         }
         // a sleeve landing (or any strong startle): clamp down for a few seconds
-        for d in context.disturbances where d.time > lastDisturb && d.time <= time {
-            lastDisturb = d.time
+        for d0 in context.disturbances where d0.time > lastDisturb && d0.time <= time {
+            lastDisturb = d0.time
+            // a knock on the glass is felt through the glass it clings to (AquariumTapGlass.swift)
+            var d = d0.felt(at: position)
+            if d0.glassTap != nil && simd_length(d0.position - position) < 30 { d.strength = max(d.strength, 0.45) }
             if d.strength > 0.3 { clampUntil = max(clampUntil, d.time + 0.4 + Double(d.strength) * 4.5) }
             else if d.strength > 0.05 { alarm = 1 }
         }
@@ -336,6 +342,12 @@ public final class AquariumSnail: AquariumAnimals {
 
     func newSongIfNeeded(_ s: Int) { while song < s { newSong() } }
 
+    /// Penetration probes for the render tool's `--solid-check` (round 4): the shell's far side, the head, the foot.
+    public var limbPoints: [SIMD3<Float>] {
+        let inward = SIMD3<Float>(-side, 0, 0)
+        return [position + inward * 0.05, position + inward * 2.2 * k, position + headingVector() * 2.6 * k + inward * 0.4 * k]
+    }
+
     @inline(__always) func smooth(_ a: Float, _ b: Float, _ x: Float) -> Float {
         let t = min(1, max(0, (x - a) / max(1e-4, b - a))); return t * t * (3 - 2 * t)
     }
@@ -416,9 +428,14 @@ public final class AquariumSnail: AquariumAnimals {
         let smat = SCNMaterial()
         smat.lightingModel = .physicallyBased
         smat.diffuse.contents = asset?.albedo ?? shellTexture()
-        smat.roughness.contents = NSNumber(value: 0.5)
-        smat.clearCoat.contents = NSNumber(value: 0.22)
-        smat.clearCoatRoughness.contents = NSNumber(value: 0.3)
+        // round 4 (owner): easy to find from the couch against the dark side pane: a lighter shell with its bands
+        // clear, a faint glow of the room through the water on it, and a small sharp glint from the wet top
+        smat.diffuse.intensity = 1.45
+        smat.emission.contents = asset?.albedo ?? shellTexture()
+        smat.emission.intensity = 0.14
+        smat.roughness.contents = NSNumber(value: 0.38)
+        smat.clearCoat.contents = NSNumber(value: 0.7)
+        smat.clearCoatRoughness.contents = NSNumber(value: 0.06)
         smat.isDoubleSided = true
         scene.applyWater(to: smat)
         sh.materials = [smat]

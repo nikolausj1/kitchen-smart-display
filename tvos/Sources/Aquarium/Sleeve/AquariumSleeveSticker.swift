@@ -70,6 +70,7 @@ final class AquariumSleeveSticker {
         material.setValue(NSNumber(value: 0), forKey: "sl_pocketGain")
         material.setValue(NSNumber(value: 0), forKey: "sl_siltBottom")
         material.setValue(NSNumber(value: 0), forKey: "sl_clip")
+        material.setValue(NSNumber(value: 1e4), forKey: "sl_ceiling")
         material.setValue(NSNumber(value: 0), forKey: "sl_wet")
         material.setValue(NSNumber(value: 0.05), forKey: "sl_wetGain")
         material.setValue(NSNumber(value: 0), forKey: "sl_dull")
@@ -101,7 +102,7 @@ final class AquariumSleeveSticker {
 
     /// Outline of the die-cut shape in sticker-local cm (centred), counter-clockwise, star-shaped about the
     /// centre so a fan of rings fills it.
-    private func outline() -> [SIMD2<Float>] {
+    func outline() -> [SIMD2<Float>] {
         let hx = size.x / 2, hy = size.y / 2
         var pts: [SIMD2<Float>] = []
         switch style {

@@ -107,7 +107,8 @@ public final class AquariumFrameGovernor {
         if fps < downFPS && tier < Self.maxTier && time - lastChange >= downHold {
             // undoing a step up: back off before trying again (10 min, then 20, 40 ...)
             if time - lastUp < 60 { upBlockedUntil = time + upBackoff; upBackoff *= 2 }
-            tier += 1; lastChange = time
+            // far over budget (under 22 fps, frames over about 45 ms): two tiers at once
+            tier = min(Self.maxTier, tier + (fps < 22 ? 2 : 1)); lastChange = time
             samples.removeAll(keepingCapacity: true); head = 0   // judge the new tier on its own frames
             return tier
         }

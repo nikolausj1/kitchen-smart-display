@@ -143,7 +143,7 @@ public final class AquariumFood: AquariumAnimals {
         guard let scene else { return }
         let t = scene.tank
         let x0 = rng.range(-28, 28), z0 = rng.range(-14, -6)
-        let flakes = 26 + Int(rng.unit() * 10), pellets = 5 + Int(rng.unit() * 3)
+        let flakes = 30 + Int(rng.unit() * 10), pellets = 8 + Int(rng.unit() * 4)
         for k in 0..<(flakes + pellets) {
             guard let n = free.popLast() else { break }
             let pellet = k >= flakes
@@ -159,7 +159,7 @@ public final class AquariumFood: AquariumAnimals {
             scene.splashes.append(AquariumSplash(x: x0 + rng.gauss() * 4, z: z0 + rng.gauss() * 2, strength: 0.04, entering: true))
         }
         feedStart = simTime
-        if ProcessInfo.processInfo.environment["AQ_FEED_LOG"] != nil { print(String(format: "food: sprinkled %d flakes, %d pellets at t=%.1f", flakes, pellets, simTime)) }
+        if ProcessInfo.processInfo.environment["AQ_FEED_LOG"] != nil { print(String(format: "food: sprinkled %d flakes, %d pellets at t=%.1f, x %.0f z %.0f", flakes, pellets, simTime, x0, z0)) }
     }
 
     public func update(context: AquariumContext) {
@@ -227,9 +227,8 @@ public final class AquariumFood: AquariumAnimals {
                 b.pos.z = max(-t.depth + 0.5, min(-0.5, b.pos.z))
                 let ground = context.sandHeight(b.pos.x, b.pos.z) + 0.12
                 if let hs = scene.hardscape, hs.distance(to: b.pos) < 0.2 {
-                    // on a stone or the wood: it slides off slowly
-                    b.pos.y += b.sink * slow * h * 0.8
-                    b.pos.x += (b.pos.x > 0 ? 1 : -1) * 0.6 * h
+                    // on a stone or the wood: it comes to rest there (a bottom fish or the shrimp may find it)
+                    b.state = .bottom; b.vel = .zero
                 }
                 if b.pos.y <= ground { b.pos.y = ground; b.state = .bottom; b.vel = .zero }
             case .bottom:

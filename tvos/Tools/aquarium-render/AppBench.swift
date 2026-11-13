@@ -316,8 +316,10 @@ func runAppBench() {
     if ProcessInfo.processInfo.environment["AQ_MIRROR_GPU"] != nil { print(AquariumSurfaceMirror.gpuReport()) }
     if ProcessInfo.processInfo.environment["AQ_STATS"] != nil {
         var tris = 0, calls = 0
+        // (integration: a node under a hidden parent does not draw either)
+        func shown(_ n: SCNNode) -> Bool { var c: SCNNode? = n; while let x = c { if x.isHidden || x.opacity <= 0 { return false }; c = x.parent }; return true }
         aq.scene.rootNode.enumerateHierarchy { nd, _ in
-            guard let g = nd.geometry, !nd.isHidden else { return }
+            guard let g = nd.geometry, shown(nd) else { return }
             for e in g.elements { tris += e.primitiveType == .triangles ? e.primitiveCount : 0 }
             calls += g.elements.count
         }
@@ -328,7 +330,7 @@ func runAppBench() {
             for c in top.childNodes where c !== aq.waterRoot && c !== aq.airRoot {
                 var t = 0, k = 0
                 c.enumerateHierarchy { nd, _ in
-                    guard let g = nd.geometry, !nd.isHidden else { return }
+                    guard let g = nd.geometry, shown(nd) else { return }
                     for e in g.elements { t += e.primitiveType == .triangles ? e.primitiveCount : 0 }
                     k += g.elements.count
                 }

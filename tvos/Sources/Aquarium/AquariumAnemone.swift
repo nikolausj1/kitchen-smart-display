@@ -41,6 +41,13 @@ extension AquariumReef {
         var bulbs: Float = 1
         var glow: Float
         var trans: SIMD3<Float>
+        /// Round 4c corals built on the same body: the disc's height on its column (x D; a toadstool's stalk), the
+        /// disc's radius (x D), and a pulse period in seconds (xenia open and close; 0 none).
+        var stalkH: Float = 0.05
+        var discR: Float = 0.30
+        var pulse: Float = 0
+        /// Round 4e: how high the disc domes (x D; a toadstool's cap is a real dome).
+        var dome: Float = 0.03
 
         static func named(_ n: String) -> AnemoneLook {
             switch n {
@@ -62,6 +69,49 @@ extension AquariumReef {
                                    tip: SIMD3(0.50, 0.28, 0.66), disc: SIMD3(0.40, 0.30, 0.22), mouth: SIMD3(0.55, 0.20, 0.10),
                                    column: SIMD3(0.75, 0.30, 0.07), form: .taper, count: 160, length: 0.26...0.36, radius: 0.024,
                                    glow: 0.36, trans: SIMD3(0.70, 0.50, 0.20))
+            case "bta_cream":
+                // round 4c: a cream bubble tip with purple tips
+                return AnemoneLook(stalk: SIMD3(0.40, 0.32, 0.22), body: SIMD3(0.82, 0.74, 0.60), band: SIMD3(0.88, 0.82, 0.72),
+                                   tip: SIMD3(0.55, 0.22, 0.62), disc: SIMD3(0.36, 0.28, 0.20), mouth: SIMD3(0.42, 0.18, 0.30),
+                                   column: SIMD3(0.40, 0.28, 0.18), form: .bubble, count: 190, length: 0.15...0.24, radius: 0.017,
+                                   bulbs: 0.85, glow: 0.4, trans: SIMD3(0.65, 0.5, 0.25))
+            case "bta_orange":
+                // round 4e: an orange bubble tip with pale tips (a sunburst)
+                return AnemoneLook(stalk: SIMD3(0.50, 0.18, 0.04), body: SIMD3(0.95, 0.42, 0.08), band: SIMD3(0.98, 0.62, 0.22),
+                                   tip: SIMD3(1.0, 0.92, 0.70), disc: SIMD3(0.42, 0.14, 0.04), mouth: SIMD3(0.30, 0.08, 0.04),
+                                   column: SIMD3(0.50, 0.20, 0.06), form: .bubble, count: 190, length: 0.15...0.24, radius: 0.017,
+                                   bulbs: 0.9, glow: 0.6, trans: SIMD3(0.75, 0.4, 0.12))
+            case "bta_purple":
+                // round 4e: a green bubble tip with purple bulbs (a "rainbow" colour morph)
+                return AnemoneLook(stalk: SIMD3(0.10, 0.22, 0.08), body: SIMD3(0.48, 0.20, 0.62), band: SIMD3(0.62, 0.40, 0.75),
+                                   tip: SIMD3(0.40, 0.90, 0.45), disc: SIMD3(0.12, 0.25, 0.10), mouth: SIMD3(0.45, 0.15, 0.30),
+                                   column: SIMD3(0.20, 0.30, 0.12), form: .bubble, count: 190, length: 0.15...0.24, radius: 0.017,
+                                   bulbs: 0.88, glow: 0.65, trans: SIMD3(0.5, 0.35, 0.6))
+            case "toadstool":
+                // round 4c: a toadstool leather coral (Sarcophyton): a smooth cream stalk flaring into a wide cap
+                // carpeted with short tan polyps
+                return AnemoneLook(stalk: SIMD3(0.55, 0.50, 0.36), body: SIMD3(0.62, 0.56, 0.36), band: SIMD3(0.72, 0.68, 0.48),
+                                   tip: SIMD3(0.82, 0.80, 0.62), disc: SIMD3(0.70, 0.64, 0.46), mouth: SIMD3(0.70, 0.64, 0.46),
+                                   column: SIMD3(0.80, 0.74, 0.56), form: .finger, count: 900, length: 0.035...0.06, radius: 0.0045,
+                                   glow: 0.55, trans: SIMD3(0.5, 0.42, 0.2), stalkH: 0.36, discR: 0.46, dome: 0.14)
+            case "xenia":
+                // round 4c: pulsing xenia: pale lilac stalks with feathery polyps that open and close out of phase
+                return AnemoneLook(stalk: SIMD3(0.62, 0.55, 0.62), body: SIMD3(0.80, 0.74, 0.84), band: SIMD3(0.90, 0.86, 0.92),
+                                   tip: SIMD3(0.96, 0.94, 0.98), disc: SIMD3(0.70, 0.64, 0.74), mouth: SIMD3(0.70, 0.64, 0.74),
+                                   column: SIMD3(0.74, 0.68, 0.78), form: .taper, count: 110, length: 0.22...0.34, radius: 0.016,
+                                   glow: 0.6, trans: SIMD3(0.7, 0.6, 0.7), stalkH: 0.35, discR: 0.22, pulse: 1.7)
+            case "gsp":
+                // round 4c: green star polyps: a purple mat with a lawn of tiny fluorescent green polyps
+                return AnemoneLook(stalk: SIMD3(0.20, 0.06, 0.18), body: SIMD3(0.30, 0.62, 0.20), band: SIMD3(0.45, 0.78, 0.30),
+                                   tip: SIMD3(0.70, 0.95, 0.50), disc: SIMD3(0.26, 0.07, 0.22), mouth: SIMD3(0.26, 0.07, 0.22),
+                                   column: SIMD3(0.24, 0.06, 0.20), form: .taper, count: 700, length: 0.05...0.08, radius: 0.004,
+                                   glow: 1.4, trans: SIMD3(0.4, 0.6, 0.2), stalkH: 0.01, discR: 0.46)
+            case "mushroom":
+                // round 4c: a mushroom coral (Discosoma): a flat fluorescent disc, orange or red with a pale rim, few bumps
+                return AnemoneLook(stalk: SIMD3(0.40, 0.12, 0.06), body: SIMD3(0.85, 0.30, 0.10), band: SIMD3(0.90, 0.45, 0.20),
+                                   tip: SIMD3(0.95, 0.60, 0.30), disc: SIMD3(0.80, 0.24, 0.08), mouth: SIMD3(0.50, 0.10, 0.06),
+                                   column: SIMD3(0.45, 0.14, 0.07), form: .finger, count: 60, length: 0.02...0.035, radius: 0.012,
+                                   glow: 1.3, trans: SIMD3(0.7, 0.3, 0.1), stalkH: 0.03, discR: 0.48, dome: 0.06)
             default:
                 // rose bubble tip: red rose, paler bulbs, a pale band under a whitish tip (02, 03, 05)
                 return AnemoneLook(stalk: SIMD3(0.40, 0.12, 0.14), body: SIMD3(0.78, 0.38, 0.42), band: SIMD3(0.86, 0.58, 0.60),
@@ -80,7 +130,7 @@ extension AquariumReef {
         // tentacles reach for the light: world up in the animal's frame (a disc on a steep face still opens upward)
         let lift = orient.inverse.act(SIMD3<Float>(0, 1, 0))
         let rich = density >= 0.9
-        let discY: Float = 0.05 * D, Rd: Float = 0.30 * D
+        let discY: Float = st.stalkH * D, Rd: Float = st.discR * D
         let seed = UInt32(truncatingIfNeeded: rng.next())
         // the disc margin undulates (strongly on the magnificent: its crown folds like a skirt); r: 0 centre, 1 rim
         let foldAmp: Float = (st.form == .finger ? 0.11 : 0.025) * D
@@ -118,7 +168,7 @@ extension AquariumReef {
                     let a = Float(j) / Float(ns) * 2 * .pi
                     let rr = Rd * r * (1 + 0.04 * sin(a * 3 + Float(seed % 7)))
                     let lip = exp(-pow((r - 0.1) / 0.05, 2))
-                    let y = discY + 0.2 + D * 0.03 * (1 - r * r) + D * 0.012 * lip + fold(a, r)
+                    let y = discY + 0.2 + D * st.dome * (1 - r * r) + D * 0.012 * lip + fold(a, r)
                     let c = simd_mix(st.disc, st.mouth, SIMD3(repeating: aqSmoothstep(0.22, 0.06, r))) * (0.6 + 0.4 * aqSmoothstep(0.0, 0.5, r))
                     m.add(SIMD3(cos(a) * rr, y, sin(a) * rr), simd_normalize(SIMD3(cos(a) * r * 0.4, 1, sin(a) * r * 0.4)),
                           SIMD2(Float(j) / Float(ns) * 0.999, -max(0.001, r)), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, 1, 0), amp: 0)
@@ -143,7 +193,7 @@ extension AquariumReef {
             let rn = (st.form == .bubble ? 0.1 : 0.22) + (st.form == .bubble ? 0.9 : 0.78) * sqrt(rng.unit())
             let a = Float(t) * 2.39996 + rng.gauss() * 0.12
             let out = SIMD3<Float>(cos(a), 0, sin(a))
-            let root = SIMD3<Float>(cos(a) * Rd * rn * 0.97, discY + 0.2 + D * 0.03 * (1 - rn * rn) + fold(a, rn * 0.97), sin(a) * Rd * rn * 0.97)
+            let root = SIMD3<Float>(cos(a) * Rd * rn * 0.97, discY + 0.2 + D * st.dome * (1 - rn * rn) + fold(a, rn * 0.97), sin(a) * Rd * rn * 0.97)
             var form = st.form
             var L = D * rng.range(st.length.lowerBound, st.length.upperBound) * (0.85 + 0.25 * rn)
             var r0 = D * st.radius * rng.range(0.78, 1.22)
@@ -289,7 +339,7 @@ extension AquariumReef {
             if shells { topo(&sh, shBase) }
         }
 
-        let c = attach(m, kind: .anemone, at: p - up * (discY + sink), up: up, size: D / 13, trans: st.trans, rough: 0.3,
+        let c = attach(m, kind: .anemone, at: p - up * (min(discY, 0.05 * D) + sink), up: up, size: D / 13, trans: st.trans, rough: 0.3,
                        feather: -2, glow: st.glow, medium: medium, orientation: orient,
                        fragment: AQAnemoneShaders.fragment, surface: AQAnemoneShaders.surface)
         c.node.name = "reef.anemone.\(species)"
@@ -298,6 +348,7 @@ extension AquariumReef {
         // the white-hot nipple belongs to the bubble tips; the others' tips only glow a little
         c.material.setValue(NSNumber(value: st.form == .bubble ? 1.2 : 0.15), forKey: "aq_tipHot")
         c.mesh = true
+        c.pulse = st.pulse
         c.openK = rng.range(0.13, 0.19)
         c.material.clearCoat.contents = NSNumber(value: 0.05)
         c.material.clearCoatRoughness.contents = NSNumber(value: 0.35)

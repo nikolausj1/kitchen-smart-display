@@ -21,6 +21,8 @@ final class AquariumPlantPushers {
         var drag = SIMD3<Float>.zero, dragV = SIMD3<Float>.zero
         var held = false
         var targetDrag = SIMD3<Float>.zero
+        /// The body's velocity (cm/s, eased), for the per-stem delay in the shader (round 4c).
+        var vel = SIMD3<Float>.zero
         var energy: Float { abs(amount) + abs(amountV) * 0.2 + simd_length(drag) * 0.1 + simd_length(dragV) * 0.02 }
     }
 
@@ -65,6 +67,8 @@ final class AquariumPlantPushers {
             for dz in [-r, 0, r] { for dx in [-r, 0, r] { t = max(t, plantTop(p.position.x + dx, p.position.z + dz)) } }
             return t > 0 && p.position.y - r < t
         }.sorted { ($0.radius * (1 + simd_length($0.velocity) / 12)) > ($1.radius * (1 + simd_length($1.velocity) / 12)) }
+        // a matched slot follows its body; with the no-steal rule below the biggest, fastest bodies already in the
+        // plants keep their slots and newcomers wait (deterministic: the order above is stable for equal keys)
         for i in slots.indices { slots[i].held = false }
         for p in live.prefix(slots.count * 2) {
             // the slot already following this body, else the quietest free one
@@ -75,10 +79,13 @@ final class AquariumPlantPushers {
                 if d < max(s.radius, p.radius) * 1.6 && d < bd { bd = d; best = i }
             }
             if best < 0 {
+                // round 4c (a school of 60 saturates 8 slots): never steal a slot that is still moving plants
+                // somewhere else; its position would jump and the stems it holds would snap back in one frame
+                // (a pop). Take a free or nearly settled slot, or leave this body out until one settles.
                 var be: Float = 1e9
-                for (i, s) in slots.enumerated() where !s.held && s.energy < be { be = s.energy; best = i }
+                for (i, s) in slots.enumerated() where !s.held && (s.radius == 0 || s.energy < 0.04) && s.energy < be { be = s.energy; best = i }
             }
-            guard best >= 0 else { break }
+            guard best >= 0 else { continue }
             var s = slots[best]
             s.held = true
             s.pos = p.position
@@ -87,6 +94,7 @@ final class AquariumPlantPushers {
             let l = simd_length(dv), lim = min(p.radius * 0.9, 5)   // the drag stays a few cm for big fish too
             if l > lim { dv *= lim / l }
             s.targetDrag = dv
+            s.vel = simd_mix(s.vel, p.velocity, SIMD3(repeating: 0.5))
             slots[best] = s
         }
         acc += max(0, min(0.1, dt))
@@ -105,6 +113,7 @@ final class AquariumPlantPushers {
                 let wd: Float = 2 * .pi * 1.3, zd: Float = 0.22
                 s.dragV += (wd * wd * (tdrag - s.drag) - 2 * zd * wd * s.dragV) * h
                 s.drag += s.dragV * h
+                if !s.held { s.vel *= 0.985 }
                 if !s.held && s.energy < 0.003 { s = Slot() }
                 slots[i] = s
             }

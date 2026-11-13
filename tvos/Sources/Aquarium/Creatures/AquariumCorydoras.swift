@@ -147,6 +147,7 @@ public final class AquariumCorydoras: AquariumAnimals {
         for d in ctx.disturbances where d.time > lastDisturb && d.time <= now {
             lastDisturb = d.time
             for i in fish.indices {
+                let d = d.felt(at: fish[i].pos)   // tap the glass (AquariumTapGlass.swift)
                 let dist = simd_length(fish[i].pos - d.position)
                 let fear = d.strength * max(0, 1 - dist / 80)
                 if fear > 0.12 && fish[i].mode != .airUp && fish[i].mode != .airGulp {
@@ -159,6 +160,25 @@ public final class AquariumCorydoras: AquariumAnimals {
                 }
             }
         }
+        // round 4: an album coming down on them (the sleeve publishes it while it falls): dart out from under it,
+        // sideways, before it lands; and the net's hoop sweeping close does the same
+        var threats: [(SIMD3<Float>, Float)] = []
+        for o in scene?.movingObstacles ?? [] where o.falling && !o.animal { threats.append((o.center, 0)) }
+        for i in fish.indices where fish[i].mode != .flee {
+            var hit: SIMD3<Float>? = nil
+            for o in scene?.movingObstacles ?? [] where o.falling && !o.animal {
+                if o.distance(to: fish[i].pos, ahead: 0.6) < 0.5 * L + 2 || o.distance(to: fish[i].pos) < 0.5 * L + 2 { hit = o.center; break }
+            }
+            if hit == nil, let n = scene?.net, n.phase == .reaching || n.phase == .scooping,
+               simd_length(n.hoopCenter - fish[i].pos) < max(n.hoopHalf.x, n.hoopHalf.y) + 6 { hit = n.hoopCenter }
+            if let c = hit {
+                var away = fish[i].pos - c; away.y = 0
+                away = simd_length(away) > 1e-3 ? simd_normalize(away) : SIMD3(1, 0, 0)
+                fish[i].vel = away * 34 * kk.squareRoot()
+                fish[i].mode = .flee; fish[i].t = rng.range(0.6, 1.0); fish[i].fear = 0.8
+            }
+        }
+        _ = threats
         // the gang's patch drifts over the sand
         patchT -= h
         if patchT <= 0 {
@@ -192,6 +212,16 @@ public final class AquariumCorydoras: AquariumAnimals {
             switch f.mode {
             case .forage:
                 if f.nextAir <= 0 && f.fear < 0.05 { f.mode = .airUp; startAir = i; f.nextAir = rng.range(45, 110); break }
+                // round 4 (fishlife, feeding time): a bit on the sand nearby is the next hop; one at the mouth is eaten
+                if let food = AquariumFood.current, let b = food.nearest(to: f.pos, within: 45 * kk, where: { $0.state == .bottom }) {
+                    let mouth = f.pos + forward(f.yaw) * 0.45 * L
+                    if simd_length(SIMD2(b.pos.x - mouth.x, b.pos.z - mouth.z)) < 0.45 * L { food.eat(b.id); f.t = rng.range(0.6, 1.4) }
+                    else if f.hop <= 0 && f.t > 0.4 { f.t = 0.4 }
+                    if f.hop <= 0 && f.t <= 0 {
+                        f.target = SIMD3(b.pos.x, f.pos.y, b.pos.z) - forward(f.yaw) * 0.4 * L
+                        f.hop = 1.6; f.dig = 0; f.t = 0.5
+                    }
+                }
                 if f.hop > 0 {
                     f.hop -= h
                     var to = f.target - f.pos; to.y = 0
@@ -329,6 +359,7 @@ public final class AquariumCorydoras: AquariumAnimals {
             f.phase += h * (4 + 10 * f.beat) * 2 * .pi / sqrt(kk)
             f.pitch += (pitchT - f.pitch) * min(1, h * 5)
             f.pec = f.mode == .rest || f.hop <= 0 ? 0.6 : 0.2
+            solidify(&f)
             fish[i] = f
         }
         if let a = startAir {
@@ -341,6 +372,76 @@ public final class AquariumCorydoras: AquariumAnimals {
     }
 
     func forward(_ yaw: Float) -> SIMD3<Float> { SIMD3(cos(yaw), 0, -sin(yaw)) }
+
+    // MARK: Solid world (round 4)
+
+    /// Signed distance to stone, wood, the albums, the crayfish's box and the glass.
+    func solidD(_ p: SIMD3<Float>) -> Float {
+        var d = scene?.hardscape?.distance(to: p) ?? 99
+        for o in scene?.movingObstacles ?? [] { d = min(d, o.distance(to: p)) }
+        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p)) }
+        let tk = scene?.tank
+        return min(d, (tk?.width ?? 144) / 2 - abs(p.x), -p.z, (tk?.depth ?? 55) + p.z)
+    }
+
+    /// Nothing of the fish inside anything: snout, middle and tail pushed out of stone, wood, albums and glass
+    /// (the whole fish moves), and the pitch limited so the snout and tail stay on the gravel, never in it.
+    func solidify(_ f: inout Cory) {
+        bedClamp(&f)
+        let margin: Float = 0.17 * L
+        for _ in 0..<4 {
+            let fw = forward(f.yaw) * cos(f.pitch) + SIMD3(0, sin(f.pitch), 0)
+            var worst: Float = margin, at = f.pos
+            for p in [f.pos + fw * 0.45 * L, f.pos, f.pos - fw * 0.45 * L] {
+                let d = solidD(p)
+                if d < worst { worst = d; at = p }
+            }
+            if worst >= margin { break }
+            let e: Float = 0.3
+            var g = SIMD3<Float>(solidD(at + SIMD3(e, 0, 0)) - solidD(at - SIMD3(e, 0, 0)),
+                                 solidD(at + SIMD3(0, e, 0)) - solidD(at - SIMD3(0, e, 0)),
+                                 solidD(at + SIMD3(0, 0, e)) - solidD(at - SIMD3(0, 0, e)))
+            if simd_length(g) < 1e-5 { g = SIMD3(0, 1, 0) }
+            g = simd_normalize(g)
+            // squeezed between a lying album and the gravel (the way out is not down into the bed): slide out sideways
+            if g.y < -0.3 || (g.y > 0.6 && worst < 0 && at.y < sand(at.x, at.z) + 0.6 * L) {
+                var side = SIMD3<Float>(g.x, 0, g.z)
+                if simd_length(side) < 0.1, let o = (scene?.movingObstacles ?? []).min(by: { $0.distance(to: at) < $1.distance(to: at) }) {
+                    side = at - o.center; side.y = 0
+                }
+                if simd_length(side) > 1e-4 { g = simd_normalize(side) }
+            }
+            f.pos += g * (margin - worst + 0.02)
+        }
+        bedClamp(&f)
+    }
+
+    func bedClamp(_ f: inout Cory) {
+        // the bed: the belly rests on it, the snout and tail may touch it but not dig in
+        let belly = sand(f.pos.x, f.pos.z) + 0.14 * L
+        if f.pos.y < belly { f.pos.y = belly }
+        let fwf = forward(f.yaw)
+        let sn = f.pos + fwf * 0.45 * L, tl = f.pos - fwf * 0.45 * L
+        let hi = (f.pos.y - sand(tl.x, tl.z) - 0.05) / (0.45 * L)
+        if hi > -1 && hi < 1 { f.pitch = min(f.pitch, asin(hi)) }
+        // the snout wins over the tail (on a ridge both cannot touch: the fish rises)
+        var lo = (sand(sn.x, sn.z) + 0.05 - f.pos.y) / (0.45 * L)
+        if lo > 0.7 { f.pos.y += (lo - 0.7) * 0.45 * L; lo = 0.7 }   // a steep bank ahead: rise onto it
+        if lo > -1 { f.pitch = max(f.pitch, asin(lo)) }
+        let tl2 = f.pos - (fwf * cos(f.pitch) + SIMD3(0, sin(f.pitch), 0)) * 0.45 * L
+        let tg = sand(tl2.x, tl2.z) + 0.05
+        if tl2.y < tg { f.pos.y += tg - tl2.y }
+    }
+
+    /// Penetration probes for the render tool's `--solid-check` (round 4): snout, belly, tail of each fish.
+    public var limbPoints: [SIMD3<Float>] {
+        var out: [SIMD3<Float>] = []
+        for f in fish {
+            let fw = forward(f.yaw) * cos(f.pitch) + SIMD3(0, sin(f.pitch), 0)
+            out += [f.pos + fw * 0.45 * L, f.pos - SIMD3(0, 0.12 * L, 0), f.pos - fw * 0.45 * L]
+        }
+        return out
+    }
     func angleDiff(_ a: Float, _ b: Float) -> Float {
         var d = a - b
         while d > .pi { d -= 2 * .pi }

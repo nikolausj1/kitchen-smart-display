@@ -53,6 +53,8 @@ public final class AquariumScene {
     public var net: AquariumNetState?
     public var netCaughtFish: AquariumNetCaughtFish?
     public var splashes: [AquariumSplash] = []
+    /// The album's sticker once it has peeled off (see `AquariumLooseSticker`); nil while it is on the sleeve.
+    public var looseSticker: AquariumLooseSticker?
     /// How lively the fish should be (round 4, set by the tank's lighting mood, `AquariumMoodController`; the fish
     /// components read it). The contract: 1 is the daytime behaviour. Below about 0.5 it is night: cruise speed and
     /// turn rate scale with it, darting and chasing stop, schools loosen, and each fish settles low (under a third of
@@ -64,6 +66,9 @@ public final class AquariumScene {
     public var populationBudget: Float = 1
     /// Round 4c: the host anemone for the clownfish (reef layout I): crown centre (true cm) and radius; nil elsewhere.
     public var hostAnemone: (position: SIMD3<Float>, radius: Float)?
+    /// Round 4f: an open-sand patch kept clear (the reef's front left): centre on the sand (true cm) and radius; nil when
+    /// the layout has none. For the garden eels and the seagrass with its seahorses.
+    public var openSandPatch: (center: SIMD3<Float>, radius: Float)?
     /// Round 4c: the octopus den, the hardscape cave: its mouth on the sand and a point inside (true cm), width and
     /// height; nil when the layout has no cave. Set at assembly (`AquariumStage.assemble`).
     public var octopusDen: (mouth: SIMD3<Float>, inside: SIMD3<Float>, width: Float, height: Float)?
@@ -539,6 +544,11 @@ public final class AquariumScene {
     /// Raise a startle (sleeve splash, landing). Kept for 90 s.
     public func disturb(_ d: AquariumDisturbance) { disturbances.append(d) }
 
+    /// Round 4, tap the glass (AquariumTapGlass.swift): recent knocks (habituation) and the plant shiver in flight.
+    var tapGlassState = AquariumTapGlassState()
+    /// The time of the last update (nil before the first).
+    var lastUpdateTime: TimeInterval? { lastTime }
+
     /// Advance every animation to `time` (seconds). Deterministic: the same seed and time give the same
     /// frame. Call once per rendered frame.
     public func update(time: TimeInterval) {
@@ -556,6 +566,7 @@ public final class AquariumScene {
         let ctx = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,
                                   sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         hardscape?.update(context: ctx)
+        stepTapGlass(time: time)
         (plants as? AquariumPlantInteraction)?.setPushers(plantPushers)
         plantPushers.removeAll(keepingCapacity: true)
         plants?.update(context: ctx)
