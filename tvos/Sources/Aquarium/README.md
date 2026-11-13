@@ -398,8 +398,11 @@ was fine: mipmapped, trilinear, anisotropic 8.
   noise, +-1 code value in sRGB) breaks up the banding in the dark water gradient; the dither-only pass also adds a
   very slight colour fringe toward the corners (0.6 px each way at the corners), what the thick front glass gives a
   photo of a tank. The technique's COLOR is the tone-mapped picture (checked: the mean is unchanged).
-- The frame governor has 8 tiers: preset, mirrors 1/3, shafts and shadows, mirrors 1/4 and crew, MSAA 4x to 2x,
-  FXAA only, 900p, 720p. Anti-aliasing goes before resolution. The app applies tiers 4 to 7 on the view
+- The frame governor has 9 tiers (integration): preset, mirrors 1/3, shafts and shadows, mirrors 1/4 and crew, fewer
+  fish (`AquariumScene.populationBudget` 0.5: the schools drift down to half their range through the doors), MSAA 4x to
+  2x, FXAA only, 900p, 720p. Anti-aliasing goes before resolution. Far over budget (under 22 fps) it steps two tiers.
+  The tier is saved (`aquarium.governorTier`) once it has held a minute and read at the next launch; with nothing
+  saved, today's Apple TV (`AppleTV14,1` or older) starts at "MSAA down" and probes up after two minutes. The app applies tiers 4 to 7 on the view
   (`AquariumHost.setViewTier`: `antialiasingMode`, the post pass, `contentScaleFactor`).
 - SceneKit compiles every pipeline again for a sample count it has not drawn with (1.4 s freeze measured at the
   governor's first MSAA step). The host now draws three frames each with FXAA, MSAA 2x and the preset while the tank

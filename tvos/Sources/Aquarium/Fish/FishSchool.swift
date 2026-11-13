@@ -423,7 +423,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         if let soc = society {
             var lists: [[FishBody]] = []
             if species.id != "tetra" { lists.append(soc.tetras) }
-            for (k, v) in soc.schools where k != species.id && k != "discus" { lists.append(v) }
+            for k in soc.schools.keys.sorted() where k != species.id && k != "discus" { lists.append(soc.schools[k]!) }   // sorted: determinism
             for l in lists where !l.isEmpty {
                 var c = SIMD3<Float>.zero, r: Float = 0
                 for b in l { c += b.position }
