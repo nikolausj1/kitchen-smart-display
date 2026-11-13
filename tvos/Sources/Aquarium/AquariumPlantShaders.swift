@@ -99,10 +99,13 @@ enum AQPlantShaders {
                 float wk = smoothstep(0.12, 0.85, h);
                 float wph = L * 0.26 - aq_flowD.w * 2.2 + sw.y * 6.2832;
                 float2 side2 = float2(-fd.y, fd.x);
+                // where the tape floats flat under the surface it undulates sideways only: no roll and no up and
+                // down there (against the surface clamp those creased the floating part like folded paper)
+                float floatK = smoothstep(\(String(format: "%.3f", tank.waterline - 5)), \(String(format: "%.3f", tank.waterline - 1.2)), P.y + aq_offset.y);
                 off.xz += side2 * sin(wph) * 0.9 * wk;
-                off.y += cos(wph) * 0.35 * wk;
+                off.y += cos(wph) * 0.35 * wk * (1.0 - floatK);
                 float uu = fract(_geometry.texcoords[0].x) - 0.5;
-                off += _geometry.normal * (uu * 1.5 * sin(L * 0.12 - aq_flowD.w * 1.1 + sw.y * 9.0) * wk);
+                off += _geometry.normal * (uu * 1.5 * sin(L * 0.12 - aq_flowD.w * 1.1 + sw.y * 9.0) * wk * (1.0 - floatK));
             }
             // bodies pushing through: bend away, drag along, spring back (springs integrated on the CPU)
             float3 push = float3(0.0);
