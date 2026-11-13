@@ -700,6 +700,7 @@ final class AquariumNet {
         // the rim rides the hoop
         for i in 0..<R { P[i] = hoopC + hoopQ.act(rimLocal[i]); Q[i] = P[i] }
         let dt2 = dt * dt
+        let albumHeld = album != nil && !albumOut && clock >= tCatch && !(tSlip >= 0 && clock >= tSlip && clock < tCatch2)
         for i in R..<P.count {
             let p = P[i]
             var v = p - Q[i]
@@ -712,6 +713,15 @@ final class AquariumNet {
             if inWater { wet[i] = 0 } else { wet[i] += dt }
             Q[i] = p
             P[i] = p + v + SIMD3(0, g * dt2, 0)
+            // the knit's memory of its shape: in the water the bag keeps loosely to its form behind the hoop (so a
+            // fish in it is where the contract's frame says the bag is), still trailing and folding as it moves
+            if inWater {
+                let home = hoopC + hoopQ.act(restLocal[i])
+                // (weaker toward the bottom, which is the softest part of a real bag, and while it holds the album)
+                let ring = Float(i / AquariumNet.ringN) / Float(AquariumNet.rings)
+                let k: Float = (albumHeld ? 0.45 : 1.1) * (1 - 0.6 * ring)
+                P[i] += (home - P[i]) * min(1, dt * k)
+            }
         }
         // a caught fish: the bag bulges round it and shakes as it thrashes
         var fishP: SIMD3<Float>?, fishR: Float = 0, thrash: Float = 0
@@ -957,7 +967,7 @@ final class AquariumNet {
             m.diffuse.mipFilter = .linear
             m.diffuse.maxAnisotropy = 16
             m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat
-            m.roughness.contents = NSNumber(value: 0.72)
+            m.roughness.contents = NSNumber(value: 0.85)
             m.metalness.contents = NSNumber(value: 0)
             m.isDoubleSided = true
             m.blendMode = .alpha
@@ -1099,7 +1109,7 @@ final class AquariumNet {
                 let cx = Float(x / cell), cy = Float(y / cell)
                 let jx = 1.2 * sin(cy * 2.1 + Float(y) * 0.19), jy = 1.2 * sin(cx * 1.7 + Float(x) * 0.21)
                 let dx = min(abs(fx - 2 - jx), abs(fx - Float(cell) - 2 - jx)), dy = min(abs(fy - 2 - jy), abs(fy - Float(cell) - 2 - jy))
-                let w: Float = 2.2   // thread half-width (px of 32 per 2 mm cell: about 0.33 mm threads)
+                let w: Float = 2.9   // thread half-width (px of 32 per 2 mm cell: about 0.33 mm threads)
                 let tv = max(0, 1 - dx / w), th = max(0, 1 - dy / w)
                 let knot = max(0, 1 - simd_length(SIMD2(dx, dy)) / (w * 1.9))
                 var a = max(max(tv, th), knot)
@@ -1109,7 +1119,7 @@ final class AquariumNet {
                 let var0 = 0.9 + 0.1 * sin(cx * 3.7 + cy * 5.3)
                 let o = (y * N + x) * 4
                 // linear albedo of dyed green nylon about (0.05, 0.30, 0.08)
-                let r: Float = 0.05 * shade * var0, g: Float = 0.30 * shade * var0, b: Float = 0.085 * shade * var0
+                let r: Float = 0.022 * shade * var0, g: Float = 0.20 * shade * var0, b: Float = 0.045 * shade * var0
                 func enc(_ v: Float) -> UInt8 { let s = v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055; return UInt8(max(0, min(255, s * 255 + 0.5))) }
                 px[o] = enc(r); px[o + 1] = enc(g); px[o + 2] = enc(b); px[o + 3] = UInt8(max(0, min(255, a * 255 + 0.5)))
             }
