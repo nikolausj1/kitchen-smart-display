@@ -16,59 +16,153 @@ import simd
 // - `AquariumPopulation`: the manager. Once a second it decides, from seeded random streams and the scene
 //   state only (deterministic), whether someone leaves or arrives.
 
-/// A named list of species with counts (the swipe presets feed these).
+/// A named list of species with counts (the swipe presets feed these). A new species needs one builder
+/// (`AquariumCast.speciesBuilders`) and one `Member` line: everything the traffic does with it comes from the
+/// member's data (its role, its water, its tempo, its nerve), never from code per species.
 public struct AquariumCommunity {
+    /// How a species comes and goes (and the defaults it brings).
+    public enum Role: String {
+        case schooler      // comes and goes in groups, many in view (tetras, rummynose, harlequins, danios)
+        case pair          // a pair, in or out together (angelfish, gouramis, rams)
+        case loner         // one or two, each on its own (puffer, betta, discus)
+        case bottom        // low water, leaves along the bottom at the back (loaches, corys)
+        case resident      // never leaves (the pleco on the glass)
+    }
     public struct Member {
         /// Species key: "tetra", "angelfish", "puffer", "gourami", "pleco", or a key in `AquariumCast.speciesBuilders`.
         public var species: String
-        /// Individuals that exist (in view or out at the back).
+        public var role: Role
+        /// Individuals that exist (in view or out at the back), on the Mac and on the lean (Apple TV) preset.
         public var count: Int
-        /// How many may be in view at once. `lowerBound == count` makes it a resident that never leaves.
+        public var countLean: Int?
+        /// How many may be in view at once (lean preset: scaled with the counts).
         public var inView: ClosedRange<Int>
         /// Seconds between changes of this member's wanted number in view (a visit's length).
         public var dwell: ClosedRange<Float>
-        /// Schooling fish come and go in small groups (a school passing through); others one at a time
-        /// (a pair as a pair).
+        /// How many come or go at once.
         public var groupSize: ClosedRange<Int>
         /// Rough size on screen (tetra = 1), for the "never crowded" budget.
         public var weight: Float
-        /// For members that come and go whole (a pair, a single fish): the share of the time they are in view.
+        /// For members that come and go whole: the share of the time they are in view.
         public var presence: Float
-        public init(species: String, count: Int, inView: ClosedRange<Int>, dwell: ClosedRange<Float>,
-                    groupSize: ClosedRange<Int> = 1...1, weight: Float = 1, presence: Float = 0.7) {
-            self.species = species; self.count = count; self.inView = inView; self.dwell = dwell
-            self.groupSize = groupSize; self.weight = weight; self.presence = presence
+        /// Its water (true cm above the floor of the tank): where its doors at the back are and where it heads in.
+        public var band: ClosedRange<Float>
+        /// 0 shy ... 1 bold: how soon it comes back out after the tank is disturbed (a sleeve, the net), and how near
+        /// the front it heads when it arrives.
+        public var boldness: Float
+        /// 0 ... 1: how likely it is to be the one the net catches (0: never; the net picks among those in view).
+        public var netCatchable: Float
+
+        public init(species: String, role: Role, count: Int, countLean: Int? = nil, inView: ClosedRange<Int>? = nil,
+                    dwell: ClosedRange<Float>? = nil, groupSize: ClosedRange<Int>? = nil, weight: Float = 1,
+                    presence: Float? = nil, band: ClosedRange<Float>? = nil,
+                    boldness: Float = 0.5, netCatchable: Float? = nil) {
+            self.species = species; self.role = role; self.count = count; self.countLean = countLean
+            switch role {
+            case .schooler:
+                self.inView = inView ?? max(1, count / 2)...count
+                self.dwell = dwell ?? 50...140
+                self.groupSize = groupSize ?? max(2, count / 12)...max(3, count / 5)
+                self.band = band ?? 24...54
+            case .pair:
+                self.inView = inView ?? 0...count
+                self.dwell = dwell ?? 60...200
+                self.groupSize = groupSize ?? count...count
+                self.band = band ?? 40...62
+            case .loner:
+                self.inView = inView ?? 0...count
+                self.dwell = dwell ?? 70...220
+                self.groupSize = groupSize ?? 1...1
+                self.band = band ?? 18...50
+            case .bottom:
+                self.inView = inView ?? 0...count
+                self.dwell = dwell ?? 60...180
+                self.groupSize = groupSize ?? 1...max(1, count / 2)
+                self.band = band ?? 4...14
+            case .resident:
+                self.inView = inView ?? count...count
+                self.dwell = dwell ?? 1e6...1e6
+                self.groupSize = groupSize ?? 1...1
+                self.band = band ?? 10...60
+            }
+            self.weight = weight
+            self.presence = presence ?? (role == .pair ? 0.7 : 0.65)
+            self.boldness = boldness
+            self.netCatchable = netCatchable ?? (role == .schooler ? 1 : (role == .resident || role == .bottom ? 0 : 0.5))
         }
         /// Comes and goes whole (all of it at once), not a few at a time.
         var whole: Bool { groupSize.lowerBound >= count || count == 1 }
+        /// The member as built on a lean device (the Apple TV preset): its own count, the in-view range scaled.
+        func lean(_ on: Bool) -> Member {
+            guard on, let c = countLean, c != count else { return self }
+            var m = self
+            let k = Float(c) / Float(max(1, count))
+            m.count = c
+            m.inView = min(c, Int(Float(inView.lowerBound) * k))...min(c, max(1, Int(Float(inView.upperBound) * k)))
+            if role == .schooler { m.groupSize = max(2, Int(Float(groupSize.lowerBound) * k))...max(3, Int(Float(groupSize.upperBound) * k)) }
+            return m
+        }
     }
     public var name: String
     public var members: [Member]
     /// Screen budget (sum of weights in view) and the floor (never an empty tank).
     public var maxWeight: Float
     public var minWeight: Float
-    public init(name: String, members: [Member], maxWeight: Float = 62, minWeight: Float = 18) {
+    public init(name: String, members: [Member], maxWeight: Float = 140, minWeight: Float = 45) {
         self.name = name; self.members = members; self.maxWeight = maxWeight; self.minWeight = minWeight
     }
 
     public func member(_ species: String) -> Member? { members.first { $0.species == species } }
+    /// The community as built on a lean device (each member's `countLean`; the budget scaled with the school).
+    public func lean(_ on: Bool) -> AquariumCommunity {
+        guard on else { return self }
+        var c = self
+        c.members = members.map { $0.lean(true) }
+        let k = c.members.reduce(Float(0)) { $0 + Float($1.inView.upperBound) * $1.weight } / max(1, members.reduce(Float(0)) { $0 + Float($1.inView.upperBound) * $1.weight })
+        c.maxWeight = maxWeight * k; c.minWeight = minWeight * k
+        return c
+    }
 
-    /// The standard planted community at 1.3x (round 4).
+    /// The standard planted community at 1.3x (round 4): a big cardinal school that fills the mid-water and the big
+    /// fish coming and going.
     public static let standard = AquariumCommunity(name: "planted", members: [
-        Member(species: "tetra", count: 42, inView: 20...36, dwell: 50...140, groupSize: 4...9, weight: 1),
-        Member(species: "angelfish", count: 2, inView: 0...2, dwell: 60...200, groupSize: 2...2, weight: 6, presence: 0.75),
-        Member(species: "puffer", count: 1, inView: 0...1, dwell: 70...220, weight: 8, presence: 0.7),
-        Member(species: "gourami", count: 2, inView: 0...2, dwell: 50...160, groupSize: 2...2, weight: 4, presence: 0.6),
-        Member(species: "pleco", count: 1, inView: 1...1, dwell: 1e6...1e6, weight: 0),
+        Member(species: "tetra", role: .schooler, count: 110, countLean: 80, inView: 64...96, groupSize: 8...18, boldness: 0.6),
+        Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.75, band: 42...60, boldness: 0.4, netCatchable: 0.2),
+        Member(species: "puffer", role: .loner, count: 1, weight: 8, presence: 0.7, band: 14...34, boldness: 0.8, netCatchable: 0.8),
+        Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.6, band: 50...66, boldness: 0.3, netCatchable: 0.6),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ])
-    /// Everyone always in view (the round 3 behaviour; look development).
+    /// A shoal tank: the biggest school the budget allows and little else (the school is the show).
+    public static let shoal = AquariumCommunity(name: "shoal", members: [
+        Member(species: "tetra", role: .schooler, count: 140, countLean: 100, inView: 90...130, groupSize: 10...24, boldness: 0.7),
+        Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.35, band: 52...66, boldness: 0.3),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 150, minWeight: 70)
+    /// Centrepiece fish: the big fish nearly always in view, a smaller school around them.
+    public static let centrepiece = AquariumCommunity(name: "centrepiece", members: [
+        Member(species: "tetra", role: .schooler, count: 70, countLean: 50, inView: 36...60, groupSize: 6...14),
+        Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.95, band: 40...62, boldness: 0.6),
+        Member(species: "puffer", role: .loner, count: 1, weight: 8, presence: 0.9, band: 14...36, boldness: 0.9),
+        Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.85, band: 48...66, boldness: 0.5),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 110, minWeight: 40)
+    /// A quiet tank: a small school, the gouramis, long visits (for late evening).
+    public static let quiet = AquariumCommunity(name: "quiet", members: [
+        Member(species: "tetra", role: .schooler, count: 60, countLean: 45, inView: 30...50, dwell: 120...300, groupSize: 5...10, boldness: 0.4),
+        Member(species: "gourami", role: .pair, count: 2, dwell: 120...300, weight: 4, presence: 0.8, band: 50...66),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 70, minWeight: 25)
+    /// Everyone always in view (the round 3 tank; look development).
     public static let everyone = AquariumCommunity(name: "everyone", members: [
-        Member(species: "tetra", count: 30, inView: 30...30, dwell: 1e6...1e6, weight: 1),
-        Member(species: "angelfish", count: 2, inView: 2...2, dwell: 1e6...1e6, weight: 6),
-        Member(species: "puffer", count: 1, inView: 1...1, dwell: 1e6...1e6, weight: 8),
-        Member(species: "gourami", count: 2, inView: 2...2, dwell: 1e6...1e6, weight: 4),
-        Member(species: "pleco", count: 1, inView: 1...1, dwell: 1e6...1e6, weight: 0),
+        Member(species: "tetra", role: .resident, count: 30, weight: 1),
+        Member(species: "angelfish", role: .resident, count: 2, weight: 6),
+        Member(species: "puffer", role: .resident, count: 1, weight: 8),
+        Member(species: "gourami", role: .resident, count: 2, weight: 4),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ])
+    /// The ready-made communities by name (for the swipe presets).
+    public static let named: [String: AquariumCommunity] = ["planted": standard, "shoal": shoal, "centrepiece": centrepiece,
+                                                          "quiet": quiet, "everyone": everyone]
 }
 
 public enum FishVisitState: Int { case present, leaving, away, arriving }
@@ -106,7 +200,9 @@ public struct FishVisit {
         case .present, .away: return nil
         case .leaving:
             clock += dt
-            var to = door - p
+            // tail-on to the camera while it is still well forward: straight back first, then across to the door
+            let aim = p.z > backZ + 22 ? SIMD3(p.x * 0.55 + door.x * 0.45, door.y, door.z) : door
+            var to = aim - p
             if simd_length(SIMD2(to.x, to.z)) < 8 {
                 // at the door: keep swimming along the back glass (never hovering in place while it fades)
                 door.x += (door.x > 0 ? -1 : 1) * 18
@@ -140,6 +236,7 @@ public struct FishVisit {
 public final class FishShade {
     private var mats: [(SCNMaterial, SIMD3<Float>)] = []
     private weak var node: SCNNode?
+    private var baseScale: SIMD3<Float>?
     private var last: Float = 0
     public init(node: SCNNode) {
         self.node = node
@@ -163,14 +260,20 @@ public final class FishShade {
     /// of the lit plants and the film, darker than anything else at the back). The fish dims to about a third
     /// (with the medium's haze in front of it, about the tone of the back of the tank), and only the last part
     /// of the way, when it is already that dim, does it thin out.
-    public static var darkest: Float = 0.32
+    public static var darkest: Float = 0.24
     public func set(_ murk: Float) {
         guard abs(murk - last) > 0.004 || (murk == 0 && last != 0) || (murk == 1 && last != 1) else { return }
         last = murk
         func ss(_ a: Float, _ b: Float, _ x: Float) -> Float { let t = max(0, min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-        let k = 1 - (1 - Self.darkest) * ss(0, 0.7, murk)
+        let k = 1 - (1 - Self.darkest) * ss(0, 0.75, murk)
         for (m, b) in mats { m.multiply.contents = AQColor.aq(Double(b.x * k), Double(b.y * k), Double(b.z * k)) }
-        node?.opacity = CGFloat(1 - ss(0.62, 1, murk))
+        // the depth cue: it shrinks into the haze as it goes (cheap, reads as distance), and only once it is small,
+        // dim and in front of the black film does the last of it thin out
+        if let n = node {
+            if baseScale == nil { baseScale = n.simdScale }
+            n.simdScale = baseScale! * (1 - 0.42 * ss(0.1, 0.95, murk))
+            n.opacity = CGFloat(1 - ss(0.78, 1, murk))
+        }
     }
 }
 
@@ -193,6 +296,7 @@ public final class AquariumPopulation: AquariumAnimals {
     private var quietUntil: Double = 0
     private var started = false
     private var seenDisturb: Double = -1
+    private var lastDisturb: Double = -100
     /// Look development: a log line per event (AQ_POP_LOG=1 prints them).
     public private(set) var log: [String] = []
     /// No arrivals for this long after a sleeve lands (or anything disturbs the tank).
@@ -235,7 +339,7 @@ public final class AquariumPopulation: AquariumAnimals {
 
     private func reset() {
         rng = baseRandom
-        tick = -1; nextEvent = rng.range(14, 26); quietUntil = 0; seenDisturb = -1; log.removeAll()
+        tick = -1; nextEvent = rng.range(14, 26); quietUntil = 0; seenDisturb = -1; lastDisturb = -100; log.removeAll()
         for g in groups.indices {
             let m = groups[g].member
             // the starting line-up: residents and most species in view, the rest out at the back
@@ -265,7 +369,10 @@ public final class AquariumPopulation: AquariumAnimals {
         guard let scene, !groups.isEmpty else { return }
         if !started || context.time + 1e-6 < tick { started = true; reset() }
         // a sleeve landing, a splash: no arrivals for a while (the newest disturbance at or before now)
-        for d in context.disturbances where d.time <= context.time && d.time > seenDisturb { seenDisturb = d.time; quietUntil = max(quietUntil, d.time + quietAfterLanding) }
+        for d in context.disturbances where d.time <= context.time && d.time > seenDisturb {
+            seenDisturb = d.time; quietUntil = max(quietUntil, d.time + quietAfterLanding); lastDisturb = d.time
+        }
+        if scene.net != nil { lastDisturb = context.time }
         if scene.movingObstacles.contains(where: { $0.falling }) { quietUntil = max(quietUntil, context.time + quietAfterLanding) }
         if scene.net != nil { quietUntil = max(quietUntil, context.time + quietAfterLanding) }
         while tick + 1 <= context.time + 1e-6 {
@@ -294,7 +401,9 @@ public final class AquariumPopulation: AquariumAnimals {
             let d = Float(groups[g].want - inView(g))
             if d == 0 { continue }
             let dw = groups[g].member.weight * (groups[g].member.whole ? abs(d) : 1)
-            if d > 0 && (quiet || w + dw > community.maxWeight) { continue }
+            // the bold come back out soon after a disturbance, the shy much later
+            let shyQuiet = now < lastDisturb + Double(6 + 20 * (1 - groups[g].member.boldness))
+            if d > 0 && (quiet || shyQuiet || w + dw > community.maxWeight) { continue }
             if d < 0 && w - dw < community.minWeight { continue }
             let s = abs(d) * groups[g].member.weight.squareRoot() * (0.6 + 0.8 * rng.unit())
             if s > bestScore { bestScore = s; best = g }
@@ -327,20 +436,21 @@ public final class AquariumPopulation: AquariumAnimals {
     private func pickDoor(for m: AquariumCommunity.Member) -> SIMD3<Float> {
         guard let scene else { return SIMD3(0, 40, -50) }
         let t = scene.tank
-        let band: ClosedRange<Float>
-        switch m.species {
-        case "angelfish": band = 42...60
-        case "gourami": band = 50...66
-        case "puffer": band = 16...34
-        default: band = 24...54
-        }
+        let band = m.band
         var best = SIMD3<Float>(0, (band.lowerBound + band.upperBound) / 2, -t.depth + 5), bestS: Float = -1e9
-        for _ in 0..<10 {
-            let side: Float = rng.unit() < 0.5 ? -1 : 1
-            let x = side * rng.range(12, t.width / 2 - 10)
+        // round 4, second pass: the door must have the black film behind it, not a lit plant (a fish fading in front
+        // of a plant reads as a ghost). Score each candidate by the plants standing behind or around it at the back
+        // (stems, grass blades and clumps whose tops reach its height) and by room from the hardscape.
+        let stems = scene.stemObstacles.filter { $0.base.z < -t.depth * 0.4 }
+        for _ in 0..<24 {
+            let x = rng.range(-t.width / 2 + 10, t.width / 2 - 10)
             let p = SIMD3<Float>(x, rng.range(band.lowerBound, band.upperBound), -t.depth + rng.range(4, 7))
-            var s: Float = abs(x) * 0.05
+            var s: Float = 0
             if let h = scene.hardscape { s += min(12, h.distance(to: p)) }
+            for st in stems where st.base.y + st.height > p.y - 4 {
+                let dx = abs(st.base.x - p.x) - st.radius
+                if dx < 14 { s -= (14 - dx) * (st.softness >= 0.85 ? 0.5 : 0.8) }
+            }
             if s > bestS { bestS = s; best = p }
         }
         return best
@@ -350,6 +460,8 @@ public final class AquariumPopulation: AquariumAnimals {
         guard let scene else { return SIMD3(0, 40, -25) }
         let t = scene.tank
         let x = door.x * rng.range(0.2, 0.7) + rng.range(-12, 12)
-        return SIMD3(max(-t.width / 2 + 15, min(t.width / 2 - 15, x)), door.y + rng.range(-5, 5), -t.depth * rng.range(0.35, 0.55))
+        let front = 0.6 - 0.3 * m.boldness     // the bold come further forward
+        return SIMD3(max(-t.width / 2 + 15, min(t.width / 2 - 15, x)), max(m.band.lowerBound, min(m.band.upperBound, door.y + rng.range(-5, 5))),
+                     -t.depth * rng.range(front - 0.1, front + 0.1))
     }
 }

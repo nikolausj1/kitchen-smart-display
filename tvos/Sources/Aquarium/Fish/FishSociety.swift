@@ -38,6 +38,9 @@ public final class FishSociety {
     /// Round 3 integration: the bottom crew on the sand (the crayfish), so the fish give it room like a big fish
     /// and its threat display has someone to face. Rewritten by the crayfish every update.
     public var bottom: [FishBody] = []
+    /// Round 4: which component has the net's catch this visit ("puffer", "tetra"; nil: not decided). The bigger fish
+    /// decide first (they are updated first); reset when the net is gone.
+    public var netClaim: String?
     public init() {}
 
     /// Put a fish of body radius `radius` that got inside a solid back out; its velocity into it is removed.

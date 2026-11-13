@@ -81,6 +81,10 @@ public final class AquariumFishSchool: AquariumAnimals {
         var shade: FishShade? = nil
         /// Round 4 liveliness: a slow personal tempo (some fish drift, some are busy) and a hang in the flow.
         var tempo: Float = 1
+        /// Round 4, second pass: its sub-group (the shoal splits into two or three and rejoins) and its own height in
+        /// the school (the school has volume, not a sheet).
+        var group = 0
+        var depthBias: Float = 0
         var hang: Float = 0
         var hangWait: Float = 20
     }
@@ -186,6 +190,8 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.scratchWait = rng.range(50, 240)
             f.shade = FishShade(node: n)
             f.tempo = 0.8 + 0.4 * rng.unit()
+            f.group = i % 3
+            f.depthBias = rng.gauss() * 7 * K
             f.hangWait = rng.range(8, 40)
             fish.append(f)
         }
@@ -408,7 +414,8 @@ public final class AquariumFishSchool: AquariumAnimals {
             }
             var align = SIMD3<Float>.zero, coh = SIMD3<Float>.zero, sep = SIMD3<Float>.zero
             var wSum: Float = 0
-            let sepD = sp.separationBL * L * (1 - 0.3 * alarm)
+            // round 4: a loose shoal when calm, a tight school when alarmed
+            let sepD = sp.separationBL * L * (1.25 - 0.55 * alarm)
             let fear = fish[i].fear
             for q in 0..<cnt {
                 let j = nj[q], d = sqrt(nd[q])
@@ -417,6 +424,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                 var w = max(0.15, 1 - 1.6 * abs(fear - fish[j].fear))
                 // round 4: fish on their way in or out school with each other, hardly with the residents
                 if fish[j].visit.state != fish[i].visit.state { w *= 0.2 }
+                if fish[j].group != fish[i].group { w *= 0.45 + 0.55 * alarm }   // calm: sub-groups; alarmed: one school
                 align += o.forward * w
                 coh += o.pos * w
                 wSum += w
@@ -434,7 +442,11 @@ public final class AquariumFishSchool: AquariumAnimals {
                 // a straggler heads back to the school
                 desire += simd_normalize(cen - me.pos + SIMD3(0, 0.001, 0)) * 0.9
             }
-            desire += simd_normalize(goal - me.pos + SIMD3(0, 0.001, 0)) * goalK * calm
+            // round 4: each sub-group heads for its own side of the goal; the offsets swell and shrink over minutes
+            // (the shoal splits into two or three and rejoins), and each fish keeps its own height in the school
+            let gGoal = goal + groupOffset(fish[i].group, t) * calm
+            desire += simd_normalize(gGoal - me.pos + SIMD3(0, 0.001, 0)) * goalK * calm
+            desire.y += max(-0.6, min(0.6, (gGoal.y + fish[i].depthBias - me.pos.y) / 18)) * calm * 0.5
             // a frightened fish holds back toward the refuge; once over it, it goes to look (scouts first)
             var scoutBoost: Float = 1
             if fear > 0.2 {
@@ -670,6 +682,16 @@ public final class AquariumFishSchool: AquariumAnimals {
         }
     }
 
+    /// Round 4: where sub-group g sits relative to the school's goal at time t (cm): mostly zero, now and then
+    /// 15 to 30 cm off to its own side and height, so the shoal splits and rejoins.
+    private func groupOffset(_ g: Int, _ t: Float) -> SIMD3<Float> {
+        if g == 0 { return .zero }
+        let gf = Float(g)
+        let swell = max(0, sin(t * (0.021 + 0.007 * gf) + gf * 2.3))
+        let a = t * 0.017 + gf * 2.1
+        return SIMD3(cos(a) * 26, sin(t * 0.05 + gf) * 7, sin(a) * 9) * swell * swell
+    }
+
     private func pickGoal(far: Bool, from cen: SIMD3<Float>) {
         for _ in 0..<20 {
             let g = SIMD3<Float>(rng.range(-tank.width / 2 + 18 * K, tank.width / 2 - 18 * K),
@@ -744,6 +766,7 @@ extension AquariumFishSchool {
         guard let nv = netNow else {
             if netWasIn || netCatch != nil { netEnd() }
             netWasIn = false; netPlanDone = false
+            society?.netClaim = nil
             return
         }
         let net = nv.net
@@ -753,8 +776,10 @@ extension AquariumFishSchool {
             // the net coming in: the school startles as for a splash and shelters away from it
             react(to: AquariumDisturbance(position: net.hoopCenter, strength: 0.55, time: simTime))
         }
-        if netCatch == nil && !netPlanDone && net.catchPlan != .none && inWater && (net.phase == .reaching || net.phase == .scooping) {
+        if netCatch == nil && !netPlanDone && net.catchPlan != .none && inWater && (net.phase == .reaching || net.phase == .scooping)
+            && society?.netClaim != "puffer" {
             netPlanDone = true
+            society?.netClaim = "tetra"
             // the fish nearest the hoop's way (its mouth, a little ahead): the one that did not get out in time
             let ahead = net.hoopCenter + nv.fwd * net.hoopHalf.y + net.velocity * 0.4
             var best = -1, bd: Float = 1e9
@@ -855,7 +880,7 @@ extension AquariumFishSchool {
         }
         let wasAbove = c.pos.y > waterline
         switch c.stage {
-        case .marked, .done: break
+        case .marked, .done, .bob: break
         case .drawn:
             let k = min(1, c.t / 0.45)
             let target = nv!.bagPoint(u: c.bagUV.x, v: c.bagUV.y, w: c.bagUV.z)
@@ -864,9 +889,16 @@ extension AquariumFishSchool {
             if k >= 1 { c.stage = .inBag; c.t = 0 }
         case .inBag:
             let tt = c.t
+            // its weight: it slides to the lowest part of the bag (wherever that is as the net turns and lifts)
+            var low = c.bagUV, ly: Float = 1e9
+            for u in [-0.45, 0, 0.45] as [Float] { for v in [-0.6, 0, 0.6] as [Float] { for w in [0.45, 0.7, 0.88] as [Float] {
+                let y = nv!.bagPoint(u: u, v: v, w: w).y
+                if y < ly { ly = y; low = SIMD3(u, v, w) }
+            } } }
+            c.bagUV += (low - c.bagUV) * min(1, h * 3)
             let u = c.bagUV.x + 0.28 * sin(tt * 6.1) * c.thrash
-            let v = c.bagUV.y + 0.12 * sin(tt * 4.3 + 1)
-            let w = c.bagUV.z + 0.1 * sin(tt * 3.7)
+            let v = c.bagUV.y + 0.12 * sin(tt * 4.3 + 1) * c.thrash
+            let w = c.bagUV.z + 0.08 * sin(tt * 3.7) * c.thrash
             c.pos = nv!.bagPoint(u: u, v: v, w: w)
             // bursts of thrashing with short rests (a netted fish fights, stops, fights)
             c.thrash = 0.35 + 0.65 * max(0, sin(tt * 2.6)) + 0.2 * sin(tt * 11)
@@ -875,13 +907,15 @@ extension AquariumFishSchool {
             let net = nv!.net
             if c.plan == .wriggleFree && simTime >= net.releaseTime - 0.8 {
                 c.stage = .squirt; c.t = 0; c.from = c.pos
-            } else if c.plan == .leapFromNet && c.pos.y > waterline + 1.5 && netAirTime > 0.45
-                        && (simTime >= net.releaseTime - 1.2) || (c.plan == .leapFromNet && simTime >= net.releaseTime) {
-                // it flips out of the bag, off toward open water
+            } else if c.plan == .leapFromNet && ((c.pos.y > waterline + 0.5 && netAirTime > 0.12) || simTime >= net.releaseTime) {
+                // as soon as the bag clears the water it flips out, high enough to read (a 12 to 20 cm arc), off
+                // toward open water, turning over two or three times on the way
                 c.stage = .air; c.t = 0
                 var out = SIMD3<Float>(net.hoopCenter.x > 0 ? -1 : 1, 0, 0.35)
                 out = simd_normalize(out)
-                c.vel = out * rng.range(38, 55) + SIMD3(0, rng.range(55, 85), 0)
+                let apex = rng.range(12, 20)
+                c.vel = out * rng.range(40, 55) + SIMD3(0, (2 * 981 * apex).squareRoot(), 0)
+                c.flips = Float(2 + Int(rng.unit() * 2))
             }
         case .squirt:
             let dur: Float = 0.42
@@ -923,7 +957,9 @@ extension AquariumFishSchool {
             let vh = simd_length(SIMD2(c.vel.x, c.vel.z))
             if vh > 1 { c.yaw = atan2(-c.vel.z, c.vel.x) }
             c.pitch = atan2(c.vel.y, max(vh, 1))
-            m.roll = c.stage == .air ? c.flipDir * 2 * .pi * min(1, c.t / 0.3) : 0
+            // flips: a tumble (roll) and a hard tail flex, slowing as it falls
+            m.roll = c.stage == .air ? c.flipDir * 2 * .pi * c.flips * min(1, c.t / 0.45) : 0
+            if c.stage == .air { c.pitch += 0.9 * sin(c.t * 26) * max(0, 1 - c.t * 2) }
         default:
             c.pitch = 0.5 * c.pitch + 0.5 * (0.35 * sin(c.t * 9))
             m.roll = 0.6 * sin(c.t * 7) * c.thrash

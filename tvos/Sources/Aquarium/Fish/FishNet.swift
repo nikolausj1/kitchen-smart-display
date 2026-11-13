@@ -84,7 +84,7 @@ public struct FishNetView {
 
 /// A fish caught by the net (the school drives it; see FishSchool's net section).
 struct FishNetCatch {
-    enum Stage { case marked, drawn, inBag, squirt, air, dive, done }
+    enum Stage { case marked, drawn, inBag, squirt, air, dive, bob, done }
     var fish: Int
     var plan: AquariumNetState.CatchPlan
     var stage: Stage = .marked
@@ -97,6 +97,7 @@ struct FishNetCatch {
     var yaw: Float = 0
     var pitch: Float = 0
     var flipDir: Float = 1
+    var flips: Float = 2
     var exitSplashed = false
 }
 

@@ -684,6 +684,42 @@ passes `castScale`), so the crayfish, corys and shrimp are also 1.3/1.8 of their
 - Flags: `AQ_POP_LOG=1` prints each event, `AQ_POP_FAST=k` makes the traffic k times faster (to film it),
   `AQ_COMMUNITY=everyone`; `--react-check` prints `in view: tetra 25/42, angelfish 2/2, ...`.
 
+### How integration adds a species (no code per species in the traffic)
+
+1. The species worker's component (any `AquariumAnimals`) gets a builder, registered once before the cast is built
+   (for example in `AquariumStage.assemble`, or a static initializer in the species' own file):
+
+   ```swift
+   AquariumCast.speciesBuilders["rummynose"] = { scene, scale, label, count in
+       AquariumFishSchool(scene: scene, species: FishSpecies.rummynose.scaled(by: scale), methods: [.mesh],
+                          count: count, center: SIMD3(0, 40, -30), label: label)
+   }
+   ```
+
+2. One roster line in each community that should have it (`AquariumCommunity.swift`, or the swipe preset's own
+   community):
+
+   ```swift
+   Member(species: "rummynose", role: .schooler, count: 40, countLean: 28, band: 30...56, boldness: 0.6)
+   ```
+
+   `role` (`schooler`, `pair`, `loner`, `bottom`, `resident`) brings the defaults: how many in view, how long a visit
+   lasts, how many come or go at once, its water. `band` is where its doors at the back are and where it heads in;
+   `boldness` sets how long it stays out of sight after a sleeve lands or the net comes (6 to 26 s) and how far forward
+   it comes; `netCatchable` 0 keeps it out of the net; `weight` is its size on screen against the community's budget;
+   `countLean` is its count on the Apple TV preset.
+3. Traffic: a component built on `AquariumFishSchool` takes part as it is (it adopts `AquariumVisitorGroup`; its
+   society is set by the cast). Any other component joins by adopting `AquariumVisitorGroup` (four methods) and embedding
+   a `FishVisit` and a `FishShade` per fish, the way `AquariumGouramiPair` does (about 40 lines: see the "Round 4:
+   visits" extension at the end of each brain). A component that does not adopt it simply lives in view all the time.
+4. The net: every component that wants its fish to flee the net calls `FishNetWatch.firstSight` (its own
+   `react(to:)`) and `FishNetWatch.turnAway` in its brain (see `AquariumGouramiPair.think`).
+
+Ready-made communities (`AquariumCommunity.named`, `AQ_COMMUNITY=name` in the render tool): `planted` (the default:
+110 tetras, 64 to 96 in view, the big fish coming and going), `shoal` (the biggest school, little else), `centrepiece`
+(the big fish nearly always in view, a smaller school), `quiet` (a small school and the gouramis, long visits),
+`everyone` (the round 3 tank, no traffic).
+
 ### The net (`FishNet.swift`, the tetra school's net section; contract in `AquariumExtensionPoints.swift`)
 
 - Every species notices the net the first time any of it is in the water (their own `react(to:)` with a disturbance

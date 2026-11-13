@@ -65,7 +65,9 @@ public final class AquariumCast {
         let salt = seed == 0 ? "" : ".\(seed)"
         let society = FishSociety()
         let envC = ProcessInfo.processInfo.environment["AQ_COMMUNITY"]
-        let community: AquariumCommunity? = envC == "everyone" ? nil : community
+        // (a named community by AQ_COMMUNITY=name for look development; the lean preset builds each member's countLean)
+        let lean = scene.baseQuality.plantDensity < 0.99
+        let community: AquariumCommunity? = envC == "everyone" ? nil : (envC.flatMap { AquariumCommunity.named[$0] } ?? community)?.lean(lean)
         // counts: the community's when there is one (a member missing from it is not built), else round 3's
         func count(_ sp: String, _ fallback: Int) -> Int { community.map { $0.member(sp)?.count ?? 0 } ?? fallback }
         let tetraCount = tetraCount ?? count("tetra", 30)
@@ -124,7 +126,7 @@ public final class AquariumCast {
         if let community {
             let pop = AquariumPopulation(scene: scene, community: community, label: "fish.population" + salt)
             func join(_ g: AquariumVisitorGroup?, _ sp: String) {
-                guard let g, let m = community.member(sp), m.inView.lowerBound < m.count else { return }
+                guard let g, let m = community.member(sp), m.role != .resident, m.inView.lowerBound < m.count else { return }
                 pop.add(g, as: m)
             }
             join(tetra, "tetra"); join(angels, "angelfish"); join(puff, "puffer"); join(cast.gouramis, "gourami")
