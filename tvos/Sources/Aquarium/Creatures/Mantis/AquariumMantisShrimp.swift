@@ -435,8 +435,8 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             if t <= 0 {
                 let r = rng.unit()
                 if sinceOut > rng.range(40, 70) { setMode(.home, 30); goal = burrow }
-                else if r < 0.18 { setMode(.walk, 12); goal = burrow + forward * 0 + SIMD3(0, 0, 3 * k); strikes = -1 }   // tidy: to the doorway
-                else if r < 0.36 {
+                else if r >= 0.32 && r < 0.48 { setMode(.walk, 12); goal = burrow + SIMD3(0, 0, 3 * k); strikes = -1 }   // tidy: to the doorway
+                else if r < 0.32 {
                     // strike: the shell or the glass
                     let glass = rng.unit() < 0.5
                     strikeTarget = glass ? SIMD3(pos.x + rng.range(-6, 6), 0, -1.0) : shell
@@ -445,6 +445,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
                     goal.z = min(goal.z, -2.2 - 0.6 * k)
                     strikes = Int(rng.range(1, 3.99))
                     setMode(.walk, 14)
+                    say("strike plan: \(strikes) at \(glass ? "the glass" : "the shell")")
                 } else {
                     let a = rng.range(-1.4, 1.4) + burrowDir
                     let r2 = rng.range(5, 22) * k

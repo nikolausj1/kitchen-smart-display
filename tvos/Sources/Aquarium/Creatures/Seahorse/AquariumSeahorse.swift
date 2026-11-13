@@ -454,7 +454,7 @@ public final class AquariumSeahorse: AquariumAnimals {
         let far = simd_distance(A, root)
         if far > reach * 0.95 { s.grip *= max(0, 1 - (far - reach * 0.95) / (reach * 0.3)) }
         if s.grip <= 0.001 { return free }
-        let rc: Float = (s.mode == .link ? 0.75 : 0.55) * k
+        let rc: Float = (s.mode == .link ? 0.8 : 0.72) * k   // the blade half width (0.48) plus the tail tip
         let wrapN = 6
         let approachN = NT - wrapN
         // circle frame round the axis, starting on the side facing the tail root

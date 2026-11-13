@@ -306,3 +306,41 @@ cast). Look development: `AQ_SOFT=octopus,moon_jelly:12` (environment) or the re
 
 `--soft octopus,moon_jelly:12,sea_nettle:3,cuttlefish,nudibranch:3`, `--zoom octopus,s | jellyN,s | nettleN,s |
 nudiN,s | cuttlefish,s`. The jellyfish tank: `--preset-clip Jellyfish --seconds 15`.
+## Round 4: the critters (seahorses, garden eels, the mantis shrimp)
+
+The owner picked these from a list of ideas, each for one behaviour. They live in the marine tank (Coral Reef preset,
+`seahorse` 3, `gardeneel` 8, `mantis` 1). The axolotl (`axolotl`, freshwater) is built but not in any preset yet.
+
+Registration: `AquariumCritters.register()` (called at the top of `AquariumStage.assemble`) puts one builder per key
+into `AquariumCast.speciesBuilders`. The stage then calls `AquariumCritters.install(in:scale:community:society:skip:)`
+with the preset's roster (`config.tankCommunity`) and skips any key the cast already built from a community line.
+To build one directly: `AquariumCritters.build("seahorse", count: 3, in: aq, scale: 1.8, society: cast.society)`.
+`AQ_CRITTERS=seahorse:3,gardeneel:8` (or the render tool's `--critters`) adds species to any install.
+
+| File | What it does |
+|---|---|
+| `CritterKit/CritterWorld.swift` | Shared queries: ground, `resolve` (push a sphere out of bed, stone, glass, album, net, other animals' boxes), `threat`, `publish` (soft obstacle for the fish), claims (critters keep off each other's ground), `CritterEye` |
+| `CritterKit/AquariumCritters.swift` | The installer by key, `register()`, the seagrass spot search |
+| `Seahorse/AquariumSeahorse.swift` | Generated body (trunk, head, 14 tail bones), procedural dorsal fin flutter, pectorals, swivelling eyes |
+| `Seahorse/AquariumSeagrass.swift` | Turtle-grass clumps (skinned ribbons) the seahorses hold |
+| `GardenEel/AquariumGardenEels.swift` | The colony: procedural spotted eels on 14-bone chains, burrow mouths |
+| `Mantis/AquariumMantisShrimp.swift` | Generated body (carapace, 4 abdomen bands, fan), procedural eyes on stalks, legs, clubs, antennal scales; burrow, shell, flash, bubble |
+| `Axolotl/AquariumAxolotl.swift` | Work in progress (not in a preset): generated body on a 10-bone spine, procedural gills and legs |
+
+Behaviour in brief:
+
+- **Seahorse.** The tail path is a curve from the tail root into a helix round the holdfast (a blade point that moves
+  with the blade); the body hangs on a spring above it and sways with the flow. It lets go after 25 to 75 s (the
+  helix unwinds as it leaves), drifts upright on its fin to another blade, and wraps again on arrival. Neighbours
+  greet (face, brighten, quiver); 45 percent of greetings link tails round a shared drifting point for 14 to 22 s.
+  Fear (net, album, a big fish, a startle) pulls it in to its holdfast, turns it away and darkens it; knocked more than
+  1.25 tail lengths from its blade, it lets go and hurries to the nearest. `AQ_SEAHORSE_LOG`.
+- **Garden eels.** Up to 17 cm out, a question-mark curl into the current, a wave up the body. A threat near one
+  (fish within about 9 cm of its head, the album, the net, a fast animal, a startle) sends it down; neighbours follow by
+  distance (32 cm/s wave). Back after 3.5 to 7 s, a peek with the head only, then a slow rise; a neighbour waits while
+  one peeks. One with the album or anything solid over its burrow stays down. `AQ_EEL_LOG`.
+- **Mantis.** In the burrow only the eye stalks show. Out: forage, tidy the doorway (claw sweeps, silt puffs), strike
+  at its shell or the glass (cock, strike, flash, a bubble, a small disturbance), flee home from big threats. `AQ_MANTIS_LOG`.
+
+Render tool: `--tank "Coral Reef"` builds the whole preset stage; `--critters key:n,...`; `--zoom seahorseN,s |
+eelN,s | mantis0,s | axolotl0,s`.

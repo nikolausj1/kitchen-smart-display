@@ -78,6 +78,7 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
             eels.append(E(root: root, bones: bones, burrow: b))
             triangleCount += tris
         }
+        if log { print(String(format: "gardeneels: %d at (%.1f, %.1f) radius %.1f", spots.count, colonyCentre.x, colonyCentre.z, colonyRadius)) }
         let mouths = burrowMouths(spots)
         node.addChildNode(mouths)
         reset()
