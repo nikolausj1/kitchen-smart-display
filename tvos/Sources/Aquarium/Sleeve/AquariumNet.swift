@@ -101,6 +101,7 @@ final class AquariumNet {
     var disturb: (SIMD3<Float>, Float) -> Void = { _, _ in }
     var splash: (AquariumSplash) -> Void = { _ in }
     var log = false
+    let hitchLimit = Double(ProcessInfo.processInfo.environment["AQ_SLEEVE_HITCH"] ?? "")
     let trace = ProcessInfo.processInfo.environment["AQ_NET_TRACE"] != nil
 
     // visuals
@@ -492,6 +493,11 @@ final class AquariumNet {
     /// Advance to scene time `time` in fixed 1/120 s steps.
     func update(time: Float, caught: AquariumNetCaughtFish?) {
         guard active || drops.count > 0 else { return }
+        let u0 = DispatchTime.now().uptimeNanoseconds
+        defer {
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - u0) / 1e6
+            if let lim = hitchLimit, ms > lim / 2 { print(String(format: "net slow t=%.2f: %.1f ms, clock %.2f, %@, drops %d, active %@", time, ms, clock, "\(state?.phase ?? .leaving)", drops.count, active ? "yes" : "no")) }
+        }
         let h: Float = 1.0 / 120
         if time < sceneTime { return }
         acc += time - sceneTime
