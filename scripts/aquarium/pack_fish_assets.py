@@ -63,7 +63,7 @@ TOP_HALF_TO_SIDE = {"angelfish": True, "gourami": True}
 # from the mesh), no plates shipped (only method C is built for them), the median fins split by the mesh's own
 # thickness (the gourami's test), soft-edged fin alpha, JPEG albedo, and a cheaper TV level (fish_tv.obj ->
 # mesh_tv.bin, a 512 atlas) for the .appleTV preset.
-MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "glowlight", "hatchet", "kuhli", "clownfish", "bluetang"}
+MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "glowlight", "hatchet", "kuhli", "clownfish", "bluetang", "lionfish", "mandarin", "archerfish"}
 # species whose median fins are dense and drawn in the skin (the scull path) keep their fin alpha at 1024
 FIN_TEX = {"discus": 1024}
 
@@ -492,6 +492,8 @@ def pack(species):
         pos, nrm, uv, groups, minfo = build_mesh(obj, outline, body_frac, species)
         write_mesh(dst / "mesh.bin", pos, nrm, uv, groups)
         tsz = MESH_TEX_MAX.get(species, 2048)
+        if mesh_only:   # (the decimated atlas is baked at 1024, the mandarin's at 2048: never upsample it)
+            tsz = {"mandarin": 2048}.get(species, 1024)
         od = src / "mesh" / "obj"
         # the decimated mesh has its own atlas, re-baked from the full one (decimate_fish_mesh.py)
         lodtex = obj == lod and (od / "fish_lod_albedo.png").exists()
@@ -543,7 +545,8 @@ def pack(species):
             p2, n2, u2, g2, i2 = build_mesh(tvobj, outline, body_frac, species)
             write_mesh(dst / "mesh_tv.bin", p2, n2, u2, g2)
             a2 = np.asarray(Image.open(od / "fish_tv_albedo.png").convert("RGB"))
-            Image.fromarray(resize_tex(a2, 512)).save(dst / "mesh_tv_albedo.jpg", quality=88)
+            tvs = 1024 if species == "mandarin" else 512   # the mandarin's pattern is the whole point
+            Image.fromarray(resize_tex(a2, tvs)).save(dst / "mesh_tv_albedo.jpg", quality=88)
             # (second pass: the TV level gets its own soft-rimmed fin texture; the hard slab rims showed on the TV)
             fin_alpha_texture(dst, a2, p2, u2, g2[1], 512, body=g2[0], out="mesh_tv_fin.png")
             minfo["tv"] = {"file": "mesh_tv.bin", "albedo": "mesh_tv_albedo.jpg", "finAlbedo": "mesh_tv_fin.png", "groups": i2["groups"],

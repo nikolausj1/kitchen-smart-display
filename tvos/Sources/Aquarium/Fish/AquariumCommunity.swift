@@ -202,7 +202,21 @@ public struct AquariumCommunity {
     public static let reef = AquariumCommunity(name: "reef", members: [
         Member(species: "clownfish", role: .host, count: 2, weight: 2),
         Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.75, band: 18...62, boldness: 0.6, netCatchable: 0),
+        Member(species: "mandarin", role: .bottom, count: 1, weight: 2, band: 3...14, boldness: 0.4, netCatchable: 0),
     ], maxWeight: 40, minWeight: 2)
+    /// A bigger reef: the lionfish drifting (it would eat the clownfish, so they are not here), the tang, a mandarin pair.
+    public static let reefBig = AquariumCommunity(name: "reefbig", members: [
+        Member(species: "lionfish", role: .loner, count: 1, weight: 8, presence: 0.9, band: 10...45, boldness: 0.9, netCatchable: 0),
+        Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.8, band: 18...62, boldness: 0.6, netCatchable: 0),
+        Member(species: "mandarin", role: .pair, count: 2, weight: 2, presence: 0.8, band: 3...14, boldness: 0.4, netCatchable: 0),
+    ], maxWeight: 40, minWeight: 2)
+    /// The archerfish shooting at bugs over the water, hatchetfish beside them, a cardinal school below.
+    public static let archers = AquariumCommunity(name: "archers", members: [
+        Member(species: "archerfish", role: .resident, count: 3, weight: 5),
+        Member(species: "hatchet", role: .schooler, count: 10, inView: 5...10, groupSize: 3...5, band: 70...76, boldness: 0.5),
+        Member(species: "tetra", role: .schooler, count: 40, inView: 24...38, groupSize: 5...10, boldness: 0.6),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 90, minWeight: 25)
     /// The default (the most impressive that fits the TV budget).
     public static let standard = southAmerican
     /// Everyone always in view (the round 3 tank; look development).
@@ -216,7 +230,7 @@ public struct AquariumCommunity {
     /// The ready-made communities by name (for the swipe presets).
     public static let named: [String: AquariumCommunity] = [
         "southamerican": southAmerican, "asian": asian, "barbs": barbs, "bigschool": bigSchool, "centrepiece": centrepiece,
-        "quiet": quiet, "planted": planted, "everyone": everyone, "shoal": bigSchool, "reef": reef,
+        "quiet": quiet, "planted": planted, "everyone": everyone, "shoal": bigSchool, "reef": reef, "reefbig": reefBig, "archers": archers,
     ]
 }
 
@@ -224,7 +238,9 @@ public struct AquariumCommunity {
 
 extension AquariumCommunity {
     /// The round 4 species built as an AquariumFishSchool from `FishSpecies.named(key)` (the species stream).
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "betta"]
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "mandarin", "betta"]
+    public static var lionfish: AquariumLionfish?
+    public static var archerfish: AquariumArcherfish?
     /// The clownfish pair of the last install (look development framing; the species stream's hosting pair).
     public static var clownfish: AquariumClownfishPair?
 
@@ -259,9 +275,29 @@ extension AquariumCommunity {
             clownfish = cp
             return cp
         }
+        // the lionfish and the archerfish have their own brains (Lionfish/, Archerfish/)
+        out["lionfish"] = { scene, scale, label, _ in
+            guard let lf = AquariumLionfish(scene: scene, scale: scale, label: label) else { return nil }
+            lionfish = lf
+            return lf
+        }
+        out["archerfish"] = { scene, scale, label, count in
+            guard let af = AquariumArcherfish(scene: scene, scale: scale, count: count, label: label) else { return nil }
+            if let t = ProcessInfo.processInfo.environment["AQ_ARCHER_SHOT"].flatMap({ Float($0) }) { af.forcedShot = t }
+            archerfish = af
+            return af
+        }
         return out
     }
 }
+
+/// Anything in the tank that lives among the fish and wants to see them (FishSociety): the cast hands its society to
+/// every member built from `AquariumCast.speciesBuilders` that adopts this, fish or not.
+public protocol FishSocial: AnyObject { var society: FishSociety? { get set } }
+extension AquariumFishSchool: FishSocial {}
+extension AquariumClownfishPair: FishSocial {}
+extension AquariumLionfish: FishSocial {}
+extension AquariumArcherfish: FishSocial {}
 
 public enum FishVisitState: Int { case present, leaving, away, arriving }
 
