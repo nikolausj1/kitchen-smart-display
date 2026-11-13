@@ -1,8 +1,8 @@
 ---
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
-modified: 2026-11-12
-version: 2.7
+modified: 2026-11-13
+version: 2.9
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -39,7 +39,8 @@ One scene unit is one centimetre, in true tank coordinates:
   the room wall), unscaled. So the back of the tank looks closer below the waterline than
   above it, as in a real tank.
 - The camera is fixed on the centre line 350 cm back, about 13.2 degrees vertical field of
-  view, so the 144 x 81 front glass exactly fills a 16:9 frame. It never moves.
+  view, so the 144 x 81 front glass exactly fills a 16:9 frame. It never moves. Round 4: the view is 7 percent
+  wider (`AquariumOptions.framing`), so the glass edges, the bottom pane and a sliver of the cabinet show.
 - `sandHeight(x:z:)` gives the bed height (true cm) for resting things on the sand.
 
 ## Files
@@ -54,7 +55,9 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumLighting.swift` | Directional key with the caustic gobo and soft shadows, the bar's area light, the underwater environment map |
 | `AquariumMirror.swift` | Band-cropped planar reflections (surface underside, side panes) via a second `SCNRenderer` |
 | `AquariumWater.swift` | The surface seen from below, light shafts, suspended particles |
-| `AquariumTank.swift` | Side panes, back film, silicone seams, meniscus, mineral line, room wall, light bar |
+| `AquariumTank.swift` | Side panes, back film, silicone seams, meniscus, mineral line, room wall, light bar; round 4 the shell seen round the water (glass edges, bottom pane, mat, cabinet) and the wall light |
+| `AquariumGlassFilm.swift` | Round 4: what is on the glass (algae state the cleaners graze, clinging bubbles, water lines, dried spots, splash droplets) |
+| `AquariumTreasureChest.swift` | Round 4: the treasure chest prop (per tank preset) |
 | `AquariumSand.swift` | The substrate (round 4: fine river gravel): height-field bed, baked pebble tile drawn with parallax occlusion, macro mulm/algae/contact texture, loose pebbles and debris, the cross-section at the front glass |
 | `AquariumLayout.swift` | `AquariumOptions` (layout A to E, background black / frosted, stone), `AquariumLayoutChoice.random(seed:)`, compositions A and B |
 | `AquariumLayoutsMore.swift` | Round 2 compositions C (iwagumi), D (wood arch), E (slope and ledge) |
@@ -69,7 +72,7 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumAnemone.swift` | The procedural anemones (four species), their tissue surface and translucency fragment shaders |
 | `AquariumReefMeshes.swift` | `AQReefMeshLibrary` (the generated reef meshes in `Resources/Aquarium/reef/`), the starfish shader and material |
 | `AquariumFlow.swift` | `AquariumFilterFlow`: outflow jet, circulation cell, intake, gusts, turbulence (Swift and Metal) |
-| `AquariumEquipment.swift` | Lily pipe, intake, heater, airstone and bubble column (`airPumpOn`), thermometer |
+| `AquariumEquipment.swift` | Lily pipe, intake, heater, the bubbler (airstone, airline, stream, plume; `airPumpOn`), thermometer |
 | `AquariumShaders.swift` | All shader modifiers and the compute kernel source (compiled at runtime) |
 | `Sleeve/` | The album sleeve drop (see "The sleeve drop" below) |
 
@@ -610,6 +613,12 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   the surface clamp); a vein bump (midrib ridge, parallel veins, faded where finer than a pixel); rounded tips.
   Swords darker and each leaf its own olive; backlit glow less lime; stem tops lighter near the light. Checked at
   the 73 cm waterline (`--waterline 73`).
+- **Round 4d (night of the 13th).** Pusher slots are never stolen while they still move plants (a school of 60
+  saturating the 8 slots no longer pops stems back; a newcomer waits for a free or settled slot). Tapes ease into
+  the surface over 8 to 11 cm. Each stem has its own leaf size, tone and lean and the heights spread wider, so a
+  bush separates into stems from the couch. Hairgrass lighter for the gravel. Layouts F and G planted (crypt beds,
+  tape stands, a sword, low stems). Seagrass for the seahorses (critters' file, small marked edit): the plant
+  fragment with the water medium and backlit transmission, tape palette, wider blades with a twist.
 - **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
   green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
   detail and the round 2 scans were judged enough).
@@ -748,6 +757,25 @@ the community through `AquariumCommunityAdapter` and makes `stage.mood` (`Aquari
   smaller ones, hairgrass over the whole bed, nothing tall. Sleeve check K: 10 of 10.
 - Leaf litter: rougher, darker (less golden under the warm caustics). `--preset-clip NAME --seconds 20` films a tank.
 
+### Round 4e and 4f: reef detail, twelve tanks
+
+- Reef: live-rock shader appended to the rock material in marine tanks (bare cream and tan, coralline blotches,
+  pits, dark undersides; darkened under Actinic so the glowing animals carry the Night Reef), white coral sand and the
+  strip under the glass recoloured in the gravel shader (black in the jelly tank), more zoanthid mats and feather
+  dusters, orange and purple bubble tips, a domed toadstool, stronger coral glow, purple sea fans
+  (`AquariumReefFans.swift`, the whole fan rocks about its foot), a brighter Reef mood. The octopus cave moved 12 cm
+  left (out from behind the album); `scene.openSandPatch` (layout field `openSandPatch`, front left, 12 cm) is kept
+  open for the garden eels and the seagrass. Sleeve check I: lean 10, glide 7, dive 10 of 10 (all physically at
+  rest; the misses are art partly covered, allowed since the owner's 23:30 note).
+- River Rock: the album only in the middle (`authoredSpotsOnly` includes G), cobbles down both sides to the glass, no
+  plants round the stones (`AquariumComposition.rockPlants`). Sleeve check G: 10 of 10.
+- New presets: Night Reef (layout I, Actinic, `reefbig`), Mangrove (layout D, `archers`, `config.canopy`: roots
+  through the surface and overhanging leaves in the air strip, `AquariumLeafLitter.mangroveCanopy`).
+- Moods: Low Sun (Twilight Ledge: deep amber key from one side, long shafts), Canopy (Jungle, denser: plant counts
+  x1.35). Cardinal Stream uses the `southamerican` community. Jellyfish asks for 14 jellies. The jelly backlight drifts
+  blue, violet, teal (`scn_frame.time` in its shader).
+- Render tool: `AQ_HIDE=name,...` hides nodes, `AQ_DUMP_MODS=name` prints a node's shader modifier keys.
+
 Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),
 `--swap-bench N` (the memory table above). `--quality tv` (default, FXAA as the app) or `mac`.
@@ -763,6 +791,92 @@ round 3 material (`AQ_GRAVEL_OFF=1`).
 
 About +0.3 ms GPU on the TV preset (the texture taps, not the parallax, which the TV preset limits to the front 15 cm);
 update unchanged (0.8 ms with the heavy effects off, 5.1 to 5.3 ms full, both cases).
+
+## Round 4: the tank as an object, the bubbler, grime, the chest (the `extras` stream)
+
+The owner: "zoom out just a little bit so we can see the thickness of the glass around the sides in the bottom",
+"add a water bubbler ... to see some of the current", "a little algae or having the tank be a little bit dirty", and
+"a treasure chest that opens randomly and lets out a burst of bubbles".
+
+**Framing** (`AquariumOptions.framing`, default 1.07; `AQ_FRAMING=1` is the old edge-to-edge framing). The frame's
+height at the front glass over the tank's height. Same lens position, a field of view 7 percent wider, so the
+perspective and the side panes' angle are unchanged and the album and fish are 7 percent smaller on screen. The
+mirror bands are in the main camera's NDC, so `bandCenter` and `bandHalf` divide by it (the snail on the side pane,
+the side reflections and the surface strip line up as before; checked on A and C). What the wider frame shows, all in
+`AquariumTank.buildShell()` (air root, constant-lit shaders, opaque, cut out with `discard` where ragged):
+- each end: the side pane seen end on through the front pane's edge, deep green, the polished arris and light piped
+  down from the top (brightest at the top), a faint internal reflection, a step in tone at the waterline; the black
+  silicone bead squeezed out inside the corner (the four corner fillets are black silicone now);
+- the bottom pane's cut edge (green, the gravel above it as a dim brown mottle by total reflection), its arrises,
+  the black levelling mat, a sliver of a near-black cabinet top and front;
+- the front pane's top edge, a thin line; the room wall darker beside and below the tank.
+- The side panes (`AquariumTank.sidePaneFragment`): deeper green toward the back, a faint second reflection from the
+  outer face, piped light glowing at the front and back edges.
+Gotcha: a shader modifier that outputs alpha below 1 on a material without `#pragma transparent` came out pure
+white; and `pow(x, 2.0)` with a negative x is NaN in Metal (white): square by multiplying.
+
+**The glass film** (`AquariumGlassFilm.swift`): one plane a hair inside the front glass and one inside each end
+pane, one fragment shader each, alpha blended, not in the mirror passes: the algae (below), small air bubbles
+clinging under the waterline (more near the top and the ends), two old water lines above the meniscus, sparse dried
+spots above the waterline. `AQ_FILM_OFF=1` and `AQ_SHELL_OFF=1` switch the film and the shell off.
+
+More on the glass and the room: the meniscus on the end panes too (the waterline reads all round), splash droplets
+on the glass under the bar after a splash or while the net comes out (they dry over a minute or two; `AQ_GLASS_WET`
+to look at them), a very faint window-shaped sheen of the room high on the left of the front pane, and a soft pool of
+the bar's light on the wall above the tank with the surface's caustics thrown up onto it (`AquariumTank.addWallLight`,
+dark beside the tank).
+
+**Grime** (`AquariumGlassAlgae`, `scene.glassAlgae`): three grids (front, left, right; 0.5 cm cells) of density
+that grow toward a patchy target over days of running time (time constant `growthHours` 30; a quarter of the time the app is closed counts): stronger in the corners, along the
+gravel line and just under the surface, lighter in the middle of the front (where a magnet cleaner would go).
+Uploaded into r8 `MTLTexture`s in place (at most four times a second), never a rebuilt image. Cleaners graze it
+through `AquariumGlassGrazer` (`glassGrazePoints`: position and radius): the snail (end pane, its track over each
+song stays clean and slowly greens over), the pleco while it rasps on the front glass (`AquariumPleco.glassRaspPoint`),
+the shrimp near the glass; any component may adopt it (the scene scans `animals`, `TimedAnimals` forwards). A
+cleaning day every 3 to 6 days (wall clock, live) fades it back to nearly clean over 90 s, so the level cycles from clean to the ceiling and the grazed tracks show on the dirtier days (`startCleaningDay(at:)`;
+offline `AQ_ALGAE_CLEAN=t`). Live it persists locally (`UserDefaults` `aquarium.glassAlgae.v1`, about 60 KB; never the
+hub) and keeps growing while the app is closed (up to a week). The ceiling is a setting, `UserDefaults`
+`aquarium.algaeMax` (default 0.7, reached only late in a cycle; `AQ_ALGAE_MAX`). Offline it starts from a seeded age
+(`AQ_ALGAE_AGE` hours, default 24). The film follows the tank light (the key's intensity over the build's).
+
+**The bubbler** (`AquariumEquipment`): a blue-grey porous stone half sunk in the gravel at the back, placed by
+`AquariumEquipment.chooseAirstone` (the layouts had it behind the album: now the back spot with the fewest landing
+spots in front of it, clear of the heater and pipes and with the column seen past the wood; `AQ_AIRSTONE=x,z`), the
+airline along the back under the gravel to a free back corner, up it on suction cups and over the rim. The stream:
+about 150 bubbles a second (scaled to the budget) of mixed sizes, starting tiny, growing about 30 percent as they
+rise and speeding to their terminal speed (small ones slow, 2 mm and up 23 to 28 cm/s), zigzagging and spiralling,
+the larger ones flattening and the largest rocking as caps; each its own sideways slip so the column opens into a
+cone; from the couch the column reads through a misty streak of large soft additive puffs riding it (the unresolved
+fine bubbles of a real stream); stream bubbles that touch merge (volume kept); at the surface they sit a moment and burst into a small ring,
+over an agitated, glittering patch, with faint ripples in the caustics (at most a few of the kernel's eight ring
+slots). Thirty percent are fines (0.3 to 0.5 mm) that rise at 2 to 4 cm/s, so the filter current carries them off
+sideways through the plants, round the stones; under wood and stone overhangs (`scape.distance` and `normal`) and on
+plant stems (`stemObstacles`) they are caught, gather and let go. The plume it drags up is in the flow field
+(`AquariumFilterFlow.plume`, `plumeVelocity`: a rising core widening with height, water drawn in low down and
+spreading under the surface; it follows the play state), so motes, micro-bubbles and the fish feel it; the GPU flow
+the plants and pearls sway in bakes the stone's position at build (`bakedPlume`, 60 percent of full speed) and leans
+them into it. Published for other code: `equipment.bubbleColumn` (`AquariumFlowFeature`: base, top, radius, speed),
+for fish that play in it (integration: no fish reads it yet). Play state: full stream while music plays, a thin
+trickle when paused (`pausedLevel` 0.07). Drawn as camera-facing quads written straight into one of three rotating
+Metal buffers with a draw range (no geometry rebuilt per frame), one draw call. `Quality.bubbleBudget` 700 Mac, 480
+`.appleTV`. `releaseBurst(at:count:sizes:spread:)` lets other props add bubbles (the chest does).
+
+**The treasure chest** (`AquariumTreasureChest.swift`, `AquariumTankPreset.treasureChest`: on in Blackwater Creek,
+Twilight Ledge and Bright Water; `AQ_CHEST=1|0` overrides, `AQ_CHEST_AT=t` forces the first opening): a weathered
+plank chest 16 cm wide with dark brass bands, corner brackets, lock plate and hasp, a barrel lid of slats on a hinge,
+settled 2.4 cm into the gravel at a slight tilt toward the back or a side, algae and silt baked onto what faces up,
+a heap of gold coins and a string of pearls inside. Placed on open gravel toward the back and a side, clear of the
+hardscape, the album's spots, the bubbler, the reef and the plant stems. Fixed 30 Hz steps from t = 0: shut; air
+gathers (the lid lifts a hair, a few bubbles leak at the seam); it creaks open (0.55 s, a little overshoot) and a
+burst of 55 bubbles of mixed sizes (0.4 to 8 mm) goes into the bubbler's system (they rise, merge and burst at the
+surface like the stream's), a disturbance startles nearby fish, the coins glint; after 1.2 to 2.4 s the lid drops
+shut and puffs silt. Openings every 40 to 150 s (seeded, never on a beat). Published: `scene.treasureChest`,
+`lastBurst` (curious fish may come to look: no fish reads it yet), `perch` (lid top and normal, for the crayfish or
+the octopus), and its box as an `animalObstacles` entry every update. Placement tests the chest's own turned box
+(lid included) against the exact hardscape distance and every landing spot's resting volume (hard), keeps clear of
+the heater, the pipes and the bubbler, and scores plants and albums in front of it. Known limit: on E only one spot
+passes and it can sit behind the album; the layouts should reserve a chest spot (integration), and the album leaning
+on the chest needs the sleeve planner.
 
 ## Known limits
 
@@ -891,6 +1005,31 @@ frame. Now the ease is one 15 x 15 twig test per update, the rest check runs at 
 with coarser samples, and the bubbles and silt step at 60 Hz. Worst sleeve update on C: 24 to 78 ms before, 4.6 ms after
 (app bench, `.appleTV`, a song every 9 s, per 30 Hz frame). `AQ_SLEEVE_HITCH` splits splashes and ease, pending,
 solver, post, bubbles and the net.
+
+**Pass 3 (after the gravel merge).**
+- **Imperfect landings** (owner 23:30): about one landing in three (seeded; `AQ_SLEEVE_IMPERFECT=1|0`) is not the
+  textbook lean: shallow (52 to 62 degrees, slid out a little) or steep (80 to 86), turned 11 to 35 degrees off the
+  glass, set 4 to 16 cm deeper among the plants, none of the composition penalties, and a pose with up to 18 of 49 art
+  rays behind stone, wood or anubias preferred. It arrives by the same fall steering and contacts, so it slides and
+  settles into it. If such a pose has no way down the textbook lean is planned instead (layout J has one stone). The
+  net takes it from any of these (checked on A to J). About one imperfect landing in three is flat instead
+  (`AQ_SLEEVE_FLAT=1|0`): it misses the stones and ends nearly flat on the gravel, face up, tipped 2 to 5 degrees to the
+  room, square to the glass in the middle depth band (47 cm of clear bed are needed: in practice the bare floor of J and
+  open stretches; elsewhere it leans as above). The net lifts a flat one by its far edge. Not done yet: wedged between
+  stones, against the side glass.
+- The album now stops a few degrees short of upright in the net, its face still tipped to the light (square upright
+  under the overhead bar it went nearly black).
+- **Host anemone** (layout I): no pose rests on or brushes `scene.hostAnemone` (its radius plus 3 cm).
+- **Stutter on F and H**: the silt step was the unexplained share (up to 22 ms on F): the flow field is costly on the
+  dense layouts. The particles, the silt and the loose sticker now read the flow from a coarse cache (8 cm cells,
+  refreshed a few cells per update, filled at build), the silt steps at 30 Hz, the particle quads are written by index,
+  and the bag's hardscape test is skipped for points far from wood and stone. Worst sleeve update, app bench, `.appleTV`,
+  a song every 9 s, per 30 Hz frame: F 15.1 to 6.1 ms (one 11.2 ms frame at the first landing: the contacts), H 11.3 to
+  6.4 ms. The landing contacts (600 Hz against the baked field) remain the largest single cost.
+- **Warm-up**: the net (wire, binding, bag primers with the vertex colour of the real bag, drops), a sleeve and its air
+  copy, the particles and the silt are registered with `scene.registerWarmup`.
+- **Look**: seams down the bag's sides (vertex colour, darker); the face starts to turn once the album is upright and
+  the turn runs through 1.5 s of the lift (smoother, and no second of the cover square to the room).
 
 **The net** (`AquariumNet.swift`). A 25 x 19 cm rectangular hoop of plastic-coated twisted wire (the tube's section has
 two lobes that turn once a centimetre, so the coating catches a spiral of highlights), a short neck, and a twisted

@@ -58,6 +58,7 @@ public final class AquariumJellies: AquariumAnimals {
         var wanderT: Float = 0
         var amp: Float = 1
         var tumble = SIMD3<Float>.zero         // angular velocity from a bump
+        var home = SIMD3<Float>.zero           // its own part of the tank (they spread out instead of herding)
     }
     var js: [Jelly] = []
 
@@ -102,6 +103,13 @@ public final class AquariumJellies: AquariumAnimals {
         reset()
     }
 
+    /// The jellies light themselves (constant, additive): keep them out of the key light's category, or SceneKit
+    /// darkens them with its shadow term (dark ghosts of the oral arms). They stay in the mirrors' category.
+    /// Called after `addAnimals` (which marks every node reflected and lit).
+    public func excludeFromLights() {
+        node.enumerateHierarchy { n, _ in n.categoryBitMask = AquariumScene.reflectedCategory; n.castsShadow = false }
+    }
+
     func reset() {
         var r = rng
         js = []
@@ -112,14 +120,15 @@ public final class AquariumJellies: AquariumAnimals {
             // spread through the open water: a jittered grid so they start apart
             let fx = (Float(i % 4) + r.range(0.15, 0.85)) / 4, fy = (Float((i / 4) % 3) + r.range(0.2, 0.8)) / 3
             j.p = SIMD3(-t.width / 2 + 14 + fx * (t.width - 28), 18 + fy * (t.waterline - 32), r.range(-t.depth + 12, -10))
-            j.size = kind == .moon ? r.range(0.8, 1.4) : r.range(0.85, 1.25)
-            j.axis = simd_normalize(SIMD3(r.gauss() * 0.35, 1, r.gauss() * 0.35))
+            j.size = kind == .moon ? r.range(0.7, 1.45) : r.range(0.85, 1.25)
+            j.axis = simd_normalize(SIMD3(r.gauss() * 0.55, 1, r.gauss() * 0.55))
             j.wander = j.axis
             j.phase = r.unit()
             j.rate = (kind == .moon ? r.range(0.55, 0.8) : r.range(0.45, 0.65)) / j.size.squareRoot()
             j.spin = r.range(0, 6.28); j.spinRate = r.range(-0.08, 0.08)
             j.amp = r.range(0.85, 1.1)
             j.wanderT = r.range(0, 8)
+            j.home = j.p
             js.append(j)
         }
         rng = r
@@ -158,7 +167,8 @@ public final class AquariumJellies: AquariumAnimals {
             let R = baseR * j.size
             // pulse: the rate eases toward what the jelly needs (faster when low or pushed)
             var needUp: Float = 0
-            let floorY: Float = 16 + R
+            // nettles keep their 30 cm of tentacles off the floor
+            let floorY: Float = 16 + R + (kind == .nettle ? 30 * j.size : 0)
             if j.p.y < floorY + 8 { needUp = (floorY + 8 - j.p.y) / 8 }
             let rateNow = j.rate * (1 + 0.6 * min(1, needUp))
             let prevPhase = j.phase
@@ -173,7 +183,10 @@ public final class AquariumJellies: AquariumAnimals {
             }
             _ = prevPhase
             // drag (a jelly coasts only briefly), slight negative buoyancy, the current
-            let cur = current(j.p, ctx)
+            // the current, plus a weak pull back toward its own part of the tank (spread across the whole width)
+            var cur = current(j.p, ctx)
+            let toHome = j.home - j.p
+            cur += SIMD3(toHome.x, toHome.y * 0.3, toHome.z) * 0.06
             j.v += (cur - j.v) * min(1, h * 1.5)
             j.v.y -= 0.55 * h
             // the axis: a slow wander about up (they swim up, tilt, and drift down; never sit), righting itself
@@ -203,10 +216,11 @@ public final class AquariumJellies: AquariumAnimals {
             }
             for o in sleeves {
                 let dd = o.distance(to: j.p)
-                if dd < R + 8 {
+                // the album is only a solid thing to bump off (they may drift in front of it)
+                if dd < R + 1.5 {
                     let g = simd_normalize(j.p - o.center)
-                    want += g * 1.5
-                    j.v += g * (R + 8 - dd) * 0.6 * h
+                    want += g * 0.5
+                    j.v += g * (R + 1.5 - dd) * 1.5 * h
                 }
             }
             want = simd_normalize(want)
@@ -235,19 +249,39 @@ public final class AquariumJellies: AquariumAnimals {
             bump(SIMD3(-1, 0, 0), j.p.x - (t.width / 2 - R - 1))
             bump(SIMD3(0, 0, 1), (-t.depth + R + 1) - j.p.z)
             bump(SIMD3(0, 0, -1), j.p.z - (-R - 1))
-            bump(SIMD3(0, 1, 0), (12 + R * 0.6) - j.p.y)
+            bump(SIMD3(0, 1, 0), (12 + R * 0.6 + (kind == .nettle ? 26 * j.size : 0)) - j.p.y)
             bump(SIMD3(0, -1, 0), j.p.y - (t.waterline - R - 2))
+            // solid world: the bell stays clear of stone and wood (push out along the SDF's gradient)
+            if let hs = scene?.hardscape {
+                let d = hs.distance(to: j.p)
+                if d < R * 1.1 + 1 {
+                    let e: Float = 0.5
+                    var g = SIMD3<Float>(hs.distance(to: j.p + SIMD3(e, 0, 0)) - hs.distance(to: j.p - SIMD3(e, 0, 0)),
+                                         hs.distance(to: j.p + SIMD3(0, e, 0)) - hs.distance(to: j.p - SIMD3(0, e, 0)),
+                                         hs.distance(to: j.p + SIMD3(0, 0, e)) - hs.distance(to: j.p - SIMD3(0, 0, e)))
+                    g = simd_length(g) > 1e-5 ? simd_normalize(g) : SIMD3(0, 1, 0)
+                    j.p += g * (R * 1.1 + 1 - d) * 0.5
+                    let vn = simd_dot(j.v, g); if vn < 0 { j.v -= g * vn * 1.2 }
+                    j.tumble += simd_cross(g, j.axis) * 0.1
+                }
+            }
             j.p += j.v * h
+            j.p.x = max(-t.width / 2 + R, min(t.width / 2 - R, j.p.x))
+            j.p.z = max(-t.depth + R, min(-R, j.p.z))
+            j.p.y = min(t.waterline - R * 0.5, j.p.y)
             js[i] = j
         }
         // each other: soft spheres
         for a in 0..<js.count {
             for b in (a + 1)..<js.count {
                 let d = js[b].p - js[a].p
-                let rr = baseR * (js[a].size + js[b].size) * 1.05
+                let rr = baseR * (js[a].size + js[b].size) * 1.3
                 let dl = simd_length(d)
                 if dl < rr, dl > 1e-3 {
                     let n = d / dl, pen = rr - dl
+                    // solid: never inside each other (positions first, then a soft push in the velocities)
+                    let hard = max(0, baseR * (js[a].size + js[b].size) * 1.05 - dl)
+                    js[a].p -= n * hard * 0.5; js[b].p += n * hard * 0.5
                     js[a].v -= n * pen * 1.2 * h * 10; js[b].v += n * pen * 1.2 * h * 10
                     js[a].tumble += simd_cross(-n, js[a].axis) * 0.02 * pen
                     js[b].tumble += simd_cross(n, js[b].axis) * 0.02 * pen
@@ -409,7 +443,7 @@ public final class AquariumJellies: AquariumAnimals {
         var rnd = AquariumRandom(seed: 0xA0E1)
         let H = 0.36 * R
         let milk = SIMD3<Float>(0.80, 0.86, 0.95)
-        shell(&m, R: R, H: H, thick: 0.22 * R, flare: 0.05, rings: 20, segs: 48, outer: milk, inner: milk * 0.8, scallops: 8)
+        shell(&m, R: R, H: H, thick: 0.22 * R, flare: 0.05, rings: AquariumSoftBodies.full ? 20 : 13, segs: AquariumSoftBodies.full ? 48 : 32, outer: milk, inner: milk * 0.8, scallops: 8)
         // four horseshoe gonads on the underside, openings toward the centre, lavender
         let gon = SIMD3<Float>(0.80, 0.62, 0.95)
         for g in 0..<4 {
@@ -429,39 +463,48 @@ public final class AquariumJellies: AquariumAnimals {
                 path.append(SIMD3(xz.x * 0.965, y, xz.y * 0.965))
             }
             let L = lengths(path)
-            tube(&m, path, r: { 0.045 * R * (0.7 + 0.3 * sin($0 * .pi)) }, sides: 6, s: { sOf(rho: simd_length(SIMD2(path[$0].x, path[$0].z)), R: R) },
+            tube(&m, path, r: { 0.045 * R * (0.7 + 0.3 * sin($0 * .pi)) }, sides: AquariumSoftBodies.full ? 10 : 6, s: { sOf(rho: simd_length(SIMD2(path[$0].x, path[$0].z)), R: R) },
                  kind: 2, phi: phiC, lengths: L.map { _ in 0 }, c: gon)
         }
-        // four oral arms from the centre, between the gonads: frilly ribbons hanging down
+        // four oral arms from the centre, between the gonads: each a thick central rib with two frilled vanes
+        // (a V in section, so it has body from every side), the free edges finely ruffled and curling
         let armC = SIMD3<Float>(0.82, 0.80, 0.95)
         for a in 0..<4 {
             let phi = Float(a) * .pi / 2 + rnd.range(-0.15, 0.15)
             let out = SIMD3<Float>(cos(phi), 0, sin(phi)), tg = SIMD3<Float>(-sin(phi), 0, cos(phi))
-            let L = R * rnd.range(0.8, 1.0)
+            let L = R * rnd.range(0.8, 1.05)
             let y0 = H - 0.22 * R - 0.05 * R
-            let n = 24
-            var rows = [UInt32]()
-            for i in 0...n {
-                let f = Float(i) / Float(n)
-                let l = L * f
-                let c = SIMD3<Float>(0, y0, 0) + out * (0.08 * R + 0.35 * R * f) + SIMD3(0, -l, 0) + tg * sin(f * 3 + Float(a)) * 0.08 * R
-                let w = 0.13 * R * (1 - 0.45 * f)
-                rows.append(UInt32(m.pos.count))
-                for k in 0...4 {
-                    let u = Float(k) / 4 * 2 - 1
-                    // the outer edges ruffle (frills) across the ribbon
-                    let ruff = pow(abs(u), 1.5) * 0.06 * R * sin(l / R * 14 + u * 2)
-                    let p = c + tg * u * w + out * ruff
-                    _ = m.add(p, out + tg * (ruff * 4 / R), s: 0.1, kind: 4, phi: phi, l: l, c: armC)
+            let n = AquariumSoftBodies.full ? 40 : 24
+            let across = 6
+            for vane in 0..<2 {
+                // the two vanes fold outward from the rib, at +-55 degrees from the tangent
+                let vs: Float = vane == 0 ? 1 : -1
+                var rows = [UInt32]()
+                for i in 0...n {
+                    let f = Float(i) / Float(n)
+                    let l = L * f
+                    let c = SIMD3<Float>(0, y0, 0) + out * (0.08 * R + 0.32 * R * f) + SIMD3(0, -l, 0) + tg * sin(f * 3 + Float(a)) * 0.08 * R
+                    let w = 0.12 * R * (1 - 0.4 * f)
+                    let vd = simd_normalize(tg * vs * 0.6 + out * 0.8)
+                    rows.append(UInt32(m.pos.count))
+                    for k in 0...across {
+                        let u = Float(k) / Float(across)           // 0 at the rib ... 1 at the free edge
+                        // frills: a fine ruffle growing toward the edge, the edge curling back
+                        let ruff = pow(u, 1.6) * 0.07 * R * sin(l / R * 30 + Float(a) * 1.3 + vs)
+                        let curlB = pow(u, 3) * 0.05 * R
+                        let p = c + vd * (u * w) + simd_cross(vd, SIMD3(0, 1, 0)) * ruff - out * curlB * vs + SIMD3(0, ruff * 0.3, 0)
+                        let nn = simd_cross(vd, SIMD3<Float>(0, 1, 0)) + vd * (ruff * 3 / R)
+                        _ = m.add(p, nn, s: 0.1, kind: 4, phi: phi, l: l, c: armC * (u > 0.8 ? 1.15 : 1))
+                    }
                 }
+                for i in 0..<n { for k in 0..<UInt32(across) {
+                    let p0 = rows[i] + k, p1 = p0 + 1, p2 = rows[i + 1] + k, p3 = p2 + 1
+                    m.tri += [p0, p2, p1, p1, p2, p3]
+                } }
             }
-            for i in 0..<n { for k in 0..<UInt32(4) {
-                let p0 = rows[i] + k, p1 = p0 + 1, p2 = rows[i + 1] + k, p3 = p2 + 1
-                m.tri += [p0, p2, p1, p1, p2, p3]
-            } }
         }
         // the fringe: fine short tentacles all round the margin (lines)
-        let nt = 160
+        let nt = AquariumSoftBodies.full ? 160 : 80
         let tc = SIMD3<Float>(0.85, 0.88, 0.96)
         for t in 0..<nt {
             let phi = Float(t) / Float(nt) * 2 * .pi + rnd.range(-0.01, 0.01)
@@ -489,14 +532,14 @@ public final class AquariumJellies: AquariumAnimals {
         var rnd = AquariumRandom(seed: 0xC4A5)
         let H = 0.55 * R
         let amber = SIMD3<Float>(0.95, 0.62, 0.30)
-        shell(&m, R: R, H: H, thick: 0.18 * R, flare: 0.04, rings: 20, segs: 48, outer: amber, inner: amber * 0.75, scallops: 16)
+        shell(&m, R: R, H: H, thick: 0.18 * R, flare: 0.04, rings: AquariumSoftBodies.full ? 20 : 13, segs: AquariumSoftBodies.full ? 48 : 32, outer: amber, inner: amber * 0.75, scallops: 16)
         // four long spiralling oral arms: ruffled ribbons, cream
         let armC = SIMD3<Float>(0.98, 0.86, 0.70)
         for a in 0..<4 {
             let phi = Float(a) * .pi / 2 + 0.4
             let L = R * rnd.range(4.5, 6.0)
             let y0 = H - 0.18 * R - 0.05 * R
-            let n = 48
+            let n = 72
             var rows = [UInt32]()
             for i in 0...n {
                 let f = Float(i) / Float(n)
@@ -508,7 +551,7 @@ public final class AquariumJellies: AquariumAnimals {
                 rows.append(UInt32(m.pos.count))
                 for k in 0...4 {
                     let u = Float(k) / 4 * 2 - 1
-                    let ruff = pow(abs(u), 1.3) * 0.16 * R * sin(l * 2.2 + u * 3)
+                    let ruff = pow(abs(u), 1.6) * 0.10 * R * sin(l * 1.3 + u * 2)
                     let p = c + tg * u * w + out * ruff
                     _ = m.add(p, out + tg * (ruff * 3 / R), s: 0.1, kind: 4, phi: phi, l: l, c: armC)
                 }
@@ -599,7 +642,7 @@ enum AQJellyShaders {
     float3 jN = normalize(_surface.normal);
     float3 jV = normalize(_surface.view);
     float jNV = abs(dot(jN, jV));
-    float jRim = pow(1.0 - jNV, 2.4);
+    float jRim = pow(max(0.0, 1.0 - jNV), 2.4);
     float3 jWN = normalize((scn_frame.inverseViewTransform * float4(jN, 0.0)).xyz);
     float jUp = 0.55 + 0.45 * abs(jWN.y);
     float3 jBase = _surface.diffuse.rgb;

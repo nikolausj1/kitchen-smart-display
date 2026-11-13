@@ -11,16 +11,16 @@ public struct FishEyeLook {
     public var upper: SIMD3<Float>?
     /// Pupil radius and the iris's outer edge in the dome's UV disc (0.5 is the dome's equator; a dome sunk into the
     /// head shows less: FishTemplate.meshEyeLook rescales these to the part that stands out).
-    public var pupil: Float = 0.16
+    public var pupil: Float = 0.19
     public var iris: Float = 0.5
     /// Skin round the eye (the dome's outer band blends into it).
-    public var rim: SIMD3<Float> = SIMD3(0.42, 0.42, 0.38)
-    public init(inner: SIMD3<Float>, outer: SIMD3<Float>, upper: SIMD3<Float>? = nil, pupil: Float = 0.16, iris: Float = 0.5,
-                rim: SIMD3<Float> = SIMD3(0.42, 0.42, 0.38)) {
+    public var rim: SIMD3<Float> = SIMD3(0.14, 0.14, 0.13)   // (dark: a pale rim read as a googly white ring at the TV level)
+    public init(inner: SIMD3<Float>, outer: SIMD3<Float>, upper: SIMD3<Float>? = nil, pupil: Float = 0.19, iris: Float = 0.5,
+                rim: SIMD3<Float> = SIMD3(0.14, 0.14, 0.13)) {
         self.inner = inner; self.outer = outer; self.upper = upper; self.pupil = pupil; self.iris = iris; self.rim = rim
     }
     /// A silvery tetra eye: a bright gold-silver ring round a big black pupil.
-    public static let silver = FishEyeLook(inner: SIMD3(0.95, 0.9, 0.7), outer: SIMD3(0.62, 0.62, 0.58))
+    public static let silver = FishEyeLook(inner: SIMD3(0.78, 0.74, 0.6), outer: SIMD3(0.42, 0.42, 0.4))
 }
 
 enum FishEyePainter {

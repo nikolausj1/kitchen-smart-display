@@ -99,6 +99,18 @@ final class AquariumTank {
         mn.renderingOrder = 20
         waterNode.addChildNode(mn)
 
+        // Round 4 (extras): the meniscus on the end panes too, so the waterline reads all round the glass.
+        for sgn in [Float(-1), 1] {
+            let sp = SCNPlane(width: CGFloat(D), height: 0.9)
+            sp.materials = [mm]
+            let sn = SCNNode(geometry: sp)
+            sn.name = "tank.meniscus.side"
+            sn.simdEulerAngles = SIMD3(0, sgn < 0 ? Float.pi / 2 : -Float.pi / 2, 0)
+            sn.simdPosition = SIMD3(sgn * (W / 2 - 0.08), Hw + 0.05, -D / 2)
+            sn.renderingOrder = 20
+            waterNode.addChildNode(sn)
+        }
+
         // Mineral line: a faint, uneven whitish deposit just above the waterline on the front glass.
         let min = SCNPlane(width: CGFloat(W), height: 0.9)
         let mi = SCNMaterial()
@@ -317,6 +329,57 @@ final class AquariumTank {
         _output.color = float4(col, 1.0);
         """
     }
+
+    // MARK: - The room (round 4, extras)
+
+    private var wallLightMaterial: SCNMaterial?
+    private var wallLightLevel: Float = -1
+
+    /// A soft pool of the bar's light on the wall above and behind the tank, with a faint shimmer of the surface's
+    /// caustics thrown up onto it (the caustic texture, blurred). Additive, in the air root; only the sliver of wall
+    /// above and beside the tank shows it.
+    func addWallLight(caustics: AquariumCaustics?) {
+        let p = SCNPlane(width: 240, height: 110)
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = AquariumWater.white1x1()
+        m.blendMode = .add
+        m.writesToDepthBuffer = false
+        m.shaderModifiers = [.fragment: AquariumTank.wallLightFragment]
+        if let c = caustics { m.setValue(SCNMaterialProperty(contents: c.causticTexture), forKey: "aq_caustic") }
+        m.setValue(NSNumber(value: 1.0), forKey: "aq_wallLevel")
+        p.materials = [m]
+        let n = SCNNode(geometry: p)
+        n.name = "room.wallLight"
+        n.simdPosition = SIMD3(0, 120, -tank.depth - 24.6)
+        n.castsShadow = false
+        airNode.addChildNode(n)
+        wallLightMaterial = m
+    }
+
+    func setWallLight(_ k: Float) {
+        guard let m = wallLightMaterial, abs(k - wallLightLevel) > 0.005 else { return }
+        wallLightLevel = k
+        m.setValue(NSNumber(value: k), forKey: "aq_wallLevel")
+    }
+
+    static let wallLightFragment = """
+    #pragma arguments
+    texture2d<float> aq_caustic;
+    float aq_wallLevel;
+
+    #pragma transparent
+    #pragma body
+    float2 wuv = _surface.diffuseTexcoord;
+    float wx = (wuv.x - 0.5) * 240.0;
+    float wy = 175.0 - wuv.y * 110.0;
+    float pool = exp(-(wx * wx) / (2.0 * 75.0 * 75.0)) * exp(-((wy - 90.0) * (wy - 90.0)) / (2.0 * 16.0 * 16.0));
+    pool *= 1.0 - smoothstep(64.0, 80.0, abs(wx)) * (1.0 - smoothstep(88.0, 100.0, wy));   // dark beside the tank
+    constexpr sampler ws(filter::linear, mip_filter::linear, address::repeat);
+    float c = aq_caustic.sample(ws, float2(wx * 0.008 + 0.37, wy * 0.014), level(3.0)).r;
+    float3 col = float3(1.0, 0.96, 0.88) * pool * 0.014 + float3(0.75, 0.92, 1.0) * pool * c * 0.018;
+    _output.color = float4(col * aq_wallLevel, 0.0);
+    """
 
     /// Per frame, after the mirrors rendered: their matrices for the lookups.
     func updateMirrors() {

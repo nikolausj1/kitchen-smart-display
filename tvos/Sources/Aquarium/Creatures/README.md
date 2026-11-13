@@ -1,10 +1,10 @@
 ---
 title: "Aquarium bottom crew: the crayfish, the progress snail, the corydoras"
 created: 2026-11-11
-modified: 2026-11-12
+modified: 2026-11-13
 version: 1.8
 author: Claude Fable 5.2
-tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, animation, skinning]
+tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, octopus, jellyfish, cuttlefish, nudibranch, animation, skinning]
 ---
 
 # The bottom crew
@@ -298,3 +298,179 @@ Shipped assets: crayfish 1.2 MB, cory and snail under 0.5 MB each.
   rare; the crayfish forages away from the front of the cover; corydoras walk round the reef's keep-out discs and no
   shrimp perches on an anemone, urchin or feather duster (`AquariumReef.keepOut`); the snail crawls 2.4 cm above the
   sand line. See the main README, "Round 3 integration".
+
+## Soft bodies (round 4, `softbody`)
+
+Four animals built by string key. All procedural (no generated meshes, no textures, no shipped assets).
+
+| Key | Component | File | What it is |
+|---|---|---|---|
+| `octopus` | `AquariumOctopus` | `AquariumOctopus.swift` | Small red-orange octopus, mantle 7 cm, arms 15.5 to 18 cm, lives in a den |
+| `moon_jelly` (also `jelly`) | `AquariumJellies(kind: .moon)` | `AquariumJellies.swift` | Moon jellies, bell 8 to 14 cm, 8 to 14 in a tank |
+| `sea_nettle` | `AquariumJellies(kind: .nettle)` | `AquariumJellies.swift` | Pacific sea nettle, amber bell, 30 cm tentacles, long spiral oral arms |
+| `cuttlefish` | `AquariumCuttlefish` | `AquariumCuttlefish.swift` | Cuttlefish, mantle about 14 cm, hovers, skin displays, hunts a shrimp |
+| `nudibranch` | `AquariumNudibranchs` | `AquariumNudibranchs.swift` | Sea slugs, 4 to 5 cm, three colour forms, crawl over rock |
+
+### Registering as community members
+
+`AquariumSoftBodies.builders[key]` is `(AquariumScene, count, seed) -> AquariumAnimals?`. It builds the animal,
+adds it with `scene.addAnimals` and returns it. `AquariumSoftBodies.build(key, count:in:seed:)` wraps it.
+`AquariumStage.assemble` already calls it for every member of a preset's community whose key it knows (`jelly` maps to
+`moon_jelly`). To register a soft body in the fish worker's roster, map the key to the builder:
+
+```swift
+for (key, build) in AquariumSoftBodies.builders {
+    AquariumCast.speciesBuilders[key] = { scene, count, seed in build(scene, count, seed) }   // shape as the roster needs
+}
+```
+
+The keys are in `AquariumCommunityAdapter.known` and `nonFish` (a tank of soft bodies only does not install the fish
+cast). Look development: `AQ_SOFT=octopus,moon_jelly:12` (environment) or the render tool's `--soft`.
+
+### The octopus
+
+- **Model.** One skinned mesh, one draw call (plus two eye nodes): 4 body bones and 12 per arm (100). Arms are smooth
+  tubes, 23 rings each (one per chain point and one between, blended), flattened below, tapering from 0.85 cm; the
+  chain's segments shorten toward the tip so a curled tip has points. A web joins the arm bases. Eyes sit on raised
+  bumps; each eye node is re-oriented every frame so the horizontal slit pupil stays level.
+- **Skin** (surface shader): two staggered rows of pale suckers under every arm, sized with the arm, with a domed
+  normal; settled deep red, alarmed pale, mottled when out, dark waves passing, papillae bumps. The controller eases
+  these per mode (`aq_oskin`, `aq_owave`).
+- **Arms.** Each arm is a 12-point chain, fixed 60 Hz steps: drag, weight (lying arms settle on what is under them),
+  pull toward a target pose with a travelling wave, then exact segment lengths from the root (a planted tip is solved
+  from both ends), then out of the sand, stone (SDF), glass and album, and off the other arms. Tasks: lie, trail,
+  reach and plant, pull, explore, coil, touch, bundle (jet), umbrella (parachute), tuck (den).
+- **Brain** (`AQ_OCTO_LOG=1`): den (45 to 110 s, one arm tip out of the mouth, eyes at the opening) -> peek -> 1 to 3
+  stops (the album, an animal, a rock top, open sand; goals at least 16 cm away) -> home. A startle or the net within
+  32 cm: jet mantle first with the arms bundled, then the parachute and a pale flee home. In the den a startle only
+  pulls it deeper.
+- **Den.** `AquariumOctopus.denProvider` if set (the reef's den), else the layout's cave (unless the crayfish lives
+  there), else the most enclosed crevice in the hardscape that can still be seen, else a back corner.
+- **Society.** A soft box in `animalObstacles` (none while in the den), a plant pusher.
+- Flags: `AQ_OCTO_START=den|peek|crawl|sit`, `AQ_OCTO_GOAL=album|animal|rock|sand`, `AQ_OCTO_NOWEB=1`.
+
+### The jellies
+
+- One geometry per kind, shared by every jelly (geometry copies share the buffers; each has its own material copy for
+  its pulse). Two draw calls per jelly: the shell, gonads and oral arms as triangles; the fine tentacles as lines.
+- The pulse is in the vertex shader: each vertex knows where it hangs on the bell (s), the bell contracts by scaling
+  each ring about the axis, fast in and slow out, a wave from apex to rim, the margin flaring as it relaxes. Tentacles
+  and oral arms follow the rim with a lag along their length and trail behind the motion.
+- Additive thin-shell shading (order independent, no popping): clear face on, bright edge on, the radial canals, the
+  ring canal and the four horseshoe gonads through it. `tint` and `glow` are for the mood.
+- They are kept out of the key light's category (`excludeFromLights`): SceneKit otherwise darkens additive constant
+  materials with its shadow term (dark ghosts of the oral arms).
+- Motion (fixed 60 Hz): thrust in each contraction, drag, slight negative buoyancy, a slow kreisel current, the axis
+  wandering (gentle tumbling), soft bumps off glass, floor, the album and each other; they steer away from the net.
+
+### The cuttlefish and the nudibranchs
+
+- Cuttlefish: one rigid mesh, its soft parts in the vertex shader (the fin wave, the arms' sway and raise, the
+  tentacle strike), two eye nodes with the W pupil kept level. Skin weights (pale, mottle, zebra, passing cloud) switch
+  in about a quarter of a second. Modes: hover, cruise, inspect (the album; first arms raised), hunt (a shrimp, the
+  cloud display, a strike that startles the shrimp), retreat (startles, the net). `AQ_CUTTLE_LOG=1`.
+- Nudibranchs: one mesh and draw call each, crawling at 0.3 to 0.55 cm/s on the hardscape's surface (SDF), the
+  rhinophores and gill plume moving in the vertex shader.
+
+### Mischief (octopus)
+
+- **Props.** Two shells (a conch, a clam half) and four pebbles lie within about 25 cm of the den. On an outing it may
+  fetch one (a front arm reaches and curls round it), carry it tucked under the web and set it down at a midden by its
+  doorway. If a crayfish or a shrimp is within 25 cm of a prop, it takes that one (theft). A startle drops the prop.
+- **The album.** When the standing album is the goal, half the time it climbs the face (9 s) and clings to a top corner,
+  three arms draped over the top edge, the rest spread over the cover, 18 to 32 s, mottled. The net or a startle sends
+  it jetting off. `AquariumOctopus.coverColour` (a closure returning the cover's mean linear colour) turns on the
+  camouflage toward the cover; nil today (the sleeve does not publish its colour).
+
+### Level of detail
+
+`AquariumSoftBodies.detail` (or `AQ_SOFT_LOD=0`): 0 builds the cheaper meshes (bells 13 x 32 instead of 20 x 48, 80
+fringe tentacles instead of 160, 7 sides round the octopus's arms instead of 10). The default is full detail.
+
+### Cost (M1 Pro, `--app-bench --quality appletv --size 1920x1080 --layout C`, three other workers loading the GPU)
+
+| | Triangles | Draw calls (main) | Update |
+|---|---|---|---|
+| Octopus | about 7.5 k + props 3 k | 1 skinned + 2 eyes + 6 props | +0.3 to 0.45 ms (after caching the ground probes; was +0.6) |
+| Moon jellies x12 | about 6 k each | 2 each (shell, lines) | +0.1 to 0.2 ms |
+| Sea nettles x3 | about 5 k each | 2 each | under 0.1 ms |
+| Cuttlefish | 3.5 k | 1 + 2 eyes | within noise |
+| Nudibranchs x3 | about 2 k each | 1 each | within noise |
+
+GPU: two identical baseline runs read 13.0 and 9.2 ms p50, so per-animal GPU cost could not be resolved. Repeat on a
+quiet Mac.
+
+### Status and known limits
+
+- Octopus: the skin is procedural (no papillae geometry, bumps are normal-mapped); the web reads as a flat skirt in
+  some poses; crawling is a glide with arm cycles rather than true arm-driven locomotion; the climb is a scripted path
+  up the face.
+- Jellies: the oral arms are vanes (no true volume); tentacles are 1 px lines (sub-pixel at couch size, as in life).
+- Cuttlefish: not convincing yet (a long banded body with a doll's eye, the fin reads poorly). It is in no preset; the
+  key works for look development.
+- Nudibranchs: simple but read well in close-up; the gill plume is coarse.
+
+### Render tool
+
+`--soft octopus,moon_jelly:12,sea_nettle:3,cuttlefish,nudibranch:3`, `--zoom octopus,s | jellyN,s | nettleN,s |
+nudiN,s | cuttlefish,s`. The jellyfish tank: `--preset-clip Jellyfish --seconds 15`.
+## Round 4: the critters (seahorses, garden eels, the mantis shrimp)
+
+The owner picked these from a list of ideas, each for one behaviour. They live in the marine tank (Coral Reef preset,
+`seahorse` 3, `gardeneel` 8, `mantis` 1). The axolotl (`axolotl`, freshwater) is built but not in any preset yet.
+
+Registration: `AquariumCritters.register()` (called at the top of `AquariumStage.assemble`) puts one builder per key
+into `AquariumCast.speciesBuilders`. The stage then calls `AquariumCritters.install(in:scale:community:society:skip:)`
+with the preset's roster (`config.tankCommunity`) and skips any key the cast already built from a community line.
+To build one directly: `AquariumCritters.build("seahorse", count: 3, in: aq, scale: 1.8, society: cast.society)`.
+`AQ_CRITTERS=seahorse:3,gardeneel:8` (or the render tool's `--critters`) adds species to any install.
+
+| File | What it does |
+|---|---|
+| `CritterKit/CritterWorld.swift` | Shared queries: ground, `resolve` (push a sphere out of bed, stone, glass, album, net, other animals' boxes), `threat`, `publish` (soft obstacle for the fish), claims (critters keep off each other's ground), `CritterEye` |
+| `CritterKit/AquariumCritters.swift` | The installer by key, `register()`, the seagrass spot search |
+| `Seahorse/AquariumSeahorse.swift` | Generated body (trunk, head, 14 tail bones), procedural dorsal fin flutter, pectorals, swivelling eyes |
+| `Seahorse/AquariumSeagrass.swift` | Turtle-grass clumps (skinned ribbons) the seahorses hold |
+| `GardenEel/AquariumGardenEels.swift` | The colony: procedural spotted eels on 14-bone chains, burrow mouths |
+| `Mantis/AquariumMantisShrimp.swift` | Generated body (carapace, 4 abdomen bands, fan), procedural eyes on stalks, legs, clubs, antennal scales; burrow, shell, flash, bubble |
+| `Axolotl/AquariumAxolotl.swift` | Work in progress (not in a preset): generated body on a 10-bone spine, procedural gills and legs |
+
+Behaviour in brief:
+
+- **Seahorse.** The tail path is a curve from the tail root into a helix round the holdfast (a blade point that moves
+  with the blade); the body hangs on a spring above it and sways with the flow. It lets go after 25 to 75 s (the
+  helix unwinds as it leaves), drifts upright on its fin to another blade, and wraps again on arrival. Neighbours
+  greet (face, brighten, quiver); 45 percent of greetings link tails round a shared drifting point for 14 to 22 s.
+  Fear (net, album, a big fish, a startle) pulls it in to its holdfast, turns it away and darkens it; knocked more than
+  1.25 tail lengths from its blade, it lets go and hurries to the nearest. `AQ_SEAHORSE_LOG`.
+- **Garden eels.** Up to 17 cm out, a question-mark curl into the current, a wave up the body. A threat near one
+  (fish within about 9 cm of its head, the album, the net, a fast animal, a startle) sends it down; neighbours follow by
+  distance (32 cm/s wave). Back after 3.5 to 7 s, a peek with the head only, then a slow rise; a neighbour waits while
+  one peeks. One with the album or anything solid over its burrow stays down. `AQ_EEL_LOG`.
+- **Mantis.** In the burrow only the eye stalks show. Out: forage, tidy the doorway (claw sweeps, silt puffs), strike
+  at its shell or the glass (cock, strike, flash, a bubble, a small disturbance), flee home from big threats. `AQ_MANTIS_LOG`.
+
+Render tool: `--tank "Coral Reef"` builds the whole preset stage; `--critters key:n,...`; `--zoom seahorseN,s |
+eelN,s | mantis0,s | axolotl0,s`.
+
+### Cost (round 4 critters, `--app-bench --preset "Coral Reef" --quality appletv --size 1920x1080 --at 20 --frames 240`)
+
+M1 Pro, 5 heavy jobs from other workers running at the same time, so the GPU numbers are noise (the run with the
+critters came out faster). `AQ_CRITTERS_OFF=1` builds none of them.
+
+| | Without | With | Difference |
+|---|---|---|---|
+| Update, mean (ms) | 3.33 | 4.19 | +0.86 (the animals' share 0.17 to 0.41) |
+| Encode, mean (ms) | 3.71 | 4.84 | +1.1 (about 220 bone transforms committed each frame) |
+| GPU p50 (ms) | 8.35 | 7.39 | noise |
+| Worst update after 1 s (ms) | 24.7 | 64.4 | one hitch at t 2.2, during the warm-up window |
+
+| Animal | Triangles (TV) | Draw calls (main) | Bones |
+|---|---|---|---|
+| Seahorse (each, x3) | about 9 k (generated 8.2 k, lofted tail, fins) + 2 eye spheres | 2 + 2 eyes | 25 |
+| Seagrass (all clumps) | about 1.5 k | 1 | 7 per blade, 12 to 18 blades |
+| Garden eel (each, x8) | about 0.5 k | 1 | 14 |
+| Mantis | 5.7 k generated + about 3 k limbs, eyes, shell, rubble | about 16 (rubble stones are separate nodes) | 22 |
+
+The TV level of detail: fewer rings and sides on the eels and the seahorse tail, coarser eye spheres, no seahorse or eel
+shadows. Cheaper still if needed: merge the mantis rubble into one geometry, and fold the eels into two skinned meshes.

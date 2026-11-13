@@ -214,7 +214,7 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
         // caudal: a huge fan from the tail base, from up-back through back to down-back
         let tb = SIMD3<Float>(0.5 - bf + 0.01, 0, 0)
         fin(code: 2, nu: 26, nv: 14, base: { u in tb + SIMD3(0, (u - 0.5) * 0.07, 0) },
-            dir: { u in let a = (u - 0.5) * 2.2; return SIMD3(-cos(a), sin(a), 0) }, len: { u in 0.42 + 0.12 * cos((u - 0.5) * 2.6) })
+            dir: { u in let a = (u - 0.5) * 1.7 - 0.15; return SIMD3(-cos(a), sin(a), 0) }, len: { u in 0.4 + 0.14 * cos((u - 0.45) * 2.4) })
         let cd = col.withUnsafeBufferPointer { Data(buffer: $0) }
         let cs = SCNGeometrySource(data: cd, semantic: .color, vectorCount: col.count, usesFloatComponents: true, componentsPerVector: 4,
                                    bytesPerComponent: 4, dataOffset: 0, dataStride: 16)
@@ -224,9 +224,11 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
 
     static func material(medium: AquariumMedium) -> SCNMaterial {
         let m = SCNMaterial()
-        m.lightingModel = .physicallyBased
+        // (a lambert sheet: the physically based model's environment reflection washed the thin blue membrane out to lilac)
+        m.lightingModel = .lambert
         m.isDoubleSided = true
-        m.roughness.contents = NSNumber(value: 0.35)
+        m.roughness.contents = NSNumber(value: 0.7)
+        m.metalness.contents = NSNumber(value: 0)
         m.blendMode = .alpha
         m.transparencyMode = .aOne
         m.writesToDepthBuffer = false
@@ -253,14 +255,15 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
     float spread = mix(0.55, 1.12, flare);
     float3 back = float3(-1.0, 0.0, 0.0);
     float3 d = normalize(mix(back, D, spread * (1.0 - 0.45 * droop)));
-    d.y -= 0.35 * droop * v;                      // hangs a little under its own weight
+    d.y -= (0.12 + 0.45 * droop) * v * v;        // the long membrane hangs under its own weight, more toward the edge
     // the speed sweeps it back, more toward the edge
     d = normalize(mix(d, back, clamp(bt_flow.y * 0.55 * v, 0.0, 0.8)));
     float r = v * len * mix(0.85, 1.0, flare);
     float3 p = B + d * r;
     // flow: the edge trails the turn and ripples, a wave travelling out and along the fin; a flared fin is stiffer
     float soft = (1.0 - 0.55 * flare) * v * v;
-    float rip = sin(bt_flow.z - v * 6.5 - u * 4.0) * 0.035 * len * (0.5 + 0.5 * v);
+    float rip = sin(bt_flow.z - v * 6.5 - u * 4.0) * 0.07 * len * (0.3 + 0.7 * v)
+              + sin(bt_flow.z * 1.7 - v * 11.0 + u * 7.0) * 0.025 * len * v;
     p.z += bt_flow.x * soft * len * 0.9 + rip * (1.0 + droop);
     p.y += sin(bt_flow.z * 0.7 - v * 4.0 + u * 3.0) * 0.012 * len * v;
     // the body's own swim wave and bend at this point (so the roots move with the body)
@@ -275,18 +278,21 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
 
     static let surfaceShader = """
     #pragma body
+    // a thin membrane is lit from either side (its back was black when it swam away)
+    if (dot(_surface.normal, _surface.view) < 0.0) { _surface.normal = -_surface.normal; }
     float u = _surface.diffuseTexcoord.x;
     float v = _surface.diffuseTexcoord.y;
     // rays fanning out, the membrane between them thinner; deep blue with a metallic sheen on the rays, a red base,
     // the edge going translucent (and a fine pale rim, as a real veil tail's)
     float rays = pow(abs(sin(u * 70.0 + v * 2.0)), 6.0);
-    float3 blue = float3(0.04, 0.12, 0.55), sheen = float3(0.15, 0.45, 0.85), red = float3(0.45, 0.04, 0.06);
-    float3 c = mix(red, blue, smoothstep(0.05, 0.35, v));
-    c = mix(c, sheen, rays * 0.55 * (1.0 - v * 0.5));
-    float a = mix(0.92, 0.5, smoothstep(0.4, 1.0, v)) * (0.75 + 0.25 * rays);
-    a *= 1.0 - smoothstep(0.93, 1.0, v);
-    c = mix(c, float3(0.55, 0.6, 0.8), smoothstep(0.88, 0.97, v) * 0.35);
+    float3 blue = float3(0.012, 0.035, 0.26), sheen = float3(0.06, 0.2, 0.5), red = float3(0.32, 0.02, 0.04);
+    float3 c = mix(red, blue, smoothstep(0.02, 0.3, v));
+    // a second, darker band of red toward the edge (as many males), the rays a little brighter
+    c = mix(c, red * 0.8, smoothstep(0.62, 0.78, v) * (1.0 - smoothstep(0.86, 0.95, v)) * 0.6);
+    c = mix(c, sheen, rays * 0.35 * (1.0 - v * 0.5));
+    float a = mix(0.97, 0.72, smoothstep(0.5, 1.0, v)) * (0.85 + 0.15 * rays);
+    a *= 1.0 - smoothstep(0.94, 1.0, v);
     _surface.diffuse = float4(c * a, a);
-    _surface.emission.rgb += sheen * rays * 0.06;
+    _surface.emission.rgb += sheen * rays * 0.03;
     """
 }

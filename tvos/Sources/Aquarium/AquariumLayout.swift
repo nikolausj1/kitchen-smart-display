@@ -86,6 +86,8 @@ public struct AquariumOptions {
     /// position, a wider field of view, so the perspective (and the side panes' angle) is unchanged.
     /// `AQ_FRAMING` overrides it.
     public var framing: Float = AquariumOptions.defaultFraming
+    /// Floating plant rafts, as a share of the default (12 rafts): 0 none, 2 a jungle surface (round 4d, plants).
+    public var floatingPlants: Float = 1
     public static let defaultFraming: Float = 1.07
     public init() {}
 }
@@ -158,6 +160,10 @@ struct AquariumComposition {
     var reefHost: Float?
     var reefHostAt: SIMD2<Float>?
     var marine = false
+    /// Round 4e: the plant bed's own planting round the stones (crypts, ferns, anubias, moss); off for the river rock.
+    var rockPlants = true
+    /// Round 4f: an open-sand patch kept clear for burrowing and rooted animals (garden eels, seagrass): x, z, radius.
+    var openSandPatch: SIMD3<Float>?
 
     init(choice: AquariumLayoutChoice, stone: AquariumStone?, random: AquariumRandom) {
         self.choice = choice

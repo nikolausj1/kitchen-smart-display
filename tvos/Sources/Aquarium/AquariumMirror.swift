@@ -220,8 +220,21 @@ public final class AquariumSurfaceMirror {
                                              SIMD4(0, 0, (fa + n) / (n - fa), -1), SIMD4(0, 0, 2 * fa * n / (n - fa), 0))))
         guard let cb = queue.makeCommandBuffer() else { return }
         renderer.pointOfView = cameraNode
+        // (integration, QA D6: into the last spare target, never the one the shaders show: the whole-tank warm picture
+        // showed as a green cast in the side panes for the first frames of a new tank)
+        setTarget(textures[textures.count - 1])
+        defer { setTarget(textures[front]) }
         renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: colorTexture.width, height: colorTexture.height),
                         commandBuffer: cb, passDescriptor: pass)
+        // and the shown targets start as the plain water colour, not uninitialised memory
+        for t in textures.dropLast() {
+            let pd = MTLRenderPassDescriptor()
+            pd.colorAttachments[0].texture = t
+            pd.colorAttachments[0].loadAction = .clear
+            pd.colorAttachments[0].storeAction = .store
+            pd.colorAttachments[0].clearColor = pass.colorAttachments[0].clearColor
+            cb.makeRenderCommandEncoder(descriptor: pd)?.endEncoding()
+        }
         cb.commit()
         cb.waitUntilCompleted()
         frame = 0   // the next update re-places the camera and refreshes

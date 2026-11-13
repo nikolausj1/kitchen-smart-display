@@ -34,6 +34,8 @@ public final class AquariumReef {
     public internal(set) var obstacles: [AquariumStemObstacle] = []
     /// Round 4c: the host anemone (layouts with `reefHost`): the crown's centre (true cm) and radius.
     public internal(set) var host: (position: SIMD3<Float>, radius: Float)?
+    /// Round 4e: sea fans (marine layouts): node, rest orientation, phase.
+    var fans: [(node: SCNNode, base: simd_quatf, phase: Float)] = []
 
     enum Kind { case anemone, worm, urchin, starfish, zoanthid }
 
@@ -261,8 +263,8 @@ public final class AquariumReef {
             }
             // round 4c: the host anemone first, in the best seat that holds it (a magnificent, `comp.reefHost` across)
             let hostNow = comp.reefHost != nil && host == nil
-            let marineMix = ["bta_rose", "toadstool", "bta_green", "gsp", "sebae", "xenia", "bta_cream", "mushroom", "magnifica",
-                             "bta_rose", "xenia", "bta_green", "gsp", "bta_cream", "mushroom", "sebae", "toadstool", "bta_rose", "xenia", "mushroom"]
+            let marineMix = ["bta_rose", "toadstool", "bta_orange", "gsp", "mushroom", "sebae", "xenia", "bta_green", "mushroom", "bta_purple",
+                             "gsp", "bta_cream", "mushroom", "xenia", "bta_rose", "magnifica", "gsp", "bta_orange", "mushroom", "toadstool", "bta_purple", "xenia"]
             let name = hostNow ? "magnifica" : (comp.marine ? marineMix[(placed - (comp.reefHost != nil ? 1 : 0)) % marineMix.count] : meshNames[placed % meshNames.count])
             // magnificent anemones are the big ones; bubble tips 17 to 22 cm
             var D: Float = hostNow ? comp.reefHost! : (comp.marine ? rng.range(14, 21) : (name == "magnifica" ? rng.range(21, 25) : rng.range(17, 22)))
@@ -371,6 +373,7 @@ public final class AquariumReef {
         }
         // zoanthids (experimental): one colony on a stone face turned to the room, in view
         if (AquariumReef.zoanthidsEnabled || comp.marine) && density > 0.3 {
+            var zoaPlaced = 0
             for a in anchors {
                 let n = simd_normalize(a.n)
                 let hgt = a.p.y - sandHeight(a.p.x, a.p.z)
@@ -378,11 +381,27 @@ public final class AquariumReef {
                       open(a.p, n, 3), visible(a.p + n * 1.5), !sc.inFrontOfSleeve(a.p, margin: 4) else { continue }
                 addZoanthids(at: a.p, normal: n, medium: medium)
                 taken.append((a.p, 7))
-                break
+                // round 4e: a reef has mats of them on many faces (low down and at the front, large on screen)
+                zoaPlaced += 1
+                if !comp.marine || zoaPlaced >= Int(7 * max(0.6, density)) { break }
+            }
+        }
+        // round 4e: one or two purple sea fans standing on rock tops in marine layouts, out of the album's way
+        if comp.marine && comp.reefAnemones ?? 0 > 0 {
+            var fansPlaced = 0
+            for a in anchors where fansPlaced < 2 {
+                let n = simd_normalize(a.n)
+                let hgt = a.p.y - sandHeight(a.p.x, a.p.z)
+                guard n.y > 0.5, hgt > 4, hgt < 40, a.p.z > -50, a.p.z < -12, abs(a.p.x) > 24, abs(a.p.x) < 64,
+                      free(a.p, 4), !sc.inFrontOfSleeve(a.p, margin: 4),
+                      fans.allSatisfy({ abs($0.node.simdPosition.x - a.p.x) > 30 }) else { continue }
+                addSeaFan(at: a.p, height: rng.range(24, 32), medium: medium)
+                taken.append((a.p, 9))
+                fansPlaced += 1
             }
         }
         // feather dusters: out of crevices low on the stones, facing out and up, in twos and threes
-        let nWormSites = max(0, Int((3 * density).rounded()))
+        let nWormSites = max(0, Int(((comp.marine ? 6 : 3) * density).rounded()))
         var sites = 0
         for a in anchors where sites < nWormSites {
             let n = simd_normalize(a.n)
@@ -801,6 +820,7 @@ public final class AquariumReef {
     func update(context: AquariumContext, pushers: [AquariumPlantPusher]) {
         let time = context.time
         lastPushers = pushers
+        swayFans(time: time)
         if simTime < 0 || time < simTime - 1e-6 {
             simTime = 0
             for (c, s0) in zip(creatures, stateAtZero) { c.r = s0.0; c.memory = s0.1; c.hold = s0.2; c.toward = .zero }

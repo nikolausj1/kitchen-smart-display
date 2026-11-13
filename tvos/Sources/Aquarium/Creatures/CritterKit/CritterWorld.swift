@@ -119,8 +119,9 @@ final class CritterWorld {
             }
         }
         for d in disturbances where now - d.time < 1.5 && d.time <= now {
+            let d = d.felt(at: p)   // tap the glass (AquariumTapGlass.swift): eels duck, seahorses turn away, all at once
             let dist = simd_distance(d.position, p)
-            offer(d.strength * (1 - dist / (reach * 2.5)) * Float(1 - (now - d.time) / 1.5), d.position)
+            offer(d.strength * (1 - dist / (reach * 2.5)) * Float(1 - (now - d.time) / 0.8), d.position)
         }
         return (max(0, best.0), best.1)
     }
@@ -153,6 +154,16 @@ final class CritterWorld {
         }
         return false
     }
+}
+
+/// The reef's open-sand patch for the eels and the seagrass (`AquariumScene.openSandPatch`, the reef worker's), read by
+/// reflection so this branch builds with or without it. nil when the scene has none.
+func critterOpenSandPatch(_ scene: AquariumScene) -> (center: SIMD3<Float>, radius: Float)? {
+    for c in Mirror(reflecting: scene).children where c.label == "openSandPatch" {
+        if let v = c.value as? (center: SIMD3<Float>, radius: Float)? { return v }
+        if let v = c.value as? (center: SIMD3<Float>, radius: Float) { return v }
+    }
+    return nil
 }
 
 /// Ground the critters have taken (seagrass clumps, the eel colony, the mantis burrow): later builds keep clear.

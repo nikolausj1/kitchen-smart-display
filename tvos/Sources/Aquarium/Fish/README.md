@@ -2,7 +2,7 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-13
-version: 2.8
+version: 2.9
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -1112,3 +1112,105 @@ eyes look at the food (`FishLookField.extraPoints`). Schedule: every 25 to 40 mi
 is in, never within 20 s of a disturbance (a sleeve landing). `--feed t` (render tool), `AQ_FEED=t1,t2`,
 `AQ_FEED_LOG=1`. In the South American tank nothing reaches the sand yet (the rams take it on the way down).
 Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)` and `eat(_:)`.
+
+## Round 4, the night shift (fishlife): the owner's list
+
+- **Shed level** (`AquariumPopulation.shed`, 0 to 1, for the frame governor; `cast.population?.shed`): every schooling
+  member's wanted number in view is cut by up to 60 percent and the big visitors leave first from 0.7; fish go out
+  through the back doors at three times the event rate, never popped; set it back and they return the same way.
+  `AQ_SHED=v`. Measured on `southamerican` at 1: 49 of 56 cardinals in view down to 19 within a minute and a half. The
+  Apple TV counts are kept at today's budget (explicit `countLean`) until the species worker's school batching lands;
+  `AquariumCommunity.leanFraction` (0.8) is the default for a member without one.
+- **Feeding, finished.** More food (30 to 40 flakes, 8 to 12 pellets); small fish (under 6 cm) take flakes only; each
+  school eats its share (about one bite per five fish) and is full, so a good part reaches the sand; bits that land on
+  a stone stay there. The puffer goes for pellets and crunches one (mouth working 1 to 2 s). Corydoras hop to food on the
+  sand and eat it, shrimp swim to it and pick it up, the crayfish walks to it and takes it with the claws (marked small
+  edits in `Creatures/AquariumCorydoras.swift`, `AquariumShrimp.swift`, `AquariumCrayfish.swift`). Measured (layout E,
+  South American): of 42 bits, 13 still sinking at 66 s, 5 to 8 on the sand at 100 to 115 s, then taken by the crew.
+- **Aggression** (`FishSociety.nips`): tiger barbs chase a group mate or go for the trailing fins of an angelfish or a
+  gourami (every 10 to 35 s, a 1 to 2 s chase, a nip on contact); rams hold the patch they settled on and charge a small
+  fish that comes into it, and every 70 to 150 s the two lock lips and push; the angelfish charge any small fish
+  loitering in front of them (the community species too); the puffer snaps at a fish right under its nose. The fish
+  nipped bolts with a C-start, is frightened (pales: the species worker's stress paling reads the fear) and keeps away.
+- **Solid world.** Nose and tail of every school fish kept out of stones, wood, glass and sand every step (not only the
+  centre); a centre found inside a stone is stepped out along the field; big school fish (the discus) and the
+  angelfish pair never overlap; a fish wedged for 2.5 s while trying to swim slips out along the roomiest way for 1.2 s.
+  `scene.animalObstacles` (the chest, the critters) are part of `movingObstacles`, which every fish already treats as
+  solid. `aquarium-render --fish-solid-check s` counts body-point penetrations (layout C, South American, 180 s: the
+  rummy-noses' 12,390 body-point frames in stones and 16,061 under the sand down to 1,066 and 840; layout A down to tens).
+- **Night** (`scene.fishActivity` under 0.5): school fish slow down, stop darting, loosen, settle into the lower third of
+  the water and hang nearly still on the pectorals; the big fish slow and sink; the puffer rests low. A startle still
+  wakes them (fear and alarm override). `AQ_FISH_ACTIVITY=0.25` in the render tool.
+- **The sticker** (`scene.looseSticker`): the boldest calm small fish within 70 cm swims to the edge (`grip`), bites it,
+  sets `claimedBy` and writes `carriedTo` (its mouth) every frame, swims off fast with it to a door at the back glass
+  (the sleeve code removes the sticker when it gets there) while one or two of its school chase its tail for a few
+  seconds. One carrier in the tank at a time (`FishSociety.stickerClaim`).
+- **Arrivals from behind plants**: an arriving fish comes out from behind a plant clump at the back when its water has
+  one (starting only a little dimmed), else out of the murk at a black door. Doors are never under the sand.
+- **Grazers** (`AquariumFishSchool.grazers`: the blue tang, the mandarin) pick at the rock, tilting their flank to it.
+- **The discus group** follows its goal more strongly, so it no longer sits in one corner.
+- **More members, no core change.** `reef` (clownfish as `host`, blue tang, mandarin), `reefbig` (lionfish, tang,
+  mandarin pair), `archers` (archerfish, hatchetfish, cardinals). Any component that wants the fish society adopts
+  `FishSocial`; the octopus, jellies and the rest join by key with a builder and a roster line. A tap on the glass goes
+  through `scene.disturb(...)`.
+
+## Draw calls (species stream, after midnight)
+
+SceneKit's encode CPU had grown from 6 ms a frame (round 3) to 19 to 22 ms on the Mac with the community tanks: every
+school fish was 3 to 4 draws per pass (body, fins, pectorals, eyes). Two steps, both on by default:
+
+1. **A fish is two draws** (`FishTemplate.make`, method C). The built eyes join the body's element and the body material
+   paints them in the shader (`FishTemplate.mergedEyeSurface`: pupil, iris ring, rim, cornea glint, the plain geometric
+   normal); the pectorals join the median fins' element (`mergedPecSurface`, a constant opacity). The second part's
+   vertices carry u + 2 (every map repeats, so it samples the same texel) and `FishSwimShader.geometry(c, part:, alt:,
+   tangent:)` picks the pose block per vertex. `AQ_FISH_MERGE=0` restores the four elements.
+2. **A school is two draws** (`FishBatch.swift`, used by `AquariumFishSchool` when it has one build method and no
+   line-up). One geometry holds N copies of the fish; copy i carries u + 4 i, from which the shaders recover the fish
+   index. Each fish's state is 11 RGBA float texels of a small MTLTexture filled once a frame and read in the vertex and
+   surface stages (`fs_data`): wave, bend, fins, life, eye gaze, colour and stress, orientation, place and size, murk and
+   flash, and for sculling species the tall fins' springs and the filaments. A fish that is away has size 0; the murk
+   at the doors shrinks and dims it as `FishShade` did. The school's per-fish nodes stay out of the scene (its brain and
+   API are unchanged); a fish caught by the net leaves the batch (slot zeroed) and is drawn by its own node until the net
+   lets it go. `AQ_FISH_BATCH=0` restores a node per fish.
+
+| `--app-bench --layout C`, TV preset (one run each, other workers busy) | Draws, main pass | Encode p50 | Fish CPU | GPU p50 |
+|---|---|---|---|---|
+| southamerican, four elements a fish | 484 | 20.3 ms | | 9.5 ms |
+| southamerican, two elements | 333 | 12.8 ms | 2.2 ms | 9.9 ms |
+| southamerican, batched | 183 (143 at t 40) | 2.9 ms | 1.0 ms | 6.0 ms |
+| bigschool, two elements | 380 | 15.6 ms | 2.7 ms | 10.8 ms |
+| bigschool, batched | 168 | 2.6 ms | 1.3 ms | 6.2 ms |
+
+Not batched: the angelfish and gourami pairs (own components, about 5 draws a fish), the puffer, the single species
+with own brains (lionfish, archerfish, betta, clownfish), line-ups. Translucent fins of one school are drawn in index
+order without sorting (they are faint; no artefact seen).
+
+## The betta (`Betta/AquariumBetta.swift`, key `betta`)
+
+One male. The body is the generated mesh (generated with its fins trimmed to stubs); the dorsal, anal and caudal fins are
+procedural grids posed in the vertex shader: the body's own swim wave and bend at each point (the roots move with the
+body), lateral flow and sweep from damped springs on the turn rate and speed (the edges trail and overshoot), two ripples
+travelling out along the fin, droop under their own weight, and flare (spread and stiff) against rest (hanging, folded).
+Deep blue membranes with red bases and a red band near the edge, translucent at the rim, lit as a lambert sheet from
+either side. Brain: slow patrols in the upper water, a flare (fins and gill covers out, a shimmy) at its reflection in a
+side glass or at a resting album, rests near the plant tops. Honest verdict: it reads as a betta from the couch and in a
+close-up; the caudal is still more fan than veil.
+### After the school batching (species worker, two draws per school)
+
+With the batch merged, the Apple TV counts are 80 percent of the Mac's again (`leanFraction`, no per-member
+`countLean`). `--app-bench --layout C --quality appletv`, busy machine: `southamerican` GPU p50 8.1 to 8.3 ms, fish
+update 1.5 ms; `bigschool` 9.5 ms, 1.75 ms; `asian` 7.6 ms, 1.24 ms; `everyone` (the round 3 tank) 8.6 ms, 1.0 ms. The
+schools now cost about what the round 3 tank did in draw time.
+
+### Night shift, verified
+
+- Sticker (layout E, `AQ_STICKER_PEEL=5`, `AQ_STICKER_LOG=1`): a cardinal goes for it at 50 s and gives up as it drifts
+  away (63 cm); a rummy-nose goes for it at 75 s, takes it at 84 s on the gravel by the front right, and carries it
+  back: (50, 12, -14) to (19, 24, -41) in 8 s with the sticker trailing about 12 cm behind (the sleeve code's drag).
+  The fish leaves its own water to reach a sticker on the gravel and bites from a short reach.
+- The puffer crunches a pellet in `centrepiece` 7 s after the pinch lands (`food: the puffer crunches a pellet`).
+- Solid check after the fixes, 180 s each, South American: C 1,066 / 840 body-point frames (one rummy-nose in a pocket
+  under the left ledge before the wedge rescue frees it), A, E, F, G, H, J under 50 per kind (most of them the first
+  frames at the spawn points); the discus no longer touches the gravel; the angelfish's length is off the glass.
+- Night (`AQ_FISH_ACTIVITY=0.25`): the cardinals and rummy-noses settle low and loose; the discus and angelfish go
+  below their daytime band; bottom fish keep theirs.

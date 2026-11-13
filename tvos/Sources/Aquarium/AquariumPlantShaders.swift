@@ -201,6 +201,13 @@ enum AQPlantShaders {
             float vein = (1.0 - smoothstep(0.0, 0.07, lat)) * smoothstep(0.08, 0.2, du) * (1.0 - smoothstep(0.75, 0.95, du));
             c = mix(c, c * float3(1.12, 1.15, 0.95), vein * 0.5);
             c *= 1.0 - 0.22 * smoothstep(0.55, 1.0, du);
+            // a leaf with thickness (round 4d): a paler crease along the midrib that tilts the normal across the
+            // blade (guarded normalize), so a leaf catches light on one half and not the other, never a flat card
+            float3 Tx = dfdx(_surface.position) * dfdx(u) + dfdy(_surface.position) * dfdy(u);
+            Tx = Tx / max(length(Tx), 1e-6);
+            float crease = (1.0 - smoothstep(0.0, 0.5, du)) * sign(u - 0.5) * 0.35 * (1.0 - smoothstep(0.03, 0.09, fwidth(u)));
+            _surface.normal = normalize(_surface.normal + Tx * crease + float3(0.0, 0.0, 1e-5));
+            c = mix(c, c * float3(1.12, 1.14, 0.96), (1.0 - smoothstep(0.0, 0.08, du)) * 0.4);
         }
         if (damaged > 0.5) {
             float2 q = float2(u * 6.0, v * 2.2);
@@ -258,6 +265,8 @@ enum AQPlantShaders {
     float3 sat = alb * normalize(alb + 0.001);
     float3 transCol = mix(mix(alb * 1.5, sat, 0.6), sat * float3(1.15, 1.1, 0.65), 0.15);   // less lime (round 4c)
     _output.color.rgb *= 1.0 - 0.22 * backSide;   // the underside of a leaf is darker
+    // seen edge-on a leaf shows its thickness, which is darker than its face (round 4d)
+    _output.color.rgb *= 1.0 - 0.3 * pow(1.0 - abs(dot(vn, vv)), 4.0);
     _output.color.rgb += transCol * 1.9 * tr * depthK;
     // round 4 grade: real plants under a tank light read less saturated and more olive than the albedo
     // suggests; the side turned from the light is darker and bluer (lit only by the water around it), and

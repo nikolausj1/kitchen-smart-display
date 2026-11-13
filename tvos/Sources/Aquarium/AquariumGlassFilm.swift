@@ -72,7 +72,7 @@ public final class AquariumGlassAlgae {
     public let tank: AquariumTankSpec
     let grids: [Grid]
     /// Growth time constant (hours of time, scene or wall clock): about two thirds of the way back in this long.
-    public var growthHours: Float = 10
+    public var growthHours: Float = 30
     /// The visible ceiling, 0 ... 1 (the setting; default low).
     public var maxLevel: Float
     /// How fast a grazer's mouth clears the film it sits on (per second, at its centre).
@@ -100,7 +100,7 @@ public final class AquariumGlassAlgae {
         rng = random.fork("glassAlgae")
         let env = ProcessInfo.processInfo.environment
         let stored = UserDefaults.standard.object(forKey: AquariumGlassAlgae.maxKey) as? Double
-        maxLevel = Float(env["AQ_ALGAE_MAX"].flatMap(Double.init) ?? stored ?? 0.35)
+        maxLevel = Float(env["AQ_ALGAE_MAX"].flatMap(Double.init) ?? stored ?? 0.7)
         offlineCleanAt = env["AQ_ALGAE_CLEAN"].flatMap(Double.init)
         let cell: Float = 0.5
         let W = tank.width, D = tank.depth, H = tank.waterline + 1
@@ -141,7 +141,7 @@ public final class AquariumGlassAlgae {
             }
         }
         // offline: a seeded age (hours of growth) so stills show a lived-in tank; deterministic
-        let age = Float(env["AQ_ALGAE_AGE"].flatMap(Double.init) ?? 30)
+        let age = Float(env["AQ_ALGAE_AGE"].flatMap(Double.init) ?? 24)
         grow(hours: age)
     }
 
@@ -218,7 +218,7 @@ public final class AquariumGlassAlgae {
             else {
                 // ease each cell toward a trace of its target (some always stays in the corners)
                 let k = Float(min(1, dt / max(1, cleaningSeconds * (1 - f)) * 3))
-                for g in grids { for i in 0..<g.a.count { let floor = g.target[i] * maxLevel * 0.06; g.a[i] += (floor - g.a[i]) * k }; g.dirty = true }
+                for g in grids { for i in 0..<g.a.count { let floor = g.target[i] * maxLevel * 0.03; g.a[i] += (floor - g.a[i]) * k }; g.dirty = true }
             }
         }
         if time - lastUpload >= 0.25 || lastUpload < 0 {
@@ -259,8 +259,9 @@ public final class AquariumGlassAlgae {
         }
         if let n = dict["next"] as? Double { nextCleaning = Date(timeIntervalSince1970: n) } else { scheduleNextCleaning(from: Date()) }
         // it kept growing while the app was closed (at most a week of it)
+        // it grows mostly while the tank is lit and running: a quarter of the time away counts (at most a week away)
         let away = max(0, min(7 * 86400, Date().timeIntervalSince1970 - t))
-        grow(hours: Float(away / 3600))
+        grow(hours: Float(away / 3600) * 0.25)
     }
 }
 
@@ -301,6 +302,30 @@ final class AquariumGlassFilm {
             materials.append(m)
         }
         node.enumerateHierarchy { n, _ in n.castsShadow = false; n.categoryBitMask = 1 }
+        // look development: wet glass from the start (AQ_GLASS_WET=0...1, at x = AQ_GLASS_WET_X)
+        if let w = ProcessInfo.processInfo.environment["AQ_GLASS_WET"].flatMap(Float.init) {
+            wet = w; wetX = Float(ProcessInfo.processInfo.environment["AQ_GLASS_WET_X"] ?? "") ?? 0; lastWetTime = 0
+        }
+    }
+
+    /// Splash droplets on the glass above the waterline (round 4): a splash or the net leaving throws water at the
+    /// glass under the light bar; the drops sit there and dry over a minute or two. Scene time based, deterministic.
+    private var wet: Float = 0, wetX: Float = 0, lastWetTime: Double = -1, wetSeed: Float = 0
+    func splash(x: Float, strength: Float, time: Double, base: Float = 0.35) {
+        decay(to: time)
+        wet = min(1, wet + base + 0.65 * strength)
+        wetX = x; wetSeed = Float(Int(time * 7) % 97)
+    }
+    func decay(to time: Double) {
+        if lastWetTime >= 0, time > lastWetTime { wet *= exp(-Float(time - lastWetTime) / 70) }
+        if time < lastWetTime { wet = 0 }
+        lastWetTime = time
+    }
+    private var lastWetSent: Float = -1
+    func pushWet() {
+        guard abs(wet - lastWetSent) > 0.01 || (wet == 0 && lastWetSent != 0) else { return }
+        lastWetSent = wet
+        if let m = materials.first { m.setValue(NSValue(scnVector4: SCNVector4(wet, wetX + 72, wetSeed, 0)), forKey: "aq_filmWet") }
     }
 
     /// The light on the glass follows the tank light (the mood's key relative to the build's).
@@ -322,6 +347,7 @@ final class AquariumGlassFilm {
         m.setValue(NSValue(scnVector4: SCNVector4(size.x, size.y, algaeHeight, waterline)), forKey: "aq_filmA")
         m.setValue(NSValue(scnVector4: SCNVector4(seed, 0, 0, 0)), forKey: "aq_filmB")
         m.setValue(NSNumber(value: 1.0), forKey: "aq_filmLight")
+        m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_filmWet")
         return m
     }
 
@@ -333,6 +359,7 @@ final class AquariumGlassFilm {
     float4 aq_filmA;
     float4 aq_filmB;
     float aq_filmLight;
+    float4 aq_filmWet;
 
     #pragma transparent
     #pragma body
@@ -405,6 +432,36 @@ final class AquariumGlassFilm {
         float m = clamp(line1 + line2 + spot, 0.0, 0.5);
         fCol = fCol * (1.0 - m) + float3(0.30, 0.30, 0.28) * m;
         fA = fA + m * (1.0 - fA);
+    }
+    // --- splash droplets under the light bar (after a net visit, a leap, a big splash), drying out
+    if (fy > fWL + 0.3 && aq_filmWet.x > 0.01) {
+        float2 q = float2(fx, fy);
+        float2 cellP = floor(q / 0.45);
+        float2 h = fract(sin(float2(dot(cellP, float2(91.7, 37.3)), dot(cellP, float2(53.1, 211.9))) + aq_filmWet.z) * 43758.5453);
+        float near = exp(-abs(fx - aq_filmWet.y) / 30.0);
+        if (h.x < aq_filmWet.x * near * 0.32) {
+            float r = (0.05 + 0.13 * h.y) * (0.6 + 0.4 * aq_filmWet.x);
+            float2 c = (cellP + 0.2 + 0.6 * h) * 0.45;
+            float2 d2 = (q - c) / r;
+            d2.y *= 0.85;                                   // a little heavier at the bottom
+            float d = length(d2);
+            if (d < 1.0) {
+                float rim = smoothstep(0.6, 0.95, d) * (1.0 - smoothstep(0.95, 1.0, d));
+                float hl = exp(-dot(d2 - float2(-0.3, 0.45), d2 - float2(-0.3, 0.45)) / 0.03);
+                float3 dc = float3(0.015, 0.018, 0.018) * (1.0 - d) + float3(0.14, 0.15, 0.15) * rim + float3(0.8) * hl;
+                float da = clamp(0.30 + rim * 0.25 + hl * 0.6, 0.0, 0.8);
+                fCol = fCol * (1.0 - da) + dc * da;
+                fA = fA + da * (1.0 - fA);
+            }
+        }
+    }
+    // --- the room, faintly, in the front pane (a soft window-shaped sheen high on the left; very subtle)
+    if (aq_filmA.x > 100.0) {
+        float2 rq = float2(fuv.x, fy / aq_filmA.y);
+        float win = smoothstep(0.02, 0.10, rq.x) * (1.0 - smoothstep(0.24, 0.34, rq.x)) * smoothstep(0.42, 0.60, rq.y) * (1.0 - smoothstep(0.86, 0.95, rq.y));
+        float sheen = win * 0.010 + 0.0025 * (1.0 - rq.y);
+        fCol += float3(0.85, 0.9, 1.0) * sheen;
+        fA = fA + sheen * (1.0 - fA);
     }
     fCol *= aq_filmLight;
     _output.color = float4(fCol, fA);

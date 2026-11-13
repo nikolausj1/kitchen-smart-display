@@ -50,6 +50,8 @@ public final class FishSociety {
     /// Round 4 (owner: "nipping another fish ... to show interactivity"): recent nips and snaps (where, when). A fish
     /// next to one bolts, pales (its fear) and hides a while. Each component appends; kept 1.5 s.
     public var nips: [(position: SIMD3<Float>, time: Double)] = []
+    /// Round 4: which school has the loose sticker (one carrier in the tank at a time).
+    public var stickerClaim: String?
     public func nip(at p: SIMD3<Float>, time: Double) {
         nips.removeAll { $0.time < time - 1.5 }
         nips.append((p, time))

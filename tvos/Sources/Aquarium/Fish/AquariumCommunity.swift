@@ -95,8 +95,8 @@ public struct AquariumCommunity {
         var whole: Bool { groupSize.lowerBound >= count || count == 1 }
         /// The member as built on a lean device (the Apple TV preset): its own count, the in-view range scaled.
         func lean(_ on: Bool) -> Member {
-            // round 4 (owner: a faster Apple TV arrives next week): 80 percent of the Mac counts unless a member says
-            // otherwise; the frame governor thins further through `AquariumPopulation.shed`
+            // the member's own TV count, else `leanFraction` (80 percent) of its Mac count (the schools are batched, two
+            // draws each, so the count costs little draw time); the governor thins further with `shed`
             guard on, role == .schooler else { return self }
             let c = countLean ?? max(1, Int((Float(count) * AquariumCommunity.leanFraction).rounded()))
             guard c != count else { return self }
@@ -541,19 +541,14 @@ public final class AquariumPopulation: AquariumAnimals {
     }
 
     private func step(_ dt: Float, now: Double, netIn: Bool) {
-        let budget = scene?.populationBudget ?? 1
+        // the governor's "fewer fish" tier (integration): populationBudget 0.5 is a full shed (fish leave by the back doors)
+        if ProcessInfo.processInfo.environment["AQ_SHED"] == nil { shed = 2 * (1 - (scene?.populationBudget ?? 1)) }
         for g in groups.indices {
             groups[g].wantLeft -= dt * fast
             if groups[g].wantLeft <= 0 {
                 let m = groups[g].member
                 groups[g].want = rollWant(g, start: false)
                 groups[g].wantLeft = rng.range(m.dwell.lowerBound, m.dwell.upperBound)
-            }
-            // the governor's "fewer fish" tier (integration): schools drift down to a share of their range
-            let m = groups[g].member
-            if budget < 1, m.role == .schooler {
-                let cap = max(m.inView.lowerBound / 2, Int(Float(m.inView.upperBound) * budget))
-                if groups[g].want > cap { groups[g].want = cap }
             }
         }
         nextEvent -= dt * (shed > 0 && overShed() ? 3 : 1)
@@ -615,7 +610,8 @@ public final class AquariumPopulation: AquariumAnimals {
         let stems = scene.stemObstacles.filter { $0.base.z < -t.depth * 0.4 }
         for _ in 0..<24 {
             let x = rng.range(-t.width / 2 + 10, t.width / 2 - 10)
-            let p = SIMD3<Float>(x, rng.range(band.lowerBound, band.upperBound), -t.depth + rng.range(4, 7))
+            var p = SIMD3<Float>(x, rng.range(band.lowerBound, band.upperBound), -t.depth + rng.range(4, 7))
+            p.y = max(p.y, scene.sandHeight(x: p.x, z: p.z) + 5)     // (the sand rises at the back: never a door under it)
             var s: Float = 0
             if let h = scene.hardscape { s += min(12, h.distance(to: p)) }
             for st in stems where st.base.y + st.height > p.y - 4 {
@@ -635,8 +631,9 @@ public final class AquariumPopulation: AquariumAnimals {
         let c = cps.filter { $0.position.z < -t.depth * 0.55 && $0.radius >= 4 && $0.position.y + $0.radius > band.lowerBound && $0.position.y - $0.radius < band.upperBound }
         guard !c.isEmpty else { return nil }
         let p = c[Int(rng.unit() * Float(c.count)) % c.count]
-        let y = max(band.lowerBound, min(band.upperBound, p.position.y))
-        return SIMD3(p.position.x, y, max(-t.depth + 3, p.position.z - p.radius * 0.6))
+        let z = max(-t.depth + 3, p.position.z - p.radius * 0.6)
+        let y = max(max(band.lowerBound, min(band.upperBound, p.position.y)), scene.sandHeight(x: p.position.x, z: z) + 5)
+        return SIMD3(p.position.x, y, z)
     }
 
     /// A member's band moved down under the waterline when it reaches above it (the bands are written for a 77 cm

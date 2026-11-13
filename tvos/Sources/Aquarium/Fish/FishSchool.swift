@@ -24,6 +24,9 @@ import simd
 // Deterministic: fixed 1/120 s steps from t = 0 (a seek backwards re-simulates).
 
 public final class AquariumFishSchool: AquariumAnimals {
+    /// Integration: the one-line switch for the batched schools (`FishBatch`: two draws per school). false: a node per
+    /// fish, the old way (`AQ_FISH_BATCH=0` does the same for one run).
+    public static var batchByDefault = true
     public let node = SCNNode()
     public let species: FishSpecies
     /// Optional signed distance to the hardscape (cm, positive outside), for avoidance.
@@ -99,11 +102,18 @@ public final class AquariumFishSchool: AquariumAnimals {
         var chaseTarget = SIMD3<Float>.zero
         var home: SIMD3<Float>?
         var lock: Float = 0
+        /// Round 4: wedged-fish rescue (where it was, how long it has not moved, a slip out in progress).
+        var anchor = SIMD3<Float>.zero
+        var pinT: Float = 0
+        var ghost: Float = 0
+        var ghostDir = SIMD3<Float>(0, 1, 0)
         var hang: Float = 0
         var hangWait: Float = 20
     }
 
     private let templates: [FishTemplate]
+    /// Draw calls (species stream): the whole school in one geometry, two draws (FishBatch.swift). nil: a node per fish.
+    private var batch: FishBatch?
     private let tank: AquariumTankSpec
     private weak var scene: AquariumScene?
     private let baseRandom: AquariumRandom
@@ -141,6 +151,11 @@ public final class AquariumFishSchool: AquariumAnimals {
     private var feedSeen: Double = -1
     private var nipSeen: Double = -1
     private var lockWait: Float = 90
+    /// Round 4: the sticker (owner: "Stickers peel off over a long song and a fish carries one away").
+    private var stickerCarrier: Int?
+    private var stickerHeld = false
+    private var stickerChasers: [Int] = []
+    private var stickerT: Float = 0
     private var feedBites = 0
     private var netBrushFish = 0
     private var netAirTime: Float = 0
@@ -164,6 +179,10 @@ public final class AquariumFishSchool: AquariumAnimals {
         var t = [FishTemplate]()
         for m in methods { guard let tp = FishTemplate.make(species, method: m, scene: scene) else { return nil }; t.append(tp) }
         templates = t
+        // (AQ_FISH_BATCH=0: a node per fish, the old way; a line-up keeps its nodes)
+        if t.count == 1, AquariumFishSchool.batchByDefault, ProcessInfo.processInfo.environment["AQ_FISH_BATCH"] != "0", let b = FishBatch(template: t[0], count: count) {
+            batch = b
+        }
         field = FishObstacleField(scene: scene)
         if let hs = scene.hardscape { obstacle = { hs.distance(to: $0) } }
         node.name = label
@@ -195,7 +214,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             var yaw0 = heading + rng.gauss() * 0.35
             if let lu = lineup, i < lu.count { p = lu[i]; yaw0 = lineupYaw }
             let (n, g) = tp.instance(lengthCM: L)
-            node.addChildNode(n)
+            if batch == nil || lineup != nil { node.addChildNode(n) }   // (batched: the node stays out of the scene)
             let m = FishMotor(species: species, length: L, position: p, yaw: yaw0, rng: rng.fork("fish\(i)"))
             var f = Fish(motor: m, node: n, geometry: g, masks: tp.uniformMasks, id: i, personal: 0.85 + 0.3 * rng.unit())
             f.dartWait = rng.range(2, 14)
@@ -217,6 +236,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         // categories: the parent was marked reflected when attached; keep new children in step
         let mask = node.categoryBitMask
         for f in fish { f.node.categoryBitMask = mask }
+        batch?.node.categoryBitMask = mask
         mirrorDirty = true
     }
 
@@ -314,8 +334,28 @@ public final class AquariumFishSchool: AquariumAnimals {
                 field.resolve(position: &mp, velocity: &mv, radius: fish[i].motor.L * 0.28)
                 society?.resolveSolids(&mp, &mv, radius: fish[i].motor.L * 0.25)
                 if let nv = netNow { netResolve(nv, i, &mp, &mv) }
+                bodyResolve(&mp, &mv, forward: fish[i].motor.forward, L: fish[i].motor.L)
+                // round 4: wedged (under a ledge, pressed between a stone and the sand, still trying to swim): after 2.5 s
+                // it slips out along the roomiest way for a second without collisions, as the angelfish and the puffer do
+                let Lf = fish[i].motor.L
+                if fish[i].ghost > 0 {
+                    fish[i].ghost -= h
+                    mp = fish[i].motor.pos + fish[i].ghostDir * (0.6 * Lf * h)
+                    mp.y = max(mp.y, (sandHeight?(mp.x, mp.z) ?? 3) + 0.3 * Lf)
+                } else if simd_length(mp - fish[i].anchor) > 0.5 || fish[i].intent.speed < 0.3 * Lf {
+                    fish[i].anchor = mp; fish[i].pinT = 0
+                } else {
+                    fish[i].pinT += h
+                    if fish[i].pinT > 2.5 {
+                        var dir = field.escapeDirection(from: mp, reach: Lf)
+                        if dir.y < 0.2 { dir.y += 0.5 }
+                        fish[i].ghostDir = simd_normalize(dir)
+                        fish[i].ghost = 1.2; fish[i].pinT = 0
+                    }
+                }
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
             }
+            if species.lengthCM > 12 { separateBig() }
             FishProfiler.add(.tetraMotor, since: tm)
             simTime += Self.step
             stepIndex += 1
@@ -324,17 +364,33 @@ public final class AquariumFishSchool: AquariumAnimals {
         defer { FishProfiler.add(.tetraApply, since: ta) }
         if mirrorDirty && !mirrored {
             mirrorDirty = false
-            for f in fish {
-                if mirrored { f.node.categoryBitMask |= AquariumScene.reflectedCategory }
-                else { f.node.categoryBitMask &= ~AquariumScene.reflectedCategory }
+            for n in fish.map({ $0.node }) + (batch.map { [$0.node] } ?? []) {
+                if mirrored { n.categoryBitMask |= AquariumScene.reflectedCategory }
+                else { n.categoryBitMask &= ~AquariumScene.reflectedCategory }
             }
         }
         var c = SIMD3<Float>.zero
         var bodies: [FishBody] = []
         bodies.reserveCapacity(fish.count)
         var present = 0
-        for f in fish {
-            f.shade?.set(f.visit.murk)
+        let batched = batch != nil && lineup == nil
+        if let b = batch, b.node.parent == nil, lineup == nil { node.addChildNode(b.node) }
+        for (fi, f) in fish.enumerated() {
+            if batched {
+                // draw calls: the fish's state goes to the school's batch, not to a node of its own
+                let m = f.motor
+                let q = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
+                    * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
+                // (a fish in the net is drawn by its own node: netPublish puts it in the scene)
+                let caught = netCatch.map { $0.fish == fi && $0.stage != .marked } ?? false
+                if species.scull != nil {
+                    batch?.set(fi, uniforms: m.scullUniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway || caught,
+                               scull: m.scull.finUniform, vent: m.scull.ventUniform)
+                } else {
+                    batch?.set(fi, uniforms: m.uniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway || caught)
+                }
+            }
+            if !batched { f.shade?.set(f.visit.murk) }
             if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
             if f.visit.isAway { continue }
             let m = f.motor
@@ -343,7 +399,9 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.node.simdPosition = m.pos
             f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
-            if species.scull != nil {
+            if batched && f.node.parent == nil {
+                // (the batch already has its state)
+            } else if species.scull != nil {
                 // round 4 (species): a sculling species swum as a school (the discus): its fins' springs and ripple too
                 let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
                 m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
@@ -354,10 +412,17 @@ public final class AquariumFishSchool: AquariumAnimals {
             // leaves part as it passes
             if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * 0.55, velocity: m.vel) }
         }
+        if batched {
+            batch?.commit()
+            // a fish the net has let go of goes back to the batch: its node leaves the scene again
+            let held = netCatch.flatMap { $0.stage != .marked ? $0.fish : nil }
+            for (fi, f) in fish.enumerated() where f.node.parent != nil && fi != held { f.node.removeFromParentNode() }
+        }
         // round 4 (species): a community species publishes under its own id (FishSociety.schools), the tetras as before
         if species.id == "tetra" { society?.tetras = bodies } else { society?.schools[species.id] = bodies }
         if present > 0 { centroid = c / Float(present) }
         netPublish()
+        stickerPublish()
     }
 
     /// Look development: one fish's motion state (speed cm/s, drive, tail amplitude, beat Hz, yaw rate, bend, x, y, z, fear).
@@ -425,6 +490,10 @@ public final class AquariumFishSchool: AquariumAnimals {
         case .pause: modeSpeed = sp.cruiseBL * 0.16; alignK = 0.35; goalK = 0.05; wanderK = 0.6
         }
         let t = Float(simTime)
+        // round 4: night (AquariumScene.fishActivity below 0.5): slower, no darting, the school loosens, every fish
+        // settles low near cover and hangs nearly still; a startle still wakes it (alarm and fear override)
+        let activity = max(0.05, min(1, scene?.fishActivity ?? 1))
+        let nightK = max(0, min(1, (0.6 - activity) / 0.35))
         let big = society?.big(excluding: species.id) ?? []
         // round 4 integration: the other schools (tetras and the community species), with their centroids, so a fish
         // can skip a whole school that is far away
@@ -465,7 +534,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             var align = SIMD3<Float>.zero, coh = SIMD3<Float>.zero, sep = SIMD3<Float>.zero
             var wSum: Float = 0
             // round 4: a loose shoal when calm, a tight school when alarmed
-            let sepD = sp.separationBL * L * (1.25 - 0.55 * alarm)
+            let sepD = sp.separationBL * L * (1.25 - 0.55 * alarm) * (1 + 0.6 * nightK)
             let fear = fish[i].fear
             for q in 0..<cnt {
                 let j = nj[q], d = sqrt(nd[q])
@@ -553,6 +622,10 @@ public final class AquariumFishSchool: AquariumAnimals {
                 for b in soc.angelfish + soc.puffers + soc.gouramis {
                     desire += FishSociety.screenPush(me.pos, 0.5 * L, from: b.position, b.radius, margin: 6) * 3
                 }
+                // and the group's own discs do not stack on the TV either (a little overlap, as a real group shows)
+                for j in fish.indices where j != i && !fish[j].visit.isAway {
+                    desire += FishSociety.screenPush(me.pos, 0.38 * L, from: fish[j].motor.pos, 0.38 * fish[j].motor.L, margin: 0) * 1.6
+                }
             }
             // round 4 integration: other schools are soft obstacles (no passing through each other) and, when calm and
             // for species that shoal loosely, some company (a little alignment with a near fish of another kind);
@@ -603,6 +676,8 @@ public final class AquariumFishSchool: AquariumAnimals {
                 }
             }
             if let d = aggression(i, me, dt: dt) { desire = desire * 0.2 + d * 3 }
+            let stickerD = stickerSteer(i, me, dt: dt)
+            if let d = stickerD { desire = desire * 0.15 + d * 3.2 }
             // round 4: feeding time. Surface and midwater fish go for the floating and sinking bits, bottom fish for what
             // reaches the sand; the bold go at once, the shy hang back a few seconds and then dart in
             var feeding = false
@@ -638,10 +713,19 @@ public final class AquariumFishSchool: AquariumAnimals {
             desire += avoid(me) * (visitSteer != nil && fish[i].visit.state == .leaving ? 0.4 : 1)
             desire = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: desire, length: L,
                                  radius: L * 0.3, range: 7 * K, side: fish[i].side)
+            // night: down to the lower third of the water, near cover, unless frightened
+            if nightK > 0 && fish[i].fear < 0.3 && alarm < 0.3 {
+                let low = (sp.depthBand.lowerBound < 10 ? sp.depthBand.lowerBound + 2
+                           : max(min(sp.depthBand.lowerBound, tank.waterline * 0.3), tank.waterline * 0.22)) + fish[i].depthBias * 0.3
+                desire.y += max(-1, min(1, (low - me.pos.y) / 12)) * nightK
+                desire.x *= 1 - 0.6 * nightK; desire.z *= 1 - 0.6 * nightK
+            }
             // depth preference
             let band = sp.depthBand
-            if me.pos.y < band.lowerBound { desire.y += (band.lowerBound - me.pos.y) / 8 }
-            if me.pos.y > band.upperBound { desire.y -= (me.pos.y - band.upperBound) / 8 }
+            if stickerD == nil {   // (going for the sticker it leaves its own water: the sticker may lie on the gravel)
+                if me.pos.y < band.lowerBound { desire.y += (band.lowerBound - me.pos.y) / 8 * (1 - 0.8 * nightK) }   // (night: lower)
+                if me.pos.y > band.upperBound { desire.y -= (me.pos.y - band.upperBound) / 8 }
+            }
             desire.y *= 0.8
             if simd_length(desire) < 1e-4 { desire = me.forward }
             var intent = FishIntent()
@@ -688,7 +772,8 @@ public final class AquariumFishSchool: AquariumAnimals {
                 if relaxed && mode != .travel && visitSteer == nil { fish[i].hang = rng.range(2, 6) }
             }
             if !relaxed { fish[i].hang = 0 }
-            // individual darts: now and then a fish flicks off sideways and rejoins (very tetra)
+            // individual darts: now and then a fish flicks off sideways and rejoins (very tetra); none at night
+            if nightK > 0.5 { fish[i].dartWait = max(fish[i].dartWait, 3) }
             fish[i].dartWait -= dt
             if fish[i].dartWait <= 0 && alarm < 0.3 {
                 fish[i].dartWait = rng.range(sp.dartEvery.lowerBound, sp.dartEvery.upperBound)   // round 4: per species
@@ -707,6 +792,13 @@ public final class AquariumFishSchool: AquariumAnimals {
                 intent.urgency = max(intent.urgency, 0.5)
                 intent.gait = sp.gait
             }
+            if stickerD != nil {
+                // going for the sticker: straight there, whatever the school is doing (pausing, milling)
+                intent.direction = simd_normalize(desire + SIMD3(0, 1e-5, 0))
+                intent.speed = sp.cruiseBL * 1.5 * L
+                intent.gait = sp.gait == .scull ? .scull : .burstCoast
+                fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
+            }
             if fish[i].feedSpeed > 0 {
                 intent.speed = max(intent.speed * 0.5, sp.cruiseBL * fish[i].feedSpeed * L * fish[i].personal)
                 intent.gait = sp.gait == .scull ? .scull : .burstCoast
@@ -721,6 +813,12 @@ public final class AquariumFishSchool: AquariumAnimals {
                 errands(i, &intent, relaxed: relaxed && mode != .travel, dt: dt)
             }
             if sp.gait == .scull { intent.gait = .scull }   // round 4 (species): a sculling species never switches to the tail gaits
+            if nightK > 0 && fish[i].fear < 0.3 && alarm < 0.3 && fish[i].feedSpeed <= 0 {
+                // night: nearly still, fins barely moving
+                intent.speed *= 0.25 + 0.75 * activity
+                if nightK > 0.6 && sp.gait != .scull { intent.gait = .hover; intent.speed = min(intent.speed, 0.2 * L) }
+                fish[i].chaseLeft = 0
+            }
             if fish[i].chaseLeft > 0 {
                 intent.speed = max(intent.speed, sp.cruiseBL * (sp.id == "ram" ? 2.2 : 2.8) * L)
                 intent.urgency = max(intent.urgency, 0.6)
@@ -1071,6 +1169,11 @@ extension AquariumFishSchool {
             let net = nv!.net
             if c.plan == .wriggleFree && simTime >= net.releaseTime - 0.8 {
                 c.stage = .squirt; c.t = 0; c.from = c.pos
+            } else if c.plan == .leapFromNet && c.pos.y <= waterline && simTime >= net.releaseTime {
+                // QA (round 4): the release time came with the bag still under water. A leap from there never reached
+                // the surface, so nothing caught it and the fish fell through the bed (seen at y -170 to -630, and out
+                // through the front glass). Out over the rim under water instead, like wriggleFree.
+                c.stage = .squirt; c.t = 0; c.from = c.pos
             } else if c.plan == .leapFromNet && ((c.pos.y > waterline + 0.5 && netAirTime > 0.12) || simTime >= net.releaseTime) {
                 // as soon as the bag clears the water it flips out, off toward open water, turning over two or three
                 // times on the way. The arc is kept low (6 to 10 cm): from this camera everything more than about 2 cm
@@ -1104,7 +1207,13 @@ extension AquariumFishSchool {
             c.vel.y -= 981 * h
             c.pos += c.vel * h
             c.thrash = max(0, 1 - c.t * 2)
-            if c.pos.y < waterline && wasAbove {
+            // QA (round 4): inside the glass on every side, whatever the arc (it flew out through the front pane)
+            netKeepInside(&c.pos, &c.vel, L)
+            if c.pos.y < waterline && !wasAbove && c.vel.y < 0 {
+                // under water and sinking without ever having cleared the surface: just swim on (no splash)
+                c.stage = .dive; c.t = 0
+                c.vel *= 0.45
+            } else if c.pos.y < waterline && wasAbove {
                 scene?.splashes.append(AquariumSplash(x: c.pos.x, z: c.pos.z, strength: 0.3, entering: true))
                 c.stage = .dive; c.t = 0
                 c.vel *= 0.45
@@ -1112,9 +1221,13 @@ extension AquariumFishSchool {
         case .dive:
             c.vel *= exp(-h / 0.25)
             c.pos += c.vel * h
+            netKeepInside(&c.pos, &c.vel, L)
+            if let sh = sandHeight { c.pos.y = max(c.pos.y, sh(c.pos.x, c.pos.z) + L * 0.3) }
             c.thrash = 0.3
             if c.t > 0.45 { c.stage = .done }
         }
+        // QA (round 4): never in front of the glass, in any stage (the squirt over the rim aimed at the camera once)
+        if c.stage != .marked { netKeepInside(&c.pos, &c.vel, L) }
         // the fish's own splash as it is lifted out in the bag
         if c.stage == .inBag && !c.exitSplashed && c.pos.y > waterline && !wasAbove {
             c.exitSplashed = true
@@ -1150,6 +1263,13 @@ extension AquariumFishSchool {
         } else {
             netCatch = c
         }
+    }
+
+    /// QA (round 4): keep the caught fish inside the glass (x and z), turning its velocity back off a pane.
+    private func netKeepInside(_ p: inout SIMD3<Float>, _ v: inout SIMD3<Float>, _ L: Float) {
+        let mx = tank.width / 2 - L * 0.4, zFront = -L * 0.4, zBack = -tank.depth + L * 0.4
+        if p.x > mx { p.x = mx; v.x = -abs(v.x) * 0.3 } else if p.x < -mx { p.x = -mx; v.x = abs(v.x) * 0.3 }
+        if p.z > zFront { p.z = zFront; v.z = -abs(v.z) * 0.3 } else if p.z < zBack { p.z = zBack; v.z = abs(v.z) * 0.3 }
     }
 
     /// Back to its own brain: away from the net with a C-start, frightened for a long while (it hides, breathing
@@ -1190,6 +1310,9 @@ extension AquariumFishSchool {
             let above = c.pos.y > waterline
             let parent = above ? scene.airRoot : node
             if f.node.parent !== parent {
+                if ProcessInfo.processInfo.environment["AQ_NET_DEBUG"] != nil {
+                    print(String(format: "net: %@ fish %d caught, drawn by its own node under %@ (batched %d) y %.1f", species.id, c.fish, above ? "air" : "water", batch != nil ? 1 : 0, c.pos.y))
+                }
                 parent.addChildNode(f.node)
                 f.node.categoryBitMask = above ? (AquariumScene.sleeveCategory | 1) : node.categoryBitMask
             }
@@ -1297,5 +1420,158 @@ extension AquariumFishSchool {
             fish[i].chaseTarget = t
         }
         return nil
+    }
+}
+
+
+// MARK: - Round 4: a solid world (owner: "we have to make sure that these animals can't pass through each other or the
+// environment"). The centre was kept out of wood, rock, sleeves and the glass; the nose and the tail were not, so a
+// fish facing a stone or the glass put its head in it. Now both ends are checked every step, and big school fish (the
+// discus) are kept from swimming into each other. `aquarium-render --solid-check s` counts what is left.
+
+extension AquariumFishSchool {
+    fileprivate func bodyResolve(_ p: inout SIMD3<Float>, _ v: inout SIMD3<Float>, forward f: SIMD3<Float>, L: Float) {
+        let half = tank.width / 2
+        // the centre itself deep in a stone (spawned or pushed there): out along the field, whatever it takes
+        if let ob = obstacle {
+            for _ in 0..<4 {
+                let d = ob(p)
+                guard d < 0.2 * L else { break }
+                let e: Float = 0.4
+                var g = SIMD3(ob(p + SIMD3(e, 0, 0)) - d, ob(p + SIMD3(0, e, 0)) - d, ob(p + SIMD3(0, 0, e)) - d)
+                if simd_length(g) < 1e-5 { g = SIMD3(0, 1, 0) }
+                p += simd_normalize(g) * (0.2 * L - d)
+            }
+        }
+        // (a tall disc, the discus, keeps its lower edge off the sand: about half its length below the centre)
+        let keel: Float = species.scull != nil ? 0.58 : 0.3
+        if let sh = sandHeight, p.y < sh(p.x, p.z) + keel * L { p.y = sh(p.x, p.z) + keel * L; v.y = max(v.y, 0) }
+        for s in [Float(0.47), -0.47] {
+            let q = p + f * (s * L)
+            // the glass: front, back and the side panes
+            if q.z > -0.4 { p.z -= q.z + 0.4; v.z = min(v.z, 0) }
+            if q.z < -tank.depth + 0.4 { p.z += -tank.depth + 0.4 - q.z; v.z = max(v.z, 0) }
+            if q.x > half - 0.4 { p.x -= q.x - (half - 0.4); v.x = min(v.x, 0) }
+            if q.x < -half + 0.4 { p.x += -half + 0.4 - q.x; v.x = max(v.x, 0) }
+            // wood and rock: step the end out along the field's gradient
+            if let ob = obstacle {
+                let d = ob(q)
+                if d < 0.15 {
+                    let e: Float = 0.4
+                    var g = SIMD3(ob(q + SIMD3(e, 0, 0)) - d, ob(q + SIMD3(0, e, 0)) - d, ob(q + SIMD3(0, 0, e)) - d)
+                    if simd_length(g) > 1e-5 {
+                        g = simd_normalize(g)
+                        p += g * (0.15 - d)
+                        let vn = simd_dot(v, g)
+                        if vn < 0 { v -= g * vn }
+                    }
+                }
+            }
+            if let sh = sandHeight, q.y < sh(q.x, q.z) + 0.2 { p.y += sh(q.x, q.z) + 0.2 - q.y; v.y = max(v.y, 0) }
+        }
+    }
+
+    /// Big school fish (the discus) never overlap: a tall disc swimming into another read as one fish passing through.
+    fileprivate func separateBig() {
+        guard fish.count > 1 else { return }
+        for a in fish.indices where !fish[a].visit.isAway {
+            for b in fish.indices where b > a && !fish[b].visit.isAway {
+                let d = fish[a].motor.pos - fish[b].motor.pos
+                let l = simd_length(d)
+                let need = 0.75 * (fish[a].motor.L + fish[b].motor.L) * 0.5
+                guard l < need else { continue }
+                let n = l > 1e-3 ? d / l : SIMD3<Float>(1, 0, 0)
+                let push = (need - l) * 0.5
+                fish[a].motor.pos += n * push
+                fish[b].motor.pos -= n * push
+            }
+        }
+    }
+}
+
+
+// MARK: - Round 4: a fish carries the peeled sticker away (AquariumScene.looseSticker, written by the sleeve code)
+//
+// The boldest small fish near a loose sticker goes for it, bites its edge (`grip`), sets `claimedBy` and from then on
+// writes `carriedTo` (its mouth) every frame; it swims off with it trailing like a flag, one or two of its school chase
+// it a few seconds and tug at it, and it leaves through a door at the back (the sleeve code removes the sticker when
+// `carriedTo` is within 4 cm of the back glass).
+
+extension AquariumFishSchool {
+    fileprivate var stickerID: Int { species.id.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 1000 } * 1000 }   // (deterministic)
+
+    fileprivate func stickerSteer(_ i: Int, _ me: FishMotor, dt: Float) -> SIMD3<Float>? {
+        guard let scene, let soc = society else { return nil }
+        guard let st = scene.looseSticker else {
+            if stickerCarrier != nil { stickerCarrier = nil; stickerHeld = false; stickerChasers = []; if soc.stickerClaim == species.id { soc.stickerClaim = nil } }
+            return nil
+        }
+        // a carrier is chosen once (the boldest calm small fish within reach), by the first school to see it
+        if stickerCarrier == nil, i == 0, st.claimedBy == nil, soc.stickerClaim == nil, species.lengthCM < 9, alarm < 0.2 {
+            var best: Int?, bt: Float = 1e9
+            for j in fish.indices where fish[j].visit.state == .present && fish[j].fear < 0.2 {
+                let d = simd_length(fish[j].motor.pos - st.position)
+                if d < 70 && fish[j].fearTau < bt { bt = fish[j].fearTau; best = j }
+            }
+            if let b = best {
+                if ProcessInfo.processInfo.environment["AQ_STICKER_LOG"] != nil { print(String(format: "sticker: a %@ goes for it at t=%.1f", species.id, simTime)) }
+                stickerCarrier = b; stickerHeld = false; stickerT = 0
+                soc.stickerClaim = species.id
+                stickerChasers = fish.indices.filter { $0 != b && fish[$0].visit.state == .present }
+                    .sorted { simd_length(fish[$0].motor.pos - fish[b].motor.pos) < simd_length(fish[$1].motor.pos - fish[b].motor.pos) }
+                    .prefix(1 + Int(rng.unit() * 2)).map { $0 }
+            }
+        }
+        guard let c = stickerCarrier else { return nil }
+        if i == c {
+            stickerT += dt
+            if !stickerHeld {
+                // to the edge it will bite
+                let nose = me.pos + me.forward * (0.5 * me.L)
+                let to = st.grip - nose
+                fish[i].fear = 0
+                // (the edge may lie on the board or the gravel, which the fish's body is kept off: a bite at a short reach)
+                if simd_length(to) < 1.1 * me.L + 2 && (st.claimedBy == nil || st.claimedBy == stickerID + i) {
+                    stickerHeld = true; stickerT = 0
+                    scene.looseSticker?.claimedBy = stickerID + i
+                    if ProcessInfo.processInfo.environment["AQ_STICKER_LOG"] != nil { print(String(format: "sticker: a %@ took it at t=%.1f (%.0f %.0f %.0f)", species.id, simTime, me.pos.x, me.pos.y, me.pos.z)) }
+                    // off to the back with it
+                    let side: Float = me.pos.x > 0 ? 1 : -1
+                    let door = SIMD3<Float>(side * rng.range(20, 55), max(me.pos.y, 25), -tank.depth + 2.5)
+                    fish[i].visit.leave(door: door)
+                } else if stickerT > 25 || st.claimedBy != nil {
+                    if ProcessInfo.processInfo.environment["AQ_STICKER_LOG"] != nil { print(String(format: "sticker: gave up at %.1f cm (t=%.1f)", simd_length(to), simTime)) }
+                    stickerCarrier = nil; soc.stickerClaim = nil     // someone else has it, or it gave up
+                    return nil
+                }
+                return simd_normalize(to + SIMD3(0, 1e-4, 0))
+            }
+            return nil   // carrying: its visit steers it out through the door
+        }
+        if stickerHeld, stickerT < 7, stickerChasers.contains(i) {
+            // chasing the carrier and tugging at the sticker trailing behind it
+            let cm = fish[c].motor
+            let tail = cm.pos - cm.forward * (0.9 * cm.L)
+            return simd_normalize(tail - me.pos + SIMD3(0, 1e-4, 0))
+        }
+        return nil
+    }
+
+    fileprivate func stickerPublish() {
+        guard let c = stickerCarrier, stickerHeld, let scene, scene.looseSticker != nil else { return }
+        let m = fish[c].motor
+        if fish[c].visit.isAway {
+            scene.looseSticker?.carriedTo = nil
+            stickerCarrier = nil; stickerHeld = false
+            if society?.stickerClaim == species.id { society?.stickerClaim = nil }
+            return
+        }
+        scene.looseSticker?.carriedTo = m.pos + m.forward * (0.5 * m.L)
+        if ProcessInfo.processInfo.environment["AQ_STICKER_LOG"] != nil, stepIndex % 240 < 4 {
+            print(String(format: "sticker: carried at (%.0f %.0f %.0f) %@ murk %.2f, sticker at (%.0f %.0f %.0f)", m.pos.x, m.pos.y, m.pos.z,
+                         String(describing: fish[c].visit.state), fish[c].visit.murk, scene.looseSticker!.position.x, scene.looseSticker!.position.y, scene.looseSticker!.position.z))
+        }
+        // the carrier swims with purpose
+        fish[c].intent.speed = max(fish[c].intent.speed, species.cruiseBL * 1.8 * m.L)
     }
 }

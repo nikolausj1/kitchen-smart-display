@@ -71,7 +71,15 @@ extension AquariumComposition {
             AQPlantZone(kind: .crypt, rect: SIMD4(-70, -62, -40, -30), count: 2, scale: 0.8...1.0),
             AQPlantZone(kind: .sword, rect: SIMD4(-6, 6, -54, -50), count: 1, scale: 0.9...1.0),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(64, 71.5, -54.5, -48), count: 5, scale: 1.0...1.25),
-            AQPlantZone(kind: .moss, rect: SIMD4(-30, 30, -54, -46), count: 6, scale: 0.8...1.0)
+            AQPlantZone(kind: .moss, rect: SIMD4(-30, 30, -54, -46), count: 6, scale: 0.8...1.0),
+            // plants (round 4c): a blackwater root tangle is still planted: crypt beds at the roots' feet, a sword
+            // stand and tape stands in the back corners, a few stems in the light under the roots
+            AQPlantZone(kind: .crypt, rect: SIMD4(-24, -10, -50, -40), count: 4, scale: 0.9...1.2),
+            AQPlantZone(kind: .crypt, rect: SIMD4(10, 24, -50, -40), count: 4, scale: 0.9...1.2),
+            AQPlantZone(kind: .crypt, rect: SIMD4(54, 66, -42, -32), count: 3, scale: 0.8...1.0),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -60, -54.5, -46), count: 8, scale: 0.95...1.2),
+            AQPlantZone(kind: .sword, rect: SIMD4(40, 48, -52, -48), count: 1, scale: 1.0...1.1),
+            AQPlantZone(kind: .ludwigia, rect: SIMD4(-14, 10, -54.5, -50), count: 8, scale: 0.7...0.95)
         ]
         outflow = P(60, 70.5, -46); outflowDir = P(-1, 0, 0.22); intake = P(66, 22, -51.5)
         heater = P(-66.5, 50, -51); airstone = SIMD2(-4, -51); thermometer = SIMD2(61, 62)
@@ -95,24 +103,33 @@ extension AquariumComposition {
                 let s = r.range(size.lowerBound, size.upperBound)
                 cobbles.append(AQRockSpec(x: x, z: z, radii: P(s * r.range(1.0, 1.4), s * r.range(0.5, 0.7), s * r.range(0.8, 1.1)),
                                           yaw: r.range(0, 6.28), tiltX: r.range(-0.12, 0.12), tiltZ: r.range(-0.15, 0.15),
-                                          sink: r.range(0.25, 0.4), detail: 4))
+                                          sink: r.range(0.08, 0.18), detail: 4))   // round 4e: the gravel bed is deeper: less sunk
             }
         }
-        drift(-70, -20, -54, -44, 9, 4.5...8)       // the back left bank
-        drift(18, 70, -54, -44, 9, 4.5...8)         // the back right bank
+        drift(-70, -20, -54, -42, 12, 5...9)        // the back left bank
+        drift(18, 70, -54, -42, 12, 5...9)          // the back right bank
         drift(-14, 14, -54, -48, 3, 4...6)          // behind the centre stone
-        drift(-71, -58, -54, -38, 5, 3...6)         // the left back corner (the side spots' sleeves need the front clear)
-        drift(58, 71, -54, -38, 5, 3...6)           // the right back corner
+        // round 4e: the album stands in the middle only (centre stone or open sand), so the cobbles come forward
+        // down both sides to the glass, where they are large on screen
+        drift(-71, -30, -40, -4, 16, 3...7)         // the left side, to the glass
+        drift(30, 71, -40, -4, 16, 3...7)           // the right side
         drift(-36, -24, -40, -26, 3, 2.5...4)       // pebbles between the stones
         drift(24, 36, -40, -26, 3, 2.5...4)
         rocks += cobbles
+        landings = landings.filter { $0.kind == .openSand || $0.name == "lean on the centre stone" }
+        rockPlants = false   // the current keeps it bare
         mounds = [SIMD4(-46, -52, 30, 4.0), SIMD4(46, -52, 30, 4.0), SIMD4(0, -54, 22, 2.5)]
         plants = [
             AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -60, -54.5, -50), count: 6, scale: 0.7...0.95),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(62, 71.5, -54.5, -50), count: 6, scale: 0.7...0.95),
             AQPlantZone(kind: .moss, rect: SIMD4(-60, 60, -54, -40), count: 8, scale: 0.7...0.9),
             AQPlantZone(kind: .anubias, rect: SIMD4(-30, -20, -48, -42), count: 1, scale: 0.8...0.9),
-            AQPlantZone(kind: .anubias, rect: SIMD4(20, 30, -48, -42), count: 1, scale: 0.8...0.9)
+            AQPlantZone(kind: .anubias, rect: SIMD4(20, 30, -48, -42), count: 1, scale: 0.8...0.9),
+            // round 4c: river plants hold on in the lee of the stones: crypt clumps behind them, short tapes
+            AQPlantZone(kind: .crypt, rect: SIMD4(-50, -40, -50, -42), count: 3, scale: 0.8...1.0),
+            AQPlantZone(kind: .crypt, rect: SIMD4(8, 18, -52, -46), count: 3, scale: 0.8...1.0),
+            AQPlantZone(kind: .crypt, rect: SIMD4(40, 50, -50, -42), count: 2, scale: 0.8...1.0),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-40, -24, -54.5, -50), count: 6, scale: 0.6...0.85)
         ]
         outflow = P(60, 70.5, -46); outflowDir = P(-1, 0, 0.16); intake = P(-66, 22, -51.5)
         heater = P(-66.5, 50, -51); airstone = SIMD2(-4, -51); thermometer = SIMD2(61, 62)
@@ -136,24 +153,25 @@ extension AquariumComposition {
         mounds = [SIMD4(-50, -44, 26, 3.0), SIMD4(50, -44, 26, 3.0), SIMD4(0, -50, 20, 2.0)]
         plants = [
             // the back wall: stems and ribbons to the surface
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -40, -54.5, -46), count: 34, scale: 1.05...1.35),
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(40, 71.5, -54.5, -46), count: 34, scale: 1.05...1.35),
+            // (round 4d: fewer, so the stands separate with dark water between them instead of a wall of tapes)
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -40, -54.5, -46), count: 22, scale: 1.05...1.35),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(40, 71.5, -54.5, -46), count: 22, scale: 1.05...1.35),
             AQPlantZone(kind: .rotala, rect: SIMD4(-40, -14, -54, -46), count: 34, scale: 0.95...1.2),
             AQPlantZone(kind: .ludwigia, rect: SIMD4(14, 40, -54, -46), count: 30, scale: 0.95...1.15),
             AQPlantZone(kind: .rotala, rect: SIMD4(-14, 14, -54.5, -50), count: 14, scale: 0.8...1.0),
             // the sides, forward to the glass (the clearing in the middle stays open)
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -60, -44, -4), count: 22, scale: 0.95...1.25),
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(60, 71.5, -44, -4), count: 22, scale: 0.95...1.25),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -60, -44, -4), count: 12, scale: 0.95...1.25),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(60, 71.5, -44, -4), count: 12, scale: 0.95...1.25),
             AQPlantZone(kind: .sword, rect: SIMD4(-62, -54, -40, -32), count: 2, scale: 1.0...1.2),
             AQPlantZone(kind: .sword, rect: SIMD4(54, 62, -40, -32), count: 2, scale: 1.0...1.2),
-            AQPlantZone(kind: .ludwigia, rect: SIMD4(-60, -36, -44, -36), count: 14, scale: 0.8...1.0),
-            AQPlantZone(kind: .rotala, rect: SIMD4(36, 60, -44, -36), count: 14, scale: 0.8...1.0),
+            AQPlantZone(kind: .ludwigia, rect: SIMD4(-60, -36, -44, -36), count: 18, scale: 0.8...1.0),
+            AQPlantZone(kind: .rotala, rect: SIMD4(36, 60, -44, -36), count: 18, scale: 0.8...1.0),
             AQPlantZone(kind: .crypt, rect: SIMD4(-34, -26, -34, -28), count: 3, scale: 0.9...1.1),
             AQPlantZone(kind: .crypt, rect: SIMD4(26, 34, -34, -28), count: 3, scale: 0.9...1.1),
             // round 4b: forward growth on both sides, partly in front of the side albums (the plant bed still keeps a
             // spot's own footprint clear, so the album stands; the leaves overlap its edges)
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -56, -12, -2), count: 10, scale: 0.7...1.0),
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(56, 71.5, -12, -2), count: 10, scale: 0.7...1.0),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -56, -12, -2), count: 13, scale: 0.7...1.0),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(56, 71.5, -12, -2), count: 13, scale: 0.7...1.0),
             AQPlantZone(kind: .crypt, rect: SIMD4(-28, -22, -8, -3), count: 2, scale: 0.8...1.0),
             AQPlantZone(kind: .crypt, rect: SIMD4(22, 28, -8, -3), count: 2, scale: 0.8...1.0),
             AQPlantZone(kind: .hairgrass, rect: SIMD4(-60, -24, -30, -1.5), count: 900),
@@ -181,15 +199,15 @@ extension AquariumComposition {
             AQRockSpec(x: x, z: z, radii: P(rx, ry, rz), yaw: yaw, tiltX: tx, tiltZ: tz, y: 0, detail: detail)
         }
         rocks = [
-            // the left arch over the octopus cave (the first capped pair makes the cave), then the left stack
+            // the left arch over the octopus cave (round 4f: 12 cm further left, out from behind the album) (the first capped pair makes the cave), then the left stack
             // climbing from it toward the back corner
-            AQRockSpec(x: -37, z: -42, radii: P(8.5, 13, 8), yaw: 0.3, sink: 0.12),
-            AQRockSpec(x: -13, z: -43, radii: P(8.5, 14, 8), yaw: -0.4, sink: 0.12),
-            on(-25, -43, 21, 6, 12, yaw: 0.08, tx: 0.05, tz: -0.06, detail: 6),
-            on(-31, -46, 13, 8, 9, yaw: 0.9, tz: 0.15),
-            on(-27, -48, 11, 9, 8, yaw: 2.0, tz: -0.2),
-            on(-34, -49, 9, 10, 7, yaw: 0.4, tz: 0.25),
-            on(-30, -50, 7, 8, 6, yaw: 1.4, tz: -0.1),
+            AQRockSpec(x: -49.0, z: -42, radii: P(8.5, 13, 8), yaw: 0.3, sink: 0.12),
+            AQRockSpec(x: -25.0, z: -43, radii: P(8.5, 14, 8), yaw: -0.4, sink: 0.12),
+            on(-37.0, -43, 21, 6, 12, yaw: 0.08, tx: 0.05, tz: -0.06, detail: 6),
+            on(-43.0, -46, 13, 8, 9, yaw: 0.9, tz: 0.15),
+            on(-39.0, -48, 11, 9, 8, yaw: 2.0, tz: -0.2),
+            on(-46.0, -49, 9, 10, 7, yaw: 0.4, tz: 0.25),
+            on(-42.0, -50, 7, 8, 6, yaw: 1.4, tz: -0.1),
         ]
         // the two proven lean stones (left foot, centre), live rock
         rocks += [
@@ -210,11 +228,15 @@ extension AquariumComposition {
             AQRockSpec(x: 14, z: -51, radii: P(12, 11, 6), yaw: 1.4, tiltZ: -0.08, sink: 0.12),
             AQRockSpec(x: -2, z: -50, radii: P(8, 8, 6), yaw: 0.5, tiltZ: 0.1, sink: 0.15),
             AQRockSpec(x: 26, z: -52, radii: P(7, 7, 5), yaw: 2.7, sink: 0.15),
-            AQRockSpec(x: -63, z: -48, radii: P(11, 13, 7), yaw: 0.4, tiltZ: 0.1, sink: 0.12),
             AQRockSpec(x: 66, z: -48, radii: P(9, 14, 6), yaw: 2.2, tiltZ: -0.1, sink: 0.12),
             // a low rock at the front left for a group of anemones large on screen
-            AQRockSpec(x: -50, z: -14, radii: P(11, 6, 8.5), yaw: 1.2, tiltZ: 0.05, sink: 0.25),
-            AQRockSpec(x: -36, z: -20, radii: P(6, 5, 5), yaw: 0.2, sink: 0.3),
+            // (round 4f: moved back to leave the front left as open sand for the garden eels and the seagrass)
+            AQRockSpec(x: -58, z: -27, radii: P(10, 6, 8), yaw: 1.2, tiltZ: 0.05, sink: 0.25),
+            // round 4f: two small arches at the back you can see blue water through
+            // a small arch at the right back you can see blue water through
+            AQRockSpec(x: 58, z: -53, radii: P(3.5, 8, 3.5), yaw: 0.4, sink: 0.1),
+            AQRockSpec(x: 70, z: -53, radii: P(3.5, 9, 3.5), yaw: 1.9, sink: 0.1),
+            AQRockSpec(x: 64, z: -53, radii: P(9, 3, 4.5), yaw: 0.1, tiltZ: 0.05, y: 0),
             // the host anemone's low rock, front right of the sand channel, never behind an album
             AQRockSpec(x: 34, z: -15, radii: P(11, 5.5, 8.5), yaw: 0.3, tiltZ: -0.04, sink: 0.25),
             // rubble and shoulders: seats for the anemones and corals, crevices for the worms
@@ -237,6 +259,7 @@ extension AquariumComposition {
         ]
         plants = []
         reefAnemones = 20
+        openSandPatch = SIMD3(-42, -10, 12)   // round 4f: the eels' and seagrass's open sand, front left
         reefHost = 30
         reefHostAt = SIMD2(34, -15)
         marine = true

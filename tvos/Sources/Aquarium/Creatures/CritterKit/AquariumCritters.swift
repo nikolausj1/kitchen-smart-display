@@ -28,6 +28,9 @@ public final class AquariumCritters {
     }()
 
     public private(set) var animals: [String: AquariumAnimals] = [:]
+    /// The sand the critters took at the last install (the seagrass clumps, the eel colony, the mantis burrow), true cm
+    /// discs in x/z: for the layout and the album to keep clear of (or not: the eels duck round the album).
+    public static var sandClaims: [(centre: SIMD2<Float>, radius: Float)] { critterClaims }
     public var seahorses: AquariumSeahorse? { animals["seahorse"] as? AquariumSeahorse }
 
     /// Build every critter the community (plus `extra`) asks for and add it to the scene.
@@ -36,6 +39,11 @@ public final class AquariumCritters {
                                society: FishSociety?, skip: Set<String> = [], wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> AquariumCritters {
         let c = AquariumCritters()
         critterClaims = []
+        // cost measurement: AQ_CRITTERS_OFF=1 builds none of them
+        if ProcessInfo.processInfo.environment["AQ_CRITTERS_OFF"] != nil { return c }
+        // the reef's open-sand patch is the eels' (the seagrass keeps off it, beside it)
+        let patch = critterOpenSandPatch(scene)
+        if let p = patch { critterClaims.append((SIMD2(p.center.x, p.center.z), p.radius)) }
         var want = [String: Int]()
         for m in community?.members ?? [] where keys.contains(m.species) { want[m.species, default: 0] += m.count }
         for (k, n) in extra { want[k] = n }
@@ -70,7 +78,7 @@ public final class AquariumCritters {
         case "seahorse":
             let spots = seagrassSpots(world: world, scene: scene)
             guard !spots.isEmpty else { print("Aquarium: seahorse: no room for seagrass"); return nil }
-            let grass = AquariumSeagrass(world: world, spots: spots, count: 6, random: scene.random.fork("seagrass.\(seed)"), scale: k)
+            let grass = AquariumSeagrass(world: world, spots: spots, count: 6, random: scene.random.fork("seagrass.\(seed)"), scale: k, medium: scene.medium)   // medium: plants worker, round 4c
             guard let s = AquariumSeahorse(scene: scene, scale: scale, count: max(1, min(4, count)), seed: seed &+ 71, grass: grass, world: world) else { return nil }
             s.node.addChildNode(grass.node)
             for p in spots { critterClaims.append((SIMD2(p.x, p.z), 7)) }
@@ -87,6 +95,10 @@ public final class AquariumCritters {
             for n in m.warmupNodes { scene.registerWarmup(n) }
             critterClaims.append((SIMD2(m.burrow.x, m.burrow.z), 12))
             return m
+        case "axolotl":
+            guard let a = AquariumAxolotl(scene: scene, scale: scale, seed: seed &+ 113, world: world) else { return nil }
+            scene.registerWarmup(a.node)
+            return a
         default:
             return nil
         }
@@ -97,6 +109,7 @@ public final class AquariumCritters {
     static func seagrassSpots(world: CritterWorld, scene: AquariumScene) -> [SIMD3<Float>] {
         let keep = scene.plantBed?.reef?.keepOut ?? []
         let stems = scene.stemObstacles
+        let patch = critterOpenSandPatch(scene)
         var cands: [(SIMD3<Float>, Float)] = []
         var x: Float = -64
         while x <= 64 {
@@ -106,8 +119,10 @@ public final class AquariumCritters {
                 let ok = [3, 9, 18, 28].allSatisfy { world.sdf(SIMD3(x, y + $0, z)) > 4.5 }
                     && !keep.contains(where: { simd_length(SIMD2($0.centre.x - x, $0.centre.z - z)) < $0.radius + 5 })
                     && !stems.contains(where: { simd_length(SIMD2($0.base.x - x, $0.base.z - z)) < $0.radius + 5 })
-                    && !critterClaimed(x, z, margin: 8) && abs(x) > 12 && !world.occluded(SIMD3(x, y + 8, z))
-                if ok { cands.append((SIMD3(x, y, z), abs(x) * 0.6 - abs(z + 14) * 0.8)) }
+                    && !critterClaimed(x, z, margin: 8) && abs(x) > 12 && ![6, 12, 18].contains(where: { world.occluded(SIMD3(x, y + $0, z)) })
+                // beside the eels' patch when the reef has one (the seahorses next to the colony)
+                let nearPatch: Float = patch.map { p in max(0, 30 - simd_length(SIMD2(p.center.x - x, p.center.z - z))) } ?? 0
+                if ok { cands.append((SIMD3(x, y, z), abs(x) * 0.6 - abs(z + 14) * 0.8 + nearPatch * 2)) }
                 z += 2
             }
             x += 3
