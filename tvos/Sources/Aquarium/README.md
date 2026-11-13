@@ -421,6 +421,12 @@ the community through `AquariumCommunityAdapter` and makes `stage.mood` (`Aquari
   3.5 to 4.5 s, so per-tank assets are cached somewhere in the fish or scape code), then flat at 1490 to 1590 MB for
   the next twelve. At rest after 20 swaps the process is 1.2 GB (1.0 GB after 3), with about 220 MB of that free
   malloc space; `leaks` finds nothing but three 112-byte blocks. Peak during a swap: 1.8 GB (two tanks alive).
+  The app's first version compiled the new tank with `SCNView.prepare`: the view's renderer keeps what it prepared
+  for every scene, about 45 MB per change, without end (simulator: 435 to 1350 MB over 18 changes; Mac bench with
+  `AQ_SWAP_PREPARE=1`: 1364, 1740, 1996 MB at the end of each cycle of eight). It now compiles on a throwaway
+  `SCNRenderer` on the build thread (`AquariumHost.compile`; bench `AQ_SWAP_PREPARE=2`: 1427, 1479, 1516 MB, flat).
+  Every stage the app lets go is tracked weakly and the log prints how many are still alive after each change
+  ("let-go stages still alive": always 0 in the simulator runs).
 
 Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),
@@ -719,7 +725,8 @@ shows). A CLICK on the left or right of the clickpad (or the second remote's rin
 every other view; because tvOS can also turn a swipe into a move command, those left/right moves wait 0.3 s and
 are dropped if a swipe was recognized within 0.7 s. A centre click within 0.4 s after a swipe is ignored (a thumb
 pressing as the swipe lands must not cycle the backdrop away), and a swipe within 0.4 s after a centre click is
-ignored. The host builds the new tank on a background task while the current one runs, `prepare`s it, then the
+ignored. The host builds the new tank on a background task while the current one runs, compiles it on a
+throwaway renderer (not `SCNView.prepare`, which kept memory per tank), then the
 director dims the light (0.9 s), swaps the scene on the view while it is dark, and strikes the new light (1.3 s).
 One change at a time: swipes during it move the wanted tank and the latest wins (an in-flight build that is no
 longer wanted is dropped). If `os_proc_available_memory` is under 900 MB the change goes the slow way (dim, free
