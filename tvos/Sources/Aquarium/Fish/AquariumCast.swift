@@ -141,7 +141,9 @@ public final class AquariumCast {
                 pop.add(g, as: m)
             }
             join(tetra, "tetra"); join(angels, "angelfish"); join(puff, "puffer"); join(cast.gouramis, "gourami")
-            for (sp, c) in cast.extras { join(c as? AquariumVisitorGroup, sp) }
+            // integration: in the community's order, not the dictionary's (Swift randomises dictionary order per
+            // process: the population differed run to run, a determinism break)
+            for m in community.members { if let c = cast.extras[m.species] { join(c as? AquariumVisitorGroup, m.species) } }
             scene.addAnimals(pop)
             cast.population = pop
         }
