@@ -565,7 +565,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
     /// A clump of stems from one planting spot (a real bush is many stems, each branching near the top
     /// after trimming), leaves in opposite pairs at 90 degrees, green below and coloured toward the light.
     private func stem(_ m: inout AQMesh, at p: SIMD2<Float>, scale: Float, ludwigia: Bool) {
-        let n = Int(r.range(3, 5.99))   // a bush, leaves overlapping (round 4b)
+        let n = Int(r.range(3, density < 1 ? 4.3 : 5.99))   // a bush, leaves overlapping (round 4b; a little thinner on the TV)
         for _ in 0..<n {
             let q = p + SIMD2(r.gauss() * 1.1, r.gauss() * 1.1)
             let root = SIMD3<Float>(q.x, sandHeight(q.x, q.y) - 0.3, q.y)
