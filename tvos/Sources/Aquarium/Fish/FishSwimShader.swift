@@ -234,7 +234,7 @@ enum FishSwimShader {
                 // gill cover: the rear rim lifts off the flank with each breath
                 float g = smoothstep(\(f(c.gillS - 0.05)), \(f(c.gillS)), s0) * (1.0 - smoothstep(\(f(c.gillS)), \(f(c.gillS + 0.012)), s0));
                 float flank = smoothstep(0.2, 0.7, abs(n.z));
-                p.z += sign(p.z) * g * flank * fs_fins.z * 0.0045;
+                p.z += sign(p.z) * g * flank * fs_fins.z * 0.0065;   // (a little more: the gill covers read from the couch)
                 // the jaw drops (mouth breathing, a gape)
                 float m = 1.0 - smoothstep(0.0, \(f(c.mouthS)), s0);
                 if (p.y < -0.002) { p.y -= m * fs_fins.w * 0.012; }

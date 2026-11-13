@@ -284,6 +284,8 @@ extension AquariumCommunity {
             lionfish = lf
             return lf
         }
+        // the blue tang: a cruiser with its own brain (BlueTang/AquariumBlueTang.swift; as a school of one it hovered)
+        out["bluetang"] = { scene, scale, label, _ in AquariumBlueTang(scene: scene, scale: scale, label: label) }
         out["betta"] = { scene, scale, label, _ in
             guard let b = AquariumBetta(scene: scene, scale: scale, label: label) else { return nil }
             betta = b
