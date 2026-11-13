@@ -667,7 +667,8 @@ public final class AquariumFishSchool: AquariumAnimals {
                 }
             }
             if let d = aggression(i, me, dt: dt) { desire = desire * 0.2 + d * 3 }
-            if let d = stickerSteer(i, me, dt: dt) { desire = desire * 0.15 + d * 3.2 }
+            let stickerD = stickerSteer(i, me, dt: dt)
+            if let d = stickerD { desire = desire * 0.15 + d * 3.2 }
             // round 4: feeding time. Surface and midwater fish go for the floating and sinking bits, bottom fish for what
             // reaches the sand; the bold go at once, the shy hang back a few seconds and then dart in
             var feeding = false
@@ -711,8 +712,10 @@ public final class AquariumFishSchool: AquariumAnimals {
             }
             // depth preference
             let band = sp.depthBand
-            if me.pos.y < band.lowerBound { desire.y += (band.lowerBound - me.pos.y) / 8 }
-            if me.pos.y > band.upperBound { desire.y -= (me.pos.y - band.upperBound) / 8 }
+            if stickerD == nil {   // (going for the sticker it leaves its own water: the sticker may lie on the gravel)
+                if me.pos.y < band.lowerBound { desire.y += (band.lowerBound - me.pos.y) / 8 }
+                if me.pos.y > band.upperBound { desire.y -= (me.pos.y - band.upperBound) / 8 }
+            }
             desire.y *= 0.8
             if simd_length(desire) < 1e-4 { desire = me.forward }
             var intent = FishIntent()
@@ -778,6 +781,13 @@ public final class AquariumFishSchool: AquariumAnimals {
                 intent.speed = max(intent.speed, sp.cruiseBL * sp.dartSpeed * L)
                 intent.urgency = max(intent.urgency, 0.5)
                 intent.gait = sp.gait
+            }
+            if stickerD != nil {
+                // going for the sticker: straight there, whatever the school is doing (pausing, milling)
+                intent.direction = simd_normalize(desire + SIMD3(0, 1e-5, 0))
+                intent.speed = sp.cruiseBL * 1.5 * L
+                intent.gait = sp.gait == .scull ? .scull : .burstCoast
+                fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
             }
             if fish[i].feedSpeed > 0 {
                 intent.speed = max(intent.speed * 0.5, sp.cruiseBL * fish[i].feedSpeed * L * fish[i].personal)
@@ -1494,6 +1504,7 @@ extension AquariumFishSchool {
                 if d < 70 && fish[j].fearTau < bt { bt = fish[j].fearTau; best = j }
             }
             if let b = best {
+                if ProcessInfo.processInfo.environment["AQ_STICKER_LOG"] != nil { print(String(format: "sticker: a %@ goes for it at t=%.1f", species.id, simTime)) }
                 stickerCarrier = b; stickerHeld = false; stickerT = 0
                 soc.stickerClaim = species.id
                 stickerChasers = fish.indices.filter { $0 != b && fish[$0].visit.state == .present }
@@ -1509,14 +1520,17 @@ extension AquariumFishSchool {
                 let nose = me.pos + me.forward * (0.5 * me.L)
                 let to = st.grip - nose
                 fish[i].fear = 0
-                if simd_length(to) < 0.6 * me.L + 0.5 && (st.claimedBy == nil || st.claimedBy == stickerID + i) {
+                // (the edge may lie on the board or the gravel, which the fish's body is kept off: a bite at a short reach)
+                if simd_length(to) < 1.1 * me.L + 2 && (st.claimedBy == nil || st.claimedBy == stickerID + i) {
                     stickerHeld = true; stickerT = 0
                     scene.looseSticker?.claimedBy = stickerID + i
+                    if ProcessInfo.processInfo.environment["AQ_STICKER_LOG"] != nil { print(String(format: "sticker: a %@ took it at t=%.1f (%.0f %.0f %.0f)", species.id, simTime, me.pos.x, me.pos.y, me.pos.z)) }
                     // off to the back with it
                     let side: Float = me.pos.x > 0 ? 1 : -1
                     let door = SIMD3<Float>(side * rng.range(20, 55), max(me.pos.y, 25), -tank.depth + 2.5)
                     fish[i].visit.leave(door: door)
                 } else if stickerT > 25 || st.claimedBy != nil {
+                    if ProcessInfo.processInfo.environment["AQ_STICKER_LOG"] != nil { print(String(format: "sticker: gave up at %.1f cm (t=%.1f)", simd_length(to), simTime)) }
                     stickerCarrier = nil; soc.stickerClaim = nil     // someone else has it, or it gave up
                     return nil
                 }
