@@ -63,6 +63,8 @@ public final class FishSociety {
 
     /// The big fish others give room to.
     var big: [FishBody] { angelfish + puffers + plecos + gouramis + bottom + (schools["discus"] ?? []) }   // round 4: the discus is big
+    /// Round 4: the big fish as a school of `id` sees them (the discus does not shy from its own group).
+    func big(excluding id: String) -> [FishBody] { angelfish + puffers + plecos + gouramis + bottom + (id == "discus" ? [] : schools["discus"] ?? []) }
 
     /// Round 3: territories. At 1.8x two 23 cm angelfish and a 36 cm puffer placed at random in a 144 x 81 cm
     /// picture overlap on screen about 45 percent of the time, so the big fish split the picture: the pair owns

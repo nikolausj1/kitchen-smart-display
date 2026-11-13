@@ -350,7 +350,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         case .pause: modeSpeed = sp.cruiseBL * 0.16; alignK = 0.35; goalK = 0.05; wanderK = 0.6
         }
         let t = Float(simTime)
-        let big = society?.big ?? []
+        let big = society?.big(excluding: species.id) ?? []
         let kMax = sp.topologicalNeighbours
         var nd = [Float](repeating: 0, count: kMax + 1), nj = [Int](repeating: 0, count: kMax + 1)
         for i in 0..<n {
