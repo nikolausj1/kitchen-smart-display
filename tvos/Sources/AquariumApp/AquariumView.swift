@@ -29,6 +29,8 @@ import os
 // while dark, and strikes the new tank's light. Local to this TV (UserDefaults, never the hub):
 //   aquarium.tank          the chosen tank's name (unset: a different preset each day)
 //   aquarium.autoTank      0 off (default), 1 a new tank every 5 songs, 2 every hour
+//   debug.aquariumTankCycle  s   a synthetic swipe every s seconds (the simulator cannot send swipes without its
+//                                remote window); with debug.aquariumTankBurst YES each one is three swipes 0.25 s apart
 //
 // The frame governor (AquariumFrameGovernor) runs in the director: it measures the delivered frame interval and
 // steps quality down a tier when the tank cannot hold 30 fps (back up only after a long steady stretch). Every
@@ -60,6 +62,18 @@ struct AquariumView: View {
             host.step((note.userInfo?["step"] as? Int) ?? 1)
         }
         .onChange(of: model.shown?.key) { _, _ in host.songChanged() }
+        .task {
+            let every = UserDefaults.standard.double(forKey: "debug.aquariumTankCycle")
+            guard every >= 5 else { return }
+            let burst = UserDefaults.standard.bool(forKey: "debug.aquariumTankBurst")
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(every * 1e9))
+                for i in 0..<(burst ? 3 : 1) {
+                    if i > 0 { try? await Task.sleep(nanoseconds: 250_000_000) }
+                    host.step(1)
+                }
+            }
+        }
         .onAppear {
             host.model = model
             model.sink = host.director
