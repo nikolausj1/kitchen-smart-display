@@ -158,6 +158,8 @@ struct AquariumComposition {
     var reefHost: Float?
     var reefHostAt: SIMD2<Float>?
     var marine = false
+    /// Round 4e: the plant bed's own planting round the stones (crypts, ferns, anubias, moss); off for the river rock.
+    var rockPlants = true
 
     init(choice: AquariumLayoutChoice, stone: AquariumStone?, random: AquariumRandom) {
         self.choice = choice

@@ -61,7 +61,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// beds in a few degrees flatter and a few cm deeper than planned and a twig or the anubias crosses the art
     /// (A's wood), or it never settles against the stone (E's centre stone). Used only while another spot is free.
     /// Round 4c: layouts where only the authored spots are used (no scanned extra lean spots).
-    public static var authoredSpotsOnly: Set<AquariumLayoutChoice> = [.i]
+    public static var authoredSpotsOnly: Set<AquariumLayoutChoice> = [.i, .g]
 
     public static var weakSpots: [AquariumLayoutChoice: Set<String>] = [:]   // (round 4: the weak spots are back in the mix)
 
