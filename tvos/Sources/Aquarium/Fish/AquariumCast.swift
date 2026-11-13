@@ -92,7 +92,7 @@ public final class AquariumCast {
                              spec: PufferSpec().scaled(by: scale),
                              start: SIMD3(32, 36, -10), label: "fish.puffer" + salt)   // across the tank from the pair
             : nil
-        if tetra == nil && angels == nil && puff == nil { return nil }
+        // (round 4: a community may have none of these three; the cast is nil only if nothing at all was built, below)
         tetra?.society = society
         if lean { tetra?.mirrored = false }   // round 4: the big school stays out of the mirror passes on the lean preset
         angels?.society = society
@@ -128,6 +128,7 @@ public final class AquariumCast {
             scene.addAnimals(wrap?(c) ?? c)
             cast.extras[m.species] = c
         }
+        if tetra == nil && angels == nil && puff == nil && cast.gouramis == nil && cast.extras.isEmpty { return nil }
         // round 4: the population manager last, so it sees every fish after its own update this frame
         if let community {
             let pop = AquariumPopulation(scene: scene, community: community, label: "fish.population" + salt)

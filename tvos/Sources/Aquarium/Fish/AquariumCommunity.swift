@@ -131,7 +131,7 @@ public struct AquariumCommunity {
     /// South American soft water (the default): cardinals and rummy-noses schooling at two heights, the discus and the
     /// angelfish gliding above, a pair of rams on the sand.
     public static let southAmerican = AquariumCommunity(name: "southamerican", members: [
-        Member(species: "tetra", role: .schooler, count: 70, countLean: 46, inView: 40...64, groupSize: 6...14, boldness: 0.6),
+        Member(species: "tetra", role: .schooler, count: 70, countLean: 40, inView: 40...64, groupSize: 6...14, boldness: 0.6),
         Member(species: "rummynose", role: .schooler, count: 36, countLean: 24, inView: 20...34, groupSize: 6...12, weight: 1.1, band: 12...30, boldness: 0.4),
         Member(species: "discus", role: .pair, count: 3, weight: 8, presence: 0.7, band: 28...52, boldness: 0.3, netCatchable: 0),
         Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.6, band: 42...60, boldness: 0.4, netCatchable: 0),
@@ -157,7 +157,7 @@ public struct AquariumCommunity {
     ], maxWeight: 100, minWeight: 35)
     /// One huge cardinal school and little else (the school is the show).
     public static let bigSchool = AquariumCommunity(name: "bigschool", members: [
-        Member(species: "tetra", role: .schooler, count: 140, countLean: 90, inView: 100...136, groupSize: 10...24, boldness: 0.7),
+        Member(species: "tetra", role: .schooler, count: 140, countLean: 70, inView: 100...136, groupSize: 10...24, boldness: 0.7),
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.3, band: 52...66, boldness: 0.3),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 160, minWeight: 70)
