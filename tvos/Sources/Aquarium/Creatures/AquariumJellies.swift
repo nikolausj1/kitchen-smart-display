@@ -270,10 +270,13 @@ public final class AquariumJellies: AquariumAnimals {
         for a in 0..<js.count {
             for b in (a + 1)..<js.count {
                 let d = js[b].p - js[a].p
-                let rr = baseR * (js[a].size + js[b].size) * 1.05
+                let rr = baseR * (js[a].size + js[b].size) * 1.3
                 let dl = simd_length(d)
                 if dl < rr, dl > 1e-3 {
                     let n = d / dl, pen = rr - dl
+                    // solid: never inside each other (positions first, then a soft push in the velocities)
+                    let hard = max(0, baseR * (js[a].size + js[b].size) * 1.05 - dl)
+                    js[a].p -= n * hard * 0.5; js[b].p += n * hard * 0.5
                     js[a].v -= n * pen * 1.2 * h * 10; js[b].v += n * pen * 1.2 * h * 10
                     js[a].tumble += simd_cross(-n, js[a].axis) * 0.02 * pen
                     js[b].tumble += simd_cross(n, js[b].axis) * 0.02 * pen
