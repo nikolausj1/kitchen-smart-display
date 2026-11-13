@@ -106,7 +106,10 @@ public final class AquariumScene {
     /// Compile and upload `node` for every renderer that will draw it (the mirror passes, and the view through
     /// `prepareForView`). Blocking; call it off the render thread.
     public func prepare(_ node: SCNNode) {
-        for m in sideMirrors + [surfaceMirror].compactMap({ $0 }) { _ = m.renderer.prepare(node, shouldAbortBlock: nil) }
+        var done = Set<ObjectIdentifier>()
+        for m in sideMirrors + [surfaceMirror].compactMap({ $0 }) where done.insert(ObjectIdentifier(m.renderer)).inserted {
+            _ = m.renderer.prepare(node, shouldAbortBlock: nil)
+        }
         prepareForView?(node)
         if node === scene.rootNode {
             for w in warmupHolder.childNodes { prepare(w) }
@@ -328,6 +331,12 @@ public final class AquariumScene {
         waterRoot.addChildNode(sand.node)
 
         var sides = [AquariumSurfaceMirror]()
+        // one renderer and queue for every mirror (memory: each SCNRenderer holds its own copy of the scene's GPU data)
+        var mirrorShared: (renderer: SCNRenderer, queue: MTLCommandQueue)?
+        if let d = device, quality.mirrors || quality.surfaceMirror, let q = d.makeCommandQueue() {
+            let r = SCNRenderer(device: d, options: nil); r.scene = scene
+            mirrorShared = (r, q)
+        }
         if let d = device, quality.mirrors {
             let D = viewDistance, zs = tank.apparentDepthScale
             let back = D / (D + tank.depth * zs)
@@ -336,7 +345,7 @@ public final class AquariumScene {
                                                  width: quality.mirrorWidth, bandCenter: sgn * (1 + back) / 2,
                                                  bandHalf: (1 - back) / 2 + 0.02,
                                                  categoryMask: AquariumScene.reflectedCategory | AquariumScene.surfaceCategory,
-                                                 samples: quality.mirrorSamples) {
+                                                 samples: quality.mirrorSamples, shared: mirrorShared) {
                     m.refreshInterval = quality.mirrorRefreshInterval
                     m.refreshPhase = AquariumScene.sidePhase(index: sides.count, interval: quality.mirrorRefreshInterval)
                     sides.append(m)
@@ -358,7 +367,7 @@ public final class AquariumScene {
             let back = (tank.waterline - half) * D / (D + tank.depth * zs) / half
             surfaceMirror = AquariumSurfaceMirror(device: d, scene: scene, axis: .y, plane: tank.waterline, width: quality.mirrorWidth,
                                                   bandCenter: (front + back) / 2, bandHalf: (front - back) / 2 + 0.035,
-                                                  categoryMask: AquariumScene.reflectedCategory, samples: quality.mirrorSamples)
+                                                  categoryMask: AquariumScene.reflectedCategory, samples: quality.mirrorSamples, shared: mirrorShared)
             surfaceMirror?.refreshInterval = quality.mirrorRefreshInterval
             surfaceMirror?.refreshPhase = 0   // the side panes refresh on the other frames
         } else {

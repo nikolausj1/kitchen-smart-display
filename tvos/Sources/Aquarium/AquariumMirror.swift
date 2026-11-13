@@ -52,8 +52,12 @@ public final class AquariumSurfaceMirror {
     /// blades and fins were the most jagged thing on screen: a half-resolution band, no anti-aliasing, magnified
     /// 2x by the band crop. The multisample targets are memoryless where the GPU allows (Apple GPUs: no memory,
     /// no bandwidth beyond the resolve).
-    init?(device: MTLDevice, scene: SCNScene, axis: Axis, plane: Float, width: Int, bandCenter: Float, bandHalf: Float, categoryMask: Int, samples: Int = 1) {
-        guard let q = device.makeCommandQueue() else { return nil }
+    /// `shared` (round 4, memory): one SCNRenderer and one queue for all the mirrors of a scene. Every SCNRenderer
+    /// keeps its own GPU copy of the scene's geometry and textures (three mirror renderers measured +220 MB of
+    /// footprint against none), and compiled pipelines are per queue.
+    init?(device: MTLDevice, scene: SCNScene, axis: Axis, plane: Float, width: Int, bandCenter: Float, bandHalf: Float, categoryMask: Int, samples: Int = 1,
+          shared: (renderer: SCNRenderer, queue: MTLCommandQueue)? = nil) {
+        guard let q = shared?.queue ?? device.makeCommandQueue() else { return nil }
         queue = q
         self.axis = axis
         self.plane = plane
@@ -97,8 +101,10 @@ public final class AquariumSurfaceMirror {
         pass.depthAttachment.storeAction = .dontCare
         pass.depthAttachment.clearDepth = 1
 
-        renderer = SCNRenderer(device: device, options: nil)
-        renderer.scene = scene
+        if let r = shared?.renderer { renderer = r } else {
+            renderer = SCNRenderer(device: device, options: nil)
+            renderer.scene = scene
+        }
         let cam = SCNCamera()
         cam.categoryBitMask = categoryMask
         cam.wantsHDR = false
@@ -167,6 +173,7 @@ public final class AquariumSurfaceMirror {
         }
         setTarget(textures[target])
         guard let cb = useQ.makeCommandBuffer() else { return false }
+        renderer.pointOfView = cameraNode   // the renderer is shared by the scene's mirrors
         renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: colorTexture.width, height: colorTexture.height),
                         commandBuffer: cb, passDescriptor: pass)
         if live && !AquariumSurfaceMirror.viewQueue { writing = (target, cb) }
@@ -212,6 +219,7 @@ public final class AquariumSurfaceMirror {
         cam.projectionTransform = SCNMatrix4(simd_float4x4(columns: (SIMD4(f / aspect, 0, 0, 0), SIMD4(0, f, 0, 0),
                                              SIMD4(0, 0, (fa + n) / (n - fa), -1), SIMD4(0, 0, 2 * fa * n / (n - fa), 0))))
         guard let cb = queue.makeCommandBuffer() else { return }
+        renderer.pointOfView = cameraNode
         renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: colorTexture.width, height: colorTexture.height),
                         commandBuffer: cb, passDescriptor: pass)
         cb.commit()
