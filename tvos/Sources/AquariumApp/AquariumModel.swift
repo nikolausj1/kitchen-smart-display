@@ -21,6 +21,8 @@ enum AquariumCommand {
     /// The song's progress for the snail (nil: radio or unknown), whether it plays, progress per second while it
     /// plays, and a serial that changes with the song.
     case playback(Float?, Bool, Float, Int)
+    /// A knock on the glass (round 4, AquariumTapListener / the Settings test row): the pane and how hard, 0...1.
+    case tap(AquariumGlassSide, Float)
 }
 
 /// One sleeve's worth of track: what the hype sticker prints and where the art comes from.
@@ -130,6 +132,28 @@ final class AquariumModel: ObservableObject {
         let artist = isRadio ? s.stationName : (t?.artist ?? "")
         return AquariumSong(key: shownTitle + "|" + artist, title: shownTitle, artist: artist,
                             artURL: isRadio ? nil : t?.albumArtURL, isRadio: isRadio)
+    }
+
+    // MARK: - A new tank (round 4)
+
+    /// What a new tank needs to stand the current song in it at rest: the sleeve's track (with its cover from
+    /// the cache), the snail's progress, and the pump. Nil fields: nothing on show yet.
+    func arrival() -> AquariumStage.Arrival {
+        let track = shown.map { s in
+            AquariumSleeveDrop.Track(cover: s.artURL.flatMap { art[$0] }, title: s.title, artist: s.artist)
+        }
+        let rate: Float = playing && durationMs > 0 ? Float(1000.0 / Double(durationMs)) : 0
+        return AquariumStage.Arrival(track: track, progress: progress().map { Float($0) }, playing: playing, rate: rate,
+                                     song: songSerial, airPump: pumpOn ?? false)
+    }
+
+    /// The song on show, by key (to notice a song that changed while a new tank was being built).
+    var shownKey: String? { shown?.key }
+
+    /// Re-send the song on show as a drop (a new tank was built for the song before it).
+    func resendShown() {
+        guard let s = shown else { return }
+        sink?.send(.drop(s, s.artURL.flatMap { art[$0] }))
     }
 
     // MARK: - Commands

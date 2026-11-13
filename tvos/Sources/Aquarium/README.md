@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.3
+version: 2.6
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -55,7 +55,7 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumMirror.swift` | Band-cropped planar reflections (surface underside, side panes) via a second `SCNRenderer` |
 | `AquariumWater.swift` | The surface seen from below, light shafts, suspended particles |
 | `AquariumTank.swift` | Side panes, back film, silicone seams, meniscus, mineral line, room wall, light bar |
-| `AquariumSand.swift` | Height-field bed, procedural tileable grain (albedo + normal), detritus, contact darkening, the cross-section at the front glass |
+| `AquariumSand.swift` | The substrate (round 4: fine river gravel): height-field bed, baked pebble tile drawn with parallax occlusion, macro mulm/algae/contact texture, loose pebbles and debris, the cross-section at the front glass |
 | `AquariumLayout.swift` | `AquariumOptions` (layout A to E, background black / frosted, stone), `AquariumLayoutChoice.random(seed:)`, compositions A and B |
 | `AquariumLayoutsMore.swift` | Round 2 compositions C (iwagumi), D (wood arch), E (slope and ledge) |
 | `AquariumAssets.swift` | Loads shipped textures from `Resources/Aquarium` (procedural fallbacks if missing) |
@@ -63,6 +63,7 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumHardscapeScape.swift` | `AquariumScape`: spiderwood, rock group and cave, SDF, landing spots, moss and anubias spots |
 | `AquariumPlantBed.swift` | `AquariumPlantBed`: every species as one merged mesh, cover points, stem obstacles, drifting floaters; owns the reef |
 | `AquariumPlantShaders.swift` | Plant sway (length-tuned, travelling gusts) with the pushers, procedural leaf detail, backlit translucency |
+| `AquariumPlantPearls.swift` | Pearling: oxygen bubbles that swell on stem tops and ribbons, let go and rise, all in the vertex shader (round 4) |
 | `AquariumPlantPushers.swift` | The pusher springs (`AquariumPlantInteraction.setPushers`): slots, damped springs, plant-top map |
 | `AquariumReef.swift` | `AquariumReef`: placement, reactions, feather-duster worms, urchins, the starfish; the reef geometry shader |
 | `AquariumAnemone.swift` | The procedural anemones (four species), their tissue surface and translucency fragment shaders |
@@ -83,7 +84,7 @@ Set these on `AquariumScene` before the first update; each lives in its own file
 | `flowField` | `AquariumFlowField` | `flow(at:time:)` in cm/s; must be cheap. Default `AquariumConstantFlow` |
 | `addAnimals(_:)` | `AquariumAnimals` | One component per species or group |
 | `sleeve` | `AquariumSleeve` | Raises startles with `disturb(_:)` |
-| `disturbances` | `AquariumDisturbance` | Position, strength, time; kept 90 s |
+| `disturbances` | `AquariumDisturbance` | Position, strength, time; kept 90 s. Round 4: `glassTap` is set for a knock on the glass (`tapGlass(side:strength:)`, `AquariumTapGlass.swift`); readers call `let d = d.felt(at: animalPosition)` in their per-animal loop so the whole tank flinches away from the struck pane |
 
 With `options.scape` on (the default) the scene installs the aquascape itself: `scene.scape`
 (`AquariumScape`, also `hardscape`), `scene.plantBed` (also `plants`), `scene.flowField`
@@ -376,12 +377,377 @@ The tetras are 108k triangles and 75 of the 157 draw calls (three elements per f
   30 s. The bench drains an autorelease pool per frame, as the app's render thread does (without it SceneKit's
   per-frame geometry data piles up and looks like a leak).
 
+## Round 4: clean edges and smooth playback (edges)
+
+The owner on the TV (65 inch, couch, round 3 at 1080p with FXAA): "jagged edges on seaweed and album covers look
+bad", "mostly smooth, some stutter".
+
+**Where the jaggies came from.** (1) Geometry edges with FXAA only: the album's long straight edges against the dark
+water stepped and crawled as the sleeve fell and settled; FXAA cannot hold a slowly moving, nearly axis-aligned line.
+(2) Sub-pixel geometry: vallisneria ribbons edge-on, stem leaves, fin filaments broke into dashes that flickered;
+FXAA cannot rebuild what never hit a pixel centre. (3) The mirror passes: the side panes' reflections of the plants
+were rendered at half width with no anti-aliasing and magnified 2x by the band crop: blocky stair-steps, the worst
+thing on screen near the ends. (4) Smaller: the sleeve's waterline clip and the scanned leaves' alpha cut are
+`discard` edges (per pixel, MSAA does not smooth them; SceneKit has no alpha to coverage). The cover art itself
+was fine: mipmapped, trilinear, anisotropic 8.
+
+**What changed.**
+- `Quality.appleTV`: MSAA 4x at 1080p, no FXAA, a dither pass (`Quality.dither`), mirrors 1440 wide with MSAA 4x
+  (`Quality.mirrorSamples`, memoryless targets on Apple GPUs).
+- `AquariumFXAA.technique(device:fxaa:)`: FXAA + dither, or dither alone. The dither (static interleaved gradient
+  noise, +-1 code value in sRGB) breaks up the banding in the dark water gradient; the dither-only pass also adds a
+  very slight colour fringe toward the corners (0.6 px each way at the corners), what the thick front glass gives a
+  photo of a tank. The technique's COLOR is the tone-mapped picture (checked: the mean is unchanged).
+- The frame governor has 9 tiers (integration): preset, mirrors 1/3, shafts and shadows, mirrors 1/4 and crew, fewer
+  fish (`AquariumScene.populationBudget` 0.5: the schools drift down to half their range through the doors), MSAA 4x to
+  2x, FXAA only, 900p, 720p. Anti-aliasing goes before resolution. Far over budget (under 22 fps) it steps two tiers.
+  The tier is saved (`aquarium.governorTier`) once it has held a minute and read at the next launch; with nothing
+  saved, today's Apple TV (`AppleTV14,1` or older) starts at "MSAA down" and probes up after two minutes. The app applies tiers 4 to 7 on the view
+  (`AquariumHost.setViewTier`: `antialiasingMode`, the post pass, `contentScaleFactor`).
+- SceneKit compiles every pipeline again for a sample count it has not drawn with (1.4 s freeze measured at the
+  governor's first MSAA step). The host now draws three frames each with FXAA, MSAA 2x and the preset while the tank
+  is still hidden, then fades in (`warmAntialiasing`). The bench does the same (`AQ_NO_AA_WARM=1` to see the stall).
+- Mirrors: the side panes refresh on different frames (surface phase 0, left 1, right 2 when the interval allows),
+  and live, a due refresh waits one frame when the update has already spent `mirrorBudgetMs` (4 ms; half of it for
+  a second pass in the same frame; never deferred twice in a row; `AQ_MIRROR_BUDGET`). The mirror matrices go to
+  the shaders only when they change (the camera never moves), not every frame.
+- **The first-song freeze.** The biggest single hitch was in the mirror passes when the first sleeve entered the
+  reflections: 200 to 400 ms of pipeline compiling inside an update, every run. SceneKit's compiled pipelines turned
+  out to be per command queue: the build-time prepare ran on the mirrors' queue, the live passes on the view's, so
+  nothing carried over. Live, the mirrors now render on their own queue (one shared by all of them) into three
+  rotating targets (the shaders get the last finished one, so the main pass never reads a texture being written),
+  and at build each mirror draws the whole tank once in its own pass (`AquariumSurfaceMirror.warm`; the band crop
+  used to cull the sleeve primer). `AQ_MIRROR_VIEWQ=1` restores the old way for comparison. Measured: the song-entry
+  hitches (223 and 204 ms in the same run) gone, the window's worst update 9.5 ms.
+- **Warm-up registry** (`AquariumScene.registerWarmup(node)`): anything not in the scene at load but drawn later
+  (a puffed puffer, the net, a splash, a new effect) registers a node at build. The scene parks a clone, shrunk, a
+  hair under the sand for the first 90 updates, so the view and the mirrors really draw it (real lights, shadows and
+  sample count), and `prepare(rootNode)` and the host's `view.prepare` see it too. Other workers: register your
+  late-appearing nodes here.
+
+**Anti-aliasing cost** (M1 Pro, `.appleTV` preset, layout C with a resting sleeve, 1080p, main pass, paired A/B
+deltas, `AQ_FXAA=0 AQ_AB=1`; the machine was shared with six other render jobs, GPU 60 to 70 percent busy before
+each run, so absolute numbers are high; the 4x column is four times the delta, what `AQ_GPU_X=4` emulates):
+
+| option | GPU delta 1x | at 4x load | edges in motion |
+|---|---|---|---|
+| none (baseline 6.5 ms) | 0 | 0 | stair-steps everywhere |
+| FXAA (round 3) | +0.16 ms | +0.6 ms | album edges crawl, thin blades dash |
+| MSAA 2x | +0.9 ms | +3.7 ms | good, a little step left on the album |
+| MSAA 2x + FXAA | +1.1 ms | +4.3 ms | good |
+| **MSAA 4x (TV preset)** | **+2.3 ms** | **+9.2 ms** | clean, blades continuous |
+| MSAA 4x + FXAA | +2.7 ms | +10.6 ms | clean, a touch softer |
+| 1440p drawable, FXAA | +2.4 ms | +9.7 ms | steppier than MSAA 4x after the TV's upscale |
+| 1440p, MSAA 2x | +4.0 ms | +15.8 ms | clean |
+| 1440p, MSAA 4x | +5.7 ms | +22.6 ms | clean |
+| 4K drawable | +8.6 ms | +34 ms | clean, over budget |
+| dither pass | about +0.05 ms | +0.2 ms | |
+| mirror passes MSAA 4x, 1440 wide | not measurable over the noise (p50 1.2 to 2.0 ms per pass either way) | | reflections clean |
+
+Captures: `_review/aquarium/round4/edges/` (torture clips: the glide drop and a stem-plant patch, round 3 left,
+round 4 right, 4x zoom of the panel as the TV shows it; couch-size stills and 3x close-ups).
+
+The torture test: `aquarium-render --app-bench --layout C --drop 4 --arrival glide --at 14 --frames 300
+--present 3840x2160 --crop 1000,560,960,540 --zoomk 2 --clip out.mp4` (with `AQ_LIVE=0` it is deterministic).
+`--present` resamples to the panel (bilinear, as the TV's compositor), `--crop` and `--zoomk` enlarge with hard
+pixels. `--aa N`, `AQ_FXAA=0|1`, `AQ_POST=none` pick the variant. `--app-bench` now defaults to the preset's MSAA.
+
+**Stutter, 5 minute bench** (`AQ_DROP_EVERY=20 aquarium-render --app-bench --layout C --at 302 --frames 9000`, a new
+song every 20 s, 15 songs, live, frame by frame; the Mac was shared with six other workers, so these are noisy and
+pessimistic. "Before" is this build switched back to round 3's settings: FXAA, 960 mirrors without MSAA, no mirror
+budget, mirrors on the view's queue for the first-song compile):
+
+| | before (round 3 settings) | after |
+|---|---|---|
+| worst update in the window | 233 ms (mirrors 214 ms) | 31 ms (a landing: sleeve 15, equipment 5, mirrors 4) |
+| first song's entry into the reflections | 389 ms (mirror compile) | no hitch (none over 50 ms in 5 minutes) |
+| update p95 / mean | 40 / 16.6 ms | 11.6 / 8.3 ms |
+| main pass GPU p95 / max | 44 / 270 ms | 14.5 / 86 ms |
+| governor MSAA step | 1.4 s freeze (compile) | warmed while hidden |
+
+The one remaining long update is the scene's very first live update (about 0.4 s of mirror compiling), which the
+app runs in its build task before the tank is on screen. The targets (no frame over 33 ms under `AQ_GPU_X=4`, update
+worst under 8 ms) could not be judged tonight: with the GPU 60 to 70 percent busy from other jobs, even 1x missed
+vsyncs and the vsync-emulating governor test (`AQ_GOVERNOR=300`, now with `AQ_DROP_EVERY` and a worst-frame report)
+fell to 13 fps at every tier. Rerun it on an idle Mac. The update's worst frames are landings (sleeve contact
+physics, the sleeve stream's) and mirror passes.
+
+**Memory (round 4).** The Apple TV 4K has 4 GB, and the Mac ran out of memory once tonight. `AQ_MEMREPORT=1` in
+`--app-bench` lists what the scene holds (textures counted once by size, geometry by component). Found and cut:
+
+| | before | after | how |
+|---|---|---|---|
+| fish textures (2048 maps on the puffer and angelfish) | 231 MB of textures | 167 MB | `Quality.maxTextureSize` 1024 on the TV preset: every shipped texture decodes through `AquariumAssets.decode`, filtered down to 1024 (no visible change at 1080p, checked at 2x zoom). Mac preset unchanged |
+| three mirror `SCNRenderer`s | each held its own GPU copy of the scene (mirrors off: -220 MB) | one shared renderer and queue | `AquariumSurfaceMirror(shared:)` |
+| footprint after frames, `.appleTV`, layout C, a sleeve on show (Mac, noisy +-50 MB) | 1061 MB | 913 MB | |
+
+Biggest holders now (Mac bench, `.appleTV`): textures 167 MB on the GPU (SceneKit also keeps the decoded CPU copy
+of every `CGImage`: about as much again), geometry 78 MB (plants 40, hardscape 17, tetras 5.5) plus the renderer
+copies, each sleeve 31 MB (a 2448 x 1497 cover, 20 MB, and two 1024 maps; two sleeves while one retires), the
+main targets (1080p MSAA 4x: about 66 MB colour + 33 MB depth unless tvOS keeps them memoryless, plus the resolve,
+bloom chain and three drawables, about 60 MB), mirrors about 10 MB (three rotating band textures each; their
+MSAA and depth targets are memoryless), caustics 3 MB.
+
+Memory budget for the integration (footprint on the Mac bench at `.appleTV`; the TV app should stay under about
+1.5 GB so the system never ends it):
+
+| item | budget |
+|---|---|
+| this branch, everything on, one sleeve on show | 913 MB measured |
+| new plants (textures at most 1024, ASTC or shared atlases where possible) | 120 MB |
+| new gravel and substrate | 40 MB |
+| new species | 60 MB |
+| net and splash | 20 MB |
+| headroom (second sleeve, silt, transient build of a song) | 300 MB |
+| total | about 1.45 GB |
+
+Still to cut (other streams' files): the sleeve's 2448 x 1497 cover texture (1280 wide is plenty at 1080p: -15 MB
+per sleeve), and decoded `CGImage` contents in general (SceneKit keeps a CPU copy; `MTLTexture` contents, as the
+sleeve does with `AQSleeveTexture`, keep only the GPU copy, and ASTC would quarter them). The fish worker's 2048
+sources could ship at 1024.
+
+
+**Only the TV can confirm.** Whether SceneKit on tvOS keeps the view's MSAA targets memoryless (on the Mac they are
+not, so the Mac's +2.3 ms may overstate it); that `SCNView` applies MSAA when a technique (the dither pass) is set
+(the HUD's MSAA line says what the host asked for, look at the album's edge); the A15's real cost (the governor
+steps to 2x if 4x does not hold); how long the anti-aliasing warm-up adds before the fade-in (6.6 s on the shared
+Mac, mostly waiting for the shared Metal compiler; probably 1 to 2 s on an idle device); whether the Frame TV's own
+processing sharpens the edges back up (its picture mode should be Movie or Filmmaker, sharpness 0).
+
+**Still open.** Scanned-leaf cut-outs and the sleeve's waterline clip are `discard` edges: SceneKit has no alpha
+to coverage, so they keep per-pixel steps (the cut-outs could go to sharpened-alpha blending, plants' call). The
+angelfish's fin filaments are sub-pixel geometry and dash in every option; they should be widened to a pixel and
+faded (fish's call). Fin edges with hard texture alpha step too.
+## Round 4: gravel substrate (the `gravel` stream)
+
+The owner chose fine natural river gravel over sand ("the sand looks very fake still").
+
+- **The tile.** `scripts/aquarium/gen_gravel.py` packs about 3000 rounded, lumpy pebbles (2 to 5 mm, max-composited
+  so they overlap and interlock, voids deep) into a seamless 10 cm tile at 1024 px, in mixed wet-stone colours (tan,
+  cream, grey, blue-grey, rust, brown, a few dark, granite speckle, veins, milky quartz), muted 20 percent. Outputs in
+  `tvos/Resources/Aquarium/textures/`: `gravel_albedo.jpg`, `gravel_normal.jpg`, `gravel_hao.jpg` (height, AO,
+  roughness), 1.9 MB together. Loaded once as Metal textures (`MTKTextureLoader`, mipmapped).
+- **The bed shader** (`AquariumSand.gravelSurface`, surface modifier): parallax occlusion over a 3.6 mm relief with
+  two layers of the tile (B larger, turned 37 degrees) height-blended stone by stone by a low-frequency mask, so no
+  repeat can be followed; the march samples one mip level and runs only where the relief moves the picture by more
+  than about a pixel. A macro texture (0.5 cm grid, built at scene build) adds mulm in hollows, corners and along the
+  back (in the voids), a faint algae tint on stone crowns, colour drift and contact shade. The sleeve's dents
+  modifier is merged after it (`AquariumSand.mergeSurface`, called from `AquariumSandDents.install`).
+- **The front cross-section**: the same stones seen side-on through the glass, darker lower down, voids deep, the top
+  edge broken by the stones (discard). It must be opaque (`blendMode = .replace`): SceneKit treated it as transparent
+  and the bed behind showed through its top as a pale haze band.
+- **The surface**: the round 3 height field is kept exactly (the sleeve planner's lean poses are sensitive to it;
+  `--sleeve-check` lean and glide on A, C, D, E land on the same spots as before), plus gravel heaped 0.15 to 0.4 cm
+  against the foot of every stone and root (`contacts`). A few loose pebbles at stone feet, leaf fragments and an
+  empty snail shell (`sand.scatter`).
+- **Silt off gravel** (colour and count parameters in `Sleeve/`): a thinner, grey-brown puff (380 x k fine instead of
+  620), 45 x k heavier grains on short hops, grey mulm deposit film, darker bed bounce; the crayfish's puffs grey-brown.
+- **Quality.** `Quality.gravelParallaxSteps` / `gravelParallaxReach`: Mac 14 steps over the whole bed, `.appleTV` 8
+  steps on the front 15 cm only. `AQ_GRAVEL_POM=N` overrides the steps (0: normal-mapped only).
+- **The snail** moved to an end pane, see `Creatures/README.md`.
+## Vegetation (round 4)
+
+The owner's round 3 verdict was "looks very fake still" and "jagged edges". What changed, by species:
+
+- **Vallisneria.** A plant is a mother crown plus one to three daughter crowns on a runner, each a flat fan of
+  tape leaves. About a third of the leaves stop well short of the surface; the rest bow over in a wide arc 3 to 7
+  cm under it and trail flat along the surface with the filter current (no more sharp elbows). Olive colour,
+  young leaves lighter, old ones yellowing to a brown or melted tip, algae film on some, inner leaves of a crown
+  in its shade (baked). About one plant in three has a broken old leaf lying on the substrate beside it. Every
+  leaf walks its path before it is built: if it would enter a resting sleeve's volume it is stood up and
+  trailed backward, else dropped, so no ribbon crosses a cover.
+- **Stem plants.** Rotala and Ludwigia rebuilt from "plastic pine sprigs": longer internodes, fewer stems per
+  spot, bare lower stems and missing leaves, low leaves held out and drooping, top leaves turned up, muted
+  pink-bronze and copper tips, darker real-leaf albedo, pinnate veins and darker margins in the surface shader,
+  the bush darker toward its base.
+- **Planted around the stones.** Crypts and small swords tucked at the back and sides of every stone's foot
+  (never in front of a cover or in the open sand), and up to three Java ferns on sloping stone faces (rhizome on
+  the rock, narrow wavy dark leaves; the sword scan narrowed, so no new draw call).
+- **Carpet.** Hairgrass is no longer a lawn: drifts that are thickest near stones and wood and break up toward
+  the open front, fuller tufts.
+- **Colour and light.** All plants are Lambert (no specular): under water a leaf reflects about 0.2 percent at
+  normal incidence, and the PBR sheen washed every upturned leaf grey-white. A plant grade in
+  `AQPlantShaders.fragment` (`aq_grade`: saturation 0.88, shaded-side blue 0.55, depth darkening 1.0) makes the side
+  turned from the light darker and bluer and the low canopy darker. Swords, anubias and floaters toned to olive.
+  `AQ_PL_LM=pbr` brings the old lighting model back for comparison.
+- **Edges.** The sword, crypt and anubias scans are edge padded (leaf colour runs under the transparent border, so
+  edges and mips never fringe dark) and the alpha cut is 0.1 (was 0.4): the mesh already follows each leaf's
+  outline, so the cut only drops empty corners and the scan's soft rim stays. Ribbons and stem leaves are
+  outline geometry with no cutout at all, so with the scene's multisampling their edges are antialiased.
+- **Pearling.** `AquariumPlantPearls`: 50 pearls (`pearlCount`, scaled by density) tied to stem tops and
+  mid-ribbons, each on its own 7 to 22 s cycle in the vertex shader, drifting with the shared flow. One draw call. `AQ_PEARLS=0` switches them off.
+- **Round 4b (lead review).** Vallisneria at true jungle-val width (0.95 to 1.9 cm) so it reads as tapes, not
+  string, with stronger transmitted glow toward the surface (`aq_trans` 0.55 / 0.40 / 0.09, depth term 0.35 to
+  1.3); each wall zone is three or four separate stands of different height and density (`vallisGroups`), thinned
+  less on the TV preset (0.8). A leaf that would cross a cover or lean within 14 cm of the front glass is dropped
+  (no more lone arcs). Stem bushes 3 to 5 stems per spot (3 to 4 on the TV), cupped and tip-curled leaves, leaf
+  undersides 22 percent darker. Swords 18 to 25 leaves of 16 to 24 cm, a sword feature in layout C, crypts 11 to
+  17 leaves, anubias 9 to 14. Java fern has its own generated leaf scan (`textures/javafern_rgba.png`,
+  gpt-image-1.5, edge padded; source in `art-src/aquarium/plants-gen/`), 9 to 15 leaves, up to three on stones
+  and three on the wood. The generated sword leaf looked illustrated and lost to the round 2 scan. Hairgrass
+  fewer, 1.5x longer, lighter.
+- **Round 4c.** Motion: a Vallisneria tape is no longer a rigid swing. A wave about 24 cm long runs up each
+  tape and along its trailing part at about 8 cm/s, neighbours out of phase, and the tape rolls slowly about its
+  midrib (vertex shader, `amp > 2`). Tapes are darker and algae-dusted low, blotchy along the length, glow less
+  lime. Thin leaves (stems, val, grass) use a lighting modifier (`AQPlantShaders.lighting`) that compresses the
+  key light's caustic hot spots before they light the leaf (`aq_causticCap` 1.9; `AQ_PL_CAP=0` switches it off),
+  so stem leaves stay green in a hot spot; it divides only by values of at least 1, so no undefined pixels.
+  Layout C has a midground (low stem groups, crypts, side val). The owner (23:30) asked that plants may stand in
+  front of a cover's corners and edges: `AquariumPlantBed.coverKeep` (-9 cm) keeps only the middle of a resting
+  cover clear, ribbons are no longer dropped for crossing a cover (only for leaning within 14 cm of the front
+  glass), grass grows round a cover's foot. On the TV preset scanned leaves are built 4 across from every other
+  outline row. Hairgrass checked on the `aq4/gravel` branch (throwaway merge): lighter at the foot.
+- **Pushers per plant part (round 4c, the owner: fish "warping the visual").** Before, every vertex was pushed by
+  its own distance to the body, so a bush bulged like a lens. Now a stem, rosette or tuft (`amp < 2`) is
+  measured once, at the point of its own axis level with the body (horizontal distance), and bends as a
+  cantilever from its root with its own stiffness, so it moves as one object and leaf shapes never smear. Only
+  stems the body touches part (within 0.95 of its radius). Each stem reacts to where the body was 0.05 to 0.35 s
+  earlier (from the body's velocity, recovered from the drag spring: drag x 8), a neighbour gets a weak, later
+  knock (0.18, within 1.3 radii), and while a slot lets go each stem rings at its own 1.1 to 2 Hz. Leaves flutter
+  on a pushed stem. Tapes keep per-vertex bending with a per-leaf stiffness. Only two uniforms per slot: a third
+  one turned every plant magenta on the Mac preset (8 slots, too many shader arguments).
+- **Also in 4c.** Tapes turn into the surface over 5 to 10 cm and float without roll or bob (they creased against
+  the surface clamp); a vein bump (midrib ridge, parallel veins, faded where finer than a pixel); rounded tips.
+  Swords darker and each leaf its own olive; backlit glow less lime; stem tops lighter near the light. Checked at
+  the 73 cm waterline (`--waterline 73`).
+- **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
+  green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
+  detail and the round 2 scans were judged enough).
+
+Motion is unchanged in kind (length-tuned sway with phase lag up the leaf, travelling gusts, the pushers with
+their caps and the spring overshoot); the new geometry uses it as before.
+
+| Layout | Plant triangles round 3 (mac / tv) | round 4b (mac / tv) | Draw calls round 3 (mac / tv) | round 4b (mac / tv) |
+|---|---|---|---|---|
+| A | 1.58 M / 0.71 M | 1.25 M / 0.52 M | 32 / 25 | 32 / 24 |
+| C | 1.13 M / 0.51 M | 1.10 M / 0.47 M | 27 / 21 | 29 / 25 |
+| D | 1.05 M / 0.51 M | 1.00 M / 0.49 M | 30 / 23 | 30 / 27 |
+| E | 0.93 M / 0.44 M | 0.80 M / 0.31 M | 29 / 24 | 31 / 27 |
+
+(Plant counts include the reef, which is built by the plant bed.) App bench, TV preset 1080p, layout C, quietest
+of several runs on a shared machine: GPU 6.8 ms before, 6.3 ms after; update 5.0 ms before, 5.6 after (noise; the
+plants' own share 0.28 to 0.30 ms before, 0.31 to 0.34 ms after).
+## Tanks, moods and the remote swipe (round 4)
+
+`App/AquariumTankPresets.swift`. A tank preset is a whole tank: `AquariumTankPreset` (name, one-line blurb, layout,
+stone, backdrop, community, mood, seed). `cfg.apply(preset)` configures `AquariumStageConfig`; `assemble` then installs
+the community through `AquariumCommunityAdapter` and makes `stage.mood` (`AquariumMoodController`).
+
+| Tank | Layout | Stone / backdrop | Mood | Community (data) |
+| Cardinal Stream | A | dragon / black | Midday | the round 3 cast |
+| Stone Garden | C | seiryu / black | Overcast | 40 cardinals, 18 rummynose, 4 otocinclus, cories, shrimp |
+| Driftwood Arch | D | seiryu / black | Late Afternoon | angelfish, gouramis, 18 cardinals, pleco, crayfish |
+| Twilight Ledge | E | dragon / black | Dusk | puffer, 14 cardinals, pleco, crayfish, cories |
+| Moon Pool | C | dragon / black | Moonlight | 30 cardinals, angelfish, shrimp |
+| Bright Water | D | seiryu / frosted | Midday | 28 cardinals, 16 harlequins, gouramis, pleco, cories |
+| Amber Cave | A | seiryu / black | Late Afternoon | puffer, angelfish, 16 cardinals, crayfish, shrimp |
+| Rainy Slope | E | seiryu / black | Overcast | gouramis, 22 cardinals, cories, pleco, shrimp |
+
+- **Community** (`AquariumTankCommunity`): species identifiers with counts. Today's adapter honours the tetra count,
+  the pleco, the gouramis and the bottom crew (the snail is always in: it is the progress bar). It cannot leave out
+  the angelfish pair or the puffer (`AquariumCast.install` always adds them) and ignores species it does not know
+  (`rummynose_tetra`, `otocinclus`, `harlequin_rasbora`). INTEGRATION: replace `AquariumCommunityAdapter`'s body with
+  the data-driven cast and align the identifiers; `AquariumCommunityAdapter.unsupported` lists what is not honoured.
+- **Moods** (`AquariumMood`, five: Midday, Late Afternoon, Overcast, Dusk, Moonlight): multipliers on the round 3
+  look. Key colour, strength and tilt (slanting shadows), shadow softness, the bar, the surround (strength and a
+  tint, the tinted image cached per process), shafts, caustic contrast, the water's in-scatter (strength and tint,
+  pushed to every material that uses `aq_haze`), exposure, saturation. Light-independent terms follow the light
+  too: the leaves' backlit glow (`aq_trans`), reef fluorescence (`aq_glow`), the sand's emission, the fish's
+  `fs_backlit` / `fs_sheen` / `fs_iridGlow`. The album has its own key (`keyClean`): near white (`sleeveTint`) and
+  never below `sleeveFloor`, so the cover reads in its own colours at night. `AquariumMood.mix` blends;
+  `controller.set(mood, seconds:)` animates. `fishActivity` (1 day, 0.3 moonlight) is published on
+  `AquariumScene.fishActivity` for the fish to slow down and rest low (not read by any fish yet: integration).
+- **The tank light** (`controller.level`, 0 off ... 1 on): `dim(to:seconds:)` eases it down, `lightUp()` strikes it
+  like a fluorescent tube (pre-glow, two flickers, on, a dip, settle: 1.3 s). Off is near black with a trace of
+  room light. The controller does nothing on a frame where nothing changed.
+- **A new tank for a swap**: `AquariumStage.assembleForSwap(device:config:preset:arrival:)` builds it off the render
+  thread: the current song's sleeve placed at rest synchronously (not dropped again), the snail settled at the
+  song's progress with its grazed track behind it, 4 s of life simulated at 10 Hz so the fish have left their start
+  positions, the light off. `stage.swapClock` is the scene time it was warmed to; the director carries on from it.
+- **Memory**: `AquariumLighting`'s surround was a new `CGImage` per scene (never freed by SceneKit); it is now cached
+  per process. `--swap-bench 20` (TV preset, 1080p, rendering every frame): every retired stage, its `SCNScene` and
+  its `AquariumScene` are freed (weak references all nil). Footprint after each swap: 1093 MB after the first tank,
+  climbing to about 1470 MB over the first eight (one of each tank; the second build of a tank is 1.5 to 2 s against
+  3.5 to 4.5 s, so per-tank assets are cached somewhere in the fish or scape code), then flat at 1490 to 1590 MB for
+  the next twelve. At rest after 20 swaps the process is 1.2 GB (1.0 GB after 3), with about 220 MB of that free
+  malloc space; `leaks` finds nothing but three 112-byte blocks. Peak during a swap: 1.8 GB (two tanks alive).
+  The app's first version compiled the new tank with `SCNView.prepare`: the view's renderer keeps what it prepared
+  for every scene, about 45 MB per change, without end (simulator: 435 to 1350 MB over 18 changes; Mac bench with
+  `AQ_SWAP_PREPARE=1`: 1364, 1740, 1996 MB at the end of each cycle of eight). It now compiles on a throwaway
+  `SCNRenderer` on the build thread (`AquariumHost.compile`; bench `AQ_SWAP_PREPARE=2`: 1427, 1479, 1516 MB, flat).
+  Every stage the app lets go is tracked weakly and the log prints how many are still alive after each change
+  ("let-go stages still alive": always 0 in the simulator runs). Even so, one SCNView carried across changes crept
+  in the simulator (with the throwaway compile: 278, 457 after eight changes, 756 after twelve). Each new tank now
+  goes on a fresh SCNView (`AquariumHost.makeView`, `viewGeneration`); the same 14-change run reads 271, 415 after
+  eight, then 475, 413, 434, 502, 504, 541 MB (simulator footprint, Release, demo songs held so only tank changes
+  happen). Still a slow rise of about 15 MB a change in the second cycle: watch it on the device with the HUD.
+
+### Round 4b: places, water, night
+
+- **Environments** (`AquariumLayoutsEnvironments.swift`, layouts F, G, H; preset-only, not in the random pool). All
+  three keep the open sand front and centre and stand on D's three proven lean stones; the rest is a different place:
+  F blackwater creek (a tangle of roots and fallen branches from both sides and across the back, a root lying on the
+  sand at the front, crypts and moss only), G river rock (about 40 water-worn cobbles, low detail, in banks behind
+  and beside the open sand, almost no plants), H jungle (stems and ribbons packed down both sides, across the back
+  and forward to the glass, a narrow clearing for the album). Per the owner's 23:30 note, roots and leaves may stand
+  partly in front of an album. `--sleeve-check` (47 cm sleeve, one already standing, seeds 1 to 10): F, G and H
+  lean, glide and dive 10 of 10 readable, before and after the foreground root and plants (F and H rechecked).
+- **Water** (`AquariumWaterStyle`, a preset field): extinction per channel, in-scatter per channel, particles, filter
+  flow, surface drift. Clear, Slightly Green, Tea-Stained (amber, the far side brown), Faintly Milky (the day after a
+  water change), River (clear, pump x2.4, broken surface). Applied once by the mood controller (`aq_sigma` and
+  `aq_haze` on every medium material, the particle gain, `AquariumFilterFlow`, `AquariumCaustics.drift`).
+- **Moods**: new Blackwater (dim amber dapple) and Bright (iwagumi). Dusk moved to rose and violet, apart from the
+  golden afternoon. Moonlight: the album lit dimly by the room (white key at 0.2, no tint), the fish's sheen and
+  backlit glow fall with the square of the light, stronger caustic shimmer on the bed, exposure lower.
+  `AquariumScene.fishActivity` has a written contract (see its comment): 0.25 at moonlight means rest low and still.
+- **Tanks now**: Cardinal Stream (A, midday), Blackwater Creek (F, tea), Stone Garden (C iwagumi, bright), Jungle
+  (H, afternoon, green), River Rock (G, river), Twilight Ledge (E, dusk), Moon Pool (C dragon, moonlight), Bright
+  Water (D frosted, milky). Adjacent tanks in swipe order are the least alike.
+- **Day cycle** (optional, `aquarium.followClock`, Settings "Tank Light"): the preset's mood by day, late afternoon
+  from 16:00, dusk from 19:00, moonlight 21:00 to 6:00, each change blended over ten minutes.
+
+### Round 4c: a reef, a jellyfish tank, leaf litter
+
+- **Coral Reef** (layout I): live rock built into an arch over a cave on the left (the octopus den: `scene.octopusDen`,
+  the scape's cave), a stacked ledge on the right, a back wall of rock, rubble; D's three lean stones in live rock;
+  no plants or floaters (`AquariumComposition.marine`). The reef places seven anemones (`reefAnemones`; TV density
+  about six) on taller, deeper rock than the freshwater layouts allow, and FIRST a 27 cm magnificent host anemone in
+  the best seat that holds it (`reefHost`), published as `scene.hostAnemone` (crown centre and radius) for the
+  clownfish. Zoanthid colonies are on in marine layouts. Water `Marine`: very clear and blue, white coral sand (the
+  bed tinted and lifted through `AquariumWaterStyle.substrate`) and a coralline tint on the rock (`rockTint`). Moods
+  `Reef` (crisp blue-white, strong shimmer) and `Actinic` (blue only, fluorescence x2.4: a new mood field).
+- **Jellyfish** (layout J): open water, a bare dark floor (substrate tint), one smooth stone left for the album to
+  lean on and the open floor. Water `Open Water` (deep blue haze, few particles, a slow current), mood `Jelly`.
+  Members `jelly` 9 (the softbody worker's); a community with no fish installs no cast (the snail still comes).
+- **Leaf litter** (`AquariumLeafLitter.swift`): about 500 fallen leaves on the blackwater creek bed, vertex-coloured
+  polygons (no images), one draw call; the tea water also darkens the bed.
+- Sleeve check (47 cm, one standing, seeds 1 to 10): I and J lean, glide and dive 10 of 10.
+- Swipe order: Cardinal Stream, Blackwater Creek, Coral Reef, Stone Garden, Jungle, Jellyfish, River Rock, Twilight
+  Ledge, Moon Pool, Bright Water. Community data for the reef: `clownfish` 2, `bluetang` 1, `chromis` 8, `octopus` 1
+  (`AquariumCommunityAdapter.nonFish`), shrimp; today's adapter still adds the angelfish pair and the puffer.
+
+Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
+`--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),
+`--swap-bench N` (the memory table above). `--quality tv` (default, FXAA as the app) or `mac`.
+
+Cost (M1 Pro, `--app-bench --layout C`, p50 GPU ms, shared machine with other workers' jobs: noisy). "sand" is the
+round 3 material (`AQ_GRAVEL_OFF=1`).
+
+| Case | sand | gravel | gravel, no parallax |
+|---|---|---|---|
+| `.appleTV` 1080p, heavy effects off, no fish (2 runs) | 3.76, 3.73 | 4.04, 4.08 | 4.06, 4.01 |
+| `.appleTV` 1080p, full | 5.27, 5.35 | 5.55, 5.67 | |
+| Mac 4K, heavy effects off, no fish | 21.8, 21.2 | 23.5, 31.7 | 22.9, 28.9 |
+
+About +0.3 ms GPU on the TV preset (the texture taps, not the parallax, which the TV preset limits to the front 15 cm);
+update unchanged (0.8 ms with the heavy effects off, 5.1 to 5.3 ms full, both cases).
+
 ## Known limits
 
 - The snail on the front glass passes in front of the album's bottom edge for about a third of each song.
 
-- The sand grain texture is generated on the CPU at scene build (1024 x 1024 Voronoi): fast in
-  release, slow in a debug build. Bake it to `tvos/Resources/Aquarium/` if startup matters.
+- The gravel tile is baked offline (`scripts/aquarium/gen_gravel.py`); the old procedural sand is only the fallback
+  when the textures are missing (`AQ_GRAVEL_OFF=1` forces it).
 - Motes, bubbles and floaters are simulated on the CPU in fixed steps from t = 0; a still at a late time
   re-simulates from the start (cheap), a backwards seek resets.
 - Bubble, mote and floater geometry is rebuilt per frame (small); move to MTLBuffer-backed sources if it
@@ -410,7 +776,8 @@ tool's `--sleeve-scale` and `--sleeve-side` set the scene's option.
 |------|--------------|
 | `AquariumSleeveLanding.swift` | `AquariumLandingSpot` (the one spot type: radians, `AquariumLandingKind`), `AquariumSleeveLandingSpots`, `AquariumSleeveGround`, `AquariumOpenSandGround` for a bare tank |
 | `AquariumSleevePhysics.swift` | Falling-plate dynamics (Kirchhoff added mass, anisotropic drag, lift, rotational lift, centre of pressure), contacts, sleep, resting-pose solver, the scale knob |
-| `AquariumSleeveDrop.swift` | The component: arrival choice, the scored pose planner and spot scan, release planning by exact prediction, glide steering, entry, landing, knock and retirement, burial, plant pushers, events, sand dents |
+| `AquariumSleeveDrop.swift` | The component: arrival choice, the scored pose planner and spot scan, release planning by exact prediction, glide steering, entry, landing, knock, the gate that holds a new drop until the net is clear, splashes, plant pushers, events, sand dents |
+| `AquariumNet.swift` | Round 4: the green net (hoop, handle, verlet bag, weave), its choreography and variations, the album in the bag, drops in the air |
 | `AquariumSleeveModel.swift` | Mesh (rounded worn edges, warp), cover / back / rim / shrink-wrap textures, materials, wet darkening |
 | `AquariumSleeveSticker.swift` | The hype sticker: four styles, fitted title, die-cut geometry (scales with the sleeve) |
 | `AquariumSleeveParticles.swift` | Bubbles, grains, detritus (sprites) and the silt (`AquariumSilt`, particle sprites), via SCNProgram |
@@ -455,41 +822,112 @@ crosses the art, or it never settles). Round 2's 41 cm table is in `docs/designs
 (Round 3c final run, 2026-11-12: turned lean poses on every layout, flat release and pitch flutter, gentle dive and
 glide poses, the ease-off at rest. Round 3b had glide 9 on C instead.)
 
-### One album in view (round 3)
+### The net (round 4): the old album leaves in a green aquarium net
 
-At most one readable cover in the tank. When a new sleeve breaks the surface every other sleeve still standing (or still
-falling, after a quick skip) goes (`retire`): its foot slips 2.5 cm toward the side with room, and it topples over FACE
-DOWN beside its spot, away from the new sleeve's pose (`planTopple`, `stepTopple`). The final pose is solved, not hoped
-for: a low lean (6 to 15 degrees) against the hardscape at the front, turned face down (the same volume, so it rests on
-what it touches), or flat and square to the glass (turned at all, 47 cm does not fit the tank's depth lying flat);
-candidates on both sides are scored by how deep the swing would cut into wood, stone, sand or glass, how much stone lies
-under a flat one, how flat they lie, how far they travel and how much of the back the room sees, and must hide the face
-from the camera and stay clear of the new pose. (Steeper leans on a stone were allowed at first: the board's back was then
-a grey slab as big as the new album; lying low it is a sliver at this camera height.) The swing itself is a rigid turn on a gravity-like schedule (a slip, a slow start, accelerating,
-then capped as by drag), a slap of silt squeezed out from under the edges near the bed when it lands, and a damped rock
-of about a second; then it lies flat and is buried. The print dulls to dark soaked card only as the face turns away
-(`sl_dull`, no fade on a cover still in view), and from then the burial's sand creeps in from the edges (`sl_silt` with
-the edge term) while it sinks straight down, only until a stone under it stops it (then it stays, covered, until the next
-sleeve lands); `burialTime` 22 s (was 70); anything older lying flat is hurried under.
+Justin, 2026-11-12: "can we have the old album be removed via a green fish tank net". The net, every time. Round 3's
+retirement (the old sleeve toppled face down, dulled and was buried; the crayfish could haul it) is gone: `retire`,
+the topple, the burial and the haul are deleted. `AquariumSleeveHauling` stays as a stub whose `retiredSleeve` is always
+nil, and `AquariumCrayfish.haulsRetiredSleeve` is off.
 
-Measured (`--sleeve-check`, a resting sleeve and a drop, 4 layouts x 3 arrivals x 10 seeds): the old sleeve starts to
-go at the step the new one touches the water (0.03 to 0.11 s after its release), its face is turned away 1.6 s later,
-which is 0.1 to 2.6 s before the new sleeve lands in every run. Rapid skips (three drops 1.2 s apart): each earlier one
-retires at the next entry, mid-air if it is still falling. Why not the lead's slipping foot: the spots' bases are 6 to 30
-cm from the front glass with stone right behind, so a leaning board can neither slide out (the glass stops the foot) nor
-topple forward flat (47 cm needs the whole depth of the tank); and a board whose foot slips falls face up. A first try
-with the contacts doing the fall and a hand on the attitude (`AQ_TOPPLE_PHYS=1`) ended on edge or face to the glass; the
-solved, kinematic swing is the reliable version. Known faults: the swing can pass through the edge of a stone for a few
-frames, and a flat board can lie over a stone's foot (hidden at this camera height, but not physical).
+**Look pass 2 (lead review, 23:10).** From the couch the first pass read as a shiny green blob. Now: the hoop is a 5 mm
+coated wire inside a matte green fabric binding (about 9 mm, the tape the mesh is sewn into), the handle a 9 mm twisted
+double wire, both a mid green with a rim from the tank light so the rectangle and the line up through the surface read
+against the dark water; the mesh is lambert (matte, no sheen), a diamond-knotted weave (no thread runs round the bag, so
+the narrowing bottom shows no concentric rows), denser and darker; the bag is a limp pocket narrowing to a point, its
+shape memory in the water weak (0.45, 0.2 while it holds the album), so it streams behind the hoop instead of holding a
+balloon shape. The album's face starts to turn away as it is taken (the turn runs from the take to 1.1 s into the lift,
+not over the whole lift), and the hanging album swings as a damped pendulum (about 0.55 s period) kicked by the hoop's
+accelerations. Visits are shorter: song start to the new album's entry 3.1 to 9.4 s, mean 5.7 (120 runs; the slip style
+was trimmed 0.3 s after that run). The gate also lets the new album go once the old one is most of the way up (lowest
+corner within 22 cm of the surface) and 38 cm to the side.
 
-**Hauling** (`AquariumSleeveHauling`, the crayfish): `retiredSleeve` is the newest face-down sleeve not held and under
-92 percent buried; `beginHaul` levels it and takes it out of the burial; `haul(id:grip:velocity:)` each update: the rim
-point nearest the first grip is held, the board trails like a towed sheet (its lever turns toward the line to the grip,
-faster when pulled harder), the held edge lifts 1.5 to 5 cm, the far edge rests on (just in) the sand, ploughs a furrow
-(dents every few steps under the far edge and corners, sand heaped beside), sheds silt sideways and grains, pushes the
-plants (the pushers follow it), and the glass stops it. `endHaul(outOfView: true)` removes it; false drops it flat where
-it is and the burial resumes where it had got to. Render tool: `--haul t0,x0,z0,x1,z1,speed` (a scripted grip in tugs,
-let go in view).
+**Variety over the best view (owner, 23:30: "Don't be afraid to allow fish or layout to be in front of the album").**
+`weakSpots` is empty and glide is back on A; the random term in the pose score is 3.5 (was 1.2, `variety`,
+`AQ_SLEEVE_VARIETY`); a pose with up to 18 of 49 art rays meeting stone, wood or anubias is allowed at a small cost
+(`partlyHiddenAllow`, `partlyHiddenCost` 0.8) instead of 50; a twig through the board is still refused. Measured: the
+spots now spread (A: rock 19, wood 9, flank stone 2 of 30; C, D, E similar), all at rest, but no partly hidden landing
+came up in 24 lean runs: the existing candidates (set back at most 12 cm, a clear fall corridor) rarely sit behind
+anything. Real variety (wedged, behind plants, flatter) needs new candidates, not just cheaper ones: next pass.
+`--sleeve-check` lines add `partly-hidden`.
+
+**The net** (`AquariumNet.swift`). A 25 x 19 cm rectangular hoop of plastic-coated twisted wire (the tube's section has
+two lobes that turn once a centimetre, so the coating catches a spiral of highlights), a short neck, and a twisted
+handle 150 cm long that pivots about a hand above the tank (never seen) on the net's side, so it stays steep and leaves
+the top of the frame. The bag is a verlet cloth, 24 points round x 6 rings plus an apex, hung from the hoop with a
+little slack: in the water it is nearly weightless and dragged hard (it trails the hoop and billows), in the air it hangs
+and swings. It collides with the album (it drapes over the part in the bag), a caught fish (it bulges and shakes), the
+sand, the glass, and wood and stone (the baked field, every other step). In the water the knit keeps loosely to its
+shape behind the hoop (a soft pull toward the rest shape, weaker toward the bottom and while it holds the album), so the
+bag is where the contract's frame says it is. It is drawn refined twice over (a four-point
+subdivision), so folds are curves. The mesh is a knitted 2 mm weave in a 128 px tile, mipmapped and anisotropic: at couch
+size an even translucent green with no moire, close up the threads; it closes up toward grazing (folds and the outline
+read darker, as a real net does). Hoop, handle and bag are drawn twice like the sleeve crossing the surface: a copy in
+the water clipped below the waterline (apparent depth, haze) and a copy in the air clipped above it, so the handle breaks
+at the waterline. Between visits the net is parked as a speck in the sand (not hidden), so its pipelines stay compiled.
+
+**The visit** (a person tidying a tank). In through the surface beside the album (a splash, a few bubbles dragged
+down, rings where the handle cuts the surface while it moves); across to the album's top edge with a hand's ease, a
+small overshoot and a correction, a slow drift and a tremor; the rim hooks the top edge and pulls it off its lean to just
+past upright (as far as the glass allows); over the edge so it goes into the bag; a little work to seat it; then up.
+The album is twice the hoop's width: it hangs by the corner region in the bag, tilted (taken off centre), its face
+turning away from the room as the handle turns (about 120 degrees through the net's side), the bag draped over the
+corner. Silt puffs where it leaves the gravel (and where it falls back, in the slip variation). Through the surface:
+one splash as the top edge comes out, water streaming off the lower edges, and a bigger one as the last of it leaves;
+drips from the album and the bag once out, each drop that falls back sometimes a small ring. Then out of the top of the
+frame. Seeded per song (`AquariumNet.choose`): from the left or the right, and one of
+
+| style | share | what happens | visit to the new drop |
+|---|---|---|---|
+| `clean` | 34 percent | quick, one hook, one lift (0.82 of the timing) | about 6 to 8 s |
+| `careful` | 28 percent | slower, a wider approach, a steadier lift (1.28) | about 10 to 13 s |
+| `miss` | 20 percent | the first pull slips off the edge, the album rocks and settles back, the net backs off and hooks again | about 9 to 12 s |
+| `slip` | 18 percent | on the first lift the album slides back out of the bag onto its stone, the net settles its grip and goes again | about 11 to 13 s |
+
+**One album in view.** The new sleeve is planned when its song starts, while the old one still stands (so it goes to
+another spot), and held until the net is clear: the old one's face turned away (`clearForDrop`) and either the album out
+of the water (its lowest corner within 6 cm of the surface, the hoop clear) or the album 55 cm and the hoop 50 cm to the
+side of where the new one comes down (a 25 s fallback). Measured, `--sleeve-check 38`, a
+resting sleeve and a drop at 3 s, 4 layouts x 3 arrivals x 10 seeds (120 runs): every new sleeve readable at rest; the
+new one breaks the surface 0.2 s before to 4.1 s after the old face turned away, and lands 1.1 s or more after it; from
+the song's start to the new entry 5.1 to 15.3 s (mean 10.0). (Rerun after the leap pause and the album-based gate.)
+
+| style | A | C | D | E |
+|---|---|---|---|---|
+| lean | 10 | 10 | 10 | 10 |
+| glide | 10 | 10 | 10 | 10 |
+| dive | 10 | 10 | 10 | 10 |
+
+(Glide is now 10 of 10 on A too; it stays excluded there until the integration run confirms it.)
+
+**Skips.** A drop due while a newer one is due too is cancelled (its art let go): never two nets, never two albums.
+A net in the tank always finishes its visit; a sleeve still falling when the next song starts is taken once it rests.
+Checked: four drops 1.2 s apart during a visit (three cancelled, the last drops once the net is clear); a skip while the
+first sleeve is still falling (taken when it rests, the third song drops after). The first song (no old album) has no net.
+
+**Fish in the net.** The net publishes `AquariumScene.net` every frame of a visit (phase, hoop pose, opening, bag depth,
+velocity, `catchPlan`, `releaseTime`; nil otherwise) and the hoop as a moving obstacle and two plant pushers. The catch
+plan is seeded per song: none 42 percent, nearMiss 32, wriggleFree 16, leapFromNet 10. `releaseTime` is under water for
+wriggleFree (1 s into the lift); for leapFromNet the lift pauses about a second with the hoop just above the surface, in
+frame (a person pausing when a fish starts flapping), and `releaseTime` is 0.25 s into that pause; it is kept current while a hold
+slows the visit. It reads `AquariumScene.netCaughtFish`: in the bag, the cloth bulges round the fish (radius 0.32 of its `length`), sags
+under its weight (more out of the water) and jerks at each flap (a kick every 0.08 to 0.2 s, sized by `thrash` and
+`length`, so a gourami or a puffed puffer moves the bag more), and a thrashing fish holds the lift (the visit runs at 0.3 speed, at most about 1.3 s in all). Splashes:
+`AquariumScene.splashes` is consumed and emptied every update (rings in the surface and the caustics, bubbles below for
+what went in, drops above, a crown for strong ones); the net appends its own for the hoop and the album. The render tool's
+`--mock-net-fish` is a stand-in fish acting out the plan, for filming the net's side alone.
+
+**Cost** (M1 Pro shared with six other render jobs, load average about 20; app bench, `.appleTV`, layout C, live, a
+visit in the window; per 30 Hz bench frame, so twice the per-frame cost at 60 Hz): net step mean 0.30 ms (p95 0.7), its
+visuals 0.18 ms (p95 0.5), worst single net frame 4.5 ms (noise). Rerun on a quieter machine (load 10, after the
+restart): step 0.18 ms, visuals 0.10 ms, worst net frame 0.40 ms (the whole sleeve update that frame 2.1 ms).
+Memory, `AQ_DROP_EVERY=8 --app-bench --layout A --at 1 --frames 9000` (34 songs, most skipped by the next one while the
+net works): footprint 1192 MB at song 4, 1188 to 1200 MB to song 34, 1074 MB at the end. Flat. The cloth runs
+at 60 Hz with 3 iterations; the choreography at 120 Hz.
+
+Flags: `AQ_NET_STYLE=clean|careful|miss|slip`, `AQ_NET_SIDE=1|-1`, `AQ_NET_CATCH=none|nearMiss|wriggleFree|leapFromNet`
+(override the seeded choice), `AQ_NET_TRACE=1` (the hoop and the album four times a second), `--mock-net-fish`.
+`--sleeve-check` lines of a netted sleeve add `netted=` (when the net took it) and `hidden=` (face away for good, or out).
+`AQ_SLEEVE_HITCH` now splits out the net's step and visuals.
 
 ### Round 3b: the arrival in the water (lead review, 2026-11-12)
 
@@ -660,7 +1098,29 @@ lives in `tvos/Sources/AquariumApp/` (app only); the one shared piece is `App/Aq
 Switches (UserDefaults, so `-key value` launch arguments work too): `debug.aquariumHUD YES` (fps, ms per frame,
 update ms, render CPU ms, drawable, build report, memory), `debug.aquariumDemo YES` (no Sonos needed;
 `debug.aquariumDemoInterval` seconds per track), `debug.aquariumQuality mac`, `debug.aquariumScale 0.5`,
-`debug.aquariumFPS 60`, `debug.aquariumAA 2`.
+`debug.aquariumFPS 60`, `debug.aquariumAA 2`, `debug.aquariumFXAA NO`, `debug.aquariumDither NO`, `debug.aquariumTier 0...7`.
+
+`Quality.appleTV` (round 4): drawable 1920 x 1080 (`renderScale` 0.5; the TV upscales), 30 fps, MSAA 4x with a
+dither pass (no FXAA; the governor steps to 2x, then FXAA, before the drawable shrinks), no SSAO or depth of field,
+8 shaft sheets, 240 motes, mirrors 1440 wide with MSAA 4x refreshed every other frame, 512 caustics, half the
+plants, key shadow 2048 with 8 taps. `antialiasing`, `fxaa`, `dither`, `renderScale` and `framesPerSecond` are hints the host view
+**Changing tanks from the remote (round 4).** While the Aquarium is on show (Music view, Framed mat, Aquarium
+backdrop), a left or right SWIPE on the Siri Remote's touch surface goes to the previous or next tank
+(`RootView`: two `UISwipeGestureRecognizer`s on the window, indirect touches only, enabled only while the Aquarium
+shows). A CLICK on the left or right of the clickpad (or the second remote's ring) still skips the track, as on
+every other view; because tvOS can also turn a swipe into a move command, those left/right moves wait 0.3 s and
+are dropped if a swipe was recognized within 0.7 s. A centre click within 0.4 s after a swipe is ignored (a thumb
+pressing as the swipe lands must not cycle the backdrop away), and a swipe within 0.4 s after a centre click is
+ignored. The host builds the new tank on a background task while the current one runs, compiles it on a
+throwaway renderer (not `SCNView.prepare`, which kept memory per tank), then the
+director dims the light (0.9 s), swaps the scene on the view while it is dark, and strikes the new light (1.3 s).
+One change at a time: swipes during it move the wanted tank and the latest wins (an in-flight build that is no
+longer wanted is dropped). If `os_proc_available_memory` is under 900 MB the change goes the slow way (dim, free
+the old tank, build in the dark, light up) so two tanks are never alive at once. A name card (the tank's name and
+blurb, Now Playing type, top left) shows on the swipe and fades two seconds after the light is up. Local to this TV,
+never the hub: `aquarium.tank` (the chosen name; unset: a different tank each day), `aquarium.autoTank` (0 off,
+1 every 5 songs, 2 every hour), both also Settings rows ("Aquarium Tank", "Change Tank").
+`debug.aquariumTankCycle s` (and `debug.aquariumTankBurst YES`) sends synthetic swipes, for the simulator.
 
 `Quality.appleTV` (round 2): drawable 1920 x 1080 (`renderScale` 0.5; the TV upscales; try 2/3 with
 `-debug.aquariumScale 0.667` if the HUD shows headroom), 30 fps, no MSAA, no SSAO or depth of field, 8 shaft

@@ -98,7 +98,7 @@ final class AquariumWater {
         m.isDoubleSided = false
         if let c = caustics, let mr = mirror {
             m.shaderModifiers = [.fragment: AQShaders.surfaceFragment]
-            m.setValue(SCNMaterialProperty(contents: mr.colorTexture), forKey: "aq_mirror")
+            m.setValue(mr.materialProperty, forKey: "aq_mirror")   // round 4: shared, follows the mirror's finished texture
             m.setValue(SCNMaterialProperty(contents: c.surfaceTexture), forKey: "aq_surf")
             m.setValue(NSNumber(value: medium.zScale), forKey: "aq_zScale")
             m.setValue(NSNumber(value: 35.0), forKey: "aq_distort")

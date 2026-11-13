@@ -100,13 +100,27 @@ final class AquariumLighting {
         bn.simdEulerAngles = SIMD3(-Float.pi / 2, 0, 0)
         node.addChildNode(bn)
 
-        scene.lightingEnvironment.contents = AquariumLighting.environmentImage(background: background)
+        // round 4: cached per process (SceneKit never frees a CGImage it was given, so one per scene leaked on
+        // every tank change); the tank moods ask for tinted variants through the same cache
+        scene.lightingEnvironment.contents = AquariumLighting.environment(background: background, tint: SIMD3(1, 1, 1))
         scene.lightingEnvironment.intensity = 2.4
         scene.background.contents = AQColor.aq(0.012, 0.012, 0.013)
     }
 
+    private static var envCache: [String: CGImage] = [:]
+    private static let envLock = NSLock()
+    /// The surround for a backdrop, tinted per channel (the moods), built once per process and reused.
+    static func environment(background: AquariumBackground, tint: SIMD3<Float>) -> CGImage? {
+        let key = String(format: "%@ %.3f %.3f %.3f", background.rawValue, tint.x, tint.y, tint.z)
+        envLock.lock(); defer { envLock.unlock() }
+        if let c = envCache[key] { return c }
+        let img = environmentImage(background: background, tint: tint)
+        if let img { envCache[key] = img }
+        return img
+    }
+
     /// Equirectangular surround seen from inside the water.
-    static func environmentImage(background: AquariumBackground = .frosted) -> CGImage? {
+    static func environmentImage(background: AquariumBackground = .frosted, tint: SIMD3<Float> = SIMD3(1, 1, 1)) -> CGImage? {
         let W = 512, H = 256
         var px = [UInt8](repeating: 255, count: W * H * 4)
         for y in 0..<H {
@@ -124,6 +138,7 @@ final class AquariumLighting {
                 c += SIMD3<Float>(0.30, 0.28, 0.25) * front * front
                 // the backlit frosted film behind (-z) lights the backs of leaves and fish
                 if background == .frosted { let back = max(0, -dir.z) * (1 - abs(v) * 0.6); c += SIMD3<Float>(0.30, 0.42, 0.50) * back * back }
+                c *= tint
                 let o = (y * W + x) * 4
                 px[o] = AQBitmap.byte(min(1, c.x)); px[o + 1] = AQBitmap.byte(min(1, c.y)); px[o + 2] = AQBitmap.byte(min(1, c.z))
             }

@@ -54,6 +54,33 @@ public final class AquariumFilterFlow: AquariumFlowField {
     public func flow(at p: SIMD3<Float>, time: TimeInterval) -> SIMD3<Float> {
         let u = shaderUniforms(time: time)
         return AquariumFilterFlow.evaluate(p, u.0, u.1, u.2, u.3, waterline: tank.waterline, halfWidth: tank.width / 2, depth: tank.depth)
+            + AquariumFilterFlow.plumeVelocity(p, plume, waterline: tank.waterline)
+    }
+
+    /// Round 4 (extras): the bubbler's plume, (x and z of the stone, y of its top, upwelling speed on the axis in cm/s),
+    /// set by `AquariumEquipment` each update (speed 0: none; it follows the play state). Added to `flow(at:time:)`
+    /// (motes, micro-bubbles, fish). The GPU copy (plants, pearls) cannot follow it per frame: `bakedPlume`, set by
+    /// the scene while it builds, bakes the stone's position into `metalSource` at a fixed share of full speed.
+    public var plume = SIMD4<Float>(0, 0, 0, 0)
+    public static var bakedPlume: SIMD4<Float>?
+
+    /// The plume: a rising core that widens with height (about 1 cm per 10 cm), water drawn in toward it low down
+    /// and spreading out under the surface. Mirrors `aq_plume` in `metalSource`.
+    public static func plumeVelocity(_ p: SIMD3<Float>, _ P: SIMD4<Float>, waterline: Float) -> SIMD3<Float> {
+        guard P.w > 0.01 else { return .zero }
+        let h = p.y - P.z
+        if h < -2 { return .zero }
+        let R = 1.6 + 0.10 * max(0, h)
+        let dx = p.x - P.x, dz = p.z - P.y
+        let r2 = dx * dx + dz * dz
+        if r2 > 25 * R * R { return .zero }
+        let rise = P.w * (1.6 / R).squareRoot() * exp(-r2 / (R * R)) * aqSmoothstep(-2, 1.5, h) * aqSmoothstep(0, 4, waterline - p.y)
+        let r = max(0.3, r2.squareRoot())
+        let entrain = -P.w * 0.18 * exp(-r2 / (9 * R * R)) * (1 - aqSmoothstep(0, 25, max(0, h)))
+        let wl = (waterline - p.y) / 3.5
+        let spread = P.w * 0.55 * exp(-wl * wl) * (r / (2.5 * R)) * exp(-r2 / (16 * R * R))
+        let radial = (entrain + spread) / r
+        return SIMD3(dx * radial, rise, dz * radial)
     }
 
     /// (aq_flowA, aq_flowB, aq_flowC, aq_flowD) for the shaders.
@@ -122,7 +149,29 @@ public final class AquariumFilterFlow: AquariumFlowField {
     /// The tank constants are baked in by `metalSource(tank:)`.
     public static func metalSource(tank: AquariumTankSpec) -> String {
         let H = String(format: "%.3f", tank.waterline), W = String(format: "%.3f", tank.width / 2), Dp = String(format: "%.3f", tank.depth)
-        return """
+        var plumeFn = "float3 aq_plume(float3 p) { return float3(0.0); }"
+        if let P = bakedPlume {
+            let f = { (v: Float) in String(format: "%.3f", v) }
+            plumeFn = """
+            float3 aq_plume(float3 p) {
+                float h = p.y - \(f(P.z));
+                if (h < -2.0) return float3(0.0);
+                float R = 1.6 + 0.10 * max(0.0, h);
+                float dx = p.x - \(f(P.x)), dz = p.z - \(f(P.y));
+                float r2 = dx * dx + dz * dz;
+                if (r2 > 25.0 * R * R) return float3(0.0);
+                float w = \(f(P.w));
+                float rise = w * sqrt(1.6 / R) * exp(-r2 / (R * R)) * smoothstep(-2.0, 1.5, h) * smoothstep(0.0, 4.0, \(H) - p.y);
+                float r = max(0.3, sqrt(r2));
+                float entrain = -w * 0.18 * exp(-r2 / (9.0 * R * R)) * (1.0 - smoothstep(0.0, 25.0, max(0.0, h)));
+                float wl = (\(H) - p.y) / 3.5;
+                float spread = w * 0.55 * exp(-wl * wl) * (r / (2.5 * R)) * exp(-r2 / (16.0 * R * R));
+                float radial = (entrain + spread) / r;
+                return float3(dx * radial, rise, dz * radial);
+            }
+            """
+        }
+        return plumeFn + "\n" + """
         float3 aq_flow(float3 p, float4 A, float4 B, float4 C, float4 D) {
             float3 v = float3(0.0);
             float t = D.w;
@@ -153,6 +202,7 @@ public final class AquariumFilterFlow: AquariumFlowField {
             v.x *= smoothstep(0.0, 5.0, \(W) - abs(p.x));
             v.z *= smoothstep(0.0, 4.0, min(-p.z, \(Dp) + p.z));
             v.y *= smoothstep(0.0, 3.0, \(H) - p.y) * smoothstep(2.0, 7.0, p.y);
+            v += aq_plume(p);
             return v;
         }
         """

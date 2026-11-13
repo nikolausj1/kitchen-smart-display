@@ -248,8 +248,10 @@ enum AQSleeveShaders {
         float3 ambC = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, 0.30 + 0.35 * top);
         float3 amb = dot(ambC, float3(0.2126, 0.7152, 0.0722)) * float3(1.06, 0.98, 0.86);
         // the bed's colours: coarse sand a warm tan, the fine silt a little paler; each grain varies a touch
-        float3 alb = kind > 0.5 ? float3(0.82, 0.70, 0.50) : float3(0.79, 0.65, 0.45);
-        alb *= 0.86 + 0.28 * speck2;
+        // round 4 (gravel): the fine part is grey-brown mulm off the gravel, the coarse part a few hopping stones
+        // of the bed's mixed colours (darker, more varied)
+        float3 alb = kind > 0.5 ? float3(0.60, 0.56, 0.49) : float3(0.56, 0.48, 0.39);
+        alb *= kind > 0.5 ? (0.86 + 0.28 * speck2) : (0.55 + 0.9 * speck2);
         float3 col = alb * (sun * sl_u.silt.w * 1.1 + amb * 1.0) * a;
         col = sl_medium(col, a, in.world, cam, sl_u);
         return float4(col, a);
@@ -422,6 +424,6 @@ enum AQSleeveShaders {
     float sl_dep = smoothstep(0.0, 1.0, sl_d.g);
     // contact shade under a resting sleeve's foot (negative values, round 3b)
     _surface.diffuse.rgb *= 1.0 - 0.55 * saturate(-sl_d.g);
-    _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.60, 0.55, 0.46), sl_dep * 0.55);
+    _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.47, 0.44, 0.38), sl_dep * 0.45);   // round 4: grey mulm film on gravel
     """
 }

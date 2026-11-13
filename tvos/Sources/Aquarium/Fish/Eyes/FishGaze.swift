@@ -34,6 +34,8 @@ public final class FishLookField: AquariumAnimals {
     static var points: [FishLookPoint] = []
     /// Every fish body published last frame (the neighbours one might glance at).
     static var bodies: [FishBody] = []
+    /// Round 4 (fishlife): more things worth a look, written by other components each frame (the food at feeding time).
+    public static var extraPoints: [FishLookPoint] = []
 
     public init(scene: AquariumScene, society: FishSociety) {
         self.scene = scene; self.society = society
@@ -57,7 +59,7 @@ public final class FishLookField: AquariumAnimals {
             let age = Float(context.time - d.time)
             if age >= 0 && age < 6 { pts.append(FishLookPoint(position: d.position, velocity: .zero, salience: 0.8 * min(1, d.strength) * (1 - age / 6))) }
         }
-        Self.points = pts
+        Self.points = pts + Self.extraPoints
         if let s = society { Self.bodies = s.tetras + s.big + s.community }
     }
 }
