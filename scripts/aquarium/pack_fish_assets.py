@@ -63,7 +63,7 @@ TOP_HALF_TO_SIDE = {"angelfish": True, "gourami": True}
 # from the mesh), no plates shipped (only method C is built for them), the median fins split by the mesh's own
 # thickness (the gourami's test), soft-edged fin alpha, JPEG albedo, and a cheaper TV level (fish_tv.obj ->
 # mesh_tv.bin, a 512 atlas) for the .appleTV preset.
-MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "glowlight", "hatchet", "kuhli", "clownfish", "bluetang", "lionfish", "mandarin", "archerfish"}
+MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "glowlight", "hatchet", "kuhli", "clownfish", "bluetang", "lionfish", "mandarin", "archerfish", "betta"}
 # species whose median fins are dense and drawn in the skin (the scull path) keep their fin alpha at 1024
 FIN_TEX = {"discus": 1024}
 

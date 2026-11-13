@@ -130,6 +130,7 @@ public final class AquariumCast {
             guard let b = speciesBuilders[m.species], let c = b(scene, scale, "fish.\(m.species)" + salt, m.count) else { continue }
             if let s = c as? AquariumFishSchool { s.society = society; if lean { s.mirrored = false } }   // (lean: out of the mirrors)
             if let cp = c as? AquariumClownfishPair { cp.society = society }
+            if let sm = c as? FishSocietyMember { sm.society = society }   // (species pass 3: lionfish, archerfish, betta)
             scene.addAnimals(wrap?(c) ?? c)
             cast.extras[m.species] = c
         }

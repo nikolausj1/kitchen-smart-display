@@ -14,7 +14,7 @@ import simd
 //  - a disturbance in reach, the net or a falling album: both dive into the tentacles and stay low for a while.
 // Deterministic: fixed 1/120 s steps from forks of the scene's random stream.
 
-public final class AquariumClownfishPair: AquariumAnimals {
+public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
     public let node = SCNNode()
     public var society: FishSociety?
     /// Where the host anemone is (true cm: crown centre, radius). Integration: `{ $0.hostAnemone }`.

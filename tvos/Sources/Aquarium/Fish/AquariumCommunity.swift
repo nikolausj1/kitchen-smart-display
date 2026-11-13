@@ -239,12 +239,13 @@ public struct AquariumCommunity {
 
 extension AquariumCommunity {
     /// The round 4 species built as an AquariumFishSchool from `FishSpecies.named(key)` (the species stream).
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "mandarin", "betta"]
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "mandarin"]
     /// The clownfish pair of the last install (look development framing; the species stream's hosting pair).
     public static var clownfish: AquariumClownfishPair?
     /// Species pass 3: the lionfish and the archerfish of the last build (look development framing).
     public static var lionfish: AquariumLionfish?
     public static var archerfish: AquariumArcherfish?
+    public static var betta: AquariumBetta?
 
     /// Where a species' school starts (true cm): the middle of its band, spread across the tank so schools do not
     /// begin on top of each other (the species stream's placement).
@@ -282,6 +283,11 @@ extension AquariumCommunity {
             guard let lf = AquariumLionfish(scene: scene, scale: scale, label: label) else { return nil }
             lionfish = lf
             return lf
+        }
+        out["betta"] = { scene, scale, label, _ in
+            guard let b = AquariumBetta(scene: scene, scale: scale, label: label) else { return nil }
+            betta = b
+            return b
         }
         out["archerfish"] = { scene, scale, label, count in
             guard let af = AquariumArcherfish(scene: scene, scale: scale, count: max(1, count), label: label) else { return nil }
