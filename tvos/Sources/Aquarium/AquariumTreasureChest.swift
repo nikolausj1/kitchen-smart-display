@@ -78,6 +78,7 @@ public final class AquariumTreasureChest: AquariumAnimals {
         // hard rules (solid world): never inside a resting album's volume (any spot), never in the stones or wood, never
         // on the bubbler; soft: not behind an album on screen, clear of plant stems and the reef, toward the back
         let half = hs.sleeveSide / 2 + 9
+        var passing = 0
         var yr = r.fork("yaw")
         let yawMag = yr.range(0.25, 0.6)
         for z in stride(from: Float(-48), through: -6, by: 2) {
@@ -99,18 +100,21 @@ public final class AquariumTreasureChest: AquariumAnimals {
                     if abs(x) > tank.width / 2 - 9.5 || z < -tank.depth + 6.5 { blocked = true }
                     if let eq = scene.equipment, eq.nearPipes(x: x, z: z, within: 11) { blocked = true }
                     if blocked { continue }
+                    passing += 1
                     var score: Float = 0
-                    for spot in hs.landingSpots where abs(spot.base.x - x) < half && spot.base.z > z { score += 12 }
+                    for spot in hs.landingSpots where abs(spot.base.x - x) < half && spot.base.z > z { score += 40 }
                     for cp in covers {
                         let d = simd_length(SIMD2(cp.position.x - x, cp.position.z - z)) - cp.radius
                         if d < 4 { score += 30 } else if d < 9 { score += (9 - d) * 2 }
+                        // a plant between the chest and the couch hides it
+                        if cp.position.z > z + 4 && abs(cp.position.x - x) < cp.radius + 6 { score += 15 }
                     }
                     for k in reefKeep where simd_length(SIMD2(k.centre.x - x, k.centre.z - z)) < k.radius + 12 { score += 25 }
                     for st in stems {
                         let d = simd_length(SIMD2(st.base.x - x, st.base.z - z)) - st.radius
                         if d < 9 { score += (9 - d) * 1.5 }
                     }
-                    score += abs(z + 30) * 0.4 + abs(ax - 40) * 0.08 + pr.unit() * 2
+                    score += abs(z + 22) * 0.5 + abs(ax - 36) * 0.08 + pr.unit() * 2
                     if score < bestScore { bestScore = score; best = p }
                 }
             }
@@ -126,7 +130,7 @@ public final class AquariumTreasureChest: AquariumAnimals {
                 print("chest: probe \(q) grid \(hs.distance(to: q)) exact \(hs.exactDistance(to: q)) sand \(scene.sandHeight(x: q.x, z: q.z))")
             }
             print("chest: candidates blocked by hardscape \(nHS), by sleeve volumes \(nSV) of 451")
-            print("chest: best \(String(describing: best)) score \(bestScore)") }
+            print("chest: best \(String(describing: best)) score \(bestScore) passing \(passing)") }
         guard let place = best else { return nil }
         _ = tank
         basePos = place
