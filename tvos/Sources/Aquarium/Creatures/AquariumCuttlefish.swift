@@ -89,7 +89,7 @@ public final class AquariumCuttlefish: AquariumAnimals {
         em.clearCoatRoughness.contents = NSNumber(value: 0.08)
         scene.medium.apply(to: em, extra: [.surface: AQCuttleShaders.eyeSurface])
         eyeMaterial = em
-        let eg = OctopusModel.eyeGeometry(r: 0.5)
+        let eg = OctopusModel.eyeGeometry(r: 0.42)
         triangleCount += 2 * eg.1
         var es = [SCNNode]()
         for i in 0..<2 {
@@ -470,10 +470,10 @@ enum AQCuttleShaders {
     float cuR = length(cuE);
     float3 cuSkin = mix(float3(0.40, 0.28, 0.18), float3(0.82, 0.78, 0.70), aq_cskin.x);
     float cuIris = smoothstep(0.95, 0.86, cuR) * cuFront;
-    float3 cuC = mix(cuSkin, float3(0.62, 0.66, 0.55) * (0.8 + 0.3 * cuE.y), cuIris);
+    float3 cuC = mix(cuSkin, float3(0.48, 0.42, 0.26) * (0.7 + 0.4 * cuE.y), cuIris);
     // the W: a band following |sin| across the eye, highest at the ends and the middle
     float cuWy = -0.08 + 0.22 * abs(sin(cuE.x * 4.4));
-    float cuPup = smoothstep(0.11, 0.06, abs(cuE.y - cuWy + 0.12)) * step(abs(cuE.x), 0.72) * cuFront;
+    float cuPup = smoothstep(0.15, 0.09, abs(cuE.y - cuWy + 0.12)) * step(abs(cuE.x), 0.72) * cuFront;
     cuPup = max(cuPup, smoothstep(0.12, 0.05, abs(cuE.y + 0.12)) * step(abs(cuE.x), 0.5) * cuFront);
     cuC = mix(cuC, float3(0.01), cuPup);
     _surface.diffuse.rgb = cuC;

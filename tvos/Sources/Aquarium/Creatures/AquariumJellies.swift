@@ -418,7 +418,7 @@ public final class AquariumJellies: AquariumAnimals {
         var rnd = AquariumRandom(seed: 0xA0E1)
         let H = 0.36 * R
         let milk = SIMD3<Float>(0.80, 0.86, 0.95)
-        shell(&m, R: R, H: H, thick: 0.22 * R, flare: 0.05, rings: 20, segs: 48, outer: milk, inner: milk * 0.8, scallops: 8)
+        shell(&m, R: R, H: H, thick: 0.22 * R, flare: 0.05, rings: AquariumSoftBodies.full ? 20 : 13, segs: AquariumSoftBodies.full ? 48 : 32, outer: milk, inner: milk * 0.8, scallops: 8)
         // four horseshoe gonads on the underside, openings toward the centre, lavender
         let gon = SIMD3<Float>(0.80, 0.62, 0.95)
         for g in 0..<4 {
@@ -470,7 +470,7 @@ public final class AquariumJellies: AquariumAnimals {
             } }
         }
         // the fringe: fine short tentacles all round the margin (lines)
-        let nt = 160
+        let nt = AquariumSoftBodies.full ? 160 : 80
         let tc = SIMD3<Float>(0.85, 0.88, 0.96)
         for t in 0..<nt {
             let phi = Float(t) / Float(nt) * 2 * .pi + rnd.range(-0.01, 0.01)
@@ -498,7 +498,7 @@ public final class AquariumJellies: AquariumAnimals {
         var rnd = AquariumRandom(seed: 0xC4A5)
         let H = 0.55 * R
         let amber = SIMD3<Float>(0.95, 0.62, 0.30)
-        shell(&m, R: R, H: H, thick: 0.18 * R, flare: 0.04, rings: 20, segs: 48, outer: amber, inner: amber * 0.75, scallops: 16)
+        shell(&m, R: R, H: H, thick: 0.18 * R, flare: 0.04, rings: AquariumSoftBodies.full ? 20 : 13, segs: AquariumSoftBodies.full ? 48 : 32, outer: amber, inner: amber * 0.75, scallops: 16)
         // four long spiralling oral arms: ruffled ribbons, cream
         let armC = SIMD3<Float>(0.98, 0.86, 0.70)
         for a in 0..<4 {
