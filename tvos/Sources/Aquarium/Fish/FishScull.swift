@@ -352,6 +352,7 @@ extension FishMotor {
         breath += 2 * .pi * sp.breathHz * (1 + 1.0 * exert) * h
         // round 4: each eye on its own (Eyes/FishGaze.swift)
         gaze.step(h, pos: pos, yaw: yaw, pitch: pitch, L: L, ts: sp.timeScale, alert: min(1, exert * 2))
+        look.step(h, fright: max(intent.urgency, scull.dartRequest > 0 ? 0.6 : 0))
         scull.gape += (0 - scull.gape) * min(1, h * 6)
     }
 
