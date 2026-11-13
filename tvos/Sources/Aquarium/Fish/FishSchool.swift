@@ -755,6 +755,27 @@ public final class AquariumFishSchool: AquariumAnimals {
                 }
             } else if fish[i].peckWait <= 0 {
                 fish[i].peckWait = rng.range(10, 45)
+                // round 4: a grazer (the blue tang, the mandarin) picks at the rock: the nearest stone or wood surface
+                // within reach, found by stepping down the hardscape's distance field
+                if Self.grazers.contains(species.id), let ob = obstacle {
+                    var p = me.pos + me.forward * (2 * L)
+                    var found = false
+                    for _ in 0..<6 {
+                        let d = ob(p)
+                        if d < 0.3 { found = true; break }
+                        if d > 25 { break }
+                        let e: Float = 0.5
+                        var g = SIMD3(ob(p + SIMD3(e, 0, 0)) - d, ob(p + SIMD3(0, e, 0)) - d, ob(p + SIMD3(0, 0, e)) - d)
+                        if simd_length(g) < 1e-5 { break }
+                        g = simd_normalize(g)
+                        p -= g * d
+                    }
+                    if found {
+                        fish[i].peckWait = rng.range(6, 20)
+                        fish[i].errand = .peck(target: p, pecks: 2 + Int(rng.unit() * 4), clock: 0, left: 9)
+                        return
+                    }
+                }
                 // a stem close by, or the sand if it is low enough
                 if let st = field.stems.nearest(me.pos, reach: 9 * K), st.d > 0 {
                     let tg = me.pos - st.n * st.d
@@ -782,12 +803,15 @@ public final class AquariumFishSchool: AquariumAnimals {
                 let per = 0.55 * species.timeScale
                 let ph = clock.truncatingRemainder(dividingBy: per) / per
                 intent.gait = .hover
+                // a grazer tilts its body to the rock as it picks (the tang turns its flank and head down to the stone)
+                if Self.grazers.contains(species.id) { fish[i].motor.rollBias = 0.55 * (to.x >= 0 ? 1 : -1) }
                 if ph < 0.3 { intent.speed = 1.6 * L; fish[i].motor.gapeBias = 1 }
                 else { intent.direction = -intent.direction; intent.speed = ph < 0.6 ? 0.5 * L : 0; fish[i].motor.gapeBias = 0 }
                 if clock > per * Float(pecks) { left = 0 }
             }
             if left <= 0 || !relaxed {
                 fish[i].errand = .none; fish[i].motor.gapeBias = 0
+                if Self.grazers.contains(species.id) { fish[i].motor.rollBias = 0 }
                 fish[i].dartLeft = 0.3 * species.timeScale     // and back to the others
                 fish[i].dartDir = simd_normalize(centroid - me.pos + SIMD3(0, 2 * L, 0))
             } else {
@@ -827,6 +851,9 @@ public final class AquariumFishSchool: AquariumAnimals {
         let a = t * 0.017 + gf * 2.1
         return SIMD3(cos(a) * 26, sin(t * 0.05 + gf) * 7, sin(a) * 9) * swell * swell
     }
+
+    /// Round 4: species that graze algae off the rock (tilting to it while they pick).
+    static let grazers: Set<String> = ["bluetang", "mandarin"]
 
     private func pickGoal(far: Bool, from cen: SIMD3<Float>) {
         for _ in 0..<20 {
