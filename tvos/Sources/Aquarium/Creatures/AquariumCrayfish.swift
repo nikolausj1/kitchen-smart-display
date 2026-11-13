@@ -443,6 +443,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
     }
     var netFlipUntil: Double = -1
+    var lastMorsel: Double = -10
 
     // MARK: Brain
 
@@ -560,7 +561,9 @@ public final class AquariumCrayfish: AquariumAnimals {
                 let sg: Float = s.pickSide == 0 ? -1 : 1
                 let reach = toWorld(SIMD3<Float>(7.4, 0, sg * 1.6))
                 if let b = food.nearest(to: reach, within: 5 * k, where: { $0.state == .bottom }) {
-                    if s.pickT >= 0.6 { _ = food.eat(b.id); s.picksLeft = max(s.picksLeft, 1); say("ate a morsel") }
+                    if s.pickT >= 0.6 && simTime - lastMorsel > 1.2 {   // one morsel per lift to the mouth
+                        _ = food.eat(b.id); lastMorsel = simTime; s.picksLeft = max(s.picksLeft, 1); say("ate a morsel")
+                    }
                 } else if let b = food.nearest(to: s.pos, within: 16 * k, where: { $0.state == .bottom }) {
                     // the morsel is beside or ahead: turn to it (and creep up) between picks, pick with that leg
                     var to = b.pos - s.pos; to.y = 0
