@@ -617,6 +617,10 @@ public final class AquariumFishSchool: AquariumAnimals {
                 for b in soc.angelfish + soc.puffers + soc.gouramis {
                     desire += FishSociety.screenPush(me.pos, 0.5 * L, from: b.position, b.radius, margin: 6) * 3
                 }
+                // and the group's own discs do not stack on the TV either (a little overlap, as a real group shows)
+                for j in fish.indices where j != i && !fish[j].visit.isAway {
+                    desire += FishSociety.screenPush(me.pos, 0.38 * L, from: fish[j].motor.pos, 0.38 * fish[j].motor.L, margin: 0) * 1.6
+                }
             }
             // round 4 integration: other schools are soft obstacles (no passing through each other) and, when calm and
             // for species that shoal loosely, some company (a little alignment with a near fish of another kind);
