@@ -34,6 +34,10 @@ public struct AquariumStageConfig {
     public var sleeveScale: Float = AquariumSleevePhysics.defaultScale
     public var fish = true
     public var tetraCount = 25
+    /// Round 4 tank presets (`AquariumTankPresets.swift`): who lives in the tank (nil: the default cast with
+    /// `tetraCount`) and the lighting mood (nil: midday, no mood controller).
+    public var community: AquariumTankCommunity?
+    public var mood: AquariumMood?
     /// The sleeve drop's own seed (nil: `seed`), physics overrides (look development; its scale is replaced by
     /// the scene's sleeve size) and whether it builds visuals (off for the physics-only checks).
     public var sleeveSeed: UInt64?
@@ -78,6 +82,8 @@ public final class AquariumStage {
     public let cast: AquariumCast?
     /// The bottom crew (crayfish, the progress snail): `Creatures/AquariumBottomCrew.swift`.
     public internal(set) var bottomCrew: AquariumBottomCrew?
+    /// The lighting mood and the tank light's level (round 4); call `mood?.update(time:)` before each scene update.
+    public internal(set) var mood: AquariumMoodController?
     public let config: AquariumStageConfig
     public let profile: AquariumUpdateProfile?
     /// Wall time of `assemble` (scene, aquascape, fish, sleeve component), seconds.
@@ -104,11 +110,14 @@ public final class AquariumStage {
         aq.live = config.live
         let profile = config.profile ? AquariumUpdateProfile() : nil
         var cast: AquariumCast?
+        // round 4: a preset's community, through the adapter (today's install calls)
+        let plan = config.community.map { AquariumCommunityAdapter.plan($0) }
         if config.fish && config.castScale > 0 {
-            cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: config.tetraCount,
+            cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: plan?.tetraCount ?? config.tetraCount,
+                                        pleco: plan?.pleco, gourami: plan?.gourami,
                                         wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a })
         }
-        let crew = config.fish && config.castScale > 0 ? AquariumBottomCrew.install(in: aq, scale: config.castScale, cast: cast,
+        let crew = config.fish && config.castScale > 0 ? AquariumBottomCrew.install(in: aq, scale: config.castScale, cast: cast, members: plan?.crew,
                                                                                      wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a }) : nil
         var phys = config.sleevePhysics ?? AquariumSleevePhysics()
         phys.scale = options.sleeveScale
@@ -124,6 +133,7 @@ public final class AquariumStage {
         let stage = AquariumStage(scene: aq, sleeve: drop, cast: cast, config: config, profile: profile,
                                   buildSeconds: Date().timeIntervalSince(t0))
         stage.bottomCrew = crew
+        if let m = config.mood { stage.mood = AquariumMoodController(scene: aq, mood: m) }
         return stage
     }
 }

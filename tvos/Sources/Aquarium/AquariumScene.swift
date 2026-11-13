@@ -50,6 +50,9 @@ public final class AquariumScene {
     public var net: AquariumNetState?
     public var netCaughtFish: AquariumNetCaughtFish?
     public var splashes: [AquariumSplash] = []
+    /// How lively the fish should be, 1 by day ... about 0.3 at night (round 4: set by the tank's lighting mood,
+    /// `AquariumMoodController`; the fish components read it once their integration lands).
+    public var fishActivity: Float = 1
     public private(set) var disturbances: [AquariumDisturbance] = []
     /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
     /// each update, before the animals move.
