@@ -115,7 +115,7 @@ public final class AquariumCritters {
                 let ok = [3, 9, 18, 28].allSatisfy { world.sdf(SIMD3(x, y + $0, z)) > 4.5 }
                     && !keep.contains(where: { simd_length(SIMD2($0.centre.x - x, $0.centre.z - z)) < $0.radius + 5 })
                     && !stems.contains(where: { simd_length(SIMD2($0.base.x - x, $0.base.z - z)) < $0.radius + 5 })
-                    && !critterClaimed(x, z, margin: 8) && abs(x) > 12 && !world.occluded(SIMD3(x, y + 8, z))
+                    && !critterClaimed(x, z, margin: 8) && abs(x) > 12 && ![6, 12, 18].contains(where: { world.occluded(SIMD3(x, y + $0, z)) })
                 if ok { cands.append((SIMD3(x, y, z), abs(x) * 0.6 - abs(z + 14) * 0.8)) }
                 z += 2
             }
