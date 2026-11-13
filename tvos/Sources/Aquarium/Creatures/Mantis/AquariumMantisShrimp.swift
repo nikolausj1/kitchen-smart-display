@@ -71,6 +71,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
     var bubbleT: Float = 9
     var bubblePos = SIMD3<Float>.zero
     var shellHome = SIMD3<Float>.zero
+    var strikeAtShell = false
     var shellVel = SIMD3<Float>.zero, shellSpin: Float = 0, shellAngle: Float = 0
     var lastDisturb: Double = -1
     var simTime: Double = 0
@@ -443,6 +444,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
                 else if r < 0.32 {
                     // strike: the shell or the glass
                     let glass = rng.unit() < 0.15
+                    strikeAtShell = !glass
                     strikeTarget = glass ? SIMD3(pos.x + rng.range(-6, 6), 0, -1.0) : shell
                     if glass { strikeTarget.y = world.sand(strikeTarget.x, -3) + 1.6 * k }
                     // the shell is struck side on to the camera (along x); the glass head on
@@ -524,7 +526,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             let g = world.sand(shell.x, shell.z)
             if shell.y <= g + 0.02 { shell.y = g; shellVel.y = abs(shellVel.y) > 6 * k ? -shellVel.y * 0.3 : 0; shellVel.x *= 0.6; shellVel.z *= 0.6 }
             if simd_length(shellVel) < 0.3 * k && shell.y <= g + 0.05 { shellVel = .zero; shell.y = g }
-            strikeTarget = shell
+            if strikeAtShell { strikeTarget = shell }
         }
         if let w = yawWant { yaw += critterAngle(w, yaw) * min(1, h * 2.5) }
         // move: ahead with the gait; never through stone, glass, the album, the net, other animals
