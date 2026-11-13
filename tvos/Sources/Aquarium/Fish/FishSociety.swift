@@ -27,6 +27,10 @@ public struct FishBody {
 
 public final class FishSociety {
     public var tetras: [FishBody] = []
+    /// Round 4: the small community species (rummy-noses, harlequins, barbs, danios ...), keyed by species id, each
+    /// school publishing its own list; `community` is all of them (what the eyes glance at).
+    public var schools: [String: [FishBody]] = [:]
+    public var community: [FishBody] { schools.values.flatMap { $0 } }
     public var angelfish: [FishBody] = []
     public var puffers: [FishBody] = []
     /// Round 3: the bristlenose pleco (on the glass, a stone or swimming between them) and the pearl gouramis.
@@ -38,6 +42,11 @@ public final class FishSociety {
     /// Round 3 integration: the bottom crew on the sand (the crayfish), so the fish give it room like a big fish
     /// and its threat display has someone to face. Rewritten by the crayfish every update.
     public var bottom: [FishBody] = []
+    /// Round 4: which component has the net's catch this visit ("puffer", "tetra"; nil: not decided). The bigger fish
+    /// decide first (they are updated first); reset when the net is gone.
+    public var netClaim: String?
+    /// Round 4: the food at feeding time (AquariumFood), nil without one.
+    public weak var food: AquariumFood?
     public init() {}
 
     /// Put a fish of body radius `radius` that got inside a solid back out; its velocity into it is removed.
@@ -58,7 +67,9 @@ public final class FishSociety {
     }
 
     /// The big fish others give room to.
-    var big: [FishBody] { angelfish + puffers + plecos + gouramis + bottom }
+    var big: [FishBody] { angelfish + puffers + plecos + gouramis + bottom + (schools["discus"] ?? []) }   // round 4: the discus is big
+    /// Round 4: the big fish as a school of `id` sees them (the discus does not shy from its own group).
+    func big(excluding id: String) -> [FishBody] { angelfish + puffers + plecos + gouramis + bottom + (id == "discus" ? [] : schools["discus"] ?? []) }
 
     /// Round 3: territories. At 1.8x two 23 cm angelfish and a 36 cm puffer placed at random in a 144 x 81 cm
     /// picture overlap on screen about 45 percent of the time, so the big fish split the picture: the pair owns
@@ -105,6 +116,19 @@ public final class FishSociety {
             lo = simd_min(lo, sp); hi = simd_max(hi, sp)
         }
         return (lo, hi, n)
+    }
+
+    /// Round 4 (Justin 2026-11-12: "Don't be afraid to allow fish or layout to be in front of the album. Looks more
+    /// real if its not perfect every time"): the album rule is a soft preference. A big fish may cross, pause and
+    /// linger in front of the cover; it is only moved off when it has been free to linger for a while, so it never parks
+    /// over the art for most of a song. True while fish `salt` may stay where it is (about 70 percent of each 70 to 110 s
+    /// cycle, its own phase); `artRuleStrict` restores the round 3 rule.
+    public static var artRuleStrict = false
+    public static func mayLinger(_ t: Double, salt: Int) -> Bool {
+        if artRuleStrict { return false }
+        let period = 70 + Double((salt * 37) % 40)
+        let ph = (t / period + Double(salt) * 0.37).truncatingRemainder(dividingBy: 1)
+        return ph < 0.7
     }
 
     public static func artExit(_ p: SIMD3<Float>, radius r: Float, obstacles: [AquariumMovingObstacle], margin: Float = 3,

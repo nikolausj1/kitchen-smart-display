@@ -22,17 +22,32 @@ public final class AquariumCast {
     public internal(set) var gouramis: AquariumGouramiPair?
     public let society: FishSociety
     public let scale: Float
+    /// Round 4 (species stream, folded into the community at integration): the schools built from `speciesBuilders`.
+    public var community: [AquariumFishSchool] { extras.values.compactMap { $0 as? AquariumFishSchool }.sorted { $0.species.id < $1.species.id } }
 
     /// The build per species (round 2): the generated mesh everywhere. The tetra and the angelfish with the
     /// mesh's own maps (C: the tetra's decimated mesh, re-baked, looked cleaner than the photo re-projected
     /// onto it, D, which smears the photo's fins into the belly), the puffer with its photo skin (D).
     public static var defaultMethods: (tetra: FishMethod, angelfish: FishMethod, puffer: PufferBuild) = (.mesh, .mesh, .meshPhoto)
-    public static let defaultScale: Float = 1.8   // Justin 2026-11-11 after round 2: "keep bigger fish" (was 1.5)
+    /// Round 4 (Justin 2026-11-12): "make the fish smaller (1.3?) and have more and more variety". Was 1.8 (round 3)
+    /// and 1.5 (round 2). The bottom crew follows it too (AquariumBottomCrew.install's default).
+    public static let defaultScale: Float = 1.3
     /// Round 3 additions in the default cast (see Fish/README.md, "Round 3", for the verdicts).
     public static var plecoInDefaultCast = true
     public static var gouramiInDefaultCast = true
-    /// The gouramis' size relative to life (their own knob: the midwater is busy at 1.8x).
-    public static var gouramiScale: Float = 1.4
+    /// The gouramis' size relative to life (round 3 1.4 while the rest was 1.8x; round 4 with the cast).
+    public static var gouramiScale: Float = 1.3
+    /// Round 4: back-of-tank traffic (AquariumCommunity.swift). The community the app installs; nil installs
+    /// everyone in view, the round 3 way. `AQ_COMMUNITY=everyone` (look development) does the same.
+    public static var defaultCommunity: AquariumCommunity? = .standard
+    /// Round 4: builders for species added later (the `species` worker's new fish, keyed like the community's
+    /// members). Each gets the scene, the cast scale, a seed label and the member's count, and returns its
+    /// component (an AquariumVisitorGroup takes part in the traffic; anything else just lives in view).
+    public static var speciesBuilders: [String: (_ scene: AquariumScene, _ scale: Float, _ label: String, _ count: Int) -> AquariumAnimals?] =
+        AquariumCommunity.schoolBuilders()
+    /// Round 4: the population manager (nil without a community) and the extra species built from `speciesBuilders`.
+    public internal(set) var population: AquariumPopulation?
+    public internal(set) var extras: [String: AquariumAnimals] = [:]
 
     init(tetras: AquariumFishSchool?, angelfish: AquariumAngelfishPair?, puffer: AquariumPuffer?, society: FishSociety, scale: Float) {
         self.tetras = tetras; self.angelfish = angelfish; self.puffer = puffer; self.society = society; self.scale = scale
@@ -46,24 +61,44 @@ public final class AquariumCast {
     ///     value gives the cast its own streams.
     @discardableResult
     public static func install(in scene: AquariumScene, scale: Float = defaultScale, seed: UInt64 = 0,
-                               tetraCount: Int = 25, tetraMethod: FishMethod? = nil, angelfishMethod: FishMethod? = nil,
+                               tetraCount: Int? = nil, tetraMethod: FishMethod? = nil, angelfishMethod: FishMethod? = nil,
                                pufferBuild: PufferBuild? = nil, pleco: Bool? = nil, gourami: Bool? = nil,
+                               community: AquariumCommunity? = defaultCommunity,
                                wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> AquariumCast? {
         let salt = seed == 0 ? "" : ".\(seed)"
         let society = FishSociety()
+        // round 4 (species stream): what the eyes look at (the net, falling sleeves, disturbances, other fish), refreshed first each frame
+        scene.addAnimals(FishLookField(scene: scene, society: society))
+        // round 4: feeding time (AquariumFood), before the fish so they see this frame's food
+        let food = AquariumFood(scene: scene, label: "fish.food" + salt)
+        scene.addAnimals(food)
+        society.food = food
+        let envC = ProcessInfo.processInfo.environment["AQ_COMMUNITY"]
+        // (a named community by AQ_COMMUNITY=name for look development; the lean preset builds each member's countLean)
+        let lean = scene.baseQuality.appleTVPreset
+        let community: AquariumCommunity? = envC == "everyone" ? nil : (envC.flatMap { AquariumCommunity.named[$0] } ?? community)?.lean(lean)
+        // counts: the community's when there is one (a member missing from it is not built), else round 3's
+        func count(_ sp: String, _ fallback: Int) -> Int { community.map { $0.member(sp)?.count ?? 0 } ?? fallback }
+        let tetraCount = tetraCount ?? count("tetra", 30)
+        let angelCount = count("angelfish", 2), pufferCount = count("puffer", 1)
         let tetra = tetraCount > 0
             ? AquariumFishSchool(scene: scene, species: FishSpecies.cardinalTetra.scaled(by: scale),
                                  methods: [tetraMethod ?? defaultMethods.tetra], count: tetraCount,
                                  center: SIMD3(0, 34, -24), label: "fish.tetra" + salt)
             : nil
-        let angels = AquariumAngelfishPair(scene: scene, species: FishSpecies.angelfish.scaled(by: scale),
-                                           methods: [angelfishMethod ?? defaultMethods.angelfish], count: 2,
-                                           label: "fish.angelfish" + salt)
-        let puff = AquariumPuffer(scene: scene, methods: [pufferBuild ?? defaultMethods.puffer], count: 1,
-                                  spec: PufferSpec().scaled(by: scale),
-                                  start: SIMD3(32, 36, -10), label: "fish.puffer" + salt)   // across the tank from the pair
-        if tetra == nil && angels == nil && puff == nil { return nil }
+        let angels = angelCount > 0
+            ? AquariumAngelfishPair(scene: scene, species: FishSpecies.angelfish.scaled(by: scale),
+                                    methods: [angelfishMethod ?? defaultMethods.angelfish], count: angelCount,
+                                    label: "fish.angelfish" + salt)
+            : nil
+        let puff = pufferCount > 0
+            ? AquariumPuffer(scene: scene, methods: [pufferBuild ?? defaultMethods.puffer], count: pufferCount,
+                             spec: PufferSpec().scaled(by: scale),
+                             start: SIMD3(32, 36, -10), label: "fish.puffer" + salt)   // across the tank from the pair
+            : nil
+        // (round 4: a community may have none of these three; the cast is nil only if nothing at all was built, below)
         tetra?.society = society
+        if lean { tetra?.mirrored = false }   // round 4: the big school stays out of the mirror passes on the lean preset
         angels?.society = society
         puff?.society = society
         // the big fish first, so the tetras see where they are this frame
@@ -76,8 +111,8 @@ public final class AquariumCast {
         let env = ProcessInfo.processInfo.environment
         let off = Set((env["AQ_CAST_OFF"] ?? "").split(separator: ",").map(String.init))
         let on = Set((env["AQ_CAST_ON"] ?? "").split(separator: ",").map(String.init))
-        let plecoOn = !off.contains("pleco") && (on.contains("pleco") || (pleco ?? plecoInDefaultCast))
-        let gouramiOn = !off.contains("gourami") && (on.contains("gourami") || (gourami ?? gouramiInDefaultCast))
+        let plecoOn = !off.contains("pleco") && (on.contains("pleco") || (pleco ?? (plecoInDefaultCast && count("pleco", 1) > 0)))
+        let gouramiOn = !off.contains("gourami") && (on.contains("gourami") || (gourami ?? (gouramiInDefaultCast && count("gourami", 2) > 0)))
         if plecoOn, let pl = AquariumPleco(scene: scene, scale: scale, seed: "fish.pleco" + salt) {
             pl.society = society
             scene.addAnimals(wrap?(pl) ?? pl)
@@ -85,14 +120,34 @@ public final class AquariumCast {
         }
         if gouramiOn,
            let gp = AquariumGouramiPair(scene: scene, species: FishSpecies.pearlGourami.scaled(by: gouramiScale), methods: [.mesh],
-                                        count: 2, label: "fish.gourami" + salt) {
+                                        count: max(1, count("gourami", 2)), label: "fish.gourami" + salt) {
             gp.society = society
             scene.addAnimals(wrap?(gp) ?? gp)
             cast.gouramis = gp
+        }
+        // round 4: species registered later (AquariumCast.speciesBuilders), in the community's order
+        for m in community?.members ?? [] where m.count > 0 && !off.contains(m.species) {
+            guard let b = speciesBuilders[m.species], let c = b(scene, scale, "fish.\(m.species)" + salt, m.count) else { continue }
+            if let s = c as? AquariumFishSchool { s.society = society; if lean { s.mirrored = false } }   // (lean: out of the mirrors)
+            scene.addAnimals(wrap?(c) ?? c)
+            cast.extras[m.species] = c
+        }
+        if tetra == nil && angels == nil && puff == nil && cast.gouramis == nil && cast.extras.isEmpty { return nil }
+        // round 4: the population manager last, so it sees every fish after its own update this frame
+        if let community {
+            let pop = AquariumPopulation(scene: scene, community: community, label: "fish.population" + salt)
+            func join(_ g: AquariumVisitorGroup?, _ sp: String) {
+                guard let g, let m = community.member(sp), m.role != .resident, m.inView.lowerBound < m.count else { return }
+                pop.add(g, as: m)
+            }
+            join(tetra, "tetra"); join(angels, "angelfish"); join(puff, "puffer"); join(cast.gouramis, "gourami")
+            for (sp, c) in cast.extras { join(c as? AquariumVisitorGroup, sp) }
+            scene.addAnimals(pop)
+            cast.population = pop
         }
         return cast
     }
 
     /// All the fish positions (true cm), for framing.
-    public var positions: [SIMD3<Float>] { (tetras?.positions ?? []) + (angelfish?.positions ?? []) + (puffer?.positions ?? []) }
+    public var positions: [SIMD3<Float>] { (tetras?.positions ?? []) + (angelfish?.positions ?? []) + (puffer?.positions ?? []) + community.flatMap { $0.positions } }
 }

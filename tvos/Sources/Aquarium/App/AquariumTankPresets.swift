@@ -87,10 +87,11 @@ public enum AquariumCommunityAdapter {
 
     /// What today's adapter cannot honour (species it does not know, and big fish it cannot leave out).
     public static func unsupported(_ c: AquariumTankCommunity) -> [String] {
-        var out = c.members.map(\.species).filter { !known.contains($0) }
-        if !c.has("angelfish") { out.append("no angelfish (install always adds the pair)") }
-        if !c.has("puffer") { out.append("no puffer (install always adds it)") }
-        return out
+        // integration: the fish community honours every species that is built (fishCommunity); what is left is keys
+        // nobody builds yet
+        c.members.map(\.species).filter { k in
+            !AquariumTankCommunity.notFish.contains(k) && !(AquariumTankCommunity.fishKeys[k].map { AquariumTankCommunity.baseFish.contains($0) || AquariumCast.speciesBuilders[$0] != nil } ?? false)
+        }
     }
 }
 
@@ -576,7 +577,7 @@ extension AquariumStageConfig {
         o.sleeveScale = sleeveScale
         options = o
         seed = p.seed
-        community = p.community
+        tankCommunity = p.community
         mood = p.mood
         water = p.water
     }
@@ -642,5 +643,62 @@ extension AquariumStage {
         while t < warmSeconds { t += 0.1; autoreleasepool { stage.scene.update(time: t) } }
         stage.swapClock = t
         return stage
+    }
+}
+
+
+// MARK: - The preset roster as the fish community (round 4 integration)
+
+extension AquariumTankCommunity {
+    /// The presets' species identifiers to the fish community's keys (`AquariumCommunity.Member.species`).
+    static let fishKeys: [String: String] = [
+        "cardinal_tetra": "tetra", "rummynose_tetra": "rummynose", "harlequin_rasbora": "harlequin", "pearl_gourami": "gourami",
+        "bristlenose_pleco": "pleco", "angelfish": "angelfish", "puffer": "puffer", "discus": "discus", "ram": "ram",
+        "zebra_danio": "zebradanio", "tiger_barb": "tigerbarb", "clown_loach": "clownloach", "hatchetfish": "hatchet",
+        "kuhli_loach": "kuhli", "betta": "betta",
+        // marine (the reef preset only)
+        "clownfish": "clownfish", "bluetang": "bluetang", "chromis": "chromis",
+    ]
+    /// Members built by other components (bottom crew, soft-bodied animals), not by the fish community.
+    static let notFish: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail", "octopus", "jelly", "otocinclus"]
+    static let baseFish: Set<String> = ["tetra", "angelfish", "puffer", "gourami", "pleco"]
+
+    /// The roster as an `AquariumCommunity`: each fish member takes its role, water, tempo and nerve from the same species
+    /// in the ready-made communities (or the role's defaults), with the preset's count; on the lean (Apple TV) preset the
+    /// count shrinks as that species does there. A key nobody builds yet is skipped with a log line, so every preset
+    /// builds whatever is merged.
+    public func fishCommunity(name: String) -> AquariumCommunity {
+        var templates: [String: AquariumCommunity.Member] = [:]
+        for c in [AquariumCommunity.southAmerican, .asian, .barbs, .centrepiece, .quiet, .planted, .bigSchool] {
+            for m in c.members where templates[m.species] == nil { templates[m.species] = m }
+        }
+        var out: [AquariumCommunity.Member] = []
+        for m in members where m.count > 0 && !Self.notFish.contains(m.species) {
+            guard let key = Self.fishKeys[m.species] else { print("Aquarium preset: unknown species '\(m.species)', skipped"); continue }
+            guard Self.baseFish.contains(key) || AquariumCast.speciesBuilders[key] != nil else {
+                print("Aquarium preset: species '\(key)' is not built in this build yet, skipped"); continue
+            }
+            var t = templates[key] ?? AquariumCommunity.Member(species: key, role: Self.defaultRole(key), count: m.count)
+            let k = Float(m.count) / Float(max(1, t.count))
+            let lean = t.countLean.map { max(1, Int((Float($0) * k).rounded())) }
+            t = AquariumCommunity.Member(species: key, role: t.role, count: m.count, countLean: lean,
+                                         inView: m.inView.map { max(0, min(m.count, $0 / 2))...min(m.count, $0) } ?? (t.role == .schooler ? max(1, m.count / 2)...m.count : nil),
+                                         dwell: m.dwell.map { Float($0 * 0.6)...Float($0 * 1.4) } ?? t.dwell,
+                                         groupSize: m.groupSize.map { min(m.count, max(1, $0 / 3))...min(m.count, $0) } ?? nil,
+                                         weight: t.weight, presence: t.presence, band: t.band, boldness: t.boldness, netCatchable: t.netCatchable)
+            out.append(t)
+        }
+        let w = out.reduce(Float(0)) { $0 + Float($1.inView.upperBound) * $1.weight }
+        return AquariumCommunity(name: name, members: out, maxWeight: max(30, w * 0.9), minWeight: max(8, w * 0.3))
+    }
+
+    static func defaultRole(_ key: String) -> AquariumCommunity.Role {
+        switch key {
+        case "angelfish", "gourami", "ram", "clownfish": return .pair
+        case "puffer", "discus", "betta", "bluetang": return .loner
+        case "clownloach", "kuhli": return .bottom
+        case "pleco": return .resident
+        default: return .schooler
+        }
     }
 }

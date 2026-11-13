@@ -33,10 +33,14 @@ public struct AquariumStageConfig {
     /// Sleeve size relative to a real 31.4 cm jacket (ignored when `options` is given: its `sleeveScale` wins).
     public var sleeveScale: Float = AquariumSleevePhysics.defaultScale
     public var fish = true
-    public var tetraCount = 25
-    /// Round 4 tank presets (`AquariumTankPresets.swift`): who lives in the tank (nil: the default cast with
-    /// `tetraCount`) and the lighting mood (nil: midday, no mood controller).
-    public var community: AquariumTankCommunity?
+    /// Tetras built (nil: the cast's community decides; round 4).
+    public var tetraCount: Int? = nil
+    /// Round 4: the fish community (back-of-tank traffic); the swipe presets can set their own.
+    public var community: AquariumCommunity? = AquariumCast.defaultCommunity
+    /// Round 4 tank presets (`AquariumTankPresets.swift`): the preset's roster (fish, bottom crew, soft-bodied animals).
+    /// When set it decides the fish community (`AquariumTankCommunity.fishCommunity`) and the bottom crew.
+    public var tankCommunity: AquariumTankCommunity?
+    /// The lighting mood (nil: midday, no mood controller).
     public var mood: AquariumMood?
     /// Round 4b: the tank's water (tint, haze, particles, flow, surface); nil: clear.
     public var water: AquariumWaterStyle?
@@ -118,11 +122,11 @@ public final class AquariumStage {
         aq.live = config.live
         let profile = config.profile ? AquariumUpdateProfile() : nil
         var cast: AquariumCast?
-        // round 4: a preset's community, through the adapter (today's install calls)
-        let plan = config.community.map { AquariumCommunityAdapter.plan($0) }
+        // round 4 integration: a preset's roster decides the fish community and the bottom crew
+        let plan = config.tankCommunity.map { AquariumCommunityAdapter.plan($0) }
+        let fishCommunity = config.tankCommunity.map { $0.fishCommunity(name: "preset") } ?? config.community
         if config.fish && config.castScale > 0 && (plan?.anyFish ?? true) {
-            cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: plan?.tetraCount ?? config.tetraCount,
-                                        pleco: plan?.pleco, gourami: plan?.gourami,
+            cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: config.tetraCount, community: fishCommunity,
                                         wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a })
         }
         let crew = config.fish && config.castScale > 0 ? AquariumBottomCrew.install(in: aq, scale: config.castScale, cast: cast, members: plan?.crew,

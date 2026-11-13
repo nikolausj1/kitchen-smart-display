@@ -255,6 +255,12 @@ public final class AquariumScene {
         /// front glass (cm) the parallax reaches before it fades out.
         public var gravelParallaxSteps = 14
         public var gravelParallaxReach: Float = 80
+        /// Round 4 (species stream): the fish's level of detail. 0 the full generated meshes; 1 the cheaper meshes and
+        /// atlases shipped for the A15 (`fish.json` `mesh.tv`), where a species has one.
+        public var fishLOD = 0
+        /// Round 4 (fishlife, integration): this is the Apple TV preset (the fish community builds its lean counts and
+        /// keeps the big school out of the mirror passes). Explicit, not inferred from the plant density.
+        public var appleTVPreset = false
         // Hints for the host view (the scene itself does not read these): MSAA samples (1, 2, 4), the drawable
         // as a fraction of the panel's native 3840 x 2160, and the frame-rate cap.
         public var antialiasing = 4
@@ -293,6 +299,8 @@ public final class AquariumScene {
             q.maxTextureSize = 1024   // round 4 memory: the 2048 fish maps decode at 1024 (no visible change at 1080p)
             q.plantPushers = 4; q.reefDensity = 0.75
             q.gravelParallaxSteps = 8; q.gravelParallaxReach = 15   // gravel: parallax on the front 15 cm only
+            q.fishLOD = 1
+            q.appleTVPreset = true
             return q
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).
