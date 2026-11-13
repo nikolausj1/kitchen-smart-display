@@ -192,6 +192,16 @@ public final class AquariumCorydoras: AquariumAnimals {
             switch f.mode {
             case .forage:
                 if f.nextAir <= 0 && f.fear < 0.05 { f.mode = .airUp; startAir = i; f.nextAir = rng.range(60, 150); break }
+                // round 4 (fishlife, feeding time): a bit on the sand nearby is the next hop; one at the mouth is eaten
+                if let food = AquariumFood.current, let b = food.nearest(to: f.pos, within: 45 * kk, where: { $0.state == .bottom }) {
+                    let mouth = f.pos + forward(f.yaw) * 0.45 * L
+                    if simd_length(SIMD2(b.pos.x - mouth.x, b.pos.z - mouth.z)) < 0.45 * L { food.eat(b.id); f.t = rng.range(0.6, 1.4) }
+                    else if f.hop <= 0 && f.t > 0.4 { f.t = 0.4 }
+                    if f.hop <= 0 && f.t <= 0 {
+                        f.target = SIMD3(b.pos.x, f.pos.y, b.pos.z) - forward(f.yaw) * 0.4 * L
+                        f.hop = 1.6; f.dig = 0; f.t = 0.5
+                    }
+                }
                 if f.hop > 0 {
                     f.hop -= h
                     var to = f.target - f.pos; to.y = 0

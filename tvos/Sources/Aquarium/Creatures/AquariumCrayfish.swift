@@ -426,6 +426,8 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
         switch s.mode {
         case .forage:
+            // round 4 (fishlife, feeding time): food on the sand within reach of its nose is the goal
+            if let food = AquariumFood.current, let b = food.nearest(to: s.pos, within: 50 * k, where: { $0.state == .bottom }) { s.goal = b.pos }
             walkToward(s.goal, speed: 3.6 * k.squareRoot(), arrive: 2.5) {
                 if self.rng.unit() < 0.6 { self.startPick() } else { self.setMode(.pause); self.s.modeT = -self.rng.range(1, 4) }
             }
@@ -435,6 +437,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             if s.modeT > 2 { s.goal = forageGoal(); setMode(.forage) }
         case .pick:
             s.vf = 0; s.yawRate = 0
+            // round 4 (fishlife): the claws take any food bit in front of it
+            if let food = AquariumFood.current, let b = food.nearest(to: s.pos, within: 6 * k, where: { $0.state == .bottom }) { food.eat(b.id) }
             if s.pickT < 0 {
                 if s.picksLeft > 0 { s.picksLeft -= 1; s.pickT = 0; s.pickSide = 1 - s.pickSide }
                 else { s.goal = forageGoal(); setMode(rng.unit() < 0.3 ? .pause : .forage) }
