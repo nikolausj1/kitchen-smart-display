@@ -701,6 +701,22 @@ the angelfish's, with the scull gait kept inside the school).
 Not shipped: the glowlight tetra (generated and packed, left out for the asset budget; it reads like a smaller rummy-nose).
 Betta, kuhli loach, swordtails: not attempted (long flowing fins want procedural fins).
 
+### For the data-driven roster (`fishlife`: `AquariumCast.speciesBuilders[key]`, one `AquariumCommunity` line each)
+
+Every species builds the same way: `AquariumFishSchool(scene: aq, species: FishSpecies.<name>.scaled(by: k), methods:
+[.mesh], count: n, center: c, label: "fish.<key>")` (or `AquariumCommunity.install([(key, n)], ...)`). It publishes its
+bodies in `FishSociety.schools[key]` (the tetras still in `tetras`). Bands are absolute tank heights in cm (not scaled).
+
+| key | `FishSpecies` | social | count | band (cm) | cruise (BL/s, life) | speed class | boldness 0...1 | bottom | notes |
+|---|---|---|---|---|---|---|---|---|---|
+| `rummynose` | `.rummyNose` | schooler (tight) | 12 to 14 | 10 to 30 | 2.0 | medium-fast | 0.4 | no | darts rarely (18 to 45 s) |
+| `harlequin` | `.harlequin` | schooler (loose shoal) | 10 to 14 | 22 to 46 | 1.15 | slow | 0.5 | no | near plants |
+| `tigerbarb` | `.tigerBarb` | schooler (restless) | 6 to 7 | 14 to 44 | 1.7 | fast, darting | 0.9 | no | darts every 1.5 to 5 s; keep away from long fins |
+| `zebradanio` | `.zebraDanio` | schooler (loose) | 7 to 8 | 58 to 73 | 2.7 | fastest | 0.8 | no | surface |
+| `ram` | `.germanBlueRam` | pair | 2 | 7 to 18 | 0.8 | slow, hovering | 0.5 | near bottom | pecks the sand |
+| `clownloach` | `.clownLoach` | small group (trio) | 3 | 3 to 12 | 0.95 | medium | 0.6 | yes | eel-like wave, lies on a flank |
+| `discus` | `.discus` | small group / pair | 2 to 3 | 26 to 52 | 0.35 | slowest (scull gait) | 0.3 | no | big fish (19.5 cm at 1.3x): treat like the angelfish for room and the album rule |
+
 ### Communities (`AquariumCommunity.presets`)
 
 | Name | Species (count) |

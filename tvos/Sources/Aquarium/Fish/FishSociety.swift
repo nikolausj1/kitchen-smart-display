@@ -62,7 +62,7 @@ public final class FishSociety {
     }
 
     /// The big fish others give room to.
-    var big: [FishBody] { angelfish + puffers + plecos + gouramis + bottom }
+    var big: [FishBody] { angelfish + puffers + plecos + gouramis + bottom + (schools["discus"] ?? []) }   // round 4: the discus is big
 
     /// Round 3: territories. At 1.8x two 23 cm angelfish and a 36 cm puffer placed at random in a 144 x 81 cm
     /// picture overlap on screen about 45 percent of the time, so the big fish split the picture: the pair owns
