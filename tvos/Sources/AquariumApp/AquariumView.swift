@@ -130,6 +130,21 @@ final class AquariumHost: ObservableObject {
     /// Wall time of the last tank build (for the log and the HUD).
     private(set) var lastSwapReport = ""
 
+    /// Every stage this host let go (built and discarded, or retired by a swap), weakly: the log says how many are
+    /// still alive after each change (they must all go).
+    private var retired: [WeakStage] = []
+    private final class WeakStage { weak var stage: AquariumStage?; init(_ s: AquariumStage) { stage = s } }
+    private func retire(_ s: AquariumStage?) {
+        guard let s else { return }
+        retired.append(WeakStage(s))
+    }
+    private func logRetired() {
+        retired.removeAll { $0.stage == nil }
+        let line = String(format: "aquarium tank change: %d let-go stages still alive, footprint %.0f MB", retired.count, AquariumMemory.footprintMB())
+        AquariumModel.log.info("\(line, privacy: .public)")
+        print(line)
+    }
+
     static let tankKey = "aquarium.tank"
     static let autoKey = "aquarium.autoTank"
     /// The saved tank, or a different preset each day until one is chosen.
@@ -330,17 +345,18 @@ final class AquariumHost: ObservableObject {
                 guard let self else { return }
                 self.lastSwapReport = report
                 // a newer swipe while it was building: let this one go, build the wanted one
-                guard !self.stopped, self.wantedIndex == idx else { self.swapping = false; self.pumpSwap(); return }
+                guard !self.stopped, self.wantedIndex == idx else { self.retire(st); self.swapping = false; self.pumpSwap(); return }
                 self.view.prepare([st.scene.scene]) { [weak self] _ in
                     Task { @MainActor in
                         guard let self else { return }
-                        guard !self.stopped, self.wantedIndex == idx else { self.swapping = false; self.pumpSwap(); return }
+                        guard !self.stopped, self.wantedIndex == idx else { self.retire(st); self.swapping = false; self.pumpSwap(); return }
                         self.director.beginSwap(onDark: { [weak self] in
                             Task { @MainActor in self?.finishSwap(st, index: idx, songKey: arrivalKey) }
                         }, onLit: { [weak self] in
                             Task { @MainActor in
                                 guard let self else { return }
                                 self.swapping = false
+                                self.logRetired()
                                 self.pumpSwap()
                             }
                         })
@@ -378,6 +394,7 @@ final class AquariumHost: ObservableObject {
         view.scene = st.scene.scene
         view.pointOfView = st.scene.cameraNode
         let old = stage
+        retire(old)
         stage = st
         tankIndex = index
         if model?.shownKey != songKey { model?.resendShown() }   // the song changed while it was being built

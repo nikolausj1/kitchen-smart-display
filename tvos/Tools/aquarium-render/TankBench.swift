@@ -221,6 +221,8 @@ func runTankBench() {
                 let p = AquariumTankPreset.all[idx]
                 let (st, bt) = build(p)
                 if let c = current { ghosts.append((p.name, Weak(c), Weak(c.scene.scene), Weak(c.scene))) }
+                // AQ_SWAP_PREPARE=1: compile the new scene on the renderer first, as the app's SCNView.prepare does
+                if ProcessInfo.processInfo.environment["AQ_SWAP_PREPARE"] == "1" { _ = off.renderer.prepare(st.scene.scene, shouldAbortBlock: nil) }
                 off.show(st)
                 current = st
                 var t = st.swapClock
