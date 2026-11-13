@@ -383,11 +383,13 @@ public struct AquariumTankPreset: Equatable {
     public var community: AquariumTankCommunity
     public var mood: AquariumMood
     public var seed: UInt64
+    /// Round 4 (extras): the treasure chest ornament (`AquariumTreasureChest`), on in a few tanks.
+    public var treasureChest = false
 
     public init(name: String, blurb: String, layout: AquariumLayoutChoice, stone: AquariumStone? = nil, background: AquariumBackground = .black,
-                community: AquariumTankCommunity, mood: AquariumMood, seed: UInt64) {
+                community: AquariumTankCommunity, mood: AquariumMood, seed: UInt64, treasureChest: Bool = false) {
         self.name = name; self.blurb = blurb; self.layout = layout; self.stone = stone; self.background = background
-        self.community = community; self.mood = mood; self.seed = seed
+        self.community = community; self.mood = mood; self.seed = seed; self.treasureChest = treasureChest
     }
 
     /// The tanks, in swipe order (right goes forward, wrapping).
@@ -408,7 +410,7 @@ public struct AquariumTankPreset: Equatable {
                            layout: .e, stone: .dragon,
                            community: AquariumTankCommunity([.init("puffer", 1), .init("cardinal_tetra", 14), .init("bristlenose_pleco", 1),
                                                              .init("crayfish", 1), .init("corydoras", 5), .init("nerite_snail", 1)]),
-                           mood: .dusk, seed: 404),
+                           mood: .dusk, seed: 404, treasureChest: true),
         AquariumTankPreset(name: "Moon Pool", blurb: "Three dark stones in blue moonlight, the fish resting low",
                            layout: .c, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30), .init("angelfish", 2), .init("shrimp", 8),
@@ -418,12 +420,12 @@ public struct AquariumTankPreset: Equatable {
                            layout: .d, stone: .seiryu, background: .frosted,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 28), .init("harlequin_rasbora", 16), .init("pearl_gourami", 2),
                                                              .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)]),
-                           mood: .midday, seed: 406),
+                           mood: .midday, seed: 406, treasureChest: true),
         AquariumTankPreset(name: "Amber Cave", blurb: "Seiryu and spiderwood in late sun, the puffer's corner",
                            layout: .a, stone: .seiryu,
                            community: AquariumTankCommunity([.init("puffer", 1), .init("angelfish", 2), .init("cardinal_tetra", 16),
                                                              .init("crayfish", 1), .init("shrimp", 6), .init("nerite_snail", 1)]),
-                           mood: .afternoon, seed: 407),
+                           mood: .afternoon, seed: 407, treasureChest: true),
         AquariumTankPreset(name: "Rainy Slope", blurb: "The banked slope on a cloudy day, gouramis near the surface",
                            layout: .e, stone: .seiryu,
                            community: AquariumTankCommunity([.init("pearl_gourami", 2), .init("cardinal_tetra", 22), .init("corydoras", 6),
@@ -459,6 +461,7 @@ extension AquariumStageConfig {
         seed = p.seed
         community = p.community
         mood = p.mood
+        treasureChest = p.treasureChest
     }
 }
 

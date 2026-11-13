@@ -87,6 +87,9 @@ public final class AquariumPleco: AquariumAnimals {
     private var seen = Set<String>()
     private var external: [AquariumDisturbance] = []
 
+    /// Round 4 (extras): the oral disc's contact point while it clings to the front glass and rasps (nil otherwise),
+    /// for the glass algae (`AquariumGlassGrazer`, adopted in AquariumGlassFilm.swift).
+    public var glassRaspPoint: SIMD3<Float>? { mode == .cling && surface.glass && rasping ? surface.point : nil }
     /// Look development: hold on the glass at this contact point (x, y), heading up.
     public var pinGlass: SIMD2<Float>?
     /// Look development: let go at these times (s).

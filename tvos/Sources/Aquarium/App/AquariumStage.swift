@@ -38,6 +38,8 @@ public struct AquariumStageConfig {
     /// `tetraCount`) and the lighting mood (nil: midday, no mood controller).
     public var community: AquariumTankCommunity?
     public var mood: AquariumMood?
+    /// Round 4 (extras): put the treasure chest in this tank (a preset field). `AQ_CHEST=1|0` overrides it.
+    public var treasureChest = false
     /// The sleeve drop's own seed (nil: `seed`), physics overrides (look development; its scale is replaced by
     /// the scene's sleeve size) and whether it builds visuals (off for the physics-only checks).
     public var sleeveSeed: UInt64?
@@ -122,6 +124,10 @@ public final class AquariumStage {
         }
         let crew = config.fish && config.castScale > 0 ? AquariumBottomCrew.install(in: aq, scale: config.castScale, cast: cast, members: plan?.crew,
                                                                                      wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a }) : nil
+        let chestEnv = ProcessInfo.processInfo.environment["AQ_CHEST"]
+        if chestEnv.map({ $0 == "1" }) ?? config.treasureChest, let chest = AquariumTreasureChest.install(in: aq, seed: config.seed) {
+            if let at = ProcessInfo.processInfo.environment["AQ_CHEST_AT"].flatMap(Double.init) { chest.openAt(at) }
+        }
         var phys = config.sleevePhysics ?? AquariumSleevePhysics()
         phys.scale = options.sleeveScale
         let drop = AquariumSleeveDrop(scene: aq, seed: config.sleeveSeed ?? config.seed, physics: phys, buildVisuals: config.sleeveVisuals)
@@ -145,7 +151,8 @@ public final class AquariumStage {
 
 private func ms(since t: UInt64) -> Double { Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6 }
 
-private final class TimedAnimals: AquariumAnimals {
+private final class TimedAnimals: AquariumAnimals, AquariumGlassGrazer {
+    var glassGrazePoints: [SIMD4<Float>] { (inner as? AquariumGlassGrazer)?.glassGrazePoints ?? [] }
     let inner: AquariumAnimals
     let profile: AquariumUpdateProfile
     init(_ inner: AquariumAnimals, _ profile: AquariumUpdateProfile) { self.inner = inner; self.profile = profile }
