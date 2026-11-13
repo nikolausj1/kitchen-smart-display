@@ -49,6 +49,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         .c: [.tumble, .stack, .knock],
         .d: [.tumble, .stack, .knock],
         .e: [.tumble, .stack, .knock],
+        .f: [.tumble, .stack, .knock],   // round 4 environments (the remote stream's sleeve check; see README)
+        .g: [.tumble, .stack, .knock],
+        .h: [.tumble, .stack, .knock],
+        .i: [.tumble, .stack, .knock],
+        .j: [.tumble, .stack, .knock],
     ]
 
     /// Authored spots that do not hold the 47 cm sleeve readable (round 3, `--sleeve-check`, 10 seeds): the plate
@@ -2048,6 +2053,7 @@ final class AquariumSandDents {
 
     /// Hook the bed's material: geometry follows the dents, surface darkens turned sand and shows the film.
     func install(on sand: AquariumSand) {
+        if ProcessInfo.processInfo.environment["AQ_NO_DENTS"] != nil { return }   // integration diagnosis
         guard let bed = sand.node.childNode(withName: "sand.bed", recursively: false), let m = bed.geometry?.firstMaterial, let t = texture else { return }
         var mods = m.shaderModifiers ?? [:]
         mods[.geometry] = AQSleeveShaders.sandGeometry
