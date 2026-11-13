@@ -213,6 +213,8 @@ public final class AquariumScene {
         public var surfaceMirror = true
         public var mirrorWidth = 3840
         public var mirrorRefreshInterval = 1
+        /// MSAA samples in the mirror passes (round 4; the TV's half-width bands were blocky and crawled).
+        public var mirrorSamples = 4
         /// Fraction of the plant instances to build (stems, carpet tufts): the A15 gets fewer.
         public var plantDensity: Float = 1
         /// Light-shaft sheets when `shafts` is on (fill rate: each is a full-height additive sheet).
@@ -243,7 +245,9 @@ public final class AquariumScene {
         /// sheets, 960-wide mirrors refreshed every other frame, half the plants, a 2048 shadow map with 8 taps.
         public static var appleTV: Quality {
             var q = Quality()
-            q.mirrorWidth = 960; q.mirrorRefreshInterval = 2
+            // round 4: mirrors 1440 wide (was 960) with MSAA 4x (memoryless on Apple GPUs): the reflected blades in
+            // the side panes were blocky stair-steps magnified 2x; the extra GPU was lost in the noise on the Mac
+            q.mirrorWidth = 1440; q.mirrorRefreshInterval = 2; q.mirrorSamples = 4
             q.causticSize = 512
             q.ambientOcclusion = false; q.depthOfField = false
             q.plantDensity = 0.5
@@ -318,7 +322,8 @@ public final class AquariumScene {
                 if let m = AquariumSurfaceMirror(device: d, scene: scene, axis: .x, plane: sgn * tank.width / 2,
                                                  width: quality.mirrorWidth, bandCenter: sgn * (1 + back) / 2,
                                                  bandHalf: (1 - back) / 2 + 0.02,
-                                                 categoryMask: AquariumScene.reflectedCategory | AquariumScene.surfaceCategory) {
+                                                 categoryMask: AquariumScene.reflectedCategory | AquariumScene.surfaceCategory,
+                                                 samples: quality.mirrorSamples) {
                     m.refreshInterval = quality.mirrorRefreshInterval
                     m.refreshPhase = AquariumScene.sidePhase(index: sides.count, interval: quality.mirrorRefreshInterval)
                     sides.append(m)
@@ -340,7 +345,7 @@ public final class AquariumScene {
             let back = (tank.waterline - half) * D / (D + tank.depth * zs) / half
             surfaceMirror = AquariumSurfaceMirror(device: d, scene: scene, axis: .y, plane: tank.waterline, width: quality.mirrorWidth,
                                                   bandCenter: (front + back) / 2, bandHalf: (front - back) / 2 + 0.035,
-                                                  categoryMask: AquariumScene.reflectedCategory)
+                                                  categoryMask: AquariumScene.reflectedCategory, samples: quality.mirrorSamples)
             surfaceMirror?.refreshInterval = quality.mirrorRefreshInterval
             surfaceMirror?.refreshPhase = 0   // the side panes refresh on the other frames
         } else {

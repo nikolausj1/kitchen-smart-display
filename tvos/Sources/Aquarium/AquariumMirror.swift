@@ -15,7 +15,7 @@ import simd
 ///
 /// Like KSK's mirror (a Three.js Reflector at 40% resolution), the texture can be refreshed every other
 /// frame on the A15 (`refreshInterval`).
-final class AquariumSurfaceMirror {
+public final class AquariumSurfaceMirror {
     enum Axis { case x, y }
     let axis: Axis
     /// World coordinate of the mirror plane along `axis`.
@@ -38,7 +38,11 @@ final class AquariumSurfaceMirror {
     private var frame = 0
 
     /// `width` is the resolution of the full frame the band is cut from (16:9).
-    init?(device: MTLDevice, scene: SCNScene, axis: Axis, plane: Float, width: Int, bandCenter: Float, bandHalf: Float, categoryMask: Int) {
+    /// `samples` (round 4): MSAA in the mirror pass (1, 2 or 4), resolved into `colorTexture`. The reflected
+    /// blades and fins were the most jagged thing on screen: a half-resolution band, no anti-aliasing, magnified
+    /// 2x by the band crop. The multisample targets are memoryless where the GPU allows (Apple GPUs: no memory,
+    /// no bandwidth beyond the resolve).
+    init?(device: MTLDevice, scene: SCNScene, axis: Axis, plane: Float, width: Int, bandCenter: Float, bandHalf: Float, categoryMask: Int, samples: Int = 1) {
         guard let q = device.makeCommandQueue() else { return nil }
         queue = q
         self.axis = axis
@@ -54,11 +58,27 @@ final class AquariumSurfaceMirror {
         let dd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: w, height: h, mipmapped: false)
         dd.usage = [.renderTarget]
         dd.storageMode = .private
+        let n = samples >= 4 ? 4 : (samples >= 2 ? 2 : 1)
+        let memoryless = device.supportsFamily(.apple2)
+        if n > 1 {
+            dd.textureType = .type2DMultisample; dd.sampleCount = n
+            if memoryless { dd.storageMode = .memoryless }
+        }
         guard let ct = device.makeTexture(descriptor: cd), let dt = device.makeTexture(descriptor: dd) else { return nil }
         colorTexture = ct; depthTexture = dt
-        pass.colorAttachments[0].texture = ct
+        if n > 1 {
+            let md = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: w, height: h, mipmapped: false)
+            md.textureType = .type2DMultisample; md.sampleCount = n; md.usage = [.renderTarget]
+            md.storageMode = memoryless ? .memoryless : .private
+            guard let mt = device.makeTexture(descriptor: md) else { return nil }
+            pass.colorAttachments[0].texture = mt
+            pass.colorAttachments[0].resolveTexture = ct
+            pass.colorAttachments[0].storeAction = .multisampleResolve
+        } else {
+            pass.colorAttachments[0].texture = ct
+            pass.colorAttachments[0].storeAction = .store
+        }
         pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0.02, green: 0.05, blue: 0.05, alpha: 1)
         pass.depthAttachment.texture = dt
         pass.depthAttachment.loadAction = .clear
@@ -125,9 +145,26 @@ final class AquariumSurfaceMirror {
         guard let cb = (liveQueue ?? queue).makeCommandBuffer() else { return false }
         renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: colorTexture.width, height: colorTexture.height),
                         commandBuffer: cb, passDescriptor: pass)
+        if AquariumSurfaceMirror.timing {
+            cb.addCompletedHandler { c in
+                let ms = (c.gpuEndTime - c.gpuStartTime) * 1000
+                AquariumSurfaceMirror.lock.lock(); AquariumSurfaceMirror.gpu.append(ms); AquariumSurfaceMirror.lock.unlock()
+            }
+        }
         cb.commit()
         if liveQueue == nil { cb.waitUntilCompleted() }
         return true
+    }
+    /// AQ_MIRROR_GPU=1: GPU ms of every mirror pass (the bench prints the median and p95).
+    static let timing = ProcessInfo.processInfo.environment["AQ_MIRROR_GPU"] != nil
+    static let lock = NSLock()
+    static var gpu: [Double] = []
+    public static func gpuReport() -> String {
+        lock.lock(); defer { lock.unlock() }
+        let s = gpu.sorted()
+        guard !s.isEmpty else { return "mirror passes: none timed" }
+        return String(format: "mirror passes GPU: %d passes, p50 %.2f ms, p95 %.2f ms", s.count, s[s.count / 2],
+                      s[min(s.count - 1, Int(Double(s.count) * 0.95))])
     }
     /// Refreshes owed from a deferred frame.
     private var owed = 0

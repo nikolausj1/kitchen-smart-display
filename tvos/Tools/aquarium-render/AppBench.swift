@@ -53,6 +53,7 @@ func benchQuality(_ name: String) -> AquariumScene.Quality {
         switch p[0] {
         case "mirrorWidth": q.mirrorWidth = Int(p[1]) ?? q.mirrorWidth
         case "mirrorRefreshInterval": q.mirrorRefreshInterval = Int(p[1]) ?? q.mirrorRefreshInterval
+        case "mirrorSamples": q.mirrorSamples = Int(p[1]) ?? q.mirrorSamples
         case "particles": q.particles = Int(p[1]) ?? q.particles
         case "causticSize": q.causticSize = Int(p[1]) ?? q.causticSize
         case "plantDensity": q.plantDensity = Float(p[1]) ?? q.plantDensity
@@ -305,6 +306,7 @@ func runAppBench() {
                  p.plants / n, p.fish / n, p.sleeve / n, caus,
                  upd.reduce(0, +) / Double(upd.count) - (p.plants + p.fish + p.sleeve) / n - caus))
     print(String(format: "footprint after frames: %.0f MB", footprintMB()))
+    if ProcessInfo.processInfo.environment["AQ_MIRROR_GPU"] != nil { print(AquariumSurfaceMirror.gpuReport()) }
     if ProcessInfo.processInfo.environment["AQ_STATS"] != nil {
         var tris = 0, calls = 0
         aq.scene.rootNode.enumerateHierarchy { nd, _ in
