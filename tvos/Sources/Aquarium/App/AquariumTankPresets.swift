@@ -547,7 +547,8 @@ public struct AquariumTankPreset: Equatable {
                            mood: .jelly, water: .openWater, seed: 413),
         AquariumTankPreset(name: "River Rock", blurb: "Water-worn cobbles in a strong current, bright ripples, almost no plants",
                            layout: .g, stone: .seiryu,
-                           community: AquariumTankCommunity([.init("zebradanio", 22, groupSize: 6), .init("clownloach", 4), .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: nil),
+                           community: AquariumTankCommunity([.init("zebra_danio", 22, groupSize: 6), .init("clown_loach", 4),   // QA: the preset keys (fishKeys), not the fish keys: River Rock had no fish
+                                                      .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: nil),
                            mood: .midday, water: .river, seed: 411),
         AquariumTankPreset(name: "Twilight Ledge", blurb: "The ledge and its cave as the tank light winds down",
                            layout: .e, stone: .dragon,
