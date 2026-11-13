@@ -311,6 +311,9 @@ if CommandLine.arguments.contains("--app-bench") { runAppBench(); exit(0) }
 // --qa-run NAME: one preset at real speed with songs, a feeding, a tap and a swap, checked (QARun.swift)
 if CommandLine.arguments.contains("--qa-run") { runQA(); exit(0) }
 // round 4 tank presets: stills per preset and mood, the filmed swap, the swap memory bench (TankBench.swift)
+// round 4 (gravel): the preset stills need the shipped assets too (they ran before this was set: no gravel, no textures)
+AquariumAssets.searchPaths = [URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().appendingPathComponent("Resources/Aquarium")]
 if CommandLine.arguments.contains(where: { ["--preset", "--swap-clip", "--swap-bench", "--preset-clip"].contains($0) }) { runTankBench(); exit(0) }
 let opt = parse()
 guard let device = MTLCreateSystemDefaultDevice() else { print("no Metal device"); exit(1) }
