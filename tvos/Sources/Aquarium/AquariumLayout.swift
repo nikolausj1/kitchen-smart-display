@@ -17,6 +17,12 @@ public enum AquariumLayoutChoice: String, CaseIterable {
     /// Slope and ledge: the bed banks steeply up to the back left where a slab ledge sits on two stones (the
     /// cave under it), a stone spire on the left, a leaning driftwood log on the right.
     case e = "E"
+    /// Round 4 environments (`AquariumLayoutsEnvironments.swift`, for the tank presets; not in the pool):
+    /// F blackwater creek (roots and branches, almost no plants), G river rock (cobbles, strong flow),
+    /// H jungle (dense tall plants, a narrow clearing).
+    case f = "F"
+    case g = "G"
+    case h = "H"
 
     /// Layouts with open sand front and centre and at least three lean spots: what the app picks from.
     public static let openSandPool: [AquariumLayoutChoice] = [.a, .c, .d, .e]
@@ -36,6 +42,9 @@ public enum AquariumLayoutChoice: String, CaseIterable {
         case .c: return "iwagumi: three stones, carpet, sand path"
         case .d: return "wood arch over a stone, stems behind"
         case .e: return "slope to a ledge with the cave, spire and log"
+        case .f: return "blackwater creek: a tangle of roots, few plants"
+        case .g: return "river rock: cobbles and pebbles, strong flow"
+        case .h: return "jungle: dense tall plants, a clearing in the middle"
         }
     }
 }
@@ -136,6 +145,9 @@ struct AquariumComposition {
         case .c: self.stone = stone ?? .seiryu; buildC(&r)
         case .d: self.stone = stone ?? .seiryu; buildD(&r)
         case .e: self.stone = stone ?? .dragon; buildE(&r)
+        case .f: self.stone = stone ?? .dragon; buildF(&r)
+        case .g: self.stone = stone ?? .seiryu; buildG(&r)
+        case .h: self.stone = stone ?? .seiryu; buildH(&r)
         }
         for i in wood.indices { wood[i].seed = UInt32(truncatingIfNeeded: r.next()) }
         for i in rocks.indices { rocks[i].seed = UInt32(truncatingIfNeeded: r.next()) }

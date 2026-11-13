@@ -38,6 +38,8 @@ public struct AquariumStageConfig {
     /// `tetraCount`) and the lighting mood (nil: midday, no mood controller).
     public var community: AquariumTankCommunity?
     public var mood: AquariumMood?
+    /// Round 4b: the tank's water (tint, haze, particles, flow, surface); nil: clear.
+    public var water: AquariumWaterStyle?
     /// The sleeve drop's own seed (nil: `seed`), physics overrides (look development; its scale is replaced by
     /// the scene's sleeve size) and whether it builds visuals (off for the physics-only checks).
     public var sleeveSeed: UInt64?
@@ -135,7 +137,7 @@ public final class AquariumStage {
         let stage = AquariumStage(scene: aq, sleeve: drop, cast: cast, config: config, profile: profile,
                                   buildSeconds: Date().timeIntervalSince(t0))
         stage.bottomCrew = crew
-        if let m = config.mood { stage.mood = AquariumMoodController(scene: aq, mood: m) }
+        if let m = config.mood { stage.mood = AquariumMoodController(scene: aq, mood: m, water: config.water ?? .clear) }
         return stage
     }
 }
