@@ -292,7 +292,7 @@ final class AquariumNet {
             tSlip = t + 0.45 * k
             key(t + 0.95 * k, catchC + Y * 7 + nh * 6, nHook + Y * 0.3)
             key(t + 1.45 * k, hookCentre(0) + nh * 4 + Y * 2, nHook)
-            let t2 = t + 1.8 * k
+            let t2 = t + 1.5 * k
             key(t2, hookCentre(0), nHook, stop: true)
             tCatch2 = take(t2)
             t = tCatch2 + 0.7 * k

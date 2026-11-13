@@ -42,7 +42,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     public static var excludedArrivals: [AquariumLayoutChoice: Set<Arrival>] = [
         // (round 3c, 2026-11-12: lean, glide and dive 10 of 10 everywhere except glide on A, 9: one fell back to
         // the weak wood spot and bedded unreadable)
-        .a: [.glide, .tumble, .stack, .knock],
+        // (round 4, Justin 2026-11-12: "Don't be afraid to allow fish or layout to be in front of the album. Looks
+        // more real if its not perfect every time": glide is back on A; tumble stays out for physics, stack and
+        // knock for one album)
+        .a: [.tumble, .stack, .knock],
         .c: [.tumble, .stack, .knock],
         .d: [.tumble, .stack, .knock],
         .e: [.tumble, .stack, .knock],
@@ -51,10 +54,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Authored spots that do not hold the 47 cm sleeve readable (round 3, `--sleeve-check`, 10 seeds): the plate
     /// beds in a few degrees flatter and a few cm deeper than planned and a twig or the anubias crosses the art
     /// (A's wood), or it never settles against the stone (E's centre stone). Used only while another spot is free.
-    public static var weakSpots: [AquariumLayoutChoice: Set<String>] = [
-        .a: ["lean on wood"],
-        .e: ["lean on the centre stone"],
-    ]
+    public static var weakSpots: [AquariumLayoutChoice: Set<String>] = [:]   // (round 4: the weak spots are back in the mix)
 
     /// How a sleeve flies on the way down (set from the arrival).
     struct FallStyle {
@@ -114,6 +114,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     public let node = SCNNode()
     public var physics: AquariumSleevePhysics
+    /// Round 4: the random term in the pose score (was 1.2): variety over the best view; a board may rest partly
+    /// behind a stone, a branch or plants. AQ_SLEEVE_VARIETY=x overrides.
+    public var variety: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_VARIETY"] ?? "") ?? 3.5
+    /// Round 4: how much of the art may be behind the layout (rays of 49 that meet stone, wood or anubias) and what
+    /// that costs in the pose score (against `variety`, the random term).
+    public var partlyHiddenAllow = 18
+    public var partlyHiddenCost: Float = 0.8
     /// Off for cost checks (AQ_OFF=silt).
     public var siltEnabled: Bool { get { silt.enabled } set { silt.enabled = newValue } }
     public private(set) var events: [Event] = []
@@ -800,10 +807,16 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // (set back, but never slid deep in behind the stone, where plants and wood cross the art)
                 if !gentle && (r.base.z < sp.base.z - 12 || r.center.z < -33) { continue }
                 if others.contains(where: { platesOverlap(r.center, r.q, $0) }) { continue }
-                let readable = !coverHidden(center: r.center, q: r.q)
+                // round 4 (owner: "Looks more real if its not perfect every time"): a stone, branch or leaves may
+                // cross part of the art (up to about a third of it, a small cost, so it happens now and then); a
+                // twig through the board stays a fault (physical)
+                let why = coverHiddenReason(center: r.center, q: r.q)
+                if why == 2 { continue }
+                let readable = why == 0
+                let mostlySeen = readable || coverHiddenReason(center: r.center, q: r.q, allow: partlyHiddenAllow) == 0
                 let corridor = corridorClearance(center: r.center, q: r.q)
                 nSolved += 1; nReadable += readable ? 1 : 0; nClear += corridor >= 1.5 ? 1 : 0
-                var score = abs(lean * 180 / .pi - 73) * 0.12 + 0 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
+                var score = abs(lean * 180 / .pi - 73) * 0.12 + 0 + ctx.rng.unit() * variety + (sp.name.hasPrefix("found") ? 1.0 : 0)
                 // set back from the glass (its foot 10 cm or more behind it) and turned off it
                 score += scoreGentle ? 0 : max(0, r.base.z + 11) * 0.35
                 let ry = abs(atan2(r.q.act(SIMD3(0, 0, 1)).x, r.q.act(SIMD3(0, 0, 1)).z))
@@ -811,7 +824,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // composed off-centre like a photograph (a third of the way in, not dead centre)
                 score += scoreGentle ? 0 : max(0, 22 - abs(r.center.x)) * 0.12
                 if corridor < 1.5 { score += 6 + (1.5 - corridor) * 2 }
-                if !readable { score += 50 }
+                if !readable { score += mostlySeen ? partlyHiddenCost : 50 }
                 if best == nil || score < best!.score { best = (score, i, r.center, r.q, readable) }
             }
         }
@@ -870,7 +883,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private func coverHidden(center: SIMD3<Float>, q: simd_quatf) -> Bool { coverHiddenReason(center: center, q: q) != 0 }
 
     /// 0 readable, 1 something between the cover and the camera, 2 a twig through the board.
-    private func coverHiddenReason(center: SIMD3<Float>, q: simd_quatf) -> Int {
+    private func coverHiddenReason(center: SIMD3<Float>, q: simd_quatf, allow: Int = 3) -> Int {
         guard let g = ground else { return 0 }
         // the exact field: the baked grid smooths the thin twigs away
         // and the anubias on the wood counts too (its leaves are big and opaque)
@@ -893,7 +906,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 p += d * max(0.2, min(e, 3))
             }
         } }
-        if hidden > 3 { return 1 }   // a leaf tip over a corner is fine
+        if hidden > allow { return 1 }   // a leaf tip over a corner is fine
         // a twig through the board (the contacts use the baked grid, which smooths the thin twigs away): it
         // would show on the front. Sampled just in front of the cover, where a sleeve leaning on its back
         // touches nothing; dense enough (1.1 cm) to catch a twig a few millimetres thick.
@@ -1825,7 +1838,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             return String(format: "sleeve %d %@ state=%@ entry=%.2f land=%.2f fall=%.2fs settled=%.2f lean=%.1f normalZ=%.2f up=(%.2f,%.2f,%.2f) pos=(%.1f,%.1f,%.1f) readable=%@ spot='%@'%@",
                           s.id, s.arrival.rawValue, "\(s.state)", s.entryTime, s.landTime, s.landTime - s.entryTime, s.settledTime,
                           leanDegrees(b), b.normal.z, b.up.x, b.up.y, b.up.z, b.x.x, b.x.y, b.x.z,
-                          readable(s) ? "yes" : "NO", spotName, s.fallback ? " FALLBACK" : "") +
+                          readable(s) ? "yes" : "NO", spotName, s.fallback ? " FALLBACK" : "") + ((s.state == .resting && coverHidden(center: b.x, q: b.q)) ? " partly-hidden" : "") +
                 (s.retireStart >= 0 ? String(format: " netted=%.2f hidden=%.2f", s.retireStart, s.hiddenTime) : "")
         }
     }
@@ -1836,7 +1849,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let b = s.body
         guard s.state == .resting || s.state == .propped else { return s.state == .buried || s.state == .netted }
         let minLean: Float = s.state == .propped ? 18 : 60
-        return leanDegrees(b) >= minLean && b.normal.z > 0.35 && !coverHidden(center: b.x, q: b.q)
+        return leanDegrees(b) >= minLean && b.normal.z > 0.35 && coverHiddenReason(center: b.x, q: b.q, allow: partlyHiddenAllow) == 0
     }
 }
 
