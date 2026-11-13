@@ -80,6 +80,15 @@ public final class AquariumNudibranchs: AquariumAnimals {
         return l > 1e-5 ? g / l : SIMD3(0, 1, 0)
     }
 
+    /// The camera can see this point (no stone in the way): slugs start where they can be seen.
+    func visible(_ p: SIMD3<Float>, hs: AquariumHardscape, tank: AquariumTankSpec) -> Bool {
+        let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
+        let dir = simd_normalize(cam - p)
+        var t: Float = 1
+        while t < 80 { let q = p + dir * t; if q.z > 0 { return true }; let d = hs.distance(to: q); if d < 0.2 { return false }; t += max(0.4, d * 0.9) }
+        return true
+    }
+
     func reset() {
         var r = rng
         slugs = []
@@ -92,7 +101,7 @@ public final class AquariumNudibranchs: AquariumAnimals {
                 let x = r.range(-t.width / 2 + 12, t.width / 2 - 12), z = r.range(-t.depth * 0.7, -6)
                 var y: Float = 40
                 while y > 0 { let d = hs.distance(to: SIMD3(x, y, z)); if d < 0.2 { break }; y -= max(0.3, d * 0.8) }
-                if y > sc.sandHeight(x: x, z: z) + 3 { spots.append(SIMD3(x, y, z)) }
+                if y > sc.sandHeight(x: x, z: z) + 3, visible(SIMD3(x, y + 0.6, z), hs: hs, tank: t) { spots.append(SIMD3(x, y, z)) }
                 if spots.count > 40 { break }
             }
         }

@@ -70,6 +70,8 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
     var flashT: Float = 9
     var bubbleT: Float = 9
     var bubblePos = SIMD3<Float>.zero
+    var shellHome = SIMD3<Float>.zero
+    var shellVel = SIMD3<Float>.zero, shellSpin: Float = 0, shellAngle: Float = 0
     var lastDisturb: Double = -1
     var simTime: Double = 0
     var sinceOut: Float = 0
@@ -114,7 +116,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
                     && !world.occluded(p + SIMD3(0, 2, 0)) && !critterClaimed(x, z, margin: 9) {
                     // room in front of it (toward the glass) to forage
                     let open = world.sdf(p + SIMD3(0, 3, 6)) > 4
-                    let score = (open ? 10 : 0) - abs(d - 5) - abs(z + 16) * 0.2 + rng.unit()
+                    let score = (open ? 10 : 0) - abs(d - 5) * 0.5 - abs(z + 9) * 0.6 - abs(x) * 0.05 + rng.unit()
                     if best == nil || score > best!.1 { best = (p, score) }
                 }
                 z += 2
@@ -128,6 +130,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
         let side: Float = rng.unit() < 0.5 ? -1 : 1
         shell = SIMD3(burrow.x + side * 9 * k, 0, burrow.z + 6 * k)
         shell.y = world.sand(shell.x, shell.z)
+        shellHome = shell
         return true
     }
 
@@ -329,7 +332,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
 
     func buildEffects() {
         // the cavitation flash: a small bright additive disc facing the camera, a couple of frames
-        let p = SCNPlane(width: CGFloat(3 * k), height: CGFloat(3 * k))
+        let p = SCNPlane(width: CGFloat(4.5 * k), height: CGFloat(4.5 * k))
         let fm = SCNMaterial()
         fm.lightingModel = .constant
         fm.diffuse.contents = AquariumMantisShrimp.glow()
@@ -343,7 +346,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
         let bc = SCNBillboardConstraint(); bc.freeAxes = .all
         flash.constraints = [bc]
         node.addChildNode(flash)
-        let s = SCNSphere(radius: CGFloat(0.35 * k)); s.segmentCount = 10
+        let s = SCNSphere(radius: CGFloat(0.55 * k)); s.segmentCount = 12
         let bm = SCNMaterial(); bm.lightingModel = .physicallyBased
         bm.diffuse.contents = AQColor(white: 0.9, alpha: 1); bm.transparency = 0.35; bm.roughness.contents = NSNumber(value: 0.05)
         bm.clearCoat.contents = NSNumber(value: 1); bm.writesToDepthBuffer = false
@@ -378,6 +381,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
         yaw = burrowDir + rng.range(-0.3, 0.3)
         sink = 1
         flashT = 9; bubbleT = 9
+        shell = shellHome; shellVel = .zero; shellSpin = 0; shellAngle = 0
         lastDisturb = -1
         silt?.reset()
     }
@@ -435,16 +439,20 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             if t <= 0 {
                 let r = rng.unit()
                 if sinceOut > rng.range(40, 70) { setMode(.home, 30); goal = burrow }
-                else if r < 0.18 { setMode(.walk, 12); goal = burrow + forward * 0 + SIMD3(0, 0, 3 * k); strikes = -1 }   // tidy: to the doorway
-                else if r < 0.36 {
+                else if r >= 0.32 && r < 0.48 { setMode(.walk, 12); goal = burrow + SIMD3(0, 0, 3 * k); strikes = -1 }   // tidy: to the doorway
+                else if r < 0.32 {
                     // strike: the shell or the glass
-                    let glass = rng.unit() < 0.5
+                    let glass = rng.unit() < 0.15
                     strikeTarget = glass ? SIMD3(pos.x + rng.range(-6, 6), 0, -1.0) : shell
                     if glass { strikeTarget.y = world.sand(strikeTarget.x, -3) + 1.6 * k }
-                    goal = strikeTarget - simd_normalize(SIMD3(strikeTarget.x - pos.x, 0, strikeTarget.z - pos.z) + SIMD3(0, 0, 1e-3)) * (front + 1.6) * k
+                    // the shell is struck side on to the camera (along x); the glass head on
+                    let sideX: Float = pos.x < strikeTarget.x ? -1 : 1
+                    let approach = glass ? simd_normalize(SIMD3(strikeTarget.x - pos.x, 0, strikeTarget.z - pos.z) + SIMD3(0, 0, 1e-3)) : SIMD3<Float>(-sideX, 0, 0)
+                    goal = strikeTarget - approach * (front + 1.6) * k
                     goal.z = min(goal.z, -2.2 - 0.6 * k)
                     strikes = Int(rng.range(1, 3.99))
                     setMode(.walk, 14)
+                    say("strike plan: \(strikes) at \(glass ? "the glass" : "the shell")")
                 } else {
                     let a = rng.range(-1.4, 1.4) + burrowDir
                     let r2 = rng.range(5, 22) * k
@@ -491,6 +499,11 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
                 var at = tip
                 if strikeTarget.z > -2 { at.z = min(at.z, -1.4) }
                 flashT = 0; bubbleT = 0; bubblePos = at
+                // the shell hops away from the blow
+                if strikeTarget.z <= -2 && simd_distance(SIMD2(shell.x, shell.z), SIMD2(at.x, at.z)) < 6 * k {
+                    let away = simd_normalize(SIMD3(shell.x - pos.x, 0, shell.z - pos.z) + SIMD3(0, 0, 1e-3))
+                    shellVel = away * 22 * k + SIMD3(0, 16 * k, 0); shellSpin = rng.range(-12, 12)
+                }
                 world.scene?.disturb(AquariumDisturbance(position: at, strength: 0.18, time: now))
                 strikes -= 1
                 setMode(.recoil, 0.5)
@@ -502,6 +515,17 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
         }
         flashT += h
         bubbleT += h
+        if simd_length(shellVel) > 0.01 || shell.y > world.sand(shell.x, shell.z) + 0.01 {
+            shellVel.y -= 60 * k * h
+            shellVel *= exp(-h / 0.5)
+            shell += shellVel * h
+            shellAngle += shellSpin * h; shellSpin *= exp(-h / 0.4)
+            shell = world.resolve(shell, radius: 0.8 * k, solids: solids)
+            let g = world.sand(shell.x, shell.z)
+            if shell.y <= g + 0.02 { shell.y = g; shellVel.y = abs(shellVel.y) > 6 * k ? -shellVel.y * 0.3 : 0; shellVel.x *= 0.6; shellVel.z *= 0.6 }
+            if simd_length(shellVel) < 0.3 * k && shell.y <= g + 0.05 { shellVel = .zero; shell.y = g }
+            strikeTarget = shell
+        }
         if let w = yawWant { yaw += critterAngle(w, yaw) * min(1, h * 2.5) }
         // move: ahead with the gait; never through stone, glass, the album, the net, other animals
         let v = forward * speed
@@ -621,8 +645,10 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             e.eye.look(local, h: h, speed: 18)
         }
         // the flash and the bubble
-        flash.isHidden = flashT > 0.07
-        if !flash.isHidden { flash.simdPosition = bubblePos; flash.simdScale = SIMD3(repeating: 1 + flashT * 10) }
+        flash.isHidden = flashT > 0.13
+        if !flash.isHidden { flash.simdPosition = bubblePos; flash.simdScale = SIMD3(repeating: 0.6 + flashT * 9) }
+        shellNode.simdPosition = shell + SIMD3(0, 0.5 * k, 0)
+        shellNode.simdOrientation = simd_quatf(angle: shellAngle, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: 1.35, axis: SIMD3(0, 0, 1))
         bubble.isHidden = bubbleT > 2.5
         if !bubble.isHidden {
             let s = min(1, bubbleT * 6) * (1 - max(0, bubbleT - 2.2) / 0.3)

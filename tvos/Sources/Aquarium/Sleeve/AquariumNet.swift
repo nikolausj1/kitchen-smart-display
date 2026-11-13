@@ -89,6 +89,7 @@ final class AquariumNet {
     /// Distance to wood and stone (the owner's baked field), so the bag drapes over a branch instead of through it.
     var hard: (SIMD3<Float>) -> Float = { _ in 1e3 }
     private var tickN = 0
+    private var hardSkip = [Int](repeating: 0, count: 256)
     private var clothTick = 0
     let tank: AquariumTankSpec
     /// Effects the owner provides (its particles, silt, caustics, disturbances).
@@ -161,6 +162,7 @@ final class AquariumNet {
         active = true
         albumOut = false
         albumHiddenTime = -1
+        maxGripGap = 0; gapReported = false
         startTime = time
         sceneTime = time
         endTime = -1
@@ -221,7 +223,9 @@ final class AquariumNet {
         let a0 = asin(max(-1, min(1, u0.y)))
         let topZUpright = F.z
         let past: Float = min(0.10, max(0, asin(max(0, min(1, (-2.5 - topZUpright) / (2 * half))))))
-        thetaV = (Float.pi / 2 - a0) + past
+        // (it stops a few degrees short of upright: its face still tipped a little to the light from above; square
+        // upright under the overhead bar the cover went nearly black)
+        thetaV = (Float.pi / 2 - a0) - 0.07; _ = past
         // which way the face turns as it hangs: through the net's side and round toward the back
         yawTarget = s * (Float.pi * 0.66)
         if log { print(String(format: "  net plan: side %+.0f, lean %.0f deg, tip %.2f rad (past upright %.2f)", s, a0 * 180 / .pi, thetaV, past)) }
@@ -320,7 +324,9 @@ final class AquariumNet {
         key(tLift + 2.9 * k * liftK + pause, SIMD3(x1 + s * 5, wl + 22, zl - 2), nTake + Y * 0.3)
         key(tLift + 3.9 * k * liftK + pause, SIMD3(x1 + s * 9, wl + 85, zl - 3), nTake + Y * 0.3, stop: true)
         tEnd = tLift + 4.1 * k * liftK + pause
-        yawSpan = (tCatch - 0.3 * k, tLift + 1.1 * k * liftK)
+        // (the face starts to turn once the pull has it upright, while the rim works over the edge, and the turn runs
+        // on through the first second and a half of the lift: no second of the cover square to the room, no snap)
+        yawSpan = (tTip1, tLift + 1.5 * k * liftK)
         keys = K
         tPhaseLift = tLift
         tPhaseLeave = tLift + 2.15 * k * liftK
@@ -331,6 +337,11 @@ final class AquariumNet {
     private var yawTarget: Float = 2
     private var pauseStart: Float = 0
     private var jerkClock: Float = 0
+    /// The checks QA asked for (`--sleeve-check`): the album's grip from the pocket while carried (largest, cm), and
+    /// faults (off the pocket, the visit ended with the album in view).
+    private(set) var maxGripGap: Float = 0
+    private(set) var invariantFaults = 0
+    private var gapReported = false
     /// The hanging album's swing (rad) about its grip, driven by the hoop's accelerations, damped by the water.
     private var pend: Float = 0, pendV: Float = 0
     private var prevHoopV = SIMD3<Float>(repeating: 0)
@@ -387,6 +398,11 @@ final class AquariumNet {
     private func hoopPose(at t: Float) -> (SIMD3<Float>, simd_quatf) {
         let K = keys
         guard K.count > 1 else { return (hoopC, hoopQ) }
+        // (past the last key, while the album is not yet out of view: on up, never stopping with it in sight)
+        if t > K.last!.t {
+            let p = K.last!.p + SIMD3(0, 45 * (t - K.last!.t), 0)
+            return (p, orient(p, K.last!.n, hand: handAt(p)))
+        }
         var i = 0
         while i < K.count - 2 && t >= K[i + 1].t { i += 1 }
         let a = K[i], b = K[i + 1]
@@ -424,14 +440,16 @@ final class AquariumNet {
         let pocket = hc + hq.act(pocketLocal)
         let yaw = yawAt(t)
         let nYaw = simd_quatf(angle: yaw, axis: Y).act(nh)
-        let lp = SIMD3<Float>(side * half * gripOff, half, 0)          // the grip, album local
+        // the grip, album local: a hand's width below the top edge, so the album's top corner rides up inside the bag
+        // (QA D11: held by its very edge it hung a whole board's length below the hoop and read as left behind)
+        let lp = SIMD3<Float>(side * half * gripOff, half * 0.62, 0)
         let dl = simd_normalize(-lp)                                    // grip to centre, album local
         let reach = simd_length(lp)
         var q = q0
         var x = pocket
         // (the foot trails forward of the face, so the face tips down as it drags: hidden sooner)
         var beta: Float = 0.12 + pend
-        for _ in 0..<10 {
+        for _ in 0..<16 {
             let d = simd_normalize(-Y * cos(beta) + nYaw * sin(beta))
             var n = nYaw - d * simd_dot(nYaw, d); n = simd_normalize(n)
             let W = simd_float3x3(columns: (d, simd_cross(n, d), n))
@@ -443,8 +461,8 @@ final class AquariumNet {
                 let p = x + q.act(SIMD3(a * half, b * half, 0))
                 low = min(low, p.y - sand(p.x, p.z) - thick / 2 - 0.1)
             }
-            if low >= 0 || beta > 1.3 { break }
-            beta += 0.13
+            if low >= 0 || beta > 1.5 { break }
+            beta += 0.1
         }
         // never through the glass or the end walls
         var push = SIMD3<Float>.zero
@@ -465,7 +483,14 @@ final class AquariumNet {
             let th = 0.11 * sin(Float.pi * min(1, u * 1.6)) * (u < 0.62 ? 1 : max(0, 1 - (u - 0.62) / 0.38)) + 0.012 * sin(u * 30) * (1 - u)
             let (x, q) = tipPose(max(0, th)); return (x, q, false)
         }
-        let upright = tipPose(thetaV)
+        // upright, already turning a little about its foot (the hoop on its top edge twists it)
+        func uprightAt(_ tt: Float) -> (SIMD3<Float>, simd_quatf) {
+            let (x, q) = tipPose(thetaV)
+            let yaw = max(-0.35, min(0.35, yawAt(tt)))
+            let r = simd_quatf(angle: yaw, axis: SIMD3(0, 1, 0))
+            return (pivot + r.act(x - pivot), r * q)
+        }
+        let upright = uprightAt(min(t, (tCatch2 >= 0 && t >= tSlip) ? tCatch2 : tCatch))
         func attachedPose(_ since: Float) -> (SIMD3<Float>, simd_quatf) {
             let hp = hangPose(hc, hq, t: t)
             let b = aqSmoothstep(0, 0.8 * timeScale, since)
@@ -481,8 +506,14 @@ final class AquariumNet {
             let b = aqSmoothstep(0, 0.25, t - tSlip)
             return (from.0 + (to.0 - from.0) * b, simd_slerp(from.1, to.1, b), false)
         }
-        let c = (tCatch2 >= 0 && t >= tCatch2) ? tCatch2 : tCatch
-        if t < c { let (x, q) = tipPose(thetaAt(t)); return (x, q, false) }
+        // (after a slip the next catch is the second one: before it, the album is re-tipped, not carried; it jumped back
+        // into the bag here during the second approach, found by the --sleeve-check invariant)
+        let c = (tCatch2 >= 0 && t >= tSlip) ? tCatch2 : tCatch
+        if t < c {
+            let tipEnd = (tSlip >= 0 && t >= tSlip && tips.count > 1) ? tips[1].1 : tTip1
+            if t >= tipEnd { let (x, q) = uprightAt(t); return (x, q, false) }
+            let (x, q) = tipPose(thetaAt(t)); return (x, q, false)
+        }
         let (x, q) = attachedPose(t - c)
         return (x, q, true)
     }
@@ -571,6 +602,12 @@ final class AquariumNet {
             let v = (x - b.x) / dt
             b.x = x; b.q = q; b.v = v; b.w = .zero
             albumEffects(s, attached: attached, dt: dt, now: now)
+            if attached && clock > (tCatch2 >= 0 && clock >= tSlip ? tCatch2 : tCatch) + 1.0 * timeScale {
+                let grip = b.world(SIMD3(side * half * gripOff, half * 0.62, 0))
+                let gap = simd_length(grip - (hc + hq.act(pocketLocal)))
+                maxGripGap = max(maxGripGap, gap)
+                if gap > 10 && !gapReported { gapReported = true; invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the album is %.1f cm off the net's pocket (t=%.2f)", gap, now)) }
+            }
             let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
             if albumHiddenTime < 0 && attached && simd_dot(b.normal, simd_normalize(cam - b.x)) < 0.12 { albumHiddenTime = now }
             // out of the top of the frame: done with it
@@ -587,7 +624,10 @@ final class AquariumNet {
             if let b = album?.body { al = String(format: " album (%5.1f %5.1f %5.1f) n=(%5.2f %5.2f %5.2f) u=(%5.2f %5.2f %5.2f)", b.x.x, b.x.y, b.x.z, b.normal.x, b.normal.y, b.normal.z, b.up.x, b.up.y, b.up.z) }
             print(String(format: "  net c=%5.2f %@ hoop (%5.1f %5.1f %5.1f) H=(%4.2f %4.2f %4.2f) N=(%4.2f %4.2f %4.2f) bag=(%5.1f %5.1f %5.1f)%@", clock, "\(state?.phase ?? .leaving)", hc.x, hc.y, hc.z, H.x, H.y, H.z, N.x, N.y, N.z, P.last!.x, P.last!.y, P.last!.z, al))
         }
-        if clock >= tEnd && hc.y > wl + 40 {
+        // (QA D11: the visit ends only once the album has left the frame; it was ended by the clock, and the album,
+        // hanging below the hoop, was removed in view)
+        if clock >= tEnd && hc.y > wl + 40 && (albumOut || album == nil || clock > tEnd + 12) {
+            if !(albumOut || album == nil) { invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the net ended with the album still in view (t=%.2f)", now)) }
             active = false
             endTime = now
             park()
@@ -784,6 +824,7 @@ final class AquariumNet {
             jerk *= 0.6
         }
         let albumB = (album != nil && !albumOut) ? album!.body : nil
+        for i in hardSkip.indices where hardSkip[i] > 0 { hardSkip[i] -= 1 }
         let hh = thick / 2 + 0.35
         for it in 0..<3 {
             for (a32, b32, rest, k) in cons {
@@ -822,8 +863,10 @@ final class AquariumNet {
                 let s = sand(p.x, p.z) + 0.15
                 if p.y < s { p.y = s }
                 // wood and stone (every other step: the baked field, a gradient by differences only when touching)
-                if tickN % 2 == 0 {
+                if tickN % 2 == 0 && hardSkip[i] <= 0 {
                     let d = hard(p)
+                    // (far from wood and stone: not asked again for a while; on F's root tangle the field is costly)
+                    hardSkip[i] = d > 3 ? min(12, Int(d)) : 0
                     if d < 0.5 {
                         let e: Float = 0.6
                         var g = SIMD3<Float>(hard(p + SIMD3(e, 0, 0)) - d, hard(p + SIMD3(0, e, 0)) - d, hard(p + SIMD3(0, 0, e)) - d)
@@ -1307,6 +1350,8 @@ final class AquariumAirDrops {
     var primerGeometry: SCNGeometry? { primer }
     let maxDrops = 900
     var count: Int { drops.count }
+    /// The tank's light (the mood): drops are self-lit sprites, dimmed with it (QA D8).
+    var lightLevel: Float = 1
 
     init(tank: AquariumTankSpec, device: MTLDevice?, visuals: Bool) {
         self.tank = tank
@@ -1365,7 +1410,7 @@ final class AquariumAirDrops {
             for (q, uu, vv) in [(c0 - side * w, Float(0), Float(0)), (c0 + side * w, 1, 0), (c1 - side * w, 0, 1), (c1 + side * w, 1, 1)] {
                 pos += [q.x, q.y, q.z]; uv += [uu, vv]
             }
-            let a = min(1, d.age * 30) * (0.55 + 0.45 * min(1, d.r / 0.2))
+            let a = min(1, d.age * 30) * (0.55 + 0.45 * min(1, d.r / 0.2)) * lightLevel
             for _ in 0..<4 { col += [1, 1, 1, a] }
             let b = UInt32(i * 4)
             idx += [b, b + 1, b + 2, b + 1, b + 3, b + 2]

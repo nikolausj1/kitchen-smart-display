@@ -139,7 +139,7 @@ public final class AquariumEquipment: AquariumComponent {
     // Cost: CPU fixed steps at 60 Hz over at most `bubbleBudget` bubbles; drawn as camera-facing quads written into
     // one of three rotating Metal buffers (no geometry rebuilt per frame) with a draw range, one draw call.
 
-    private enum Kind: UInt8 { case stream, fine, micro, ring, patch }
+    private enum Kind: UInt8 { case stream, fine, micro, ring, patch, mist }
     private enum State: UInt8 { case rising, trapped, surface, popping }
     private struct Bubble {
         var p: SIMD3<Float>
@@ -172,7 +172,7 @@ public final class AquariumEquipment: AquariumComponent {
     private var simTime: Double = -1
     private var rng: AquariumRandom
     private let seedRng: AquariumRandom
-    private var emitAcc: Float = 0, microAcc: Float = 0
+    private var emitAcc: Float = 0, microAcc: Float = 0, mistAcc: Float = 0
     private var pumpLevel: Float = 1
     private var plumeLevel: Float = 1
     private var nextRipple: Double = 0
@@ -311,6 +311,14 @@ public final class AquariumEquipment: AquariumComponent {
                 spawn(kind: .stream, at: p, r0: r0)
             }
         }
+        // the unresolved fine bubbles of a real stream read from the couch as a bright misty streak: a few large soft
+        // additive puffs riding the column
+        mistAcc += dt * 34 * pumpLevel * streamScale
+        while mistAcc >= 1 {
+            mistAcc -= 1
+            let ang = rng.range(0, 6.28), off = rng.unit() * stoneRadius * 0.5
+            spawn(kind: .mist, at: stoneTop + SIMD3(cos(ang) * off, 0.3, sin(ang) * off), r0: rng.range(0.35, 0.6))
+        }
         // micro-bubbles entrained by the outflow
         microAcc += dt * 22 * budgetK * flow.strength
         while microAcc >= 1 {
@@ -355,7 +363,7 @@ public final class AquariumEquipment: AquariumComponent {
                 let grow = 1 + 0.30 * max(0, (b.p.y - b.y0) / top)
                 if b.kind != .ring { b.r = max(b.r, b.r0 * grow) }
                 let f = flow.flow(at: b.p, time: time)       // includes the plume
-                let vt = AquariumEquipment.terminal(b.r)
+                let vt = b.kind == .mist ? 17 : AquariumEquipment.terminal(b.r)
                 // velocity relaxes to the water's plus the slip; small bubbles follow the water closely
                 let tau = 0.04 + 1.2 * b.r
                 var goal = SIMD3<Float>(f.x + b.drift.x, f.y + vt, f.z + b.drift.y)
@@ -387,7 +395,8 @@ public final class AquariumEquipment: AquariumComponent {
                         }
                     }
                 }
-                if b.p.y >= top - b.r * 0.6 {
+                if b.kind == .mist && b.p.y >= top - 1.5 { remove = true }
+                else if b.p.y >= top - b.r * 0.6 {
                     b.p.y = top - b.r * 0.6; b.state = .surface; b.timer = 0
                     b.hold = b.kind == .micro ? rng.range(0.02, 0.1) : rng.range(0.03, 0.25) + b.r * 2.2
                 }
@@ -464,7 +473,7 @@ public final class AquariumEquipment: AquariumComponent {
         let simT = Float(simTime)
         for k in 0..<n {
             let b = bubbles[k]
-            var rx = max(b.r * 1.3, 0.08), ry = rx
+            var rx = max(b.r * 1.35, 0.13), ry = rx
             var fade: Float = 1, kind: Float = 0, flat: Float = 0
             switch b.state {
             case .popping:
@@ -483,8 +492,13 @@ public final class AquariumEquipment: AquariumComponent {
             case .trapped:
                 ry = rx * 0.85; fade = 0.9
             case .rising:
-                if b.kind == .fine || b.kind == .micro { fade = 0.8; rx = max(rx, 0.1); ry = rx }
-                if b.r > 0.08 {
+                if b.kind == .fine || b.kind == .micro { fade = 0.85; rx = max(rx, 0.12); ry = rx }
+                if b.kind == .mist {
+                    let grow = 1 + 0.06 * max(0, b.p.y - b.y0)
+                    rx = b.r * grow; ry = rx * 2.2; kind = 3
+                    fade = 0.5 * min(1, b.age * 3) * (1 - aqSmoothstep(tank.waterline - 8, tank.waterline - 1.5, b.p.y))
+                }
+                if b.r > 0.08 && b.kind != .mist {
                     // flattening with size, wobbling; caps over about 1.5 mm
                     let wob = sin(b.phase + simT * b.wobF * 12.57) * 0.07
                     let a = max(0.5, 1 - (b.r - 0.08) * 3.2) + wob
@@ -515,6 +529,12 @@ public final class AquariumEquipment: AquariumComponent {
             bubbles.append(Bubble(p: q, v: SIMD3(rng.gauss() * 3, rng.range(6, 16), rng.gauss() * 2), r0: r0, r: r0, phase: rng.range(0, 6.28),
                                   wobF: rng.range(3, 6.5), kind: .stream, y0: q.y))
         }
+    }
+
+    /// Whether (x, z) is within `within` cm of the heater, the intake or the outflow pipe (for props that keep clear).
+    public func nearPipes(x: Float, z: Float, within: Float) -> Bool {
+        for p in [comp.heater, comp.intake, comp.outflow] where simd_length(SIMD2(p.x - x, p.z - z)) < within { return true }
+        return false
     }
 
     /// Bubbles alive now (for tests and the report).
@@ -733,9 +753,13 @@ extension AquariumEquipment {
         float hl2 = exp(-dot(c - float2(0.3, -0.4), c - float2(0.3, -0.4)) / 0.05) * 0.35;
         col = float3(0.85, 0.95, 1.0) * (ring * 1.8 + 0.08 * (1.0 - d)) + float3(1.0) * (hl * 2.4 + hl2 * 1.5);
         col += float3(0.9, 0.97, 1.0) * ring * smoothstep(0.1, 0.8, c.y) * bCap * 1.2;
-        col *= (1.0 - smoothstep(0.98, 1.0, d)) * 1.6;
+        col *= (1.0 - smoothstep(0.98, 1.0, d)) * 2.0;
     } else if (bKind < 1.5) {
         col = float3(0.8, 0.92, 1.0) * exp(-((d - 0.86) / 0.06) * ((d - 0.86) / 0.06)) * 1.4;
+    } else if (bKind > 2.5) {
+        // the misty streak of unresolved fine bubbles: soft, grainy, faint
+        float g = fract(sin(dot(floor(c * float2(7.0, 15.0)), float2(12.9898, 78.233))) * 43758.5453);
+        col = float3(0.75, 0.85, 0.9) * exp(-d * d * 2.6) * (0.06 + 0.10 * g);
     } else {
         float2 cell = floor(c * float2(11.0, 3.0));
         float sp = fract(sin(dot(cell, float2(12.9898, 78.233)) + floor(scn_frame.time * 9.0)) * 43758.5453);
@@ -761,7 +785,7 @@ extension AquariumEquipment {
         let half = hs.sleeveSide / 2 + 4
         var best = comp.airstone, bestScore = Float.greatestFiniteMagnitude
         let xs: [Float] = [-60, -54, -48, -42, -36, -28, -20, 20, 28, 36, 42, 48, 54, 60, comp.airstone.x]
-        for z in [Float(-47), -42] {
+        for z in [Float(-47), -42, -36] {
             for x in xs {
                 var score: Float = 0
                 for spot in hs.landingSpots where abs(spot.base.x - x) < half { score += 10 }
@@ -780,6 +804,11 @@ extension AquariumEquipment {
                     }
                 }
                 score += abs(abs(x) - 44) * 0.05
+                // tall plants at the stone or between it and the couch hide the stream
+                for pz in comp.plants where [AQPlantKind.vallisneria, .rotala, .ludwigia, .sword].contains(pz.kind) {
+                    let r = pz.rect
+                    if x > r.x - 2 && x < r.y + 2 { score += (z > r.z - 2 && z < r.w + 2) ? 7 : (r.z > z ? 3 : 0) }
+                }
                 if score < bestScore { bestScore = score; best = SIMD2(x, z) }
             }
         }

@@ -86,6 +86,10 @@ public enum AquariumCommunityAdapter {
         // round 4c: only the freshwater fish today's install builds count (a reef's clownfish and tang, unknown here,
         // must not bring the angelfish pair and the puffer with them; integration maps the marine keys)
         let anyFish = c.members.contains { $0.count > 0 && known.contains($0.species) && !crewKeys.contains($0.species) && !nonFish.contains($0.species) }
+            // QA (round 4): a named community or a built marine or new species counts too. Without this, Coral Reef
+            // (clownfish, tang, chromis), Night Reef ("reefbig": lionfish, tang, mandarins) and Mangrove ("archers":
+            // archerfish, hatchetfish, tetras) never installed the cast and showed no fish at all.
+            || !c.fishCommunity(name: "plan", quiet: true).members.isEmpty
         return Plan(tetraCount: c.count("cardinal_tetra"), pleco: c.has("bristlenose_pleco"), gourami: c.has("pearl_gourami"),
                     angelfish: c.has("angelfish"), puffer: c.has("puffer"), crew: crew, anyFish: anyFish)
     }
@@ -567,6 +571,9 @@ public struct AquariumTankPreset: Equatable {
     public var seed: UInt64
     /// Round 4 (extras): the treasure chest ornament (`AquariumTreasureChest`), on in a few tanks.
     public var treasureChest = false
+    /// Integration (lead, owner's taste): the anemones, urchins and feather dusters live in the classic planted tanks;
+    /// the tanks that are a specific natural place (blackwater creek, iwagumi, river, jungle) have none.
+    public var livingDecor: Bool { !["Blackwater Creek", "Stone Garden", "River Rock", "Jungle"].contains(name) }
 
     public init(name: String, blurb: String, layout: AquariumLayoutChoice, stone: AquariumStone? = nil, background: AquariumBackground = .black,
                 community: AquariumTankCommunity, mood: AquariumMood, water: AquariumWaterStyle = .clear, seed: UInt64,
@@ -621,7 +628,8 @@ public struct AquariumTankPreset: Equatable {
                            mood: .jelly, water: .openWater, seed: 413),
         AquariumTankPreset(name: "River Rock", blurb: "Water-worn cobbles in a strong current, bright ripples, almost no plants",
                            layout: .g, stone: .seiryu,
-                           community: AquariumTankCommunity([.init("zebradanio", 22, groupSize: 6), .init("clownloach", 4), .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: nil),
+                           community: AquariumTankCommunity([.init("zebra_danio", 22, groupSize: 6), .init("clown_loach", 4),   // QA: the preset keys (fishKeys), not the fish keys: River Rock had no fish
+                                                      .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: nil),
                            mood: .midday, water: .river, seed: 411),
         AquariumTankPreset(name: "Twilight Ledge", blurb: "The ledge and its cave in a low amber sun, long shafts from one side",
                            layout: .e, stone: .dragon,
@@ -671,6 +679,7 @@ extension AquariumStageConfig {
         water = p.water
         canopy = p.name == "Mangrove"
         treasureChest = p.treasureChest
+        if !p.livingDecor { quality.reefDensity = 0 }
     }
 }
 

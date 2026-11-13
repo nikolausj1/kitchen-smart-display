@@ -492,6 +492,11 @@ public final class AquariumPuffer: AquariumAnimals {
                 fish[i].cmd.faceYaw = nil
                 fish[i].cmd.burst = na.urgency > 0.7
             }
+            // round 4: night: slow and low, resting near the bottom unless frightened
+            if let act = scene?.fishActivity, act < 0.6, fish[i].crunch <= 0 {
+                fish[i].cmd.speed *= 0.3 + 0.7 * act
+                if act < 0.5, let tg = fish[i].cmd.target { fish[i].cmd.target = SIMD3(tg.x, min(tg.y, spec.heightBand.lowerBound + 4), tg.z) }
+            }
             // round 4: on its way out into the murk at the back, or in from it (AquariumPopulation)
             if let vs = fish[i].visit.steer(position: m.pos, dt: dt, backZ: -tank.depth, cruiseBL: spec.cruiseBL) {
                 var dir = vs.dir
@@ -1229,6 +1234,9 @@ extension AquariumPuffer {
             if c.plan == .wriggleFree && simTime >= net.releaseTime - 0.8 {
                 // it bumbles out over the rim (no squirt for a ball): a slow roll out and down
                 c.stage = .dive; c.t = 0; c.vel = nv!.fwd * 18 + SIMD3(0, -6, 0)
+            } else if c.plan == .leapFromNet && c.pos.y <= wl && simTime >= net.releaseTime {
+                // QA (round 4): released with the bag still under water: it rolls out over the rim (no fall through the bed)
+                c.stage = .dive; c.t = 0; c.vel = nv!.fwd * 18 + SIMD3(0, -6, 0)
             } else if c.plan == .leapFromNet && ((c.pos.y > wl + 1 && netAir > 0.4) || simTime >= net.releaseTime) {
                 // dropped back: it tips out of the bag and falls in, a ball
                 c.stage = .air; c.t = 0
@@ -1237,7 +1245,9 @@ extension AquariumPuffer {
         case .air:
             c.vel.y -= 981 * h
             c.pos += c.vel * h
-            if c.pos.y < wl && wasAbove {
+            if c.pos.y < wl && !wasAbove && c.vel.y < 0 {
+                c.stage = .bob; c.t = 0; c.vel *= 0.3   // QA: sinking under water without ever clearing it
+            } else if c.pos.y < wl && wasAbove {
                 scene?.splashes.append(AquariumSplash(x: c.pos.x, z: c.pos.z, strength: 0.55, entering: true))
                 c.stage = .bob; c.t = 0; c.vel *= 0.3
             }
@@ -1254,6 +1264,12 @@ extension AquariumPuffer {
             c.vel *= exp(-h / 0.6)
             c.pos += c.vel * h
             if c.t > 0.8 { c.stage = .done }
+        }
+        // QA (round 4): inside the glass and above the bed in every stage
+        do {
+            let mx = tank.width / 2 - L * 0.4, zf = -L * 0.4, zb = -tank.depth + L * 0.4
+            c.pos.x = max(-mx, min(mx, c.pos.x)); c.pos.z = max(zb, min(zf, c.pos.z))
+            if let sh = sandHeight { c.pos.y = max(c.pos.y, sh(c.pos.x, c.pos.z) + L * 0.3) }
         }
         m.pos = c.pos
         m.vel = c.vel

@@ -95,8 +95,8 @@ public struct AquariumCommunity {
         var whole: Bool { groupSize.lowerBound >= count || count == 1 }
         /// The member as built on a lean device (the Apple TV preset): its own count, the in-view range scaled.
         func lean(_ on: Bool) -> Member {
-            // round 4 (owner: a faster Apple TV arrives next week): 80 percent of the Mac counts unless a member says
-            // otherwise; the frame governor thins further through `AquariumPopulation.shed`
+            // the member's own TV count, else `leanFraction` (80 percent) of its Mac count (the schools are batched, two
+            // draws each, so the count costs little draw time); the governor thins further with `shed`
             guard on, role == .schooler else { return self }
             let c = countLean ?? max(1, Int((Float(count) * AquariumCommunity.leanFraction).rounded()))
             guard c != count else { return self }
@@ -202,21 +202,21 @@ public struct AquariumCommunity {
     public static let reef = AquariumCommunity(name: "reef", members: [
         Member(species: "clownfish", role: .host, count: 2, weight: 2),
         Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.75, band: 18...62, boldness: 0.6, netCatchable: 0),
-        Member(species: "mandarin", role: .bottom, count: 1, weight: 2, band: 3...14, boldness: 0.4, netCatchable: 0),
+        Member(species: "mandarin", role: .loner, count: 1, weight: 1, presence: 0.8, band: 3...14, boldness: 0.4, netCatchable: 0),
     ], maxWeight: 40, minWeight: 2)
-    /// A bigger reef: the lionfish drifting (it would eat the clownfish, so they are not here), the tang, a mandarin pair.
+    /// Species pass 3: a bigger reef, the lionfish (it would eat clownfish, so none here), the tang, a mandarin pair.
     public static let reefBig = AquariumCommunity(name: "reefbig", members: [
-        Member(species: "lionfish", role: .loner, count: 1, weight: 8, presence: 0.9, band: 10...45, boldness: 0.9, netCatchable: 0),
-        Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.8, band: 18...62, boldness: 0.6, netCatchable: 0),
-        Member(species: "mandarin", role: .pair, count: 2, weight: 2, presence: 0.8, band: 3...14, boldness: 0.4, netCatchable: 0),
+        Member(species: "lionfish", role: .resident, count: 1, weight: 8),
+        Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.75, band: 18...62, boldness: 0.6, netCatchable: 0),
+        Member(species: "mandarin", role: .pair, count: 2, weight: 1, presence: 0.8, band: 3...14, boldness: 0.4, netCatchable: 0),
     ], maxWeight: 40, minWeight: 2)
-    /// The archerfish shooting at bugs over the water, hatchetfish beside them, a cardinal school below.
+    /// Species pass 3: the archerfish shooting flies off the frame over the water, hatchetfish beside them, cardinals.
     public static let archers = AquariumCommunity(name: "archers", members: [
-        Member(species: "archerfish", role: .resident, count: 3, weight: 5),
-        Member(species: "hatchet", role: .schooler, count: 10, inView: 5...10, groupSize: 3...5, band: 70...76, boldness: 0.5),
-        Member(species: "tetra", role: .schooler, count: 40, inView: 24...38, groupSize: 5...10, boldness: 0.6),
+        Member(species: "archerfish", role: .resident, count: 3, weight: 3),
+        Member(species: "hatchet", role: .schooler, count: 10, inView: 5...10, groupSize: 3...5, band: 66...72, boldness: 0.5),
+        Member(species: "tetra", role: .schooler, count: 50, inView: 30...46, groupSize: 6...14, boldness: 0.6),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
-    ], maxWeight: 90, minWeight: 25)
+    ], maxWeight: 80, minWeight: 20)
     /// The default (the most impressive that fits the TV budget).
     public static let standard = southAmerican
     /// Everyone always in view (the round 3 tank; look development).
@@ -230,7 +230,8 @@ public struct AquariumCommunity {
     /// The ready-made communities by name (for the swipe presets).
     public static let named: [String: AquariumCommunity] = [
         "southamerican": southAmerican, "asian": asian, "barbs": barbs, "bigschool": bigSchool, "centrepiece": centrepiece,
-        "quiet": quiet, "planted": planted, "everyone": everyone, "shoal": bigSchool, "reef": reef, "reefbig": reefBig, "archers": archers,
+        "quiet": quiet, "planted": planted, "everyone": everyone, "shoal": bigSchool, "reef": reef,
+        "reefbig": reefBig, "archers": archers,
     ]
 }
 
@@ -238,11 +239,13 @@ public struct AquariumCommunity {
 
 extension AquariumCommunity {
     /// The round 4 species built as an AquariumFishSchool from `FishSpecies.named(key)` (the species stream).
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "mandarin", "betta"]
-    public static var lionfish: AquariumLionfish?
-    public static var archerfish: AquariumArcherfish?
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "mandarin"]
     /// The clownfish pair of the last install (look development framing; the species stream's hosting pair).
     public static var clownfish: AquariumClownfishPair?
+    /// Species pass 3: the lionfish and the archerfish of the last build (look development framing).
+    public static var lionfish: AquariumLionfish?
+    public static var archerfish: AquariumArcherfish?
+    public static var betta: AquariumBetta?
 
     /// Where a species' school starts (true cm): the middle of its band, spread across the tank so schools do not
     /// begin on top of each other (the species stream's placement).
@@ -275,14 +278,19 @@ extension AquariumCommunity {
             clownfish = cp
             return cp
         }
-        // the lionfish and the archerfish have their own brains (Lionfish/, Archerfish/)
+        // species pass 3: the lionfish (own brain, procedural rays) and the archerfish (own brain, the shot at the air)
         out["lionfish"] = { scene, scale, label, _ in
             guard let lf = AquariumLionfish(scene: scene, scale: scale, label: label) else { return nil }
             lionfish = lf
             return lf
         }
+        out["betta"] = { scene, scale, label, _ in
+            guard let b = AquariumBetta(scene: scene, scale: scale, label: label) else { return nil }
+            betta = b
+            return b
+        }
         out["archerfish"] = { scene, scale, label, count in
-            guard let af = AquariumArcherfish(scene: scene, scale: scale, count: count, label: label) else { return nil }
+            guard let af = AquariumArcherfish(scene: scene, scale: scale, count: max(1, count), label: label) else { return nil }
             if let t = ProcessInfo.processInfo.environment["AQ_ARCHER_SHOT"].flatMap({ Float($0) }) { af.forcedShot = t }
             archerfish = af
             return af
@@ -607,7 +615,8 @@ public final class AquariumPopulation: AquariumAnimals {
         let stems = scene.stemObstacles.filter { $0.base.z < -t.depth * 0.4 }
         for _ in 0..<24 {
             let x = rng.range(-t.width / 2 + 10, t.width / 2 - 10)
-            let p = SIMD3<Float>(x, rng.range(band.lowerBound, band.upperBound), -t.depth + rng.range(4, 7))
+            var p = SIMD3<Float>(x, rng.range(band.lowerBound, band.upperBound), -t.depth + rng.range(4, 7))
+            p.y = max(p.y, scene.sandHeight(x: p.x, z: p.z) + 5)     // (the sand rises at the back: never a door under it)
             var s: Float = 0
             if let h = scene.hardscape { s += min(12, h.distance(to: p)) }
             for st in stems where st.base.y + st.height > p.y - 4 {
@@ -627,8 +636,9 @@ public final class AquariumPopulation: AquariumAnimals {
         let c = cps.filter { $0.position.z < -t.depth * 0.55 && $0.radius >= 4 && $0.position.y + $0.radius > band.lowerBound && $0.position.y - $0.radius < band.upperBound }
         guard !c.isEmpty else { return nil }
         let p = c[Int(rng.unit() * Float(c.count)) % c.count]
-        let y = max(band.lowerBound, min(band.upperBound, p.position.y))
-        return SIMD3(p.position.x, y, max(-t.depth + 3, p.position.z - p.radius * 0.6))
+        let z = max(-t.depth + 3, p.position.z - p.radius * 0.6)
+        let y = max(max(band.lowerBound, min(band.upperBound, p.position.y)), scene.sandHeight(x: p.position.x, z: z) + 5)
+        return SIMD3(p.position.x, y, z)
     }
 
     /// A member's band moved down under the waterline when it reaches above it (the bands are written for a 77 cm

@@ -30,7 +30,7 @@ public final class AquariumCuttlefish: AquariumAnimals {
     let eyeMaterial: SCNMaterial
     /// Size relative to the built mesh (a 10.7 cm mantle at 1): about 14 cm, in scale with the 1.3x fish.
     static let size: Float = 1.35
-    static let eyeLocal: [SIMD3<Float>] = [SIMD3(0.6, 0.55, -1.25), SIMD3(0.6, 0.55, 1.25)]
+    static let eyeLocal: [SIMD3<Float>] = [SIMD3(0.55, 0.1, -1.92), SIMD3(0.55, 0.1, 1.92)]
 
     enum Mode: String { case hover, cruise, inspect, hunt, strike, retreat }
     struct State {
@@ -89,7 +89,7 @@ public final class AquariumCuttlefish: AquariumAnimals {
         em.clearCoatRoughness.contents = NSNumber(value: 0.08)
         scene.medium.apply(to: em, extra: [.surface: AQCuttleShaders.eyeSurface])
         eyeMaterial = em
-        let eg = OctopusModel.eyeGeometry(r: 0.5)
+        let eg = OctopusModel.eyeGeometry(r: 0.36)
         triangleCount += 2 * eg.1
         var es = [SCNNode]()
         for i in 0..<2 {
@@ -150,6 +150,7 @@ public final class AquariumCuttlefish: AquariumAnimals {
         // startles and the net: back away, blanch, then a burst of zebra
         for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
             s.lastDisturb = d.time
+            let d = d.felt(at: s.p)   // tap the glass (AquariumTapGlass.swift)
             let f = d.strength * max(0, 1 - simd_length(d.position - s.p) / 80)
             if f > 0.25 { s.face = d.position; s.target = s.p + simd_normalize(s.p - d.position + SIMD3(0, 0.01, 0)) * 25; setMode(.retreat, 5); s.skinT = SIMD4(0.9, 0, 0, 0) }
         }
@@ -299,12 +300,15 @@ public final class AquariumCuttlefish: AquariumAnimals {
         func add(_ p: SIMD3<Float>, _ n: SIMD3<Float>, _ u: SIMD2<Float>) { pos.append(p); nrm.append(simd_normalize(n + SIMD3(0, 1e-6, 0))); uv.append(u) }
         let x0: Float = -8.5, x1: Float = 2.2
         // mantle and head: a flattened egg, the head a little narrower with a neck crease
+        // a broad, flattened oval mantle (widest a little behind the middle), a short neck, the head nearly as wide
         func half(_ x: Float) -> SIMD2<Float> {
             let f = (x - x0) / (x1 - x0)
-            var w = 2.3 * pow(max(0, sin(min(1, f * 1.05 + 0.02) * .pi * 0.92)), 0.55)
-            w *= 1 - 0.18 * exp(-pow((f - 0.8) / 0.05, 2))       // the neck
-            if f > 0.8 { w *= 1 - 0.25 * aqSmoothstep(0.8, 1, f) }
-            return SIMD2(max(0.12, w), max(0.1, w * 0.62))
+            var w: Float
+            if f < 0.78 { let g = (f - 0.42) / 0.42; w = 3.2 * sqrt(max(0, 1 - g * g)) }
+            else { w = 2.25 * (1 - 0.35 * aqSmoothstep(0.88, 1, f)) * (1 - 0.12 * exp(-pow((f - 0.8) / 0.03, 2))) }
+            w = max(0.15, w)
+            let hgt = f < 0.78 ? w * 0.5 : w * 0.62          // a flattened mantle (about half as tall as wide), rounder head
+            return SIMD2(w, max(0.12, hgt))
         }
         let nr = 30, ns = 20
         for i in 0...nr {
@@ -325,12 +329,14 @@ public final class AquariumCuttlefish: AquariumAnimals {
             let nf = 40
             for i in 0...nf {
                 let f = Float(i) / Float(nf)
-                let x = x0 + 0.3 + (x1 - x0) * 0.74 * f
+                let x = x0 + 0.02 + (x1 - x0) * 0.76 * f
                 let hw = half(x)
-                let fw: Float = 0.95 * sin(min(1, f * 1.0 + 0.02) * .pi * 0.98) + 0.1
+                let fw: Float = 0.6 * pow(sin(min(1, f * 0.98 + 0.02) * .pi), 0.4) + 0.1
                 for j in 0...2 {
                     let u = Float(j) / 2
-                    add(SIMD3(x, -0.05, sg * (hw.x * 0.96 + fw * u)), SIMD3(0, 1, 0), SIMD2(f, 10 + u * 0.999))
+                    // round the tail the skirt turns back along the body axis, so the two sides meet
+                    let tailK = 1 - aqSmoothstep(0, 0.08, f)
+                    add(SIMD3(x - fw * u * tailK, -0.05, sg * (hw.x * 0.97 + fw * u * (1 - tailK * 0.7))), SIMD3(0, 1, 0), SIMD2(f, 10 + u * 0.999))
                 }
             }
             for i in 0..<UInt32(nf) { for j in 0..<UInt32(2) { let a = base + i * 3 + j, b = a + 1, c = a + 3, d = c + 1; idx += [a, c, b, b, c, d] } }
@@ -356,11 +362,13 @@ public final class AquariumCuttlefish: AquariumAnimals {
         }
         for k in 0..<8 {
             let th = (Float(k) + 0.5) / 8 * 2 * .pi
-            let ring = SIMD3<Float>(0, sin(th) * 0.7, cos(th) * 0.9)
-            let dir = SIMD3<Float>(1, -sin(th) * 0.12, -cos(th) * 0.12)
-            tube(SIMD3(x1 - 0.3, 0, 0) + ring, dir, len: 3.4 - 0.5 * abs(sin(th)), r0: 0.32, r1: 0.04, part: 3, tag: Float(k))
+            let ring = SIMD3<Float>(0, sin(th) * 0.55 - 0.15, cos(th) * 0.7)
+            let base = SIMD3<Float>(x1 - 0.35, 0, 0) + ring
+            // all eight taper into a point ahead of the head, drooping a little
+            let tip = SIMD3<Float>(x1 + 3.0 - 0.3 * abs(cos(th)), -0.85 + sin(th) * 0.08, cos(th) * 0.06)
+            tube(base, tip - base, len: simd_length(tip - base), r0: 0.46, r1: 0.03, part: 3, tag: Float(k))
         }
-        for sg: Float in [-1, 1] { tube(SIMD3(x1 - 0.4, -0.2, sg * 0.2), SIMD3(1, -0.03, 0), len: 2.6, r0: 0.09, r1: 0.06, part: 4, tag: 0) }
+        for sg: Float in [-1, 1] { tube(SIMD3(x1 - 0.4, -0.3, sg * 0.2), SIMD3(1, -0.2, 0), len: 2.6, r0: 0.09, r1: 0.06, part: 4, tag: 0) }
         let g = SCNGeometry(sources: [SCNGeometrySource(vertices: pos.map { SCNVector3($0) }), SCNGeometrySource(normals: nrm.map { SCNVector3($0) }),
                                       SCNGeometrySource(textureCoordinates: uv.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) })],
                             elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
@@ -388,7 +396,7 @@ enum AQCuttleShaders {
         // the fin: a wave running from head to tail along each side, the outer edge moving most
         float cuSide = cuP.z > 0.0 ? 1.0 : -1.0;
         float cuW = sin(6.2832 * (cuF * 2.6 + aq_cfin.x * 1.0) + (cuSide > 0.0 ? 0.0 : 1.3));
-        cuP.y += 0.42 * cuW * cuA * (0.4 + 0.6 * sin(min(1.0, cuF) * 3.1416));
+        cuP.y += 0.20 * cuW * cuA * (0.4 + 0.6 * sin(min(1.0, cuF) * 3.1416));
         cuP.z -= cuSide * 0.08 * abs(cuW) * cuA;
     } else if (cuPart < 3.5) {
         float cuK = floor(cuA);
@@ -436,7 +444,8 @@ enum AQCuttleShaders {
     cuC = mix(cuC, cuC * 0.35, cuMot * aq_cskin.y * cuTop);
     cuC = mix(cuC, cuPaleC, smoothstep(0.8, 0.92, cu_vn(cuP * 2.1 + 3.0)) * aq_cskin.y * 0.5);
     // zebra: dark bands across the back
-    float cuZ = smoothstep(0.1, 0.5, sin(cuF * 40.0 + cu_vn(cuP * 0.6) * 3.0));
+    // fine zebra: many thin dark bands across the back, wavy, breaking up toward the fin
+    float cuZ = smoothstep(0.3, 0.7, sin(cuF * 150.0 + sin(cuA * 25.0) * 1.2 + cu_vn(cuP * 0.6) * 4.0));
     cuC = mix(cuC, float3(0.04, 0.03, 0.03), cuZ * aq_cskin.z * (0.3 + 0.7 * cuTop));
     cuC = mix(cuC, cuPaleC * 1.05, (1.0 - cuZ) * aq_cskin.z * 0.6 * cuTop);
     // the passing cloud: dark bands scrolling forward over the mantle, tail to head
@@ -445,7 +454,7 @@ enum AQCuttleShaders {
     // pale
     cuC = mix(cuC, cuPaleC, aq_cskin.x * 0.65);
     // the fin's edge is pale and fine, iridescent toward the base
-    if (cuPart > 0.5 && cuPart < 1.5) { cuC = mix(cuC, float3(0.85, 0.85, 0.82), smoothstep(0.6, 1.0, cuA) * 0.6); }
+    if (cuPart > 0.5 && cuPart < 1.5) { cuC = mix(cuBase * 0.9, float3(0.75, 0.72, 0.66), smoothstep(0.75, 1.0, cuA) * 0.5); }
     // the pale line along the base of the fin (the mantle's margin)
     if (cuPart < 0.5) {
         float cuM = smoothstep(0.08, 0.0, abs(sin(cuA * 6.2832)));
@@ -453,7 +462,7 @@ enum AQCuttleShaders {
         // a faint iridescent sheen on the back
         float3 cuV = normalize(_surface.view);
         float cuNV = abs(dot(normalize(_surface.normal), cuV));
-        cuC += float3(0.05, 0.10, 0.14) * pow(1.0 - cuNV, 3.0) * cuTop;
+        cuC += float3(0.05, 0.10, 0.14) * pow(max(0.0, 1.0 - cuNV), 3.0) * cuTop;
     }
     if (cuPart > 2.5) { cuC = mix(cuC, cuPaleC * 0.8, 0.2); }
     _surface.diffuse.rgb = cuC;
@@ -468,14 +477,18 @@ enum AQCuttleShaders {
     float2 cuE = _surface.diffuseTexcoord;
     float cuFront = _surface.diffuse.r;
     float cuR = length(cuE);
-    float3 cuSkin = mix(float3(0.40, 0.28, 0.18), float3(0.82, 0.78, 0.70), aq_cskin.x);
+    float3 cuSkin = mix(float3(0.20, 0.13, 0.08), float3(0.62, 0.56, 0.48), aq_cskin.x);
     float cuIris = smoothstep(0.95, 0.86, cuR) * cuFront;
-    float3 cuC = mix(cuSkin, float3(0.62, 0.66, 0.55) * (0.8 + 0.3 * cuE.y), cuIris);
+    float3 cuC = mix(cuSkin, float3(0.40, 0.33, 0.16) * (0.6 + 0.5 * cuE.y), cuIris);
     // the W: a band following |sin| across the eye, highest at the ends and the middle
     float cuWy = -0.08 + 0.22 * abs(sin(cuE.x * 4.4));
-    float cuPup = smoothstep(0.11, 0.06, abs(cuE.y - cuWy + 0.12)) * step(abs(cuE.x), 0.72) * cuFront;
+    float cuPup = smoothstep(0.15, 0.09, abs(cuE.y - cuWy + 0.12)) * step(abs(cuE.x), 0.72) * cuFront;
     cuPup = max(cuPup, smoothstep(0.12, 0.05, abs(cuE.y + 0.12)) * step(abs(cuE.x), 0.5) * cuFront);
     cuC = mix(cuC, float3(0.01), cuPup);
+    // the heavy upper lid (skin over the top third of the eye) and a lower lid
+    float cuLid = smoothstep(0.30, 0.38, cuE.y + 0.04 * cuE.x * cuE.x) + smoothstep(-0.62, -0.7, cuE.y);
+    cuC = mix(cuC, cuSkin * 0.85, clamp(cuLid, 0.0, 1.0) * cuFront);
+    cuIris *= 1.0 - clamp(cuLid, 0.0, 1.0);
     _surface.diffuse.rgb = cuC;
     _surface.roughness = mix(0.6, 0.15, cuIris);
     """

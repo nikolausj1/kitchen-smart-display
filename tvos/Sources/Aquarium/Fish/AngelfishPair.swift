@@ -267,6 +267,20 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 field.resolve(position: &mp, velocity: &mv, radius: L * 0.42)
                 society?.resolveSolids(&mp, &mv, radius: L * 0.3)
+                // round 4: the two discs never pass through each other
+                if fish.count > 1 {
+                    let j = (i + 1) % fish.count
+                    let d = mp - fish[j].motor.pos
+                    let l = simd_length(d), need = 0.7 * L
+                    if l < need { mp += (l > 1e-3 ? d / l : SIMD3(1, 0, 0)) * (need - l) * 0.5 }
+                }
+                // and the tall disc's top, bottom, nose and tail stay out of the glass
+                let f = fish[i].motor.forward
+                for q in [mp + f * 0.55 * L, mp - f * 0.55 * L] {
+                    if q.z > -0.4 { mp.z -= q.z + 0.4 }
+                    if q.z < -tank.depth + 0.4 { mp.z += -tank.depth + 0.4 - q.z }
+                    if abs(q.x) > tank.width / 2 - 0.4 { mp.x -= (abs(q.x) - (tank.width / 2 - 0.4)) * (q.x > 0 ? 1 : -1) }
+                }
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
                 let wants = fish[i].intent.speed > 0.2 * L && fish[i].act != .hide
                 if simd_length(mp - fish[i].anchor) > 0.6 || !wants {
@@ -675,6 +689,12 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 f.faceYaw = nil; f.leaf = nil
                 if f.act == .peck || f.act == .face || f.act == .posture || f.act == .chase { f.act = .glide; f.actLeft = 3 }
                 f.target = me.pos + it.direction * 10
+            }
+            // round 4: night (fishActivity under 0.5): slow, low, nearly still unless frightened
+            if let act = scene?.fishActivity, act < 0.6, f.fear < 0.3, f.act != .flee {
+                let k = max(0, min(1, (0.6 - act) / 0.35))
+                it.speed *= 0.3 + 0.7 * act
+                if me.pos.y > tank.waterline * 0.4 { it.direction.y -= 0.35 * k }
             }
             if simd_length(it.direction) < 1e-4 { it.direction = me.forward }
             it.direction = simd_normalize(it.direction)

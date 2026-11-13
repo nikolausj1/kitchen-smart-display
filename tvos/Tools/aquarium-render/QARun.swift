@@ -4,7 +4,7 @@
 // one tap on the glass, then a swap to the next tank in the swipe order.
 //
 //   aquarium-render --qa-run "Cardinal Stream" [--seconds 180] [--song-every 25] [--size 1280x720]
-//                   [--render-every 3] [--out dir/]
+//                   [--render-every 3] [--out dir/] [--feed-at 40] [--tap-at 70] (seconds into the run) [--frame-every 10] [--seed N]
 //
 // Prints one `qa-issue` line per problem it sees (NaN, out of the tank, above the water, in a stone, in the album,
 // two albums resting, a net that never leaves, an empty tank) and a `qa-summary` line. Writes a frame every 10 s to
@@ -19,6 +19,8 @@ import Aquarium
 func runQA() {
     var a = Array(CommandLine.arguments.dropFirst())
     var name = "", seconds = 180.0, songEvery = 25.0, w = 1280, h = 720, renderEvery = 3, out = "qa"
+    var feedOffset = 40.0, tapOffset = 70.0, frameEvery = 10.0
+    var seed: UInt64?
     func next() -> String { a.isEmpty ? "" : a.removeFirst() }
     while !a.isEmpty {
         switch a.removeFirst() {
@@ -28,6 +30,10 @@ func runQA() {
         case "--size": let p = next().split(separator: "x").compactMap { Int($0) }; if p.count == 2 { w = p[0]; h = p[1] }
         case "--render-every": renderEvery = max(1, Int(next()) ?? 3)
         case "--out": out = next()
+        case "--feed-at": feedOffset = Double(next()) ?? feedOffset
+        case "--tap-at": tapOffset = Double(next()) ?? tapOffset
+        case "--seed": seed = UInt64(next())
+        case "--frame-every": frameEvery = max(1.0 / 30, Double(next()) ?? frameEvery)
         default: break
         }
     }
@@ -50,7 +56,8 @@ func runQA() {
     var base = AquariumStageConfig()
     base.quality = .appleTV
     base.live = true
-    base.seed = AquariumStageConfig.daySeed()
+    base.seed = seed ?? AquariumStageConfig.daySeed()   // the app's day seed unless --seed pins it (reproducible repros)
+    print("qa: seed \(base.seed)")
     let m0 = footprintMB()
     let tb = Date()
     let st = AquariumStage.assembleForSwap(device: device, config: base, preset: preset,
@@ -146,7 +153,7 @@ func runQA() {
     var t = t0
     var song = 1
     var nextSong = t0 + songEvery
-    let feedAt = t0 + 40, tapAt = t0 + 70
+    let feedAt = t0 + feedOffset, tapAt = t0 + tapOffset
     var fed = false, tapped = false
     if let food = AquariumFood.current { food.forced = [feedAt] } else { print("qa: no AquariumFood in this tank (no feeding)") }
     var upd: [Double] = [], gpu: [Double] = []
@@ -158,7 +165,11 @@ func runQA() {
         st.sleeve.drop(track(song), at: t + 1.0 / 30)
         song += 1
     }
+    var lastCatch = ""
     func check(_ t: Double) {
+        // the net's catch, as the fish code publishes it (a forced AQ_NET_CATCH run should show one)
+        let cs = aq.netCaughtFish.map { String(format: "caught fish at (%.0f, %.0f, %.0f) L %.1f %@", $0.position.x, $0.position.y, $0.position.z, $0.length, $0.inBag ? "in the bag" : "out") } ?? ""
+        if cs != lastCatch { if !cs.isEmpty { print(String(format: "qa-net t=%.1f %@", t - t0, cs)) }; lastCatch = cs }
         let an = animals()
         counts.append(an.count)
         if an.isEmpty && st.cast != nil { issue("empty tank", t, "no animal positions") }
@@ -175,7 +186,9 @@ func runQA() {
                 let d = hs.distance(to: p)
                 if d < -2 { issue("inside hardscape \(label)", t, String(format: "(%.1f, %.1f, %.1f) depth %.1f", p.x, p.y, p.z, -d)) }
             }
-            for o in aq.sleeveObstacles where o.distance(to: p) < -1.5 {
+            // the netted fish shares the bag with the old album: not a penetration
+            let caught = aq.netCaughtFish.map { simd_length($0.position - p) < 6 } ?? false
+            for o in aq.sleeveObstacles where !caught && o.distance(to: p) < -1.5 {
                 issue("inside the album \(label)", t, String(format: "(%.1f, %.1f, %.1f) depth %.1f", p.x, p.y, p.z, -o.distance(to: p)))
             }
         }
@@ -198,7 +211,9 @@ func runQA() {
             let ms = Double(DispatchTime.now().uptimeNanoseconds - s) / 1e6
             upd.append(ms)
             if ms > worstUpd.0 && t > t0 + 1 { worstUpd = (ms, t) }
-            let save = frame % 300 == 0 ? (out as NSString).appendingPathComponent(String(format: "f%04d.jpg", Int((t - t0).rounded()))) : nil
+            if ms > 100 && t > t0 + 1 { print(String(format: "qa-hitch t=%.2f (run %.2f) update %.0f ms%@", t, t - t0, ms, aq.profiling ? " " + aq.worstReport() : "")) }
+            let every = max(1, Int((frameEvery * 30).rounded()))
+            let save = frame % every == 0 ? (out as NSString).appendingPathComponent(String(format: "f%07.2f.jpg", t - t0)) : nil
             if frame % renderEvery == 0 || save != nil { gpu.append(render(t, save: save)) }
             if frame % 15 == 0 { check(t) }
             frame += 1
