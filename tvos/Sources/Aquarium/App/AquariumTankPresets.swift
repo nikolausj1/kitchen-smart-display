@@ -610,7 +610,7 @@ public struct AquariumTankPreset: Equatable {
         AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
                            layout: .i, stone: .dragon,
                            community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
-                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1),
+                                                             .init("octopus", 1), .init("nudibranch", 3), .init("shrimp", 4), .init("nerite_snail", 1),
                                                              .init("seahorse", 3), .init("gardeneel", 8), .init("mantis", 1)], named: "reef"),
                            mood: .reef, water: .marine, seed: 412),
         AquariumTankPreset(name: "Stone Garden", blurb: "An iwagumi: pale stones on an open carpet, bright clean light, one big school",
