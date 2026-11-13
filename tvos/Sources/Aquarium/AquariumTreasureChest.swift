@@ -73,6 +73,7 @@ public final class AquariumTreasureChest: AquariumAnimals {
         var best: SIMD3<Float>?, bestScore = Float.greatestFiniteMagnitude
         let bub = scene.equipment?.bubbleColumn.base
         let stems = scene.stemObstacles
+        let reefKeep = scene.plantBed?.reef?.keepOut ?? []
         for z in stride(from: Float(-42), through: -22, by: 4) {
             for ax in stride(from: Float(20), through: 58, by: 4) {
                 for sx in [Float(-1), 1] {
@@ -84,6 +85,7 @@ public final class AquariumTreasureChest: AquariumAnimals {
                     if hs.inSleeveVolume(p + SIMD3(0, 4, 0), margin: 9) { score += 40 }
                     if hs.inFrontOfSleeve(p + SIMD3(0, 4, 0), margin: 4) { score += 8 }
                     if let b = bub, simd_length(SIMD2(b.x - x, b.z - z)) < 16 { score += 30 }
+                    for k in reefKeep where simd_length(SIMD2(k.centre.x - x, k.centre.z - z)) < k.radius + 12 { score += 25 }
                     for s in stems {
                         let d = simd_length(SIMD2(s.base.x - x, s.base.z - z)) - s.radius
                         if d < 9 { score += (9 - d) * 1.5 }
@@ -126,7 +128,8 @@ public final class AquariumTreasureChest: AquariumAnimals {
         // weathered oak gone grey-brown in water, algae and silt on what faces up
         func woodColour(_ p: SIMD3<Float>, _ n: SIMD3<Float>, _ tone: Float) -> SIMD3<Float> {
             let grain = AQNoise3.value(SIMD3(p.x * 0.35, p.y * 4, p.z * 4), seed: woodSeed)
-            var c = SIMD3<Float>(0.17, 0.11, 0.065) * (0.7 + 0.6 * grain) * tone
+            let rot = AQNoise3.value(p * 0.45 + 7, seed: woodSeed &+ 5)
+            var c = SIMD3<Float>(0.13, 0.085, 0.05) * (0.6 + 0.7 * grain) * tone * (0.7 + 0.5 * rot)
             let up = aqSmoothstep(0.35, 0.9, n.y)
             let blot = AQNoise3.value(p * 0.9, seed: woodSeed &+ 3)
             c = simd_mix(c, simd_mix(SIMD3(0.07, 0.11, 0.035), SIMD3(0.15, 0.13, 0.085), SIMD3(repeating: blot)), SIMD3(repeating: up * (0.55 + 0.4 * blot)))
@@ -138,9 +141,9 @@ public final class AquariumTreasureChest: AquariumAnimals {
         }
         func brassColour(_ p: SIMD3<Float>, _ n: SIMD3<Float>) -> SIMD3<Float> {
             let v = AQNoise3.value(p * 1.4, seed: woodSeed &+ 9)
-            let base = SIMD3<Float>(0.42, 0.33, 0.16)       // old brass
-            let verd = SIMD3<Float>(0.22, 0.36, 0.30)       // verdigris
-            var c = simd_mix(base * 0.7, verd, SIMD3(repeating: aqSmoothstep(0.35, 0.7, v)))
+            let base = SIMD3<Float>(0.36, 0.27, 0.12)       // old brass, dark
+            let verd = SIMD3<Float>(0.17, 0.22, 0.16)       // verdigris under silt
+            var c = simd_mix(base * 0.65, verd, SIMD3(repeating: aqSmoothstep(0.45, 0.8, v) * 0.7))
             c = simd_mix(c, SIMD3(0.12, 0.10, 0.07), SIMD3(repeating: aqSmoothstep(0.5, 0.9, n.y) * 0.4))
             return c
         }
@@ -208,8 +211,8 @@ public final class AquariumTreasureChest: AquariumAnimals {
         var gr = rng0.fork("coins")
         for _ in 0..<36 {
             let u = gr.range(-1, 1), v = gr.range(-1, 1)
-            let hgt = (1 - 0.6 * (u * u + v * v)) * 2.2
-            let c = SIMD3(u * (W / 2 - 1.8), Hb - 3.0 + hgt + gr.range(-0.3, 0.3), v * (D / 2 - 1.8))
+            let hgt = (1 - 0.7 * (u * u + v * v)) * 3.0
+            let c = SIMD3(u * (W / 2 - 1.8), Hb - 1.8 + hgt + gr.range(-0.3, 0.3), v * (D / 2 - 1.8))
             let n = simd_normalize(SIMD3(gr.gauss() * 0.35, 1, gr.gauss() * 0.35))
             AquariumTreasureChest.disc(&gold, centre: c, normal: n, radius: gr.range(0.55, 0.75), thick: 0.14, colour: SIMD3(0.95, 0.72, 0.32) * gr.range(0.8, 1.05))
         }

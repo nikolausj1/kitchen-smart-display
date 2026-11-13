@@ -351,7 +351,7 @@ final class AquariumGlassFilm {
         float n1 = fract(sin(dot(floor(q * 3.1), float2(12.9898, 78.233)) + fSeed) * 43758.5453);
         float n2 = sin(q.x * 0.37 + sin(q.y * 0.29) * 2.0 + fSeed) * 0.5 + 0.5;
         float film = dens * (0.55 + 0.45 * n1) * 0.85;
-        float3 green = float3(0.050, 0.085, 0.030), brown = float3(0.075, 0.062, 0.032);
+        float3 green = float3(0.10, 0.16, 0.055), brown = float3(0.14, 0.12, 0.06);
         float3 ac = mix(green, brown, n2 * 0.8);
         // spot algae: hard round dots, more where the film is dense
         float2 cellP = floor(q / 0.7);
@@ -359,7 +359,7 @@ final class AquariumGlassFilm {
         float2 c = (cellP + 0.2 + 0.6 * h) * 0.7;
         float r = 0.05 + 0.07 * h.y;
         float dot1 = (h.x < dens * dens * 1.4) ? (1.0 - smoothstep(r * 0.7, r, length(q - c))) : 0.0;
-        fCol = ac * film + float3(0.020, 0.050, 0.015) * dot1 * 0.9;
+        fCol = ac * film + float3(0.035, 0.085, 0.025) * dot1 * 0.9;
         fA = clamp(film + dot1 * 0.85, 0.0, 0.9);
     }
     // --- bubbles clinging to the glass under the waterline (more near the top and the ends)
