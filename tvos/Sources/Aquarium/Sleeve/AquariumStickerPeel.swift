@@ -31,6 +31,7 @@ final class AquariumStickerPeel {
     private var P: [SIMD3<Float>] = [], Q: [SIMD3<Float>] = []
     private var local: [SIMD2<Float>] = []        // grid points, sticker-local (cm, centred)
     private var pinned: [Bool] = []
+    private var peelDepth: [Float] = []
     private var corner = SIMD2<Float>(1, 1)       // the corner that lifts first (unit signs)
     private var cons: [(Int, Int, Float, Float)] = []
     private var outline: [SIMD2<Float>] = []
@@ -66,6 +67,7 @@ final class AquariumStickerPeel {
             }
         }
         pinned = [Bool](repeating: true, count: local.count)
+        peelDepth = [Float](repeating: 0, count: local.count)
         P = local.map { attached($0) }; Q = P
         func idx(_ i: Int, _ j: Int) -> Int { j * AquariumStickerPeel.nx + i }
         for j in 0..<AquariumStickerPeel.ny { for i in 0..<AquariumStickerPeel.nx {
@@ -121,7 +123,11 @@ final class AquariumStickerPeel {
             else { front = L * 0.8; stage = .hanging }
             let c = SIMD2(corner.x * sticker.size.x / 2, corner.y * sticker.size.y / 2)
             let d = simd_normalize(-c)
-            for i in local.indices { pinned[i] = simd_dot(local[i] - c, d) > front }
+            for i in local.indices {
+                let depth = front - simd_dot(local[i] - c, d)
+                pinned[i] = depth < 0
+                peelDepth[i] = max(0, depth) / L
+            }
             if stage == .hanging && age > hangUntil { release() }
             if log && stage == .hanging && age < 22.02 { print(String(format: "  sticker: hanging by an edge t=%.2f", time)) }
         }
@@ -144,7 +150,9 @@ final class AquariumStickerPeel {
             let w = flow(p) + SIMD3(sin(time * 3.1 + Float(i)) , sin(time * 2.3 + Float(i) * 1.7), cos(time * 2.7 + Float(i))) * (stage == .loose ? 2.2 : 1.2)
             v += (w - v) * min(1, dt * 2.5)
             v.y -= 9 * dt
-            if stage == .lifting || stage == .hanging { v += n * 6 * dt }
+            // the peeled part curls away from the board, more the farther it is behind the peel front (the glue
+            // side shrinks as it soaks): a curl, not a flat flap
+            if stage == .lifting || stage == .hanging { v += n * (8 + 70 * peelDepth[i]) * dt }
             Q[i] = p
             P[i] = p + v * dt
             moving = max(moving, simd_length(v))
