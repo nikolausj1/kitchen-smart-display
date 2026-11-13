@@ -99,6 +99,7 @@ public final class AquariumPuffer: AquariumAnimals {
         var patchAnchor = SIMD3<Float>.zero
         var commitGoal = SIMD3<Float>.zero
         var lastTour: Double = 0
+        var crunch: Float = 0      // round 4: feeding time, the mouth working on a pellet
         /// Round 4: its visit (AquariumPopulation) and its shade in the murk.
         var visit = FishVisit()
         var shade: FishShade? = nil
@@ -457,6 +458,23 @@ public final class AquariumPuffer: AquariumAnimals {
             thinkOne(i, dt, now)
             let m = fish[i].motor
             if let c = netCatch, c.fish == i { netMarked(i); continue }
+            // round 4: feeding time. It goes for a pellet (a flake is beneath it) and crunches it: mouth working, a pause
+            if fish[i].crunch > 0 {
+                fish[i].crunch -= dt
+                fish[i].cmd.gape = 0.5 + 0.5 * abs(sin(fish[i].crunch * 14))
+                fish[i].cmd.target = nil; fish[i].cmd.speed = 0.1 * m.L
+            } else if !m.puffing, let food = society?.food, food.feedStart != nil,
+                      let b = food.nearest(to: m.pos, within: 55, where: { $0.kind == .pellet || $0.state == .bottom }) {
+                let nose = m.pos + m.forward * (0.45 * m.L)
+                if simd_length(b.pos - nose) < 0.2 * m.L + 1 {
+                    if food.eat(b.id) { fish[i].crunch = rng.range(1.2, 2.2) }
+                } else {
+                    fish[i].cmd.target = b.pos - m.forward * (0.4 * m.L)
+                    fish[i].cmd.speed = spec.cruiseBL * m.L * 1.3
+                    fish[i].cmd.faceYaw = nil
+                    fish[i].cmd.lookRight = b.pos; fish[i].cmd.lookLeft = b.pos
+                }
+            }
             // round 4: the net. A slow, heavy fish: it backs off early and sideways out of the net's way
             if let na = FishNetWatch.turnAway(scene, position: m.pos, length: m.L) {
                 fish[i].cmd.target = m.pos + na.dir * (1.5 * m.L)

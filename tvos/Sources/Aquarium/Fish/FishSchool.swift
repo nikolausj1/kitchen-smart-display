@@ -132,6 +132,8 @@ public final class AquariumFishSchool: AquariumAnimals {
     private var netBrush: Float = 0
     private var netNow: FishNetView?
     private var looking = false
+    private var feedSeen: Double = -1
+    private var feedBites = 0
     private var netBrushFish = 0
     private var netAirTime: Float = 0
 
@@ -581,10 +583,13 @@ public final class AquariumFishSchool: AquariumAnimals {
             // reaches the sand; the bold go at once, the shy hang back a few seconds and then dart in
             var feeding = false
             if fish[i].feedCooldown > 0 { fish[i].feedCooldown -= dt }
-            if visitSteer == nil, alarm < 0.35, fish[i].fear < 0.35, fish[i].feedCooldown <= 0, let food = society?.food, let fs = food.feedStart {
+            if let fs = society?.food?.feedStart, fs != feedSeen { feedSeen = fs; feedBites = 0 }
+            // (a school eats its share and is full: about one bite in five fish, so much of a pinch reaches the sand)
+            if visitSteer == nil, alarm < 0.35, fish[i].fear < 0.35, fish[i].feedCooldown <= 0, feedBites < max(4, n / 5),
+               let food = society?.food, let fs = food.feedStart {
                 let bottomFish = sp.depthBand.lowerBound < 10
                 let delay = 0.5 + Double(fish[i].fearTau) * (bottomFish ? 0.9 : 0.3)
-                if simTime - fs > delay, let b = food.nearest(to: me.pos, within: bottomFish ? 55 : 75, where: { bottomFish ? ($0.state == .bottom || $0.pos.y < 14) : ($0.state != .bottom && $0.pos.y > sp.depthBand.lowerBound - 3) }) {
+                if simTime - fs > delay, let b = food.nearest(to: me.pos, within: bottomFish ? 55 : 75, where: { bottomFish ? $0.state == .bottom : ($0.state != .bottom && $0.pos.y > sp.depthBand.lowerBound - 3 && ($0.kind == .flake || L >= 6)) }) {
                     feeding = true
                     let nose = me.pos + me.forward * (0.5 * L)
                     let to = b.pos - nose
@@ -594,6 +599,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                     if d < 0.3 * L + 0.4 {
                         // the snatch: mouth open, the bit gone; now and then it is spat out and taken again
                         if food.eat(b.id) {
+                            feedBites += 1
                             fish[i].motor.gapeBias = 1; fish[i].gapeLeft = 0.25
                             fish[i].feedCooldown = rng.range(1.5, 4)   // it swallows and chews before the next
                             if b.kind == .flake && rng.unit() < 0.15 {

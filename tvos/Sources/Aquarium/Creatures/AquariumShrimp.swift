@@ -180,6 +180,16 @@ public final class AquariumShrimp: AquariumAnimals {
             }
             switch s.mode {
             case .pick:
+                // round 4 (fishlife, feeding time): a bit that reached the sand nearby is worth a short swim; one in
+                // reach of the claws is picked up and eaten
+                if let food = AquariumFood.current, let b = food.nearest(to: s.pos, within: 30 * k, where: { $0.state == .bottom }) {
+                    if simd_length(b.pos - s.pos) < 1.6 * k { food.eat(b.id); s.t = max(s.t, rng.range(2, 5)) }
+                    else if s.t > 0.5 {
+                        s.mode = .swim; s.from = s.pos; s.to = b.pos
+                        s.dur = simd_length(s.to - s.from) / (5.5 * k.squareRoot()) + 0.6; s.u = 0
+                        break
+                    }
+                }
                 s.pickPhase += h * 2.6
                 s.swimmeret = max(0, s.swimmeret - h * 2)
                 if s.t <= 0 {
