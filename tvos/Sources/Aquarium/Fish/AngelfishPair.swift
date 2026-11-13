@@ -353,7 +353,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             g.z = min(-16, max(-tank.depth + 10, g.z))
             if let ob = obstacle, ob(g) < 9 + species.lengthCM / species.sizeScale * (K - 1) { continue }
             if let s = sleeveNear(g, within: 14) { _ = s; continue }
-            if FishSociety.artExit(g, radius: 0.5 * species.lengthCM, obstacles: field.moving(), margin: 6) != nil && attempt < 28 { continue }
+            if FishSociety.artRuleStrict, FishSociety.artExit(g, radius: 0.5 * species.lengthCM, obstacles: field.moving(), margin: 6) != nil && attempt < 28 { continue }
             // round 3: its own half of the picture
             if attempt < 26 && FishSociety.intoAngelHalf(g.x, at: simTime) < 20 { continue }
             if let n = near, simd_length(g - n) > 55 && attempt < 20 { continue }
@@ -617,7 +617,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 if f.act == .hide || f.act == .peek { f.cover = o }
             }
             // round 3, the album rule: out of the cover art's way (up, or past an edge), whatever it was doing
-            if f.act != .flee, let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving(), ceiling: species.depthBand.upperBound - 3, halfWidth: tank.width / 2 - 0.6 * L) {
+            if f.act != .flee, !FishSociety.mayLinger(simTime, salt: 11 + i), let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving(), ceiling: species.depthBand.upperBound - 3, halfWidth: tank.width / 2 - 0.6 * L) {
                 it.direction = simd_normalize(it.direction * 0.3 + ex.dir)
                 it.speed = max(it.speed, 0.6 * L)
                 f.faceYaw = nil

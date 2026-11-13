@@ -116,6 +116,19 @@ public final class FishSociety {
         return (lo, hi, n)
     }
 
+    /// Round 4 (Justin 2026-11-12: "Don't be afraid to allow fish or layout to be in front of the album. Looks more
+    /// real if its not perfect every time"): the album rule is a soft preference. A big fish may cross, pause and
+    /// linger in front of the cover; it is only moved off when it has been free to linger for a while, so it never parks
+    /// over the art for most of a song. True while fish `salt` may stay where it is (about 70 percent of each 70 to 110 s
+    /// cycle, its own phase); `artRuleStrict` restores the round 3 rule.
+    public static var artRuleStrict = false
+    public static func mayLinger(_ t: Double, salt: Int) -> Bool {
+        if artRuleStrict { return false }
+        let period = 70 + Double((salt * 37) % 40)
+        let ph = (t / period + Double(salt) * 0.37).truncatingRemainder(dividingBy: 1)
+        return ph < 0.7
+    }
+
     public static func artExit(_ p: SIMD3<Float>, radius r: Float, obstacles: [AquariumMovingObstacle], margin: Float = 3,
                                ceiling: Float = 1e4, halfWidth: Float = 1e4, includeBehind: Bool = false) -> (dir: SIMD3<Float>, depth: Float)? {
         let q = screen(p)

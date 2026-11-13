@@ -243,7 +243,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
             g.z = min(-14, max(-tank.depth + 8, g.z))
             if attempt < 24, simd_length(g - near) > 60 { continue }
             if attempt < 26, field.probe(g, obstacles: field.moving(), stemsToo: false).d < 8 { continue }
-            if attempt < 28, FishSociety.artExit(g, radius: 0.5 * species.lengthCM, obstacles: field.moving(), margin: 6) != nil { continue }
+            if attempt < 28, FishSociety.artRuleStrict, FishSociety.artExit(g, radius: 0.5 * species.lengthCM, obstacles: field.moving(), margin: 6) != nil { continue }
             // not over a big fish on the TV
             if attempt < 28, let so = society {
                 if (so.angelfish + so.puffers).contains(where: { simd_length(FishSociety.screen($0.position) - FishSociety.screen(g)) < $0.radius + species.lengthCM * 0.5 + 10 }) { continue }
@@ -422,7 +422,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 }
             }
             // round 3, the album rule
-            if f.act != .flee && f.act != .gulp, let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving(), ceiling: tank.waterline - 0.5 * L, halfWidth: tank.width / 2 - 0.6 * L) {
+            if f.act != .flee && f.act != .gulp, !FishSociety.mayLinger(simTime, salt: 23 + i), let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving(), ceiling: tank.waterline - 0.5 * L, halfWidth: tank.width / 2 - 0.6 * L) {
                 it.direction = simd_normalize(it.direction * 0.3 + ex.dir)
                 it.speed = max(it.speed, 0.5 * L)
                 f.faceYaw = nil

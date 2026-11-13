@@ -338,7 +338,7 @@ public final class AquariumPuffer: AquariumAnimals {
                         // only when truly wedged (deep in contact); a plain stall gets a new goal from the brain
                         // pinned in front of (or under) a sleeve's art: it slips out sideways along it
                         if fish[i].pinT > 2.5, let obs = scene?.sleeveObstacles,
-                           let ex = FishSociety.artExit(fish[i].motor.pos, radius: 0.45 * L, obstacles: obs) {
+                           !FishSociety.mayLinger(simTime, salt: 5 + i), let ex = FishSociety.artExit(fish[i].motor.pos, radius: 0.45 * L, obstacles: obs) {
                             fish[i].ghostDir = simd_normalize(ex.dir + SIMD3(0, 0, -0.15))
                             fish[i].ghost = min(3, (ex.depth + 4) / (0.35 * L) + 0.3)
                             fish[i].pinT = 0
@@ -873,7 +873,7 @@ public final class AquariumPuffer: AquariumAnimals {
         if !m.puffing, let obs = scene?.sleeveObstacles {
             var sleeveLook2 = false
             if case .inspect(let pi, _) = f.act { sleeveLook2 = pois[pi].name == "sleeve" }
-            if !sleeveLook2, var tg = cmd.target, let ex = FishSociety.artExit(tg, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 10, halfWidth: tank.width / 2 - 0.6 * L, includeBehind: true) {
+            if !sleeveLook2, FishSociety.artRuleStrict, var tg = cmd.target, let ex = FishSociety.artExit(tg, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 10, halfWidth: tank.width / 2 - 0.6 * L, includeBehind: true) {
                 tg += ex.dir * ex.depth * 1.05
                 cmd.target = clampStation(tg, L)
             }
@@ -919,7 +919,7 @@ public final class AquariumPuffer: AquariumAnimals {
         }
         // round 3, the album rule, last word: in front of the cover art for more than a second, it leaves past the
         // nearest edge, by a planned way if the straight one is shut (between the sleeve and a stone)
-        if !m.puffing, let obs = scene?.sleeveObstacles, let ex = FishSociety.artExit(m.pos, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 10, halfWidth: tank.width / 2 - 0.6 * L) {
+        if !m.puffing, !FishSociety.mayLinger(simTime, salt: 5), let obs = scene?.sleeveObstacles, let ex = FishSociety.artExit(m.pos, radius: 0.45 * L, obstacles: obs, ceiling: spec.heightBand.upperBound + 10, halfWidth: tank.width / 2 - 0.6 * L) {
             if Self.flowDebug && stepIndex % 240 == 0 { print(String(format: "pufferart t=%.0f pos %.0f %.0f %.0f exit %.0f %.0f depth %.1f artT %.1f tgt %@ act %@ vel %.1f", simTime, m.pos.x, m.pos.y, m.pos.z, ex.dir.x, ex.dir.y, ex.depth, f.artT, cmd.target.map { String(format: "%.0f %.0f %.0f", $0.x, $0.y, $0.z) } ?? "-", String(describing: f.act).components(separatedBy: "(").first ?? "", simd_length(m.vel))) }
             f.artT += dt
             if f.artT > 1.0 {
