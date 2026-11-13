@@ -356,15 +356,7 @@ public final class AquariumCorydoras: AquariumAnimals {
     /// Nothing of the fish inside anything: snout, middle and tail pushed out of stone, wood, albums and glass
     /// (the whole fish moves), and the pitch limited so the snout and tail stay on the gravel, never in it.
     func solidify(_ f: inout Cory) {
-        // the bed: the belly rests on it, the snout and tail may touch it but not dig in
-        let belly = sand(f.pos.x, f.pos.z) + 0.14 * L
-        if f.pos.y < belly { f.pos.y = belly }
-        let fwf = forward(f.yaw)
-        let sn = f.pos + fwf * 0.45 * L, tl = f.pos - fwf * 0.45 * L
-        let lo = (sand(sn.x, sn.z) + 0.05 - f.pos.y) / (0.45 * L)
-        if lo > -1 && lo < 1 { f.pitch = max(f.pitch, asin(lo)) }
-        let hi = (f.pos.y - sand(tl.x, tl.z) - 0.05) / (0.45 * L)
-        if hi > -1 && hi < 1 { f.pitch = min(f.pitch, asin(hi)) }
+        bedClamp(&f)
         let margin: Float = 0.17 * L
         for _ in 0..<4 {
             let fw = forward(f.yaw) * cos(f.pitch) + SIMD3(0, sin(f.pitch), 0)
@@ -381,7 +373,24 @@ public final class AquariumCorydoras: AquariumAnimals {
             if simd_length(g) < 1e-5 { g = SIMD3(0, 1, 0) }
             f.pos += simd_normalize(g) * (margin - worst + 0.02)
         }
-        f.pos.y = max(f.pos.y, sand(f.pos.x, f.pos.z) + 0.14 * L)
+        bedClamp(&f)
+    }
+
+    func bedClamp(_ f: inout Cory) {
+        // the bed: the belly rests on it, the snout and tail may touch it but not dig in
+        let belly = sand(f.pos.x, f.pos.z) + 0.14 * L
+        if f.pos.y < belly { f.pos.y = belly }
+        let fwf = forward(f.yaw)
+        let sn = f.pos + fwf * 0.45 * L, tl = f.pos - fwf * 0.45 * L
+        let hi = (f.pos.y - sand(tl.x, tl.z) - 0.05) / (0.45 * L)
+        if hi > -1 && hi < 1 { f.pitch = min(f.pitch, asin(hi)) }
+        // the snout wins over the tail (on a ridge both cannot touch: the fish rises)
+        var lo = (sand(sn.x, sn.z) + 0.05 - f.pos.y) / (0.45 * L)
+        if lo > 0.7 { f.pos.y += (lo - 0.7) * 0.45 * L; lo = 0.7 }   // a steep bank ahead: rise onto it
+        if lo > -1 { f.pitch = max(f.pitch, asin(lo)) }
+        let tl2 = f.pos - (fwf * cos(f.pitch) + SIMD3(0, sin(f.pitch), 0)) * 0.45 * L
+        let tg = sand(tl2.x, tl2.z) + 0.05
+        if tl2.y < tg { f.pos.y += tg - tl2.y }
     }
 
     /// Penetration probes for the render tool's `--solid-check` (round 4): snout, belly, tail of each fish.

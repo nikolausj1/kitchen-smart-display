@@ -195,8 +195,15 @@ public final class AquariumCrayfish: AquariumAnimals {
     // MARK: Solid world (round 4: nothing of it passes through stone, wood, the albums or the glass)
 
     /// Signed distance (cm) to stone, wood and the standing or lying albums (`sleeveObstacles`); no bed, no glass.
+    /// The anemones, urchins and feather dusters on the bed (keep-out discs, as the corydoras use them), seen as
+    /// low domes: the crayfish walks round them, never through.
+    lazy var reefDomes: [(centre: SIMD3<Float>, radius: Float)] = scene?.plantBed?.reef?.keepOut ?? []
     func solidObjects(_ p: SIMD3<Float>, sleeves: Bool = true) -> Float {
         var d = hardscape?.distance(to: p) ?? 99
+        for r in reefDomes {
+            var off = p - r.centre; off.y *= 1.6
+            d = min(d, simd_length(off) - r.radius * 0.75)
+        }
         if sleeves { for o in scene?.sleeveObstacles ?? [] { d = min(d, o.distance(to: p)) } }
         return d
     }
