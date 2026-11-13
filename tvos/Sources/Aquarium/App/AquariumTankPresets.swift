@@ -67,7 +67,8 @@ public enum AquariumCommunityAdapter {
     }
 
     public static let known: Set<String> = ["cardinal_tetra", "angelfish", "puffer", "bristlenose_pleco", "pearl_gourami",
-                                            "crayfish", "corydoras", "shrimp", "nerite_snail"]
+                                            "crayfish", "corydoras", "shrimp", "nerite_snail",
+                                            "octopus", "moon_jelly", "sea_nettle", "nudibranch"]   // soft bodies: AquariumSoftBodies.builders
 
     public static func plan(_ c: AquariumTankCommunity) -> Plan {
         var crew: AquariumBottomCrew.Members = [.snail]   // the snail is the progress bar: every tank has it

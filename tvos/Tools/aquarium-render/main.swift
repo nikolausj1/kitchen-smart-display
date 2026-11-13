@@ -104,6 +104,9 @@ struct Options {
     var songStarts: [Double] = []
     var pauses: [(Double, Double)] = []
     var crewMembers: String?
+    /// round 4 (softbody): --soft octopus,moon_jelly:12,sea_nettle:3 (AquariumSoftBodies); --zoom octopus,s | jellyN,s | nettleN,s
+    var soft: String?
+    var followSoft: String?
 }
 
 func usage() -> Never {
@@ -181,6 +184,7 @@ func parse() -> Options {
             guard p.count == 3 || p.count == 2 else { usage() }
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
+            else if p[0] == "octopus" || p[0].hasPrefix("jelly") || p[0].hasPrefix("nettle") || p[0].hasPrefix("nudi") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followSoft = p[0] }
             else if p[0] == "crayfish" || p[0] == "snail" || p[0] == "cory" || p[0].hasPrefix("shrimp") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followCrew = p[0] }
             else if p[0] == "pleco" || p[0].hasPrefix("gourami") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0] }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
@@ -216,6 +220,7 @@ func parse() -> Options {
             let p = next().split(separator: ",").compactMap { Float($0) }
             guard p.count == 9 else { usage() }
             o.pushers.append((Double(p[0]), Double(p[1]), SIMD3(p[2], p[3], p[4]), SIMD3(p[5], p[6], p[7]), p[8]))
+        case "--soft": o.soft = next()
         case "--crew": o.crew = true
         case "--crew-members": o.crewMembers = next()
         case "--mock-retired-sleeve": o.mockRetired.append(Double(next()) ?? 5)
@@ -497,6 +502,24 @@ if opt.followCrew == "crayfish", let c = crew?.crayfish { followTarget = { c.pos
 if opt.followCrew == "snail", let s = crew?.snail { followTarget = { s.position } }
 if opt.followCrew == "cory", let c = crew?.corydoras { followTarget = { c.centroid } }
 if let f = opt.followCrew, f.hasPrefix("shrimp"), let s = crew?.shrimp { let n = Int(f.dropFirst(6)) ?? 0; followTarget = { s.positions.indices.contains(n) ? s.positions[n] : s.centroid } }
+// --soft: the octopus and the jellyfish (Sources/Aquarium/Creatures/AquariumSoftBodies.swift)
+let softBodies: [AquariumAnimals] = opt.soft.map { AquariumSoftBodies.install(spec: $0, in: aq) } ?? []
+for a in softBodies {
+    if let o = a as? AquariumOctopus { print("soft: octopus \(o.triangleCount) tris"); if opt.followSoft == "octopus" { followTarget = { o.position } } }
+    if let nb = a as? AquariumNudibranchs, let f = opt.followSoft, f.hasPrefix("nudi") {
+        let n = Int(f.dropFirst(4)) ?? 0
+        print("soft: nudibranchs \(nb.triangleCount) tris")
+        followTarget = { nb.positions.indices.contains(n) ? nb.positions[n] : .zero }
+    }
+    if let j = a as? AquariumJellies {
+        print("soft: \(j.kind.rawValue) x\(j.positions.count), \(j.triangleCount) tris each")
+        let pre = j.kind == .moon ? "jelly" : "nettle"
+        if let f = opt.followSoft, f.hasPrefix(pre) {
+            let n = Int(f.dropFirst(pre.count)) ?? -1
+            followTarget = { n >= 0 && n < j.positions.count ? j.positions[n] : j.centroid }
+        }
+    }
+}
 // --mock-retired-sleeve t: a dusty square lying face down from time t that implements AquariumSleeveHauling (the
 // crayfish's haul before the real sleeve side is merged)
 var mockSleeve: MockRetiredSleeve?
