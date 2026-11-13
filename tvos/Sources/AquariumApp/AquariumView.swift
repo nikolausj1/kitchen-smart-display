@@ -174,7 +174,8 @@ final class AquariumHost: ObservableObject {
         let pin = d.object(forKey: "debug.aquariumTier") != nil ? d.integer(forKey: "debug.aquariumTier") : nil
         // the last stable tier from an earlier launch (local to this TV; `aquarium.governorTier`)
         director.governor = AquariumFrameGovernor(targetFPS: Double(q.framesPerSecond), pinned: pin,
-                                                  startTier: d.integer(forKey: AquariumDirector.savedTierKey))
+                                                  startTier: d.object(forKey: AquariumDirector.savedTierKey) != nil
+                                                      ? d.integer(forKey: AquariumDirector.savedTierKey) : Self.firstLaunchTier())
         director.slowMs = d.double(forKey: "debug.aquariumSlowMs")
         let v = Self.makeView(q)
         // Anti-aliasing and the post pass are set per governor tier (setViewTier): round 4's TV preset is MSAA 4x
@@ -218,6 +219,15 @@ final class AquariumHost: ObservableObject {
         v.preferredFramesPerSecond = q.framesPerSecond
         // MSAA and the post pass: setViewTier (per governor tier), also for the fresh view of a tank change
         return v
+    }
+
+    /// With no saved tier (first launch): today's Apple TV 4K (A15, `AppleTV14,1`, and anything older) starts at
+    /// "MSAA down" (fewer fish, MSAA 2x) and probes up after the governor's hold; a newer box starts at the top.
+    static func firstLaunchTier() -> Int {
+        var u = utsname(); uname(&u)
+        let id = withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        guard id.hasPrefix("AppleTV"), let major = Int(id.dropFirst(7).split(separator: ",").first ?? "") else { return 0 }
+        return major <= 14 ? 5 : 0
     }
 
     /// The drawable for a governor tier (the preset's below tier 6). Main thread; SceneKit picks the new drawable
