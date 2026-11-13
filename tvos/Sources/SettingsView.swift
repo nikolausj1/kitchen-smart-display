@@ -13,6 +13,10 @@ enum SettingsRow: Int, CaseIterable {
     case artFacts
     case autoDim
     case brightness
+    /// Round 4: the Aquarium's tank (left/right step through the presets) and the automatic change (Off, every
+    /// 5 songs, every hour). Local to this TV: UserDefaults `aquarium.tank` / `aquarium.autoTank`, NOT TVSettings.
+    case aquariumTank
+    case aquariumAutoTank
     /// The Aquarium's frame-time HUD. Local to this TV only: stored straight in UserDefaults under
     /// `debug.aquariumHUD`, NOT in TVSettings, so the hub sync never sees it.
     case aquariumHUD
@@ -57,6 +61,8 @@ final class SettingsNav: ObservableObject {
 struct SettingsView: View {
     /// Local only (see SettingsRow.aquariumHUD).
     @AppStorage("debug.aquariumHUD") private var aquariumHUD = false
+    @AppStorage("aquarium.tank") private var aquariumTank = ""
+    @AppStorage("aquarium.autoTank") private var aquariumAutoTank = 0
     @EnvironmentObject var tvSettings: TVSettings
     @EnvironmentObject var model: AppModel
     @ObservedObject var nav: SettingsNav
@@ -107,6 +113,12 @@ struct SettingsView: View {
 
                         row(.brightness, label: "Brightness", W: W,
                             value: brightnessValue)
+
+                        row(.aquariumTank, label: "Aquarium Tank", W: W,
+                            value: AquariumTankPreset.index(of: aquariumTank).map { AquariumTankPreset.all[$0].name } ?? "Changes Daily")
+
+                        row(.aquariumAutoTank, label: "Change Tank", W: W,
+                            value: ["Off", "Every 5 Songs", "Every Hour"][min(2, max(0, aquariumAutoTank))])
 
                         row(.aquariumHUD, label: "Aquarium Stats", W: W,
                             value: aquariumHUD ? "On" : "Off")
