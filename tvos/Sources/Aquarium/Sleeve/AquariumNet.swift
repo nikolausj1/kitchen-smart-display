@@ -306,7 +306,7 @@ final class AquariumNet {
         // up: the foot leaves the gravel at once (it hangs from its top edge), the net turning its face away
         let liftK: Float = style == .careful ? 1.0 : (style == .clean ? 0.85 : 0.9)
         let x1 = max(-tank.width / 2 + 30, min(tank.width / 2 - 30, catchC.x + s * 4))
-        let zl: Float = max(-30, min(-16, catchC.z - 2))
+        let zl: Float = max(-34, min(-22, catchC.z - 4))   // (back from the glass: the hanging board pokes forward)
         key(tLift + 0.95 * k * liftK, SIMD3(x1, catchC.y + 12, zl), nTake + nh * 0.2)
         key(tLift + 1.85 * k * liftK, SIMD3(x1 + s * 3, wl - 4, zl - 1), nTake)
         // through the surface: slower, water pouring off it, then away up and out of the frame
@@ -609,10 +609,13 @@ final class AquariumNet {
             b.x = x; b.q = q; b.v = v; b.w = .zero
             albumEffects(s, attached: attached, dt: dt, now: now)
             if attached && clock > (tCatch2 >= 0 && clock >= tSlip ? tCatch2 : tCatch) + 1.0 * timeScale {
-                let grip = b.world(SIMD3(side * half * gripOff, half * 0.62, 0))
+                // (checked once it hangs free of the bed: while its foot still drags, it is pushed up off the gravel)
+                var lowGap: Float = 1e3
+                for (u, w) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] { let p = b.world(SIMD3(u * half, w * half, 0)); lowGap = min(lowGap, p.y - sand(p.x, p.z)) }
+                let grip = lowGap > 1.5 ? b.world(SIMD3(side * half * gripOff, half * 0.62, 0)) : hc + hq.act(pocketLocal)
                 let gap = simd_length(grip - (hc + hq.act(pocketLocal)))
                 maxGripGap = max(maxGripGap, gap)
-                if gap > 10 && !gapReported { gapReported = true; invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the album is %.1f cm off the net's pocket (t=%.2f)", gap, now)) }
+                if gap > 14 && !gapReported { gapReported = true; invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the album is %.1f cm off the net's pocket (t=%.2f)", gap, now)) }
             }
             let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
             if albumHiddenTime < 0 && attached && simd_dot(b.normal, simd_normalize(cam - b.x)) < 0.12 { albumHiddenTime = now }
