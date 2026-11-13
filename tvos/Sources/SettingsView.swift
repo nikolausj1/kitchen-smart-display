@@ -13,9 +13,18 @@ enum SettingsRow: Int, CaseIterable {
     case artFacts
     case autoDim
     case brightness
+    /// Round 4: the Aquarium's tank (left/right step through the presets) and the automatic change (Off, every
+    /// 5 songs, every hour). Local to this TV: UserDefaults `aquarium.tank` / `aquarium.autoTank`, NOT TVSettings.
+    case aquariumTank
+    case aquariumAutoTank
+    /// Round 4b: the tank light follows the real clock (`aquarium.followClock`, local only).
+    case aquariumDayCycle
     /// The Aquarium's frame-time HUD. Local to this TV only: stored straight in UserDefaults under
     /// `debug.aquariumHUD`, NOT in TVSettings, so the hub sync never sees it.
     case aquariumHUD
+    /// Round 4: "Tap the Glass", try the knock without the vibration sensor: the center button leaves Settings and
+    /// knocks once when the tank is back; left/right pick how hard (`aquarium.testTapStrength`, local only).
+    case aquariumTapTest
 }
 
 // Selection state for the settings list, owned by the shell so its remote
@@ -57,6 +66,10 @@ final class SettingsNav: ObservableObject {
 struct SettingsView: View {
     /// Local only (see SettingsRow.aquariumHUD).
     @AppStorage("debug.aquariumHUD") private var aquariumHUD = false
+    @AppStorage("aquarium.tank") private var aquariumTank = ""
+    @AppStorage("aquarium.autoTank") private var aquariumAutoTank = 0
+    @AppStorage("aquarium.followClock") private var aquariumFollowClock = false
+    @AppStorage("aquarium.testTapStrength") private var aquariumTapStrength = 1
     @EnvironmentObject var tvSettings: TVSettings
     @EnvironmentObject var model: AppModel
     @ObservedObject var nav: SettingsNav
@@ -108,8 +121,20 @@ struct SettingsView: View {
                         row(.brightness, label: "Brightness", W: W,
                             value: brightnessValue)
 
+                        row(.aquariumTank, label: "Aquarium Tank", W: W,
+                            value: AquariumTankPreset.index(of: aquariumTank).map { AquariumTankPreset.all[$0].name } ?? "Changes Daily")
+
+                        row(.aquariumAutoTank, label: "Change Tank", W: W,
+                            value: ["Off", "Every 5 Songs", "Every Hour"][min(2, max(0, aquariumAutoTank))])
+
+                        row(.aquariumDayCycle, label: "Tank Light", W: W,
+                            value: aquariumFollowClock ? "Follows the Clock" : "Tank's Own")
+
                         row(.aquariumHUD, label: "Aquarium Stats", W: W,
                             value: aquariumHUD ? "On" : "Off")
+
+                        row(.aquariumTapTest, label: "Tap the Glass", W: W,
+                            value: AquariumHost.testTapStrengths[min(2, max(0, aquariumTapStrength))].name)
 
                         Text(hint)
                             .font(.system(size: W * 0.016, weight: .regular))
@@ -148,6 +173,8 @@ struct SettingsView: View {
         switch nav.current {
         case .albums:
             return "Left/right to highlight an album, press the center button to toggle. Press Menu to exit."
+        case .aquariumTapTest:
+            return "Press the center button to knock on the Aquarium's glass. Left/right: how hard. Press Menu to exit."
         case .brightness where tvSettings.autoDim:
             return "Turn Auto Dim off to set a fixed brightness. Press Menu to exit."
         default:

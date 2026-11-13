@@ -233,20 +233,20 @@ enum FishGeometry {
 
     /// Two eyeballs, flattened into the head (KSK 2.9), with the pole facing out. UV: a disc, the
     /// outward pole at the centre (0.5, 0.5).
-    static func eyes(_ e: SIMD4<Float>, into b: inout FishMeshBuilder, name: String) {
-        let seg = 20, rings = 12
+    /// (round 4: `maxTheta` < pi builds only the outer cap, for a dome sunk into a generated head: the rest is never seen)
+    static func eyes(_ e: SIMD4<Float>, into b: inout FishMeshBuilder, name: String, maxTheta: Float = .pi, seg: Int = 20, rings: Int = 12) {
         for side: Float in [1, -1] {
             var p = [SIMD3<Float>](), n = [SIMD3<Float>](), uv = [SIMD2<Float>](), idx = [UInt32]()
             let C = SIMD3<Float>(0.5 - e.x, e.y, side * e.z)
             for j in 0...rings {
-                let th = Float(j) / Float(rings) * .pi          // 0 at the outward pole
+                let th = Float(j) / Float(rings) * maxTheta     // 0 at the outward pole
                 for i in 0...seg {
                     let ph = Float(i) / Float(seg) * 2 * .pi
                     let d = SIMD3<Float>(sin(th) * cos(ph), sin(th) * sin(ph), cos(th) * side)
                     let q = SIMD3<Float>(d.x, d.y, d.z * 0.62) * e.w
                     p.append(C + q)
                     n.append(simd_normalize(SIMD3(d.x, d.y, d.z / 0.62)))
-                    let rr = th / Float.pi
+                    let rr = th / Float.pi                      // (UV keeps the full-sphere mapping)
                     uv.append(SIMD2(0.5 + 0.5 * rr * cos(ph), 0.5 + 0.5 * rr * sin(ph) * side))
                 }
             }

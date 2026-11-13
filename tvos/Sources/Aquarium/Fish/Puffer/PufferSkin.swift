@@ -446,14 +446,15 @@ enum PufferSkin {
     /// The eyeball: a disc, the outward pole at the centre, the radius going to the far pole (rr = theta / pi).
     static func eye(size S: Int = 256, seed: UInt32 = 41) -> CGImage? {
         var px = [UInt8](repeating: 255, count: S * S * 4)
-        let gold = SIMD3<Float>(0.93, 0.66, 0.22), goldHi = SIMD3<Float>(0.98, 0.84, 0.44)
+        let gold = SIMD3<Float>(0.97, 0.72, 0.24), goldHi = SIMD3<Float>(1.0, 0.9, 0.52)
         let rim = SIMD3<Float>(0.14, 0.10, 0.05), ball = SIMD3<Float>(0.62, 0.58, 0.38)
         for y in 0..<S {
             for x in 0..<S {
                 let dx = (Float(x) + 0.5) / Float(S) * 2 - 1, dy = (Float(y) + 0.5) / Float(S) * 2 - 1
                 let rr = sqrt(dx * dx + dy * dy), az = atan2(dy, dx)
                 var c: SIMD3<Float>
-                let pupilR: Float = 0.17, irisR: Float = 0.305, rimR: Float = 0.345
+                // (owner, round 4: a bigger pupil and a wider, brighter iris ring, so where it looks reads from the couch)
+                let pupilR: Float = 0.2, irisR: Float = 0.355, rimR: Float = 0.39
                 if rr < pupilR {
                     c = SIMD3(0.008, 0.009, 0.012)
                 } else if rr < irisR {

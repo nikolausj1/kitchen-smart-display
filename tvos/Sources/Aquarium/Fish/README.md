@@ -1,8 +1,8 @@
 ---
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
-modified: 2026-11-11
-version: 2.3
+modified: 2026-11-13
+version: 2.8
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -35,11 +35,17 @@ KSK BAITS Bass Aquarium by kskbaits (`docs/designs/aquarium-ksk-notes.md` sectio
 | `AquariumCast.swift` | `AquariumCast.install(in:scale:seed:)`: the standard cast (25 tetras, the angelfish pair, the puffer) at 1.5x, default builds, wired together (round 2) |
 | `FishSociety.swift` | `FishSociety`, `FishBody`: how the species see each other; `AquariumScene.pushPlants` (round 2) |
 | `FishPathGrid.swift` | A 5 cm free-water grid and a breadth-first path round wood, rock and sleeves, for the puffer when its straight way is shut (round 3) |
+| `AquariumCommunity.swift` | Round 4: `AquariumCommunity` (the roster as data), `AquariumPopulation` (back-of-tank traffic), `FishVisit`, `FishShade` (the murk), `AquariumVisitorGroup` |
+| `FishNet.swift` | Round 4: `FishNetView` (the net's hoop and bag as a moving obstacle: distance, approach, escape), `FishNetWatch` (the big fish), `FishNetCatch` (the caught tetra's stages) |
 | `FishProfiler.swift` | Per-section CPU cost of the cast (brain, motor, apply per species), on with `AQ_STATS=1` or `--react-check` (round 2) |
 | `Pleco/AquariumPleco.swift` | The bristlenose pleco on the front glass (round 3): cling, creep, let go, swim to glass or stone, startle, a solid for the other fish |
 | `Pleco/PlecoShader.swift` | Its geometry modifier: body wave and bend, fin sculling, the oral disc's rasp, gill openings and throat, the CLING clamp onto the belly plane |
 | `Gourami/GouramiSpecies.swift` | `FishSpecies.pearlGourami` (round 3), built through `FishTemplate.makeScull` like the angelfish |
 | `Gourami/AquariumGouramiPair.swift` | The pearl gourami pair (round 3): upper water and plants, feelers reaching and touching, air gulps at the meniscus, startle and slow return |
+| `Eyes/FishGaze.swift` | Round 4: `FishGaze` (two independent eyes: saccades, fixation on interests, counter-rotation), `FishLookField` (the tank's interests each frame) |
+| `Eyes/FishEyePainter.swift` | Round 4: `FishEyeLook` and the built eye's texture (pupil, iris ring, rim) |
+| `RummyNose/`, `Harlequin/`, `TigerBarb/`, `ZebraDanio/`, `Ram/`, `ClownLoach/`, `Discus/` | Round 4: one `FishSpecies` each (gait, school shape, band, darts, eye) |
+| `Community/AquariumCommunity.swift` | Round 4: named communities (`presets`) and `install`, used by `AquariumCast.install(community:)` |
 
 Assets: `tvos/Resources/Aquarium/fish/<species>/`, made by
 `python3 scripts/aquarium/pack_fish_assets.py [species]` from `art-src/aquarium/fish/<species>/`
@@ -643,3 +649,466 @@ was 70 x the size scale: the whole tank at 1.8x), the boldness spread is wider (
 over its fright goes to look on its own while others still hide (a scout creeps up and stops short). Layout E, drop at
 10 s (landing 12 s): the first two scouts within 25 cm of the sleeve 12 s after the landing, 9 to 12 fish by 24 to 27 s,
 then normal life spreads them out again; the angelfish and the gouramis come back later.
+
+## Round 4 (branch `aq4/fishlife`): smaller fish, back-of-tank traffic, the net
+
+Justin: "make the fish smaller (1.3?) and have more and more variety (fish can go to the back of the tank and disappear
+and new ones can come from the back of the tank, naturally)", and for the net: "Bonus if a fish gets caught in it".
+
+### 1.3x
+
+`AquariumCast.defaultScale` 1.3 (was 1.8), `gouramiScale` 1.3. Most margins were already in body lengths or `sizeScale`
+and follow by themselves (school spacing, separation, plant pushers, path grid clearance, give-way discs). Retuned by
+hand: the pair's band 40 to 64 cm (was 44), the puffer's 12 to 31 cm (was 27), the tetras' refuge 22 to 40 cm across
+(was 28 to 48: the smaller fish are slower in cm/s and came back late), a scout on its way back swims 1.35x faster,
+and the school stays at the spot it came to look at for 12 s. The bottom crew follows `defaultScale` too (the stage
+passes `castScale`), so the crayfish, corys and shrimp are also 1.3/1.8 of their round 3 size.
+
+### Back-of-tank traffic (`AquariumCommunity.swift`)
+
+- `AquariumCommunity`: a named list of members (species key, how many exist, how many may be in view, dwell seconds,
+  group size, screen weight, presence), a screen budget and a floor. `.standard`: 42 tetras (20 to 36 in view, in and
+  out 4 to 9 at a time), the angelfish pair (in or out as a pair, 75 percent of the time in), the puffer (70 percent),
+  the gourami pair (60 percent), the pleco (resident). `.everyone` is the round 3 tank.
+- `AquariumCast.install(community:)` builds every member (counts from the community) and adds `AquariumPopulation`
+  last. `AquariumStageConfig.community` passes it through; `AquariumCast.defaultCommunity` is what the app uses.
+  New species: register `AquariumCast.speciesBuilders["key"] = { scene, scale, label, count in ... }` and add a member
+  with that key; a component that adopts `AquariumVisitorGroup` takes part in the traffic.
+- The manager runs once a second, from its own seeded stream and the scene state only (deterministic, re-runs on a
+  seek). Each member's wanted number in view is re-rolled every dwell; every 6 to 16 s the member furthest from its
+  number moves: a few tetras peel off toward the back, or a school of 4 to 9 comes out of it, or a big fish leaves or
+  comes forward. Never above the budget, never below the floor, no arrivals for 14 s after anything disturbs the
+  tank (a sleeve landing), none while the net is in.
+- `FishVisit` in every brain: a leaving fish swims to a door at the back glass (in its water, clear of the hardscape,
+  toward the sides), keeps swimming along the glass there, and the murk closes over it with depth; arriving fish start
+  in the murk at a door and swim in while it clears. Away fish are hidden, not simulated, and not seen by the others.
+- `FishShade`: darkens the fish's own material copies (multiply, a uniform, no shader change) to a third, where with
+  the medium's haze in front it is about the tone of the back of the tank, then thins the last of it out (node
+  opacity from murk 0.62). Dimming all the way to black (first pass) left a black silhouette in front of lit plants.
+- Flags: `AQ_POP_LOG=1` prints each event, `AQ_POP_FAST=k` makes the traffic k times faster (to film it),
+  `AQ_COMMUNITY=everyone`; `--react-check` prints `in view: tetra 25/42, angelfish 2/2, ...`.
+
+### How integration adds a species (no code per species in the traffic)
+
+1. The species worker's component (any `AquariumAnimals`) gets a builder, registered once before the cast is built
+   (for example in `AquariumStage.assemble`, or a static initializer in the species' own file):
+
+   ```swift
+   AquariumCast.speciesBuilders["rummynose"] = { scene, scale, label, count in
+       AquariumFishSchool(scene: scene, species: FishSpecies.rummynose.scaled(by: scale), methods: [.mesh],
+                          count: count, center: SIMD3(0, 40, -30), label: label)
+   }
+   ```
+
+2. One roster line in each community that should have it (`AquariumCommunity.swift`, or the swipe preset's own
+   community):
+
+   ```swift
+   Member(species: "rummynose", role: .schooler, count: 40, countLean: 28, band: 30...56, boldness: 0.6)
+   ```
+
+   `role` (`schooler`, `pair`, `loner`, `bottom`, `resident`) brings the defaults: how many in view, how long a visit
+   lasts, how many come or go at once, its water. `band` is where its doors at the back are and where it heads in;
+   `boldness` sets how long it stays out of sight after a sleeve lands or the net comes (6 to 26 s) and how far forward
+   it comes; `netCatchable` 0 keeps it out of the net; `weight` is its size on screen against the community's budget;
+   `countLean` is its count on the Apple TV preset.
+3. Traffic: a component built on `AquariumFishSchool` takes part as it is (it adopts `AquariumVisitorGroup`; its
+   society is set by the cast). Any other component joins by adopting `AquariumVisitorGroup` (four methods) and embedding
+   a `FishVisit` and a `FishShade` per fish, the way `AquariumGouramiPair` does (about 40 lines: see the "Round 4:
+   visits" extension at the end of each brain). A component that does not adopt it simply lives in view all the time.
+4. The net: every component that wants its fish to flee the net calls `FishNetWatch.firstSight` (its own
+   `react(to:)`) and `FishNetWatch.turnAway` in its brain (see `AquariumGouramiPair.think`).
+
+Ready-made communities (`AquariumCommunity.named`, `AQ_COMMUNITY=name` in the render tool): `planted` (the default:
+110 tetras, 64 to 96 in view, the big fish coming and going), `shoal` (the biggest school, little else), `centrepiece`
+(the big fish nearly always in view, a smaller school), `quiet` (a small school and the gouramis, long visits),
+`everyone` (the round 3 tank, no traffic).
+
+### The net (`FishNet.swift`, the tetra school's net section; contract in `AquariumExtensionPoints.swift`)
+
+- Every species notices the net the first time any of it is in the water (their own `react(to:)` with a disturbance
+  at the hoop: tetras C-start and shelter, the big fish dart to cover). While it is in, the hoop and bag are a moving
+  obstacle: tetras get a push off its line (more when it is coming at them) and a C-start when it closes within about
+  2 body lengths; the big fish turn away from 1.5 L + 22 cm; no tetra is ever inside the hoop or the bag (hard limit).
+- One tetra plays the net's `catchPlan`: `nearMiss` (it drifts unaware into the hoop's way, is brushed and bolts);
+  `wriggleFree` (drawn into the bag as the mouth reaches it, thrashes in bursts, squirts over the rim 0.8 s before
+  `releaseTime`); `leapFromNet` (stays in the bag as it is lifted, then once it has been out of the water for half a
+  second it flips out, flies a ballistic arc, enters nose first with an `AquariumSplash`, and dives). Above the
+  waterline its node moves under `airRoot` (true depth, like the sleeve's air copy). A small exit splash when the bag
+  lifts it out. `scene.netCaughtFish` is published from the moment it is drawn (and for 0.7 s after a near miss).
+  Afterwards: two C-starts (fast breathing from the exertion), fear 1 with a 20 to 32 s fade, so it hides and is last back.
+- Render tool: `--mock-net plan,t0` (plan `none|nearMiss|wriggleFree|leapFromNet`, repeatable) drives a fake net
+  (`Tools/aquarium-render/MockNet.swift`: down at the left, a sweep right at mid height, up and out, with a plain green
+  hoop and bag); `AQ_NET_LOG=1` prints the caught fish and the splashes.
+
+### Measured
+
+`--react-check 140 --cast --layout L --seed S --sleeve-seed S`, two lean drops (10 s and 75 s), 16 landings over layouts
+A, C, E and seeds 1, 3, 5, 7 (base: `feature/aquarium` at 1.8x):
+
+| | Base (1.8x) | Round 4 (1.3x) |
+|---|---|---|
+| First 2 tetras within 25 cm of the sleeve after landing, mean | 2.7 s | 4.6 s |
+| 9 tetras within 25 cm, median (mean) | 12.5 s (14.4) | 13 s (15.1) |
+| Large fish across the cover art, s per 60 s (A / C / E seed 1) | 2.5 / 2.8 / 0.0 | 0.0 / 1.5 / 0.0 |
+| Puffer and an angelfish overlap on screen, s per 60 s (A / C / E seed 1) | 4.6 / 16.8 / 7.9 | 0.0 / 0.5 / 0.0 |
+
+Single runs are chaotic (one landing went to 54 s, another to 0 s). Cost, `--app-bench --layout C --quality appletv
+--size 1920x1080`, two interleaved runs: fish update 0.98 to 1.16 ms before, 1.14 ms after; GPU p50 5.4 / 6.1 ms before,
+5.2 / 6.3 ms after (noise). Away fish cost nothing; up to 36 tetras in view cost about what 25 did at 1.8x.
+
+### Known limits (round 4)
+
+- The murk's last third is an opacity fade; against a lit plant at the back a dim shape thins out rather than swims
+  out of sight behind something.
+- The leap is mostly above the top of the picture with the mock's fast lift (4 cm of air shows above the waterline);
+  what reads is the fish dropping in and diving. It depends on how slowly the real net lifts.
+- The caught fish is kinematic in the bag (a wobble around a spot, yaw twists, a hard tail beat); it does not push
+  the bag (the net worker reads `netCaughtFish.thrash` for that).
+- Only tetras are caught. The pair and the gouramis come and go as pairs; a member with a partner cannot be split.
+
+### Second pass (lead review: the tank read empty, the exit read as a ghost)
+
+- **A full school.** `planted` builds 110 cardinals (64 to 96 in view) on the Mac preset and 60 (35 to 52 in view) on
+  the Apple TV preset (`Member.countLean`; the lean preset is detected by its plant density). Structure: a loose shoal
+  when calm (separation 1.25 body lengths, down to 0.7 alarmed), polarized and tight when alarmed; three sub-groups that
+  head for their own side of the school's goal, 15 to 30 cm apart, the offsets swelling and shrinking over minutes (the
+  shoal splits and rejoins; alarmed, it schools as one); each fish keeps its own height in the school (7 cm x size
+  spread), so the school has volume.
+- **Communities as data with roles** (see "How integration adds a species" above): `schooler`, `pair`, `loner`,
+  `bottom`, `resident` bring the defaults; `band`, `boldness`, `netCatchable`, `weight`, `countLean` per member. Four
+  ready-made communities.
+- **The murk exit.** Doors are chosen with the black film behind them: candidates at the back glass are scored
+  against the stems, grass blades and clumps standing behind or beside them at that height. A leaving fish heads
+  straight back first (tail-on), dims to a quarter, shrinks to 58 percent into the haze (reads as distance), and only
+  the last fifth thins out, when it is small, dark and in front of black.
+- **Catches.** The caught fish sags to the lowest part of the bag as the net turns and lifts (its weight), wobbling
+  with its thrash. The leap starts as soon as the bag is out of the water (0.12 s), with two or three tumbles. The arc is
+  kept to 6 to 10 cm: from this camera everything more than about 2 cm above the waterline is behind the tank's top
+  frame and light bar, so a 15 to 20 cm arc was invisible; what reads is the fish thrashing at the surface in the bag,
+  gone for a quarter second, and re-entering nose first with the splash. The puffer can be the catch (about half the visits that plan one, when it is within 75 cm of the hoop as the
+  net comes in; `FishSociety.netClaim` decides between the components): it is drawn into the bag, puffs up there, and
+  either bumbles out over the rim (wriggleFree) or is tipped out once the bag is up and falls in as a ball, with a
+  splash, and bobs at the surface, rolling, until the puff lets go. `--mock-net plan,t0,R` runs the mock net's path
+  from the right (where the puffer usually is).
+- **The puffer tours.** Territories are off at 1.3x (`AquariumPuffer.territories`; give-way and the album rule stay),
+  and every 25 to 45 s it sets off for a goal at least 45 cm across the tank.
+
+Measured, second pass (same 8 runs as above, 16 landings; the "1.3x" column of the table above is the first pass):
+
+| | Round 3 base (1.8x) | First pass | Second pass |
+|---|---|---|---|
+| First 2 tetras back near the sleeve (mean) | 2.7 s | 4.6 s | 3.1 s |
+| 9 tetras back (median) | 12.5 s | 13 s | 8 s |
+
+Cost (`--app-bench --layout C --quality appletv --size 1920x1080`, through the slot wrapper, shared machine, noisy):
+
+| Case | GPU p50 | Update mean | Fish update |
+|---|---|---|---|
+| `AQ_COMMUNITY=everyone` (30 tetras, the round 3 tank) | 6.2 ms | 5.6 ms | 1.05 ms |
+| `planted`, Apple TV count 80 (tried) | 8.0 ms | 7.0 ms | 1.80 ms |
+| `planted`, Apple TV count 60 (shipped) | 7.6 ms | 5.8 ms | 1.35 ms |
+
+Each extra tetra in view costs about 0.065 ms GPU (drawn again by the shadow and three mirror passes). If the TV
+needs room, lower `countLean`, or leave the tetras out of the mirror passes.
+
+## Round 4 (branch `aq4/species`): eyes that move, seven new species
+
+Justin: "make the fish smaller (1.3?) and have more and more variety", "fish eyes should move, right?". All numbers
+below are at 1.3x (the `fishlife` stream's new default).
+
+### Eyes
+
+- **Built eyes on every mesh fish.** A generated mesh has its eye painted on, so it cannot look anywhere.
+  `scripts/aquarium/measure_mesh_eye.py` finds the painted pupil on the packed mesh and writes `mesh.eye` (s, h, skin z,
+  eye radius) to `fish.json`; `FishTemplate.make` (method C) and `makeScull` lay a dome over it: a little wider than
+  the painted eye, sunk so 45 percent of its depth stands out (`FishSpecies.eyeScale`, `eyeBulge`), only the cap that can
+  show built (192 triangles an eye). Its texture (`FishEyeLook`, per species) is a black pupil, a bright inner iris ring,
+  the iris darkening to its rim, fine radial streaks, an upper-iris tint (red in the rummy-nose and the ram, blue-green in
+  the cardinal). Now on: cardinal tetra, gourami (its hand-placed eye of round 3 had sat off the head; the measured one
+  sits on the painted eye), the seven new species. The angelfish keeps its round 3 built eyes, the puffer its own.
+  `AQ_FISH_EYES=painted` turns them off (the old painted eyes).
+- **Each eye on its own** (`FishGaze`, stepped with the motor at 120 Hz, its own random stream). Saccades: a jump of
+  about 40 ms every 0.6 to 2.2 s (times the species' time scale; faster when alarmed), then it holds. Interests: at a
+  saccade an eye may fixate the most striking thing on its side from `FishLookField` (the net at `scene.net` and a fish
+  caught in it, a falling sleeve, a resting sleeve, a fresh disturbance, or now and then a neighbour or a big fish going
+  by) and follows it with small corrective jumps for 0.7 to 5 s. Counter-rotation: while the body turns, the eye turns
+  85 percent the other way in its socket, so the gaze holds on the world; out of travel (back 0.28, forward 0.4 rad) it
+  snaps forward into the turn. The shader gets each eye's yaw and pitch in a new uniform `fs_eye` (right yaw, right
+  pitch, left yaw, left pitch), read only by the eye part's program (`FishUniformMask.eye`).
+- **The glint.** The eye material gets a surface modifier (`FishTemplate.eyeGlint`): a tight highlight from the lights
+  above and a little in front, worked out from the surface normal. A spinning sphere's normal at a fixed point does not
+  change, so the glint stays put while the pupil slides under it. That is what reads from the couch.
+- **The puffer** (its own `PufferEye`): now counter-rotates too, roams wider and more often (each eye on its own, 0.35 to
+  1.9 s between jumps), and with nothing given by its brain each eye locks on the most striking interest on its side
+  (the net, a falling sleeve, a splash).
+- Food on the bottom: there is no food in the tank yet, so nothing to look at there.
+
+### The new species
+
+One generated side plate each (OpenAI, medium), Meshy image-to-3D from it, decimated twice in Blender (3.6 k triangles at
+1024 px, and 1.4 k at 512 px for the TV), packed mesh-only (`pack_fish_assets.py` `MESH_ONLY`: no plates shipped, fins
+split by the mesh's thickness, soft fin rims from the texture alpha). Each is a `FishSpecies` built through
+`FishTemplate.make` and swum by `AquariumFishSchool`, exactly the cardinal tetra's path (the discus through `makeScull`,
+the angelfish's, with the scull gait kept inside the school).
+
+| Species | Life / at 1.3x | Suggested count | Water | Gait and signature |
+|---|---|---|---|---|
+| Rummy-nose tetra | 4.5 / 5.9 cm | 12 to 14 | 10 to 30 cm | the tightest school: close spacing (0.85 BL), strong alignment, steady quick cruising, almost never darts off |
+| Harlequin rasbora | 4.5 / 5.9 cm | 10 to 14 | 22 to 46 cm | a loose slow shoal near the plants, hanging in the current, turning on its own clock |
+| Tiger barb | 6 / 7.8 cm | 6 to 7 | 14 to 44 cm | nippy: hard kicks, long coasts, quick turns, a fish flicking off every 1.5 to 5 s at 3x cruise |
+| Zebra danio | 4.5 / 5.9 cm | 7 to 8 | 58 to 73 cm | the fastest: racing under the surface end to end, short coasts, frequent darts |
+| German blue ram | 5 / 6.5 cm | 2 | 7 to 18 cm | hovers low, short glides, stops and picks at the sand (the school's peck errand) |
+| Clown loach | 10 / 13 cm | 3 | 3 to 12 cm | a little gang on the sand, a longer, eel-like body wave, lies over on a flank now and then |
+| Discus | 15 / 19.5 cm | 2 to 3 | 26 to 52 cm | slow and regal: pectoral rowing, still body, long glides, turning on the spot |
+
+Not shipped: the glowlight tetra (generated and packed, left out for the asset budget; it reads like a smaller rummy-nose).
+Betta, kuhli loach, swordtails: not attempted (long flowing fins want procedural fins).
+
+### For the data-driven roster (`fishlife`: `AquariumCast.speciesBuilders[key]`, one `AquariumCommunity` line each)
+
+Every species builds the same way: `AquariumFishSchool(scene: aq, species: FishSpecies.<name>.scaled(by: k), methods:
+[.mesh], count: n, center: c, label: "fish.<key>")` (built for you by `AquariumCommunity.schoolBuilders()`, registered in `AquariumCast.speciesBuilders`). It publishes its
+bodies in `FishSociety.schools[key]` (the tetras still in `tetras`). Bands are absolute tank heights in cm (not scaled).
+
+| key | `FishSpecies` | social | count | band (cm) | cruise (BL/s, life) | speed class | boldness 0...1 | bottom | notes |
+|---|---|---|---|---|---|---|---|---|---|
+| `rummynose` | `.rummyNose` | schooler (tight) | 12 to 14 | 10 to 30 | 2.0 | medium-fast | 0.4 | no | darts rarely (18 to 45 s) |
+| `harlequin` | `.harlequin` | schooler (loose shoal) | 10 to 14 | 22 to 46 | 1.15 | slow | 0.5 | no | near plants |
+| `tigerbarb` | `.tigerBarb` | schooler (restless) | 6 to 7 | 14 to 44 | 1.7 | fast, darting | 0.9 | no | darts every 1.5 to 5 s; keep away from long fins |
+| `zebradanio` | `.zebraDanio` | schooler (loose) | 7 to 8 | 58 to 73 | 2.7 | fastest | 0.8 | no | surface |
+| `ram` | `.germanBlueRam` | pair | 2 | 7 to 18 | 0.8 | slow, hovering | 0.5 | near bottom | pecks the sand |
+| `clownloach` | `.clownLoach` | small group (trio) | 3 | 3 to 12 | 0.95 | medium | 0.6 | yes | eel-like wave, lies on a flank |
+| `discus` | `.discus` | small group / pair | 2 to 3 | 26 to 52 | 0.35 | slowest (scull gait) | 0.3 | no | big fish (19.5 cm at 1.3x): treat like the angelfish for room and the album rule |
+| `hatchet` | `.hatchetfish` | schooler (surface) | 7 to 8 | 74 to 78 (pressed to the waterline) | 0.7 | still hangs, sudden bursts | 0.5 | no | the only fish at the meniscus; darts 3 to 10 s at 3.2x |
+| `kuhli` | `.kuhliLoach` | small loose group | 3 to 4 | 2 to 7 | 0.45 | slow wriggle | 0.2 | yes | anguilliform wave; often out of sight behind stones (as a real one) |
+| `bluetang` | `.blueTang` | loner (saltwater) | 1 | 18 to 62 | 1.3 | fast constant cruiser | 0.6 | no | reef presets only; long sweeping arcs, darts every 6 to 14 s |
+| `clownfish` | `.clownfish` via `AquariumClownfishPair` (own brain) | pair, hosts an anemone | 2 | around the host | 0.6 | slow waddle, short darts | 0.4 | no | reef presets only; reads `AquariumClownfishPair.hostProvider` (wire `{ $0.hostAnemone }`), else the first reef anemone |
+| `lionfish` | `AquariumLionfish` (own brain, procedural rays) | loner (saltwater) | 1 | 10 to 45 | 0.18 | slow drift, lunge | 0.9 | no | `reefbig` preset; it would eat clownfish and small fish: never with them in a real tank |
+| `mandarin` | `.mandarin` | loner or pair (saltwater) | 1 to 2 | 3 to 14 | 0.5 | hop, stop, peck | 0.4 | near bottom | 2048 atlas (1024 on the TV level) |
+| `archerfish` | `AquariumArcherfish` (own brain, the shot) | small group | 2 to 3 | at the surface | 0.6 | cruising tilted up | 0.6 | no | preset `archers`; `AQ_ARCHER_SHOT=t` forces the first shot |
+
+### Communities (species stream, superseded at integration by `AquariumCommunity.named`, see "Round 4 integration")
+
+| Name | Species (count) |
+|---|---|
+| `amazon` | cardinal tetra 25, rummy-nose 14, discus 3, angelfish 2, pleco 1, corydoras 6 |
+| `asian` | harlequin 14, zebra danio 8, clown loach 3, pearl gourami 2, pleco 1 |
+| `barbs` | tiger barb 7, zebra danio 8, clown loach 3, pleco 1, corydoras 6 (no long fins: barbs nip them) |
+| `gentle` | cardinal tetra 20, harlequin 12, ram 2, angelfish 2, pleco 1, corydoras 6 |
+| `showcase` | cardinal 18, rummy-nose 12, harlequin 10, ram 2, clown loach 3, discus 2, gourami 2, pleco 1 (busier than a real tank) |
+
+`install` adds only the round 4 members; the older species stay the cast's own. The Mbu puffer would eat every small fish
+here; in a real tank it lives alone.
+
+### Flags
+
+| Flag | Meaning |
+|---|---|
+| `AQ_COMMUNITY=name`, `AQ_SPECIES=rummynose:14,ram:2` | add a community to the cast (any build; `AquariumCast.install(community:)`, `AquariumCast.defaultCommunity`) |
+| `--fish rummynose:C` (and the other ids) | one species by hand in the render tool (the discus through the angelfish pair) |
+| `--zoom rummynose3,8` | follow a fish of a community school (with `--cast`) |
+| `AQ_FISH_EYES=painted` | no built eyes on mesh fish |
+| `Quality.fishLOD` | 1 on `.appleTV`: the species' `mesh.tv` (1.4 k triangles, 512 atlas, no normal or ORM map) |
+
+### Cost (round 4)
+
+`--app-bench --layout C` (the `.appleTV` preset, 1080p, the cast at its default scale), three interleaved runs per case on a
+machine shared with six other workers: GPU figures are very noisy (best p50 shown), the fish share of the update steadier.
+
+| Case | GPU p50 (best of 3) | Update mean (range) | Fish CPU (range) |
+|---|---|---|---|
+| Painted eyes, no community (`AQ_FISH_EYES=painted`) | 7.25 ms | 8.65 to 10.76 ms | 1.51 to 1.71 ms |
+| Built moving eyes | 6.26 ms | 5.99 to 8.87 ms | 1.06 to 1.72 ms |
+| + `gentle` (harlequin 12, ram 2) | 5.92 ms | 7.64 to 11.11 ms | 1.47 to 2.34 ms |
+| + `showcase` (29 more fish, five species) | 7.95 ms | 8.65 to 9.53 ms | 1.89 to 2.03 ms |
+
+So the eyes are inside the noise (the gaze is a few multiplies per eye per step; the domes are 96 triangles each on the TV,
+one more draw per fish). A community costs about 12 microseconds of update per fish on this Mac (about 0.35 ms for 29
+fish; expect 3 to 4 times that on the A15) and four draws per fish per pass (body, fins, pectorals, eyes), drawn again by
+the shadow and the mirrors: on the TV keep the round 4 additions to two or three species and 20 to 30 fish.
+
+| Species | Triangles (Mac / TV, eyes included) | Atlas (Mac / TV) | Bundle |
+|---|---|---|---|
+| rummy-nose | 3978 / 1539 | 1024 JPEG + 512 normal + 512 fin alpha / 512 JPEG | 1.46 MB |
+| harlequin | 4072 / 1574 | same | 1.47 MB |
+| tiger barb | 4084 / 1580 | same | 1.52 MB |
+| zebra danio | 4091 / 1581 | same | 1.43 MB |
+| ram | 3999 / 1546 | same | 1.67 MB |
+| clown loach | 4095 / 1583 | same | 1.38 MB |
+| discus | 4007 / 1550 | 1024 JPEG + 512 normal + 1024 fin alpha / 512 JPEG | 3.16 MB |
+
+12.1 MB added in all (the TV level is about 0.14 MB of it per species). Spend: 8 image calls (16 candidates, medium) about
+$1, 8 Meshy tasks 240 credits about $4.80.
+
+### Known limits (round 4)
+
+- Gourami: the pale forked stub at the feeler root is still there. It is not in the fin, pectoral or feeler groups and no
+  body triangle in the front half hangs below y -0.03, so it is part of the body group at the throat; next step: find it
+  by UV in the atlas and paint it to the throat colour.
+- Angelfish streamers fading and the small teeth where its fins meet the body, and the pleco's painted eyes: not done.
+- Eyes inside a black band (tiger barb, ram, clown loach) were placed by hand from the finder's debug image.
+- Schools of different species overlap freely (each school sees only itself and the big fish); the rummy-nose school is
+  tighter than the cardinal's but loosens in the "mill" mode of the shared school brain.
+- The TV level draws its fins from the body atlas (no soft fin alpha): rims are hard at a close crop, fine from the couch.
+
+## Round 4 integration (fishlife as fish integrator): the species stream merged
+
+- `aq4/species` merged: seven species (`rummynose`, `harlequin`, `tigerbarb`, `zebradanio`, `ram`, `clownloach`,
+  `discus`), built eyes and the gaze (`Eyes/`, `FishLookField`), `Quality.fishLOD`, and their four touches in
+  `FishSchool.swift` (per-species dart rate and speed, `society.schools[id]`, scull uniforms and gait, `big(excluding:)`).
+  Their `AquariumCommunity` enum and preset lists are folded into the community system: each species has a builder in
+  `AquariumCast.speciesBuilders` (from `AquariumCommunity.schoolBuilders()`) and one roster line per community, so they
+  come and go through the doors, flee the net and the sleeve, and small ones (under 9 cm) can be the net's catch.
+- **Schools see each other.** Every school treats the other schools (the tetras and every community species, the
+  discus excepted: it is a big fish) as soft obstacles within 2.2 body lengths, the smaller fish giving way more; when
+  calm, a little alignment with near fish of another kind (loose mixed shoaling); alarmed, each keeps to its own kind.
+  A whole school far away is skipped by its centroid.
+- **`Quality.appleTVPreset`**: the TV preset is flagged explicitly (was inferred from the plant density). On it every
+  school is left out of the mirror passes and each member builds its `countLean`.
+- **The leap** scales with the air in view: from the camera's top edge at the fish's depth (or the tank's top rim,
+  less 1.5 cm) down to the waterline, apex 75 percent of that (2 to 20 cm). Lower the waterline and the leap shows.
+- **The album rule is soft** (Justin, 23:30: "Don't be afraid to allow fish or layout to be in front of the album").
+  Goals across the cover are allowed again; a big fish in front of it is only moved off outside its linger window
+  (`FishSociety.mayLinger`: about 70 percent of each 70 to 110 s cycle it may stay), so it can cross, pause and linger
+  but not park for most of a song. `FishSociety.artRuleStrict = true` restores the round 3 rule.
+
+### The communities (`AquariumCommunity.named`; the swipe presets use these names)
+
+Counts are Mac / Apple TV preset. Species keys: `tetra`, `rummynose`, `harlequin`, `tigerbarb`, `zebradanio`, `ram`,
+`clownloach`, `discus`, `angelfish`, `puffer`, `gourami`, `pleco` (corydoras are the bottom crew's, always there).
+
+| Name | Members | Fish update, TV preset |
+|---|---|---|
+| `southamerican` (default) | cardinals 70 / 44, rummy-noses 36 / 24, hatchetfish 10 / 8, discus 3, angelfish 2, rams 2, pleco | 1.9 to 2.1 ms (busy machine) |
+| `asian` | harlequins 64 / 44, zebra danios 20 / 14, clown loaches 3, kuhli loaches 4, gouramis 2, pleco | 1.32 ms |
+| `barbs` | tiger barbs 16 / 12, zebra danios 20 / 14, harlequins 40 / 28, clown loaches 3, pleco | 1.15 ms |
+| `bigschool` (alias `shoal`) | cardinals 140 / 60, gouramis 2 (rarely), pleco | about 1.9 ms (2.25 at 70, 2.54 at 90) |
+| `centrepiece` | the puffer, zebra danios 16 / 12, rummy-noses 18 / 14, pleco | 0.76 ms |
+| `quiet` | harlequins 30 / 22, rams 2, gouramis 2, hatchetfish 8 / 6, a betta when built, pleco | 0.58 to 0.67 ms |
+| `reef` | the clownfish pair (host role, in its anemone), the blue tang | small |
+| `planted` | the first pass tank: cardinals 110 / 80, angelfish, puffer, gouramis, pleco | 1.74 ms |
+| `everyone` | the round 3 tank, no traffic | 1.05 to 1.16 ms |
+
+Measured with `--app-bench --layout C --quality appletv --size 1920x1080` through the slot wrapper while other workers
+were rendering (noisy). The most expensive are `southamerican` and `bigschool` (about 1.9 ms). GPU p50 on a busy machine:
+`everyone` 8.5 ms, `southamerican` 9.4 to 10 ms, `bigschool` 10.6 ms (on a quiet machine `everyone` read 6.2 ms, so
+expect about 7.7 and 8.6 ms).
+## Round 4, second pass (`aq4/species`)
+
+- **The TV level has soft fin rims.** `pack_fish_assets.py` bakes `mesh_tv_fin.png` (512, RGBA, alpha fading over the
+  rim) for every community species from the TV mesh's own atlas; `FishTemplate.make` and `makeScull` use it
+  (`fish.json` `mesh.tv.finAlbedo`). The discus now builds its TV mesh too (`makeScull` reads `mesh.tv`). Capture:
+  `tv_level_rummynose_mac_left_tv_right.jpg`.
+- **Angelfish streamers.** Its fin alpha is baked with a lighter outline smoothing (`smooth 0.003`, `thresh 0.45`,
+  `fade 0.01`): the thin trailing caudal and dorsal streamers stay. The small teeth where its fins meet the body: not
+  fixed.
+- **Gourami feeler root.** The procedural feelers no longer start in a wide pale membrane (`FishScullSpec.ventralRootFlare`
+  0.12, was 0.88). A forked pale stub of the generated mesh remains at the root: it belongs partly to the body group and
+  partly to the fin group (`AQ_SCULL_DROP=g0` and `g1` each remove part of it), and cutting it by height either missed
+  or opened a hole in the belly. Not fixed.
+- **Pleco eyes** (`Pleco/PlecoEyes.swift`): two domes laid over the painted eyes, found from above on its mesh (s 0.205,
+  |z| 0.062), looking up and out, each jumping on its own (quicker while it is wary), with the shared cornea glint.
+  It clings belly to the glass, so they show only when it sits on a stone or swims side on (not seen in a capture yet).
+  Corydoras: not done (they live in `Creatures/`, another stream).
+- **Puffer close-up**: `eyes_puffer_closeup.mp4`, the head in a three-quarter view, both eyes swivelling on their own.
+- **Two more species**: the marbled hatchetfish (a deep-keeled school that hangs at the waterline, the water nobody else
+  used) and the kuhli loach (a banded worm-thin loach with a whole-body anguilliform wave, low on the sand). Both in the
+  roster table above and in `presets` (`amazon` and `gentle` get hatchetfish, `asian` gets kuhlis). Not done: betta
+  (long fins want procedural fins), swordtails, glowlight (reads as a smaller cardinal from the couch).
+
+| Species | Triangles (Mac / TV, without eyes) | Bundle |
+|---|---|---|
+| hatchetfish | 3683 / 1381 | 1.94 MB |
+| kuhli loach | 3733 / 1399 | 2.01 MB |
+
+All nine community species with their TV fin textures: 19.3 MB (rummy-nose 1.92, harlequin 1.93, tiger barb 2.02, zebra
+danio 1.90, ram 2.13, clown loach 1.80, discus 3.68, hatchetfish 1.94, kuhli 2.01 MB). Spend in the second pass: two
+image calls and two Meshy tasks, about $1.40 (round 4 in all about $7.20).
+- **A gourami can be the catch** (about a third of the visits the puffer does not take, when it is within 60 cm of the
+  hoop as the net comes in): drawn in, it sags and thrashes in the bag, then squirts out under water (wriggleFree) or
+  flips out once the bag clears the water, arcs (from the air in view) and dives back with a splash, then hides.
+- **Waterline.** Every band near the surface follows the tank's waterline (the integrator lowered it to 73 cm): the
+  doors and arrival points (`AquariumPopulation.inWater`) and the school species' own depth band at build time.
+- **Open roster.** A `loner` slot for the betta is in `quiet` (skipped until `FishSpecies.named("betta")` exists).
+
+## Round 4, third pass (`aq4/species`)
+
+### The puffer (owner: "the eyes ... need to move around like it's looking around", "when it puffs up ... actual little spikes")
+
+- **Spines** (`PufferModel.spines`, `spineMaterial`, a term in the body program of `PufferShader`): about 400 short
+  spines over the body (not the snout, the eyes or the tail), each a thin three-sided spike whose base sits just under
+  the skin at a body vertex. Tips carry uv.y 4, bases 3, the length in uv.x (longer on the belly). Deflated they are
+  collapsed under the skin; from 45 percent inflation they rise along the swollen surface's normal, raked back, and
+  stand straight out from 80 percent; they fold back as it deflates. A darker root, a pale tip with a soft highlight.
+  1.2 k triangles, one draw. `AQ_PUFFER_SPINES=off` leaves them out.
+- **Eyes**: a bigger pupil and a wider, brighter gold iris ring (`PufferSkin.eye`), the eyeball 10 percent larger
+  (`PufferSpec.eyeRadius` 0.03). Each eye jumps to a clearly different place (at least 0.45 rad away), holds it 1.2 to 3.6 s
+  while creeping a little, then jumps again; the two eyes are independent and counter-rotate as the body turns.
+- Clips (TV level): `puffer_spines_inflate_deflate_closeup.mp4`, `puffer_spines_inflate_deflate_couch.mp4`,
+  `eyes_puffer_closeup.mp4`.
+
+### Saltwater (owner: "a really big one that host clown fish", "maybe add a blue tang")
+
+- **Clownfish pair** (`Clownfish/`): ocellaris, 8 cm (female 1.12x, male 0.9x). `AquariumClownfishPair`, an own brain on
+  `FishMotor`: nestles just above and down among the host's tentacles, turning on the spot nose to the anemone (the
+  pectoral waddle), darts out one or two body lengths every 8 to 25 s and back; the female sits on the outer side toward
+  the nearest other fish; a disturbance within reach, the net within 60 cm or a falling album sends both down into the
+  tentacles for 6 to 18 s. Host: `AquariumClownfishPair.hostProvider` (integration: `{ $0.hostAnemone }`, the reef
+  worker's property), else the first anemone of `AquariumReef` (radius 7 cm).
+- **Blue tang** (`BlueTang/`): 15 cm, AquariumFishSchool of one, nearly steady gait, high cruise and wander, long darts:
+  it sweeps the tank. Not done: tilting on its side to graze rock.
+- Preset `reef` = clownfish 2, blue tang 1 (`AquariumCommunity.install` builds the pair when the list names `clownfish`).
+  `--zoom clownfish0,s` follows one.
+
+### Individuals (owner: every school was clones)
+
+- Each fish draws its own colouring from its seed (`Eyes/FishLook.swift`): hue, saturation, brightness and pattern
+  contrast deltas; males brighter, females plainer for the ram, tiger barb, gourami, zebra danio and harlequin; the odd
+  washed-out or very dark individual. Fright (the brain's urgency, a C-start) washes the colours out within about a
+  second (paler, greyer, flatter); they come back over tens of seconds. One float4 uniform `fs_look` read by the skin,
+  fin, silver and membrane surfaces (`FishLookShader.inject`), no extra textures. Size: the species' `lengthSpread`
+  (0.1 for the rummy-nose, so a few juveniles).
+- Not done: deeper or slimmer bodies, nipped fins and scars, display colours.
+
+### Feeding time (`AquariumFood.swift`)
+
+A pinch of 26 to 35 flakes and 5 to 7 pellets lands at the surface near the front (three tiny splash dimples). Flakes
+float with the surface current and soak 3 to 18 s, then flutter down at 0.7 to 2.2 cm/s, tipping and side-slipping;
+pellets go under in 1 to 2 s and sink at 4 to 5 cm/s. School fish go for the bits in their own water (never below
+their band), the bold within a second, the shy after a few; a fish takes a bit only by reaching it with its mouth,
+opens its mouth, swallows for 1.5 to 4 s before the next, and now and then spits a flake out and takes it again.
+Bottom fish (a band starting under 10 cm: rams, loaches, kuhlis) take what sinks under 14 cm or lies on the sand. The
+eyes look at the food (`FishLookField.extraPoints`). Schedule: every 25 to 40 minutes of scene time, never while the net
+is in, never within 20 s of a disturbance (a sleeve landing). `--feed t` (render tool), `AQ_FEED=t1,t2`,
+`AQ_FEED_LOG=1`. In the South American tank nothing reaches the sand yet (the rams take it on the way down).
+Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)` and `eat(_:)`.
+### More species (owner's picks after midnight)
+
+- **Lionfish** (`Lionfish/AquariumLionfish.swift`, key `lionfish`, marine): body from the generated mesh (generated with
+  its fins folded); 15 pectoral rays a side and 13 dorsal spines are separate procedural ribbons (no alpha cards), each
+  with its own irregular maroon and cream bands, a translucent root and a solid tip; their pose is built in the vertex
+  shader from one uniform (`lf_fan`: flutter phase, spread, forward swing): the fan opens like wings, the rays arc and
+  their tips curl, a slow flutter travels across the fan; the spines rake back and sway with a lag. Brain: drifts nose
+  down by the rocks; when a small fish is within 45 cm it herds it (fans spread wide and swung forward, slow approach),
+  then a lightning lunge with the mouth open past where the fish was (a miss, and a startle for the others), then a
+  long rest. 1.1 k triangles of rays.
+- **Mandarin dragonet** (`Mandarin/`, key `mandarin`, marine): the plate generated at high quality, a 2048 atlas (1024 on the
+  TV level); short hops with a fast pectoral flutter, stops dead, pecks (the school's peck errand), low over rock and sand.
+- **Archerfish** (`Archerfish/AquariumArcherfish.swift`, key `archerfish`): cruises under the surface tilted up. Every
+  70 to 160 s a small insect lands on the underside of the frame 3.5 to 5.5 cm over the water; the nearest fish lines up
+  under it, holds still nose up, spits (a chain of bright droplets along the arc, about 0.2 s, a small splash where the
+  jet leaves the water), the insect falls (gravity), splashes (`AquariumSplash`), and all of them race for it.
+
+### Feeding time (`AquariumFood.swift`)
+
+A pinch of 26 to 35 flakes and 5 to 7 pellets lands at the surface near the front (three tiny splash dimples). Flakes
+float with the surface current and soak 3 to 18 s, then flutter down at 0.7 to 2.2 cm/s, tipping and side-slipping;
+pellets go under in 1 to 2 s and sink at 4 to 5 cm/s. School fish go for the bits in their own water (never below
+their band), the bold within a second, the shy after a few; a fish takes a bit only by reaching it with its mouth,
+opens its mouth, swallows for 1.5 to 4 s before the next, and now and then spits a flake out and takes it again.
+Bottom fish (a band starting under 10 cm: rams, loaches, kuhlis) take what sinks under 14 cm or lies on the sand. The
+eyes look at the food (`FishLookField.extraPoints`). Schedule: every 25 to 40 minutes of scene time, never while the net
+is in, never within 20 s of a disturbance (a sleeve landing). `--feed t` (render tool), `AQ_FEED=t1,t2`,
+`AQ_FEED_LOG=1`. In the South American tank nothing reaches the sand yet (the rams take it on the way down).
+Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)` and `eat(_:)`.

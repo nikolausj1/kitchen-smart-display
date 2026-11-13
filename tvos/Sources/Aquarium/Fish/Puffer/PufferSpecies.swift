@@ -75,7 +75,7 @@ public struct PufferSpec {
     // Eyes: centre (s, h) and radius; |z| is set from the body surface so that `eyeProtrude` of the
     // radius stands out of the skin.
     public var eyeSH = SIMD2<Float>(0.092, 0.024)
-    public var eyeRadius: Float = 0.0275
+    public var eyeRadius: Float = 0.03   // owner, round 4: a little bigger (was 0.0275), the eyes are its feature
     public var eyeProtrude: Float = 0.48
 
     // Inflation: the body swells toward an ellipsoid of half length `inflateA` along the body about
@@ -118,7 +118,7 @@ public struct PufferSpec {
     /// Where it likes to be: the front glass band (true z) and the height band (true y).
     public var frontBand: ClosedRange<Float> = -24 ... -8   // round 3: off the glass (at 1.8x, -32 to -14 cm)
     /// (Low in the tank, round 2: the angelfish own the upper water, so the big fish do not share a patch.)
-    public var heightBand: ClosedRange<Float> = 12...27   // round 3: lower, so its screen disc stays under the angelfish
+    public var heightBand: ClosedRange<Float> = 12...31   // round 3: lower, so its screen disc stays under the angelfish (round 4 at 1.3x: 31, was 27)
     /// sqrt of the size scale (`scaled(by:)`): stretches the motor's fixed timings (gulps, flurries).
     public var timeScale: Float = 1
 

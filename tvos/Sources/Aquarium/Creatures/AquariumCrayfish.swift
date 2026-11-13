@@ -22,6 +22,9 @@ import simd
 //   later than the fish; and, some songs, haul the retired sleeve out of view (AquariumSleeveHauling).
 
 public final class AquariumCrayfish: AquariumAnimals {
+    /// Round 4: off. The old album leaves in the net, so there is never a retired sleeve to haul (the haul code is
+    /// kept for now; the integration worker may delete it).
+    public static var haulsRetiredSleeve = false
     public let node = SCNNode()
     let skeleton: SCNNode
     let bones: [SCNNode]
@@ -379,6 +382,8 @@ public final class AquariumCrayfish: AquariumAnimals {
     func reactToDisturbances(_ ctx: AquariumContext) {
         for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
             s.lastDisturb = d.time
+            let knock = d.glassTap != nil
+            let d = d.felt(at: s.pos)   // tap the glass (AquariumTapGlass.swift): a soft knock only freezes it
             let dist = simd_length(d.position - s.pos)
             // the wave reaches it (2 m/s) after the event; stronger and nearer is scarier
             let fear = d.strength * max(0, 1 - dist / 95)
@@ -387,7 +392,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             if s.mode == .den { s.hideUntil = max(s.hideUntil, simTime + Double(rng.range(28, 44))); continue }
             if case .haul = s.mode { endHaul(outOfView: false) }
             if s.mode == .haulGrip || s.mode == .haulApproach { endHaul(outOfView: false) }
-            if fear < 0.3 && dist > 30 {
+            if fear < 0.3 && (dist > 30 || knock) {
                 // far off: freeze with claws up for a moment, then go home
                 s.faceTarget = d.position; s.clawRaiseT = 0.8; s.clawSpreadT = 0.7
                 s.hideUntil = simTime + Double(rng.range(20, 30))
@@ -504,7 +509,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             setMode(.pause)
         }
         // the haul: a retired sleeve lies loose, things have been calm long enough, and the dice say yes
-        if let hl = scene?.sleeveHauling, let rs = hl.retiredSleeve, rs.buried < 0.6 {
+        // (round 4: the old album leaves in the net, so the haul is inert: `haulsRetiredSleeve` is off)
+        if AquariumCrayfish.haulsRetiredSleeve, let hl = scene?.sleeveHauling, let rs = hl.retiredSleeve, rs.buried < 0.6 {
             var decided = false
             if let d = s.haulDecided[rs.id] { decided = d } else {
                 var r = AquariumRandom(seed: seed &+ UInt64(truncatingIfNeeded: rs.id) &* 0x9E37)
@@ -520,6 +526,8 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
         switch s.mode {
         case .forage:
+            // round 4 (fishlife, feeding time): food on the sand within reach of its nose is the goal
+            if let food = AquariumFood.current, let b = food.nearest(to: s.pos, within: 50 * k, where: { $0.state == .bottom }) { s.goal = b.pos }
             walkToward(s.goal, speed: 3.6 * k.squareRoot(), arrive: 2.5) {
                 if self.rng.unit() < 0.6 { self.startPick() } else { self.setMode(.pause); self.s.modeT = -self.rng.range(1, 4) }
             }
@@ -529,6 +537,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             if s.modeT > 2 { s.goal = forageGoal(); setMode(.forage) }
         case .pick:
             s.vf = 0; s.yawRate = 0
+            // round 4 (fishlife): the claws take any food bit in front of it
+            if let food = AquariumFood.current, let b = food.nearest(to: s.pos, within: 6 * k, where: { $0.state == .bottom }) { food.eat(b.id) }
             if s.pickT < 0 {
                 if s.picksLeft > 0 { s.picksLeft -= 1; s.pickT = 0; s.pickSide = 1 - s.pickSide }
                 else { s.goal = forageGoal(); setMode(rng.unit() < 0.3 ? .pause : .forage) }

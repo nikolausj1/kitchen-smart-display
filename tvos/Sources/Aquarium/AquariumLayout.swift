@@ -17,6 +17,18 @@ public enum AquariumLayoutChoice: String, CaseIterable {
     /// Slope and ledge: the bed banks steeply up to the back left where a slab ledge sits on two stones (the
     /// cave under it), a stone spire on the left, a leaning driftwood log on the right.
     case e = "E"
+    /// Round 4 environments (`AquariumLayoutsEnvironments.swift`, for the tank presets; not in the pool):
+    /// F blackwater creek (roots and branches, almost no plants), G river rock (cobbles, strong flow),
+    /// H jungle (dense tall plants, a narrow clearing).
+    case f = "F"
+    case g = "G"
+    case h = "H"
+    /// Round 4c: I a saltwater reef (live rock arch and ledges, many anemones, a host anemone), J an open-water
+    /// jellyfish tank (bare dark floor).
+    case i = "I"
+    case j = "J"
+    /// Round 4d: K a real iwagumi (three bold stones and their family on a full carpet, nothing tall).
+    case k = "K"
 
     /// Layouts with open sand front and centre and at least three lean spots: what the app picks from.
     public static let openSandPool: [AquariumLayoutChoice] = [.a, .c, .d, .e]
@@ -36,6 +48,12 @@ public enum AquariumLayoutChoice: String, CaseIterable {
         case .c: return "iwagumi: three stones, carpet, sand path"
         case .d: return "wood arch over a stone, stems behind"
         case .e: return "slope to a ledge with the cave, spire and log"
+        case .f: return "blackwater creek: a tangle of roots, few plants"
+        case .g: return "river rock: cobbles and pebbles, strong flow"
+        case .h: return "jungle: dense tall plants, a clearing in the middle"
+        case .i: return "reef: live rock arch and ledges, anemones and a host anemone"
+        case .j: return "jellyfish: open water over a bare dark floor"
+        case .k: return "iwagumi: bold stones on a full carpet, open water"
         }
     }
 }
@@ -62,6 +80,13 @@ public struct AquariumOptions {
     /// Sleeve size relative to a real 31.4 cm LP jacket. The scape resolves its landing spots and keeps the
     /// plants and the reef clear for this size; `AquariumSleeveDrop` (default physics) builds sleeves at it.
     public var sleeveScale: Float = AquariumSleevePhysics.defaultScale
+    /// Round 4 (extras): how far the camera pulls back from the front glass, as the frame's height at the glass over
+    /// the tank's height. 1 is the round 1 to 3 framing (the front glass edge to edge); the default shows the tank as
+    /// an object: the cut edges of the glass, the silicone, the bottom pane and a sliver of the cabinet. Same lens
+    /// position, a wider field of view, so the perspective (and the side panes' angle) is unchanged.
+    /// `AQ_FRAMING` overrides it.
+    public var framing: Float = AquariumOptions.defaultFraming
+    public static let defaultFraming: Float = 1.07
     public init() {}
 }
 
@@ -126,6 +151,13 @@ struct AquariumComposition {
     var airstone = SIMD2<Float>(-6, -44)
     var thermometer = SIMD2<Float>(60, 62)    // x, y on the outside of the front glass
     var floaterSpan: ClosedRange<Float> = -70 ... -38
+    /// Round 4c (reef and jelly layouts): how many anemones the reef places (nil: by density, 2 to 4), the host
+    /// anemone's crown diameter (nil: none; the first and best seat gets a magnificent anemone that size), and a
+    /// marine tank (zoanthid colonies on, no floaters).
+    var reefAnemones: Int?
+    var reefHost: Float?
+    var reefHostAt: SIMD2<Float>?
+    var marine = false
 
     init(choice: AquariumLayoutChoice, stone: AquariumStone?, random: AquariumRandom) {
         self.choice = choice
@@ -136,6 +168,12 @@ struct AquariumComposition {
         case .c: self.stone = stone ?? .seiryu; buildC(&r)
         case .d: self.stone = stone ?? .seiryu; buildD(&r)
         case .e: self.stone = stone ?? .dragon; buildE(&r)
+        case .f: self.stone = stone ?? .dragon; buildF(&r)
+        case .g: self.stone = stone ?? .seiryu; buildG(&r)
+        case .h: self.stone = stone ?? .seiryu; buildH(&r)
+        case .i: self.stone = stone ?? .dragon; buildI(&r)
+        case .j: self.stone = stone ?? .seiryu; buildJ(&r)
+        case .k: self.stone = stone ?? .seiryu; buildK(&r)
         }
         for i in wood.indices { wood[i].seed = UInt32(truncatingIfNeeded: r.next()) }
         for i in rocks.indices { rocks[i].seed = UInt32(truncatingIfNeeded: r.next()) }

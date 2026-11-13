@@ -36,6 +36,9 @@ public final class AquariumScene {
 
     /// Camera distance from the front glass (cm).
     public let viewDistance: Float = 350
+    /// The frame's height at the front glass over the tank's height (`AquariumOptions.framing`, `AQ_FRAMING`; 1 is
+    /// the old edge-to-edge framing). Everything that crops by the main camera's NDC (the mirror bands) divides by it.
+    public let framing: Float
 
     // Extension points (see AquariumExtensionPoints.swift). Set them before the first update.
     public var flowField: AquariumFlowField
@@ -50,6 +53,22 @@ public final class AquariumScene {
     public var net: AquariumNetState?
     public var netCaughtFish: AquariumNetCaughtFish?
     public var splashes: [AquariumSplash] = []
+    /// The album's sticker once it has peeled off (see `AquariumLooseSticker`); nil while it is on the sleeve.
+    public var looseSticker: AquariumLooseSticker?
+    /// How lively the fish should be (round 4, set by the tank's lighting mood, `AquariumMoodController`; the fish
+    /// components read it). The contract: 1 is the daytime behaviour. Below about 0.5 it is night: cruise speed and
+    /// turn rate scale with it, darting and chasing stop, schools loosen, and each fish settles low (under a third of
+    /// the water height) near plants, wood or rock and hangs nearly still, fins barely moving; startles still wake
+    /// them (a sleeve drop). Moonlight is 0.25, dusk 0.6, daytime moods 0.8 to 1. Change it smoothly (the mood blends).
+    public var fishActivity: Float = 1
+    /// The frame governor's "fewer fish" tier (integration): the fish population keeps the schools' in-view numbers
+    /// at this fraction of their range (1 normal, 0.5 when the device cannot hold its frame rate).
+    public var populationBudget: Float = 1
+    /// Round 4c: the host anemone for the clownfish (reef layout I): crown centre (true cm) and radius; nil elsewhere.
+    public var hostAnemone: (position: SIMD3<Float>, radius: Float)?
+    /// Round 4c: the octopus den, the hardscape cave: its mouth on the sand and a point inside (true cm), width and
+    /// height; nil when the layout has no cave. Set at assembly (`AquariumStage.assemble`).
+    public var octopusDen: (mouth: SIMD3<Float>, inside: SIMD3<Float>, width: Float, height: Float)?
     public private(set) var disturbances: [AquariumDisturbance] = []
     /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
     /// each update, before the animals move.
@@ -78,6 +97,13 @@ public final class AquariumScene {
     public private(set) var plantBed: AquariumPlantBed?
     /// Filter pipes, heater, airstone and bubbles, thermometer. `equipment?.airPumpOn` is the play state.
     public private(set) var equipment: AquariumEquipment?
+    /// Round 4 (extras): the algae film on the inside of the glass, as tank state the cleaners graze
+    /// (`AquariumGlassGrazer`); see `AquariumGlassFilm.swift`.
+    public private(set) var glassAlgae: AquariumGlassAlgae?
+    var glassFilm: AquariumGlassFilm?
+    /// Round 4 (extras): the treasure chest prop when this tank has one (an obstacle and a perch; `lastBurst`).
+    public weak var treasureChest: AquariumTreasureChest?
+    private var baseKeyIntensity: CGFloat = 1
     public let caustics: AquariumCaustics?
     let surfaceMirror: AquariumSurfaceMirror?
     let sideMirrors: [AquariumSurfaceMirror]
@@ -86,6 +112,10 @@ public final class AquariumScene {
     /// The crew's nodes and their category masks while the governor keeps them out of the mirrors.
     var crewMirrorMasks: [(SCNNode, Int)] = []
     private var lastTime: TimeInterval?
+    private var updateStart: UInt64 = 0
+    /// Live only (round 4): CPU ms into the update after which a due mirror refresh waits a frame (half of it
+    /// for a second pass in the same frame). `AQ_MIRROR_BUDGET` overrides it for experiments.
+    public var mirrorBudgetMs = Double(ProcessInfo.processInfo.environment["AQ_MIRROR_BUDGET"] ?? "") ?? 4.0
 
     /// Live rendering (the app): set before the components are built (`AquariumStage` does). The sleeve
     /// prepares its art and plans its drops off the render thread, and with `liveCommandQueue` the caustics
@@ -102,8 +132,60 @@ public final class AquariumScene {
     /// Compile and upload `node` for every renderer that will draw it (the mirror passes, and the view through
     /// `prepareForView`). Blocking; call it off the render thread.
     public func prepare(_ node: SCNNode) {
-        for m in sideMirrors + [surfaceMirror].compactMap({ $0 }) { _ = m.renderer.prepare(node, shouldAbortBlock: nil) }
+        var done = Set<ObjectIdentifier>()
+        for m in sideMirrors + [surfaceMirror].compactMap({ $0 }) where done.insert(ObjectIdentifier(m.renderer)).inserted {
+            _ = m.renderer.prepare(node, shouldAbortBlock: nil)
+        }
         prepareForView?(node)
+        if node === scene.rootNode {
+            for w in warmupHolder.childNodes { prepare(w) }
+            // and really draw the whole tank once in each mirror's own pass (see AquariumSurfaceMirror.warm)
+            for m in sideMirrors + [surfaceMirror].compactMap({ $0 }) { m.warm(main: cameraNode, time: lastTime ?? 0) }
+        }
+    }
+
+    // MARK: Warm-up registry (round 4)
+    //
+    // Every pipeline the tank will ever draw should be compiled before the tank is on screen: SceneKit compiles a
+    // material variant the first time it draws it, on the render thread (tens to hundreds of ms on the A15: the
+    // first puff, the first silt cloud, the first splash, the net). Anything that is not in the scene at load but
+    // will be later registers a node here at build: `scene.registerWarmup(node)`. The scene keeps a CLONE (same
+    // geometry and materials, so the same pipelines) parked a hair under the sand, shrunk, for the first
+    // `warmupFrames` updates: the view and the mirror passes really draw it (with the real lights, shadows and
+    // sample count), then it is removed. `prepare(rootNode)` (the stage, live) and the host's `view.prepare` see it
+    // too. Register with the same category mask the real node will have (the clone keeps it).
+
+    /// Parent of the warm-up clones (in the water root while warming up).
+    public let warmupHolder = SCNNode()
+    /// Updates the clones stay in the scene (about 3 s at 30 fps).
+    public var warmupFrames = 90
+    private var warmupLeft = -1
+
+    /// Register a node (or a hierarchy) whose materials should be compiled at load. Call during the build, before
+    /// the first update; later calls still work (the clone is drawn for `warmupFrames` from then).
+    public func registerWarmup(_ node: SCNNode) {
+        let c = node.clone()
+        c.isHidden = false
+        c.enumerateHierarchy { n, _ in n.isHidden = false }
+        c.simdPosition = .zero
+        warmupHolder.addChildNode(c)
+        if warmupHolder.parent == nil {
+            warmupHolder.name = "warmup"
+            // under the sand's surface in the middle of the bed: drawn (the pipelines compile), never seen
+            warmupHolder.simdPosition = SIMD3(0, max(0.2, sand.height(x: 0, z: -tank.depth * 0.5) - 1.5), -tank.depth * 0.5)
+            warmupHolder.simdScale = SIMD3(repeating: 0.02)
+            waterRoot.addChildNode(warmupHolder)
+        }
+        warmupLeft = warmupFrames
+    }
+
+    private func stepWarmup() {
+        guard warmupLeft >= 0 else { return }
+        if warmupLeft == 0 {
+            warmupHolder.removeFromParentNode()
+            for c in warmupHolder.childNodes { c.removeFromParentNode() }
+        }
+        warmupLeft -= 1
     }
 
     /// AQ_STATS: CPU time per part of `update(time:)` (ms, summed over `profileFrames` frames).
@@ -122,9 +204,15 @@ public final class AquariumScene {
         if let i = profile.firstIndex(where: { $0.0 == name }) { profile[i].1 += dt } else { profile.append((name, dt)) }
         frameParts.append((name, dt))
     }
+    static let hitchMs = Double(ProcessInfo.processInfo.environment["AQ_HITCH_MS"] ?? "")
     private func endFrame(_ time: Double) {
         guard profiling else { return }
-        if time > 1, frameParts.reduce(0, { $0 + $1.1 }) > worstFrame.parts.reduce(0, { $0 + $1.1 }) { worstFrame = (time, frameParts) }
+        let total = frameParts.reduce(0, { $0 + $1.1 })
+        if time > 1, total > worstFrame.parts.reduce(0, { $0 + $1.1 }) { worstFrame = (time, frameParts) }
+        // AQ_HITCH_MS=ms (with AQ_STATS): print every update slower than that, part by part
+        if let h = AquariumScene.hitchMs, total > h {
+            print(String(format: "hitch: update %.1f ms at t=%.2f: ", total, time) + frameParts.filter { $0.1 > 0.5 }.map { String(format: "%@ %.1f", $0.0, $0.1) }.joined(separator: ", "))
+        }
         frameParts.removeAll(keepingCapacity: true)
     }
     public func worstReport() -> String {
@@ -164,6 +252,8 @@ public final class AquariumScene {
         public var surfaceMirror = true
         public var mirrorWidth = 3840
         public var mirrorRefreshInterval = 1
+        /// MSAA samples in the mirror passes (round 4; the TV's half-width bands were blocky and crawled).
+        public var mirrorSamples = 4
         /// Fraction of the plant instances to build (stems, carpet tufts): the A15 gets fewer.
         public var plantDensity: Float = 1
         /// Light-shaft sheets when `shafts` is on (fill rate: each is a full-height additive sheet).
@@ -180,6 +270,12 @@ public final class AquariumScene {
         /// front glass (cm) the parallax reaches before it fades out.
         public var gravelParallaxSteps = 14
         public var gravelParallaxReach: Float = 80
+        /// Round 4 (species stream): the fish's level of detail. 0 the full generated meshes; 1 the cheaper meshes and
+        /// atlases shipped for the A15 (`fish.json` `mesh.tv`), where a species has one.
+        public var fishLOD = 0
+        /// Round 4 (fishlife, integration): this is the Apple TV preset (the fish community builds its lean counts and
+        /// keeps the big school out of the mirror passes). Explicit, not inferred from the plant density.
+        public var appleTVPreset = false
         // Hints for the host view (the scene itself does not read these): MSAA samples (1, 2, 4), the drawable
         // as a fraction of the panel's native 3840 x 2160, and the frame-rate cap.
         public var antialiasing = 4
@@ -188,24 +284,41 @@ public final class AquariumScene {
         /// Host hint: put the FXAA post pass (`AquariumFXAA.technique`) on the view. The TV preset (no MSAA) uses
         /// it: +0.4 ms at 1080p on the M1 Pro against +1.1 ms for MSAA 2x, and the thin blades lose their steps.
         public var fxaa = false
+        /// Host hint (round 4): a dither post pass before the 8-bit store, against banding in the dark water's
+        /// gradient (`AquariumFXAA.technique(device:fxaa:)`; folded into the FXAA pass when that is on).
+        public var dither = true
+        /// Longest side of any shipped texture as decoded (0: as authored); see `AquariumAssets.maxTextureSize`.
+        public var maxTextureSize = 0
+        /// Bubbles the bubbler may hold at once (round 4, extras): its stream, fines, bursts and the outflow's micro-bubbles.
+        public var bubbleBudget = 700
         public init() {}
         public static let mac = Quality()
         /// Apple TV 4K (A15), round 2 frame budget (tvos/Sources/Aquarium/README.md, "In the app"): 30 fps at 1080p
-        /// (the TV upscales; 1440p measured about 20% over the budget), no MSAA, no SSAO or depth of field, 8 shaft
+        /// (the TV upscales; 1440p measured about 20% over the budget), MSAA 4x since round 4, no SSAO or depth of field, 8 shaft
         /// sheets, 960-wide mirrors refreshed every other frame, half the plants, a 2048 shadow map with 8 taps.
         public static var appleTV: Quality {
             var q = Quality()
-            q.mirrorWidth = 960; q.mirrorRefreshInterval = 2
+            // round 4: mirrors 1440 wide (was 960) with MSAA 4x (memoryless on Apple GPUs): the reflected blades in
+            // the side panes were blocky stair-steps magnified 2x; the extra GPU was lost in the noise on the Mac
+            q.mirrorWidth = 1440; q.mirrorRefreshInterval = 2; q.mirrorSamples = 4
             q.causticSize = 512
             q.ambientOcclusion = false; q.depthOfField = false
             q.plantDensity = 0.5
             q.shaftSheets = 8
             q.particles = 240
             q.shadowMapSize = 2048; q.shadowSamples = 8
-            q.antialiasing = 1; q.renderScale = 0.5; q.framesPerSecond = 30
-            q.fxaa = true
+            // round 4 (edges): MSAA 4x at 1080p, no FXAA. FXAA could not hold the album's long, slowly moving
+            // straight edges (they crawled) nor the sub-pixel blades; MSAA 4x does, for +2.3 ms GPU on the M1 Pro
+            // (FXAA +0.16, MSAA 2x +0.9, a 1440p drawable +2.4 and still steppier than MSAA). The frame governor
+            // trades it down (4x, 2x, FXAA) before it touches the drawable. Dither pass on (banding).
+            q.antialiasing = 4; q.renderScale = 0.5; q.framesPerSecond = 30
+            q.fxaa = false
+            q.maxTextureSize = 1024   // round 4 memory: the 2048 fish maps decode at 1024 (no visible change at 1080p)
             q.plantPushers = 4; q.reefDensity = 0.75
             q.gravelParallaxSteps = 8; q.gravelParallaxReach = 15   // gravel: parallax on the front 15 cm only
+            q.fishLOD = 1
+            q.appleTVPreset = true
+            q.bubbleBudget = 480   // a faster Apple TV arrives soon: kept generous
             return q
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).
@@ -216,6 +329,7 @@ public final class AquariumScene {
                 options: AquariumOptions = AquariumOptions()) {
         self.options = options
         self.seed = seed
+        framing = max(0.8, min(1.5, Float(ProcessInfo.processInfo.environment["AQ_FRAMING"] ?? "") ?? options.framing))
         baseQuality = quality
         self.tank = tank
         self.random = AquariumRandom(seed: seed)
@@ -261,15 +375,23 @@ public final class AquariumScene {
         waterRoot.addChildNode(sand.node)
 
         var sides = [AquariumSurfaceMirror]()
+        // one renderer and queue for every mirror (memory: each SCNRenderer holds its own copy of the scene's GPU data)
+        var mirrorShared: (renderer: SCNRenderer, queue: MTLCommandQueue)?
+        if let d = device, quality.mirrors || quality.surfaceMirror, let q = d.makeCommandQueue() {
+            let r = SCNRenderer(device: d, options: nil); r.scene = scene
+            mirrorShared = (r, q)
+        }
         if let d = device, quality.mirrors {
             let D = viewDistance, zs = tank.apparentDepthScale
             let back = D / (D + tank.depth * zs)
             for sgn: Float in [-1, 1] {
                 if let m = AquariumSurfaceMirror(device: d, scene: scene, axis: .x, plane: sgn * tank.width / 2,
-                                                 width: quality.mirrorWidth, bandCenter: sgn * (1 + back) / 2,
-                                                 bandHalf: (1 - back) / 2 + 0.02,
-                                                 categoryMask: AquariumScene.reflectedCategory | AquariumScene.surfaceCategory) {
+                                                 width: quality.mirrorWidth, bandCenter: sgn * (1 + back) / 2 / framing,
+                                                 bandHalf: (1 - back) / 2 / framing + 0.02,
+                                                 categoryMask: AquariumScene.reflectedCategory | AquariumScene.surfaceCategory,
+                                                 samples: quality.mirrorSamples, shared: mirrorShared) {
                     m.refreshInterval = quality.mirrorRefreshInterval
+                    m.refreshPhase = AquariumScene.sidePhase(index: sides.count, interval: quality.mirrorRefreshInterval)
                     sides.append(m)
                 }
             }
@@ -278,6 +400,10 @@ public final class AquariumScene {
         tankGlass.build(medium: medium, random: random, mirrors: sides, background: options.background)
         waterRoot.addChildNode(tankGlass.waterNode)
         airRoot.addChildNode(tankGlass.airNode)
+        let algae = AquariumGlassAlgae(tank: tank, device: device, random: random, sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
+        let film = AquariumGlassFilm(tank: tank, algae: algae, seed: seed)
+        if ProcessInfo.processInfo.environment["AQ_FILM_OFF"] == nil { waterRoot.addChildNode(film.node) }
+        glassAlgae = algae; glassFilm = film
 
         water.particleCount = quality.particles
         water.shaftSheets = quality.shafts ? quality.shaftSheets : 0
@@ -285,11 +411,11 @@ public final class AquariumScene {
         if let d = device, quality.surfaceMirror {
             let D = viewDistance, zs = tank.apparentDepthScale
             let half = tank.height / 2
-            let front = (tank.waterline - half) / half
-            let back = (tank.waterline - half) * D / (D + tank.depth * zs) / half
+            let front = (tank.waterline - half) / half / framing
+            let back = (tank.waterline - half) * D / (D + tank.depth * zs) / half / framing
             surfaceMirror = AquariumSurfaceMirror(device: d, scene: scene, axis: .y, plane: tank.waterline, width: quality.mirrorWidth,
                                                   bandCenter: (front + back) / 2, bandHalf: (front - back) / 2 + 0.035,
-                                                  categoryMask: AquariumScene.reflectedCategory)
+                                                  categoryMask: AquariumScene.reflectedCategory, samples: quality.mirrorSamples, shared: mirrorShared)
             surfaceMirror?.refreshInterval = quality.mirrorRefreshInterval
             surfaceMirror?.refreshPhase = 0   // the side panes refresh on the other frames
         } else {
@@ -311,7 +437,8 @@ public final class AquariumScene {
 
         // Opaque things in the water are what the mirrors show.
         sand.node.enumerateHierarchy { c, _ in c.categoryBitMask = 1 | AquariumScene.reflectedCategory }
-        if let hs = scape, let c = comp {
+        if let hs = scape, var c = comp {
+            c.airstone = AquariumEquipment.chooseAirstone(comp: c, scape: hs, tank: tank, sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
             hardscape = hs; attach(hs, replacing: nil)
             let f = AquariumFilterFlow(tank: tank, outflow: c.outflow, direction: c.outflowDir, intake: c.intake)
             flowField = f
@@ -320,12 +447,18 @@ public final class AquariumScene {
             pb.density = quality.plantDensity
             pb.pusherSlots = quality.plantPushers
             pb.reefDensity = quality.reefDensity
+            // the bubbler's plume, baked into the GPU flow the plants sway in (AquariumFilterFlow.bakedPlume)
+            AquariumFilterFlow.bakedPlume = SIMD4(c.airstone.x, c.airstone.y, sand.height(x: c.airstone.x, z: c.airstone.y) + 1,
+                                                  AquariumEquipment.plumeSpeed * 0.6)
+            defer { AquariumFilterFlow.bakedPlume = nil }
             pb.build(medium: medium)
             plantBed = pb
             plants = pb; attach(pb, replacing: nil)
             let eq = AquariumEquipment(composition: c, tank: tank, flow: f, random: random,
                                        sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
-            let thermo = eq.build(medium: medium)
+            eq.bubbleBudget = quality.bubbleBudget
+            eq.scene = self
+            let thermo = eq.build(medium: medium, device: device)
             airRoot.addChildNode(thermo)
             waterRoot.addChildNode(eq.node)
             eq.node.enumerateHierarchy { n, _ in n.categoryBitMask |= 1 | AquariumScene.reflectedCategory }
@@ -347,13 +480,14 @@ public final class AquariumScene {
         }
 
         buildCamera(quality: quality)
+        baseKeyIntensity = max(1, lighting.key.intensity)
         update(time: 0)
     }
 
     private func buildCamera(quality: Quality) {
         let cam = SCNCamera()
         cam.projectionDirection = .vertical
-        cam.fieldOfView = CGFloat(2 * atan(tank.height / 2 / viewDistance) * 180 / Float.pi)
+        cam.fieldOfView = CGFloat(2 * atan(tank.height * framing / 2 / viewDistance) * 180 / Float.pi)
         cam.zNear = 100
         cam.zFar = 800
         cam.wantsHDR = true
@@ -406,11 +540,17 @@ public final class AquariumScene {
     /// Raise a startle (sleeve splash, landing). Kept for 90 s.
     public func disturb(_ d: AquariumDisturbance) { disturbances.append(d) }
 
+    /// Round 4, tap the glass (AquariumTapGlass.swift): recent knocks (habituation) and the plant shiver in flight.
+    var tapGlassState = AquariumTapGlassState()
+    /// The time of the last update (nil before the first).
+    var lastUpdateTime: TimeInterval? { lastTime }
+
     /// Advance every animation to `time` (seconds). Deterministic: the same seed and time give the same
     /// frame. Call once per rendered frame.
     public func update(time: TimeInterval) {
         let dt = lastTime.map { max(0, min(0.1, time - $0)) } ?? 0
         lastTime = time
+        updateStart = DispatchTime.now().uptimeNanoseconds
         disturbances.removeAll { time - $0.time > 90 || $0.time > time }
         if profiling { profT = DispatchTime.now().uptimeNanoseconds; profileFrames += 1 }
         SCNTransaction.begin()
@@ -422,6 +562,7 @@ public final class AquariumScene {
         let ctx = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,
                                   sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         hardscape?.update(context: ctx)
+        stepTapGlass(time: time)
         (plants as? AquariumPlantInteraction)?.setPushers(plantPushers)
         plantPushers.removeAll(keepingCapacity: true)
         plants?.update(context: ctx)
@@ -436,16 +577,38 @@ public final class AquariumScene {
                                       sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         for a in animals { a.update(context: ctxFish) }
         mark("fish")
+        if let ga = glassAlgae {
+            ga.live = live
+            ga.update(time: time, dt: dt, grazers: animals.compactMap { $0 as? AquariumGlassGrazer })
+            glassFilm?.setLight(Float(lighting.key.intensity / baseKeyIntensity))
+        }
+        mark("glass")
         equipment?.update(context: ctx)
         mark("equipment")
+        stepWarmup()
         SCNTransaction.commit()
         mark("commit")
-        if let m = surfaceMirror {
-            m.update(time: time, main: cameraNode, liveQueue: live ? liveCommandQueue : nil)
-            water.updateSurface(mirror: m)
+        // Round 4: the mirror passes are the update's biggest CPU item (SceneKit encodes the reflected scene again
+        // for each). Live, a frame that is already heavy (a landing, a song's first frames) defers a due refresh
+        // by one frame, and a second pass in one frame only goes if the frame is still light. Offline (the render
+        // tool) nothing is deferred: deterministic.
+        let lq = live ? liveCommandQueue : nil
+        var passes = 0
+        func allow() -> Bool {
+            guard live else { return true }
+            let spent = Double(DispatchTime.now().uptimeNanoseconds &- updateStart) / 1e6
+            return passes == 0 ? spent < mirrorBudgetMs : spent < mirrorBudgetMs * 0.5
         }
-        for m in sideMirrors { m.update(time: time, main: cameraNode, liveQueue: live ? liveCommandQueue : nil) }
-        tankGlass.updateMirrors()
+        if let m = surfaceMirror {
+            if m.update(time: time, main: cameraNode, liveQueue: lq, allowRefresh: allow()) { passes += 1 }
+            if m.viewProjectionChanged { water.updateSurface(mirror: m); m.markViewProjectionUsed() }
+        }
+        var sideVP = false
+        for m in sideMirrors {
+            if m.update(time: time, main: cameraNode, liveQueue: lq, allowRefresh: allow()) { passes += 1 }
+            if m.viewProjectionChanged { sideVP = true; m.markViewProjectionUsed() }
+        }
+        if sideVP { tankGlass.updateMirrors() }
         mark("mirrors")
         endFrame(time)
     }
@@ -454,6 +617,10 @@ public final class AquariumScene {
         old?.node.removeFromParentNode()
         if let c { waterRoot.addChildNode(c.node); markReflected(c.node) }
     }
+
+    /// Refresh phases (round 4): the surface on phase 0, the left pane on 1, the right pane on 2 when the
+    /// interval allows (else 0, with the surface): at most two passes in a frame, never all three.
+    static func sidePhase(index: Int, interval: Int) -> Int { index == 0 ? 1 : (interval >= 3 ? 2 : 0) }
 
     /// Install the water medium on a material a component built (tint and haze by distance through the water).
     public func applyWater(to material: SCNMaterial) { medium.apply(to: material) }
