@@ -492,6 +492,11 @@ public final class AquariumPuffer: AquariumAnimals {
                 fish[i].cmd.faceYaw = nil
                 fish[i].cmd.burst = na.urgency > 0.7
             }
+            // round 4: night: slow and low, resting near the bottom unless frightened
+            if let act = scene?.fishActivity, act < 0.6, fish[i].crunch <= 0 {
+                fish[i].cmd.speed *= 0.3 + 0.7 * act
+                if act < 0.5, let tg = fish[i].cmd.target { fish[i].cmd.target = SIMD3(tg.x, min(tg.y, spec.heightBand.lowerBound + 4), tg.z) }
+            }
             // round 4: on its way out into the murk at the back, or in from it (AquariumPopulation)
             if let vs = fish[i].visit.steer(position: m.pos, dt: dt, backZ: -tank.depth, cruiseBL: spec.cruiseBL) {
                 var dir = vs.dir

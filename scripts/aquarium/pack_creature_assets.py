@@ -367,6 +367,15 @@ def pack_seahorse(P, T, N, F, a, rig):
     ta = arc[np.argmin(d, 1)]
     blab, bwt = _bands(ta, piv_s[1:], 2, 0.35)
     lab[tv] = blab; wt[tv] = bwt
+    # the generated tail ends in a blocky hook: keep it to 45 percent of its length; the app lofts the rest (ringed,
+    # tapering to a fine tip) so it can coil round a blade
+    cut_s = 0.45 * L
+    near = tail.copy(); near[tv] = np.abs(ta - cut_s) < 0.3
+    cut_r = float(np.median(np.linalg.norm((P[near] - np.array([np.interp(cut_s, arc, cl[:, k]) for k in range(3)]))[:, [0, 2]], axis=1)))
+    vcut = np.zeros(len(P), bool); vcut[tv] = ta > cut_s
+    keepf = ~vcut[F].any(1)
+    rig["tailCut"] = float(cut_s); rig["tailCutRadius"] = cut_r
+    print(f"seahorse: tail cut at {cut_s:.2f} of {L:.2f} cm, radius {cut_r:.2f}")
     # the tail root blends into the trunk
     rootish = tail & (Y > root_y - 0.4)
     f = np.clip((Y[rootish] - (root_y - 0.4)) / 1.0, 0, 1)
@@ -393,7 +402,8 @@ def pack_seahorse(P, T, N, F, a, rig):
                         "backX": float(np.percentile(X[(np.abs(Y + 0.5) < 2) & (Y > root_y)], 2)),
                         "depth": float(-fin_pts[:, 0].min() + np.percentile(X[(np.abs(Y + 0.5) < 2) & (Y > root_y)], 2)) if len(fin_pts) else 1.5},
                 "yRange": [float(Y.min()), float(Y.max())]})
-    return P, T, N, F, lab, wt
+    P, T, N, F, used = _keep_faces(P, T, N, F, keepf)
+    return P, T, N, F, lab[used], wt[used]
 
 
 def pack_mantis(P, T, N, F, a, rig):
@@ -504,6 +514,12 @@ def pack_axolotl(P, T, N, F, a, rig):
     lab, wt = _bands(va, piv_s[1:], 0, 0.5)
     ground = float(np.percentile(Y, 0.5))
     P[:, 1] -= ground; pivots[:, 1] -= ground
+    zmid = float(np.median(P[(P[:, 0] > -2) & (P[:, 0] < 3), 2]))
+    P[:, 2] -= zmid; pivots[:, 2] -= zmid; cl[:, 2] -= zmid
+    if len(gills):
+        gills[:, 2] -= zmid
+    if len(legs):
+        legs[:, 2] -= zmid
     if len(gills):
         gills[:, 1] -= ground
     if len(legs):
@@ -527,6 +543,15 @@ def pack_axolotl(P, T, N, F, a, rig):
                 m = ((legs[:, 0] > 0) == (fx > 0)) & (legs[:, 2] * sg > 0)
                 if m.any():
                     hips.append([float(np.median(legs[m, 0])), float(np.percentile(legs[m, 1], 70)), float(np.percentile(np.abs(legs[m, 2]), 10)) * sg])
+    sections = []
+    for x0 in np.linspace(1.0, P[:, 0].max() - 1.2, 14):
+        m = np.abs(P[:, 0] - x0) < 0.3
+        if m.sum() < 6:
+            continue
+        cy = (np.percentile(P[m, 1], 97) + np.percentile(P[m, 1], 3)) / 2; cz = (np.percentile(P[m, 2], 97) + np.percentile(P[m, 2], 3)) / 2
+        sections.append([float(x0), float(cy), float(cz), float((np.percentile(P[m, 2], 97) - np.percentile(P[m, 2], 3)) / 2),
+                         float((np.percentile(P[m, 1], 97) - np.percentile(P[m, 1], 3)) / 2), int(m.sum())])
+    rig["sections"] = sections
     rig.update({"spine": pivots.tolist(), "length": float(arc[-1]), **eyes, **gb, "hips": hips,
                 "mouth": [float(P[:, 0].max()), float(np.percentile(P[head, 1], 25)), 0.0],
                 "halfWidth": float(np.median(hw[(xs > -4) & (xs < 3)])) if False else float(np.percentile(np.abs(P[(P[:, 0] > -3) & (P[:, 0] < 3), 2]), 90))})

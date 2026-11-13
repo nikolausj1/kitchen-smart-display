@@ -95,7 +95,10 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
                 if simd_length(d.position - host.position) < 60 + 50 * d.strength { hide = max(hide, 10 + 8 * d.strength) }
             }
             if stepIndex % 4 == 0 { think(h * 4) }
-            for i in fish.indices { fish[i].motor.step(h, intent: intent(i), flow: .zero) }
+            for i in fish.indices {
+                fish[i].motor.step(h, intent: intent(i), flow: .zero)
+                keepInside(&fish[i].motor)
+            }
             simTime += Self.step; stepIndex += 1
         }
         var bodies: [FishBody] = []
@@ -109,6 +112,31 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
             scene?.pushPlants(at: m.pos, radius: m.L * 0.55, velocity: m.vel)
         }
         society?.schools[species.id] = bodies
+    }
+
+    /// QA (round 4): never inside the live rock under the host, never through the glass. The hardscape's distance field
+    /// pushes the fish out to a body radius above the rock; the tank's walls clamp it.
+    private func keepInside(_ m: inout FishMotor) {
+        guard let sc = scene else { return }
+        let r = m.L * 0.3
+        if let hs = sc.hardscape {
+            for _ in 0..<3 {
+                let d = hs.distance(to: m.pos)
+                guard d < r else { break }
+                // out along the field's gradient (mostly up off the rock)
+                let e: Float = 0.25
+                let g = SIMD3(hs.distance(to: m.pos + SIMD3(e, 0, 0)) - hs.distance(to: m.pos - SIMD3(e, 0, 0)),
+                              hs.distance(to: m.pos + SIMD3(0, e, 0)) - hs.distance(to: m.pos - SIMD3(0, e, 0)),
+                              hs.distance(to: m.pos + SIMD3(0, 0, e)) - hs.distance(to: m.pos - SIMD3(0, 0, e)))
+                let n = simd_length(g) > 1e-5 ? simd_normalize(g) : SIMD3<Float>(0, 1, 0)
+                m.pos += n * (r - d)
+                let vn = simd_dot(m.vel, n); if vn < 0 { m.vel -= n * vn }
+            }
+        }
+        let t = sc.tank, half = m.L * 0.55
+        m.pos.x = min(t.width / 2 - half, max(-t.width / 2 + half, m.pos.x))
+        m.pos.z = min(-half, max(-t.depth + half, m.pos.z))
+        m.pos.y = min(t.waterline - half, max(half + 2, m.pos.y))
     }
 
     private func think(_ dt: Float) {
@@ -128,7 +156,7 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
             let L = fish[i].motor.L
             if hide > 0 {
                 // down among the tentacles
-                fish[i].target = hst.position + SIMD3(rng.range(-0.25, 0.25), -0.15, rng.range(-0.25, 0.25)) * hst.radius
+                fish[i].target = hst.position + SIMD3(rng.range(-0.25, 0.25), 0.08, rng.range(-0.25, 0.25)) * hst.radius
                 fish[i].excursion = 0
                 continue
             }
@@ -148,7 +176,7 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
             }
             if fish[i].retarget <= 0 {
                 fish[i].retarget = rng.range(0.8, 2.5)
-                var off = SIMD3<Float>(rng.range(-0.6, 0.6), rng.range(0.05, 0.45), rng.range(-0.6, 0.6)) * hst.radius
+                var off = SIMD3<Float>(rng.range(-0.6, 0.6), rng.range(0.15, 0.55), rng.range(-0.6, 0.6)) * hst.radius
                 if fish[i].female, let b = intruder, simd_length(b.position - hst.position) < 40 {
                     // she sits on the outer side, toward the nearest fish
                     var d = b.position - hst.position; d.y = 0

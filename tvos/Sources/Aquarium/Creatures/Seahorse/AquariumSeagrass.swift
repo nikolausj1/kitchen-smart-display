@@ -27,10 +27,12 @@ final class AquariumSeagrass {
     var pivots: [SIMD3<Float>] = []
     private(set) var triangleCount = 0
     let width: Float
+    weak var world: CritterWorld?
 
     /// Clumps at the given spots (true cm, on the sand), `count` blades each.
     init(world: CritterWorld, spots: [SIMD3<Float>], count: Int, random: AquariumRandom, scale k: Float, medium: AquariumMedium? = nil) {
         var rng = random
+        self.world = world
         width = 1.25 * k   // (plants worker, round 4c: turtle grass blades are about 1 to 1.5 cm wide)
         node.name = "seagrass"
         var m = CreatureMesh()
@@ -163,6 +165,8 @@ final class AquariumSeagrass {
                 let want = b.base + SIMD3(0, b.length * f, 0) + tip * (f * f)
                 let d = simd_normalize(want - p)
                 p += d * segL
+                // never into the glass or the rock (the blade bends round it)
+                if let w = world { p = w.resolve(p, radius: 0.4, solids: [], floorOnly: false) }
                 joints.append(p)
             }
             b.joints = joints

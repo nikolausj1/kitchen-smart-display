@@ -127,13 +127,60 @@ public final class AquariumSeahorse: AquariumAnimals {
         var tailB = [Int]()
         for i in 0..<NT { tailB.append(m.bone("tail\(i)", tailPivots[i])) }
         m.addImported(asset) { l in l == 0 ? trunk : (l == 1 ? head : tailB[min(NT - 1, l - 2)]) }
+        // the tail beyond the generated part: ringed, tapering to a fine tip, on the same tail bones (skin uvs copied from
+        // the generated tail near the cut, so it takes the same colour and speckle)
+        let cut = asset.num("tailCut") ?? tailSeg * Float(NT) * 0.45
+        let r0 = (asset.num("tailCutRadius") ?? 0.65) * 1.02
+        let L = tailSeg * Float(NT) + 0.3
+        func along(_ a: Float) -> SIMD3<Float> {
+            let f = a / tailSeg, i = min(NT - 1, Int(f)), fr = f - Float(i)
+            let p0 = tailPivots[i], p1 = i + 1 < NT ? tailPivots[i + 1] : tailPivots[i] + (tailPivots[i] - tailPivots[i - 1])
+            return p0 + (p1 - p0) * fr
+        }
+        let cutP = along(cut)
+        var uvs = [SIMD2<Float>]()
+        // one texel of plain skin: the generated vertex nearest the cut on the tail's front
+        if let vi = asset.pos.indices.min(by: { simd_distance(asset.pos[$0], cutP + SIMD3(0.5, 0.3, 0)) < simd_distance(asset.pos[$1], cutP + SIMD3(0.5, 0.3, 0)) }) {
+            uvs = [asset.uv[vi]]
+        } else { uvs = [asset.uv[0]] }
+        let v0 = UInt32(m.pos.count)
+        let ringsN = 44, sidesN = tv ? 7 : 9
+        for q in 0...ringsN {
+            let u = Float(q) / Float(ringsN)
+            let a = cut - 0.25 + (L - cut + 0.25) * u
+            let c = along(min(a, tailSeg * Float(NT) + 0.25))
+            let t = simd_normalize(along(min(a + 0.2, L)) - along(max(0, a - 0.2)) + SIMD3(0, -1e-4, 0))
+            var side = simd_cross(t, SIMD3<Float>(1, 0, 0)); if simd_length(side) < 1e-3 { side = SIMD3(0, 0, 1) }; side = simd_normalize(side)
+            let up = simd_normalize(simd_cross(side, t))
+            let ring = 1 + 0.14 * max(0, sin(a / 0.62 * 2 * .pi))
+            let r = (r0 * pow(max(0, 1 - u), 0.85) + 0.05) * ring
+            let f = a / tailSeg
+            let b0 = min(NT - 1, max(0, Int(f - 0.5))), b1 = min(NT - 1, b0 + 1)
+            let w1 = min(1, max(0, f - 0.5 - Float(b0)))
+            for kk in 0...sidesN {
+                let ang = Float(kk) / Float(sidesN) * 2 * .pi
+                // a squarish section (the tail's four ridges)
+                let sq = 1 + 0.1 * cos(ang * 4)
+                let n = side * cos(ang) + up * sin(ang)
+                m.pos.append(c + n * r * sq); m.nrm.append(n)
+                m.uv.append(uvs[(q * 7 + kk * 3) % uvs.count])
+                let groove: Float = (ring > 1.05 ? 1 : 0.78) * (0.92 + 0.08 * cos(ang * 4))
+                m.col.append(SIMD4(groove, groove, groove, 1))
+                m.bi.append(SIMD2(UInt16(tailB[b0]), UInt16(tailB[b1]))); m.bw.append(SIMD2(1 - w1, w1))
+            }
+        }
+        let rsN = UInt32(sidesN + 1)
+        for q in 0..<UInt32(ringsN) { for kk in 0..<UInt32(sidesN) {
+            let a0 = v0 + q * rsN + kk, a1 = a0 + 1, c0 = a0 + rsN, c1 = c0 + 1
+            m.idx += [a0, c0, a1, a1, c0, c1]
+        } }
         triangleCount = m.triangleCount
         // the dorsal fin: a membrane of rays, each on its own bone (the flutter), translucent
         m.toSecond = true
         finBones = finBase.enumerated().map { m.bone("fin\($0.offset)", $0.element) }
         let finTip = finBase.enumerated().map { i, b -> SIMD3<Float> in
             let f = Float(i) / Float(finBase.count - 1)
-            return b + SIMD3(-(0.35 + 1.25 * sin(f * .pi)), 0.5 * (f - 0.5), 0)
+            return b + SIMD3(-(0.25 + 0.8 * sin(f * .pi)), 0.35 * (f - 0.5), 0)
         }
         let fb = finBones
         m.membrane(base: finBase, tip: finTip, normal: SIMD3(0, 0, 1), color: { i, f in let ray: Float = i % 2 == 0 ? 1 : 0.8; return SIMD4(ray, ray * 0.9, ray * 0.75, 1 - 0.5 * f) },
@@ -162,7 +209,7 @@ public final class AquariumSeahorse: AquariumAnimals {
         let mc = asset.color("meanColor") ?? SIMD4(0.6, 0.3, 0.03, 1)
         fin.diffuse.contents = AQColor(red: CGFloat(min(1, mc.x * 1.2)), green: CGFloat(min(1, mc.y * 1.2)), blue: CGFloat(mc.z), alpha: 1)
         fin.roughness.contents = NSNumber(value: 0.4)
-        fin.transparency = 0.6
+        fin.transparency = 0.2
         fin.blendMode = .alpha
         fin.writesToDepthBuffer = false
         fin.isDoubleSided = true
@@ -271,8 +318,9 @@ public final class AquariumSeahorse: AquariumAnimals {
                 s.grip = min(1, s.grip + h / 1.2)
                 let ap = grass.point(blade: s.anchor, at: s.anchorF)
                 // the body rests above the holdfast, upright, a little to its side; clutches in when frightened
-                let tether = (tailSeg * Float(NT) * (0.62 - 0.18 * s.fear) + 1.5) * k
-                let side = SIMD3<Float>(-cos(s.yaw), 0, sin(s.yaw)) * (1.2 * k)
+                let tether = holdTether(fear: s.fear)
+                // a little off the blade, belly toward it (the blade is beside the body, not through it)
+                let side = SIMD3<Float>(-cos(s.yaw), 0, sin(s.yaw)) * (2.3 * k)
                 let want = ap.p + SIMD3(0, tether, 0) + side
                 // spring-damper toward it plus the flow: the sway from the anchor
                 let fl = ctx.flow.flow(at: s.pos, time: now)
@@ -320,8 +368,8 @@ public final class AquariumSeahorse: AquariumAnimals {
                 // drift upright on the fin toward the next holdfast: rise, cross, settle
                 s.grip = max(0, s.grip - h / 0.8)
                 let ap = grass.point(blade: s.anchor, at: s.anchorF)
-                let tether = (tailSeg * Float(NT) * 0.62 + 1.5) * k
-                let goal = ap.p + SIMD3(0, tether, 0)
+                let tether = holdTether(fear: 0)
+                let goal = ap.p + SIMD3(0, tether, 0) + SIMD3<Float>(-cos(s.yaw), 0, sin(s.yaw)) * (2.3 * k)
                 var d = goal - s.pos
                 let dist = simd_length(d)
                 // arc over: aim above the goal while far
@@ -349,7 +397,7 @@ public final class AquariumSeahorse: AquariumAnimals {
                     s.linkPoint = world.resolve(s.linkPoint + wander, radius: 9 * k, solids: solids)
                     if j >= 0 { horses[j].linkPoint = s.linkPoint }
                 }
-                let tether = (tailSeg * Float(NT) * 0.5 + 1.5) * k
+                let tether = holdTether(fear: 0)
                 let side: Float = (j >= 0 && i < j) ? -1 : 1
                 // side by side across the view, facing each other a little
                 let want = s.linkPoint + SIMD3(side * 2.4 * k, tether, 0)
@@ -454,21 +502,27 @@ public final class AquariumSeahorse: AquariumAnimals {
         let far = simd_distance(A, root)
         if far > reach * 0.95 { s.grip *= max(0, 1 - (far - reach * 0.95) / (reach * 0.3)) }
         if s.grip <= 0.001 { return free }
-        let rc: Float = (s.mode == .link ? 0.75 : 0.55) * k
-        let wrapN = 6
+        let rc: Float = (s.mode == .link ? 0.8 : 0.62) * k   // the blade half width (0.48) plus the fine tail tip: 1.5 turns
+        let wrapN = 8
         let approachN = NT - wrapN
         // circle frame round the axis, starting on the side facing the tail root
         var e1 = root - A; e1 -= axis * simd_dot(e1, axis)
         if simd_length(e1) < 1e-4 { e1 = SIMD3(1, 0, 0) }
         e1 = simd_normalize(e1)
         let e2 = simd_cross(axis, e1)
-        let dTheta = seg / rc
-        let drop = seg * 0.32
+        // a conical coil: each turn's radius is the blade's half width plus the tail's own thickness there (thick at the
+        // start, a fine tip), and it climbs down the blade by about a tail's width per turn, so the turns lie side by side
         var helix = [SIMD3<Float>]()
+        var th: Float = 0, dn: Float = 0
         for j in 0...wrapN {
-            let th = Float(j) * dTheta
-            helix.append(A + (e1 * cos(th) + e2 * sin(th)) * rc - axis * (drop * Float(j) - drop * Float(wrapN) * 0.3))
+            let f = Float(j) / Float(wrapN)
+            let tr = (0.62 * (1 - f) + 0.1) * k
+            let r = (s.mode == .link ? 0.3 * k : 0.5 * k) + tr + 0.05 * k
+            helix.append(A + (e1 * cos(th) + e2 * sin(th)) * r - axis * (dn - 0.9 * k))
+            th += seg / r
+            dn += (2.2 * tr + 0.1 * k) * (seg / r) / (2 * .pi)
         }
+        _ = rc
         let h0 = helix[0], ht = simd_normalize(helix[1] - helix[0])
         // approach: a cubic from the root (heading down the body) to the helix start
         let t0 = rot.act(SIMD3<Float>(0, -1, 0))
@@ -540,7 +594,7 @@ public final class AquariumSeahorse: AquariumAnimals {
             b[2 + j].simdTransform = creatureBoneTransform(pivot: a, bind: tailBind[j], now: creatureFrame(d, nrm))
         }
         // the dorsal fin: a fast wave along the rays (a blur at 30 fps: each frame a different phase)
-        let flutterAmp: Float = s.mode == .hold ? (0.25 + 0.15 * s.fear) : 0.75
+        let flutterAmp: Float = s.mode == .hold ? (0.45 + 0.2 * s.fear) : 0.9
         let ph = Float(Int(simTime * 30) % 7) * 0.9 + time * 3
         for (r, fbi) in finBones.enumerated() {
             let a = flutterAmp * sin(ph - Float(r) * 0.9)
@@ -564,13 +618,23 @@ public final class AquariumSeahorse: AquariumAnimals {
         }
         // colour: yellow ... orange-brown, darker with fear
         let tone = s.tone
-        let c = SIMD3<Float>(1, 0.97, 0.92) * (1 - tone) + SIMD3<Float>(0.78, 0.5, 0.36) * tone
+        // each its own colour (yellow, orange, a dark one), shifting a little with mood and darker with fear
+        let base = AquariumSeahorse.palette[i % AquariumSeahorse.palette.count]
+        let c = base * (1.08 - 0.3 * tone)
         if abs(tone - s.lastTone) > 0.004 {
             s.lastTone = tone
             s.material.multiply.contents = AQColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1)
         }
         horses[i] = s
     }
+
+    /// How far above its holdfast the body hangs: the approach part of the tail (the rest coils), plus the tail root.
+    func holdTether(fear: Float) -> Float {
+        (tailSeg * Float(NT - 8) * (0.85 - 0.2 * fear) + abs(tailPivots[0].y) + 0.3) * k
+    }
+
+    /// Multipliers on the yellow generated skin: yellow, orange, a dark brown one.
+    static let palette: [SIMD3<Float>] = [SIMD3(1, 0.96, 0.88), SIMD3(1.0, 0.6, 0.36), SIMD3(0.42, 0.3, 0.22), SIMD3(0.95, 0.78, 0.55)]
 
     /// A node to register for the warm-up (one seahorse's hierarchy: its two materials and the eyes).
     var warmupNode: SCNNode? { horses.first?.root }

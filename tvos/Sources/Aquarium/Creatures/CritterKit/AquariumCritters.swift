@@ -28,6 +28,9 @@ public final class AquariumCritters {
     }()
 
     public private(set) var animals: [String: AquariumAnimals] = [:]
+    /// The sand the critters took at the last install (the seagrass clumps, the eel colony, the mantis burrow), true cm
+    /// discs in x/z: for the layout and the album to keep clear of (or not: the eels duck round the album).
+    public static var sandClaims: [(centre: SIMD2<Float>, radius: Float)] { critterClaims }
     public var seahorses: AquariumSeahorse? { animals["seahorse"] as? AquariumSeahorse }
 
     /// Build every critter the community (plus `extra`) asks for and add it to the scene.
@@ -87,6 +90,10 @@ public final class AquariumCritters {
             for n in m.warmupNodes { scene.registerWarmup(n) }
             critterClaims.append((SIMD2(m.burrow.x, m.burrow.z), 12))
             return m
+        case "axolotl":
+            guard let a = AquariumAxolotl(scene: scene, scale: scale, seed: seed &+ 113, world: world) else { return nil }
+            scene.registerWarmup(a.node)
+            return a
         default:
             return nil
         }
