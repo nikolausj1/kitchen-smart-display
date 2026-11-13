@@ -83,12 +83,18 @@ struct PufferEye {
             fixating = false
             if wait <= 0 {
                 // roaming: a new direction every so often, mostly ahead and level, sometimes far round
-                // (round 4: the puffer's famous eyes: wider and more often than the other fish, each on its own)
-                tYaw = rng.unit() < 0.38 ? rng.range(-0.35, 0.95) : rng.range(-0.1, 0.55)
-                tPitch = rng.range(-0.38, 0.4)
-                wait = rng.range(0.35, 1.9) * (1 - 0.5 * alert)
+                // (owner, round 4: "the eyes ... need to move around like it's looking around at different places":
+                // big jumps to clearly different places, each eye its own, then long holds while it studies them)
+                var ny: Float, np: Float
+                repeat {
+                    ny = rng.range(-0.35, 1.0); np = rng.range(-0.42, 0.45)
+                } while abs(ny - tYaw) + abs(np - tPitch) < 0.45
+                tYaw = ny; tPitch = np
+                wait = rng.range(1.2, 3.6) * (1 - 0.5 * alert)
             }
         }
+        // while it holds, the eye creeps a little (it is studying the thing), so a hold is alive, not frozen
+        if !fixating { tYaw += 0.05 * h * sin(wait * 1.7 + side); tPitch += 0.04 * h * cos(wait * 1.3) }
         // saccadic: fast exponential approach (about 40 ms)
         let k = min(1, h * 26)
         yaw += (tYaw - yaw) * k

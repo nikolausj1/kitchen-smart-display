@@ -267,6 +267,60 @@ SPECIES = {
         ),
         "views": ["side"], "size": "1536x1024",
     },
+    "clownfish": {
+        "name": "ocellaris clownfish (Amphiprion ocellaris)",
+        "desc": (
+            "An adult ocellaris clownfish, Amphiprion ocellaris: a small oval stocky fish, bright orange body with "
+            "three white vertical bands thinly edged in black (one behind the eye, one through the middle of the "
+            "body bulging forward, one at the base of the tail), orange fins with thin black edges, rounded caudal "
+            "fin, a notched dorsal fin, orange eye. Fine scales. Saltwater reef fish."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "bluetang": {
+        "name": "blue tang (Paracanthurus hepatus)",
+        "desc": (
+            "An adult palette surgeonfish, Paracanthurus hepatus: an oval laterally compressed body, royal electric "
+            "blue, a bold black palette-shaped marking running from the eye along the upper body to the tail and "
+            "looping back, a bright yellow triangle on the tail fin and the tail base, long dorsal and anal fins "
+            "blue with black edges, yellow pectoral fins, small mouth. Saltwater reef fish."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "lionfish": {
+        "name": "red lionfish (Pterois volitans), body only",
+        "desc": (
+            "An adult red lionfish, Pterois volitans, shown with ALL FINS FOLDED FLAT AGAINST THE BODY (the long "
+            "pectoral fins and dorsal spines are laid back tight along the body, not spread): a robust body with a "
+            "large head, bold vertical maroon-red and cream-white zebra stripes over the head and body, small fleshy "
+            "tentacles above the eyes, a large mouth, a rounded translucent caudal fin with dark spots, red eye. "
+            "Saltwater reef fish."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "mandarin": {
+        "name": "mandarin dragonet (Synchiropus splendidus)",
+        "desc": (
+            "An adult male mandarin dragonet, Synchiropus splendidus: a small scaleless goby-like fish with a broad "
+            "flat head, large bulging eyes on top, a small mouth, and the most ornate pattern in the sea: a vivid "
+            "royal blue and turquoise body covered in wavy orange-red scrolls and lines outlined in electric blue, "
+            "green and yellow-green patches, the large rounded pectoral fins translucent orange, a tall first dorsal "
+            "fin with blue and orange lines, rounded caudal fin with the same pattern. Smooth glossy skin. "
+            "Saltwater reef fish. Extremely detailed, sharp, high resolution pattern."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "archerfish": {
+        "name": "banded archerfish (Toxotes jaculatrix)",
+        "desc": (
+            "An adult banded archerfish, Toxotes jaculatrix: a laterally compressed deep-bodied fish with a perfectly "
+            "straight flat back from the snout to the dorsal fin, a pointed head with a large upturned mouth, big "
+            "eyes set close to the mouth and high on the head, silvery white body with five or six bold black "
+            "wedge-shaped bars down from the back, the dorsal and anal fins set far back and dark edged, yellowish "
+            "fins. Fine silver scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
     "glowlight": {
         "name": "glowlight tetra (Hemigrammus erythrozonus)",
         "desc": (

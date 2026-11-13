@@ -30,7 +30,7 @@ extension FishSpecies {
         var s = FishSpecies.cardinalTetra
         s.id = id
         s.lengthCM = lengthCM
-        s.lengthSpread = 0.06
+        s.lengthSpread = 0.1     // third pass: a spread of sizes (a few juveniles; the school clamps at 0.8)
         return s
     }
 }

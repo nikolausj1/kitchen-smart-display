@@ -27,6 +27,7 @@ public struct AquariumCommunity {
         case loner         // one or two, each on its own (puffer, betta, discus)
         case bottom        // low water, leaves along the bottom at the back (loaches, corys)
         case resident      // never leaves (the pleco on the glass)
+        case host          // tied to a place, never leaves (the clownfish in its anemone); any animal, fish or not
     }
     public struct Member {
         /// Species key: "tetra", "angelfish", "puffer", "gourami", "pleco", or a key in `AquariumCast.speciesBuilders`.
@@ -79,7 +80,7 @@ public struct AquariumCommunity {
                 self.dwell = dwell ?? 60...180
                 self.groupSize = groupSize ?? 1...max(1, count / 2)
                 self.band = band ?? 4...14
-            case .resident:
+            case .resident, .host:
                 self.inView = inView ?? count...count
                 self.dwell = dwell ?? 1e6...1e6
                 self.groupSize = groupSize ?? 1...1
@@ -88,7 +89,7 @@ public struct AquariumCommunity {
             self.weight = weight
             self.presence = presence ?? (role == .pair ? 0.7 : 0.65)
             self.boldness = boldness
-            self.netCatchable = netCatchable ?? (role == .schooler ? 1 : (role == .resident || role == .bottom ? 0 : 0.5))
+            self.netCatchable = netCatchable ?? (role == .schooler ? 1 : (role == .resident || role == .host || role == .bottom ? 0 : 0.5))
         }
         /// Comes and goes whole (all of it at once), not a few at a time.
         var whole: Bool { groupSize.lowerBound >= count || count == 1 }
@@ -189,6 +190,13 @@ public struct AquariumCommunity {
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.6, band: 50...66, boldness: 0.3, netCatchable: 0.6),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ])
+    /// Saltwater (the reef layouts): the hosting clownfish pair in its anemone and the blue tang sweeping past. Open for
+    /// the reef's other animals by key (octopus, jelly, cuttlefish, nudibranch, seahorse, gardeneel, mantis, lionfish,
+    /// mandarin): each needs a builder in `AquariumCast.speciesBuilders` and a line here; nothing else.
+    public static let reef = AquariumCommunity(name: "reef", members: [
+        Member(species: "clownfish", role: .host, count: 2, weight: 2),
+        Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.75, band: 18...62, boldness: 0.6, netCatchable: 0),
+    ], maxWeight: 40, minWeight: 2)
     /// The default (the most impressive that fits the TV budget).
     public static let standard = southAmerican
     /// Everyone always in view (the round 3 tank; look development).
@@ -202,7 +210,7 @@ public struct AquariumCommunity {
     /// The ready-made communities by name (for the swipe presets).
     public static let named: [String: AquariumCommunity] = [
         "southamerican": southAmerican, "asian": asian, "barbs": barbs, "bigschool": bigSchool, "centrepiece": centrepiece,
-        "quiet": quiet, "planted": planted, "everyone": everyone, "shoal": bigSchool,
+        "quiet": quiet, "planted": planted, "everyone": everyone, "shoal": bigSchool, "reef": reef,
     ]
 }
 
@@ -210,7 +218,9 @@ public struct AquariumCommunity {
 
 extension AquariumCommunity {
     /// The round 4 species built as an AquariumFishSchool from `FishSpecies.named(key)` (the species stream).
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "betta"]
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "betta"]
+    /// The clownfish pair of the last install (look development framing; the species stream's hosting pair).
+    public static var clownfish: AquariumClownfishPair?
 
     /// Where a species' school starts (true cm): the middle of its band, spread across the tank so schools do not
     /// begin on top of each other (the species stream's placement).
@@ -236,6 +246,12 @@ extension AquariumCommunity {
                 let sp = sp0.scaled(by: scale)
                 return AquariumFishSchool(scene: scene, species: sp, methods: [.mesh], count: count, center: start(for: sp, index: k), label: label)
             }
+        }
+        // the clownfish: a hosting pair with its own brain (Clownfish/AquariumClownfishPair.swift), tied to an anemone
+        out["clownfish"] = { scene, scale, label, _ in
+            guard let cp = AquariumClownfishPair(scene: scene, species: FishSpecies.clownfish.scaled(by: scale), label: label) else { return nil }
+            clownfish = cp
+            return cp
         }
         return out
     }

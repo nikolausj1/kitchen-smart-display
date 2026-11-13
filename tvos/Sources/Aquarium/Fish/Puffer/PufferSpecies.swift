@@ -75,7 +75,7 @@ public struct PufferSpec {
     // Eyes: centre (s, h) and radius; |z| is set from the body surface so that `eyeProtrude` of the
     // radius stands out of the skin.
     public var eyeSH = SIMD2<Float>(0.092, 0.024)
-    public var eyeRadius: Float = 0.0275
+    public var eyeRadius: Float = 0.03   // owner, round 4: a little bigger (was 0.0275), the eyes are its feature
     public var eyeProtrude: Float = 0.48
 
     // Inflation: the body swells toward an ellipsoid of half length `inflateA` along the body about

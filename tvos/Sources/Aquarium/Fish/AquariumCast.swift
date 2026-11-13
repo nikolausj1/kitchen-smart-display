@@ -129,6 +129,7 @@ public final class AquariumCast {
         for m in community?.members ?? [] where m.count > 0 && !off.contains(m.species) {
             guard let b = speciesBuilders[m.species], let c = b(scene, scale, "fish.\(m.species)" + salt, m.count) else { continue }
             if let s = c as? AquariumFishSchool { s.society = society; if lean { s.mirrored = false } }   // (lean: out of the mirrors)
+            if let cp = c as? AquariumClownfishPair { cp.society = society }
             scene.addAnimals(wrap?(c) ?? c)
             cast.extras[m.species] = c
         }
@@ -137,7 +138,7 @@ public final class AquariumCast {
         if let community {
             let pop = AquariumPopulation(scene: scene, community: community, label: "fish.population" + salt)
             func join(_ g: AquariumVisitorGroup?, _ sp: String) {
-                guard let g, let m = community.member(sp), m.role != .resident, m.inView.lowerBound < m.count else { return }
+                guard let g, let m = community.member(sp), m.role != .resident, m.role != .host, m.inView.lowerBound < m.count else { return }
                 pop.add(g, as: m)
             }
             join(tetra, "tetra"); join(angels, "angelfish"); join(puff, "puffer"); join(cast.gouramis, "gourami")
