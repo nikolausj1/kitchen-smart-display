@@ -50,6 +50,10 @@ extension AquariumComposition {
             AQBranchSpec(points: Self.arm([P(70, 14, -48), P(46, 26, -51), P(20, 34, -54), P(-6, 46, -54), P(-30, 60, -53)], wander: 1.6, &r), r0: 2.6, r1: 1.0, flare: true),
             AQBranchSpec(points: Self.arm([P(-18, 40, -53), P(-28, 52, -48), P(-40, 64, -44), P(-46, 74, -42)], wander: 1.4, &r), r0: 1.6, r1: 0.5),
             AQBranchSpec(points: Self.arm([P(20, 34, -54), P(12, 22, -52), P(16, 10, -50), P(10, 3, -49)], wander: 1.2, &r), r0: 1.8, r1: 0.8),
+            // round 4b (owner: "don't be afraid to allow fish or layout to be in front of the album"): a root lying on
+            // the sand along the front right, and a branch tip reaching down in front of the left corner
+            AQBranchSpec(points: Self.arm([P(72, 4, -14), P(58, 3.5, -7), P(44, 3, -4), P(30, 2.5, -3)], wander: 0.8, &r), r0: 2.4, r1: 0.9, flare: true),
+            AQBranchSpec(points: Self.arm([P(-72, 52, -20), P(-66, 36, -12), P(-62, 20, -6), P(-60, 8, -4)], wander: 1.2, &r), r0: 1.8, r1: 0.6),
             // thin twigs lying on the bed behind the centre stone
             AQBranchSpec(points: Self.arm([P(-22, 3, -46), P(-6, 4, -49), P(12, 3, -45)], wander: 0.9, &r), r0: 1.1, r1: 0.6),
             AQBranchSpec(points: Self.arm([P(18, 3, -44), P(30, 4, -40), P(38, 3, -44)], wander: 0.9, &r), r0: 0.9, r1: 0.5)
@@ -146,6 +150,12 @@ extension AquariumComposition {
             AQPlantZone(kind: .rotala, rect: SIMD4(36, 60, -44, -36), count: 14, scale: 0.8...1.0),
             AQPlantZone(kind: .crypt, rect: SIMD4(-34, -26, -34, -28), count: 3, scale: 0.9...1.1),
             AQPlantZone(kind: .crypt, rect: SIMD4(26, 34, -34, -28), count: 3, scale: 0.9...1.1),
+            // round 4b: forward growth on both sides, partly in front of the side albums (the plant bed still keeps a
+            // spot's own footprint clear, so the album stands; the leaves overlap its edges)
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -56, -12, -2), count: 10, scale: 0.7...1.0),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(56, 71.5, -12, -2), count: 10, scale: 0.7...1.0),
+            AQPlantZone(kind: .crypt, rect: SIMD4(-28, -22, -8, -3), count: 2, scale: 0.8...1.0),
+            AQPlantZone(kind: .crypt, rect: SIMD4(22, 28, -8, -3), count: 2, scale: 0.8...1.0),
             AQPlantZone(kind: .hairgrass, rect: SIMD4(-60, -24, -30, -1.5), count: 900),
             AQPlantZone(kind: .hairgrass, rect: SIMD4(24, 60, -30, -1.5), count: 900)
         ]
