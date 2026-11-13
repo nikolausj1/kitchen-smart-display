@@ -208,7 +208,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             d = min(d, simd_length(off) - r.radius * 0.75)
         }
         if sleeves { for o in scene?.sleeveObstacles ?? [] { d = min(d, o.distance(to: p)) } }
-        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p)) }
+        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p), AquariumBottomCrew.netDistance(n, p, ahead: 0.05)) }   // where it is and where it will be next frame (the net moves after the crew)
         return d
     }
     /// The same plus the glass panes (front, back, ends).
@@ -1147,9 +1147,15 @@ public final class AquariumCrayfish: AquariumAnimals {
             if c.rigid {
                 // the generated claw: one rigid arm swung at the shoulder (spread out, raised), the finger opening
                 let raise = s.clawRaise, spread = s.clawSpread, low = s.clawLow
-                let wob = 0.04 * sin(t * 0.9 + Float(si) * 2.2) + 0.03 * sin(t * 2.3 + Float(si))
+                // round 4: the two claws live apart: slow independent sweeps out and in, one lifting while the other
+                // settles, and now and then one reaching down to probe the gravel (the bed clamp below stops it on the
+                // stones, so it taps them)
+                let calm: Float = (s.mode == .forage || s.mode == .pause || s.mode == .pick || s.mode == .emerge) ? 1 : 0.3
+                let fs = Float(si)
+                let wob = 0.04 * sin(t * 0.9 + fs * 2.2) + 0.03 * sin(t * 2.3 + fs) + calm * 0.16 * sin(t * 0.37 + fs * 2.1)
+                let probe = calm * pow(max(0, sin(t * 0.29 + fs * 3.1)), 4)
                 var yawFold: Float = 0
-                var pitch = 0.75 * raise - 0.18 * low + 0.03 * sin(t * 0.7 + Float(si) * 1.3)
+                var pitch = 0.75 * raise - 0.18 * low + 0.03 * sin(t * 0.7 + fs * 1.3) + calm * (0.1 * max(0, sin(t * 0.53 + fs * 1.7)) - 0.3 * probe)
                 var R = matrix_identity_float3x3
                 for _ in 0..<18 {
                     let yaw = sg * (-0.12 + 0.5 * spread + wob - yawFold)          // outward (folded in when blocked)

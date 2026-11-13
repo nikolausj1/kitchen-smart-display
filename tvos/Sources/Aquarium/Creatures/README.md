@@ -2,7 +2,7 @@
 title: "Aquarium bottom crew: the crayfish, the progress snail, the corydoras"
 created: 2026-11-11
 modified: 2026-11-13
-version: 1.7
+version: 1.8
 author: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, octopus, jellyfish, cuttlefish, nudibranch, animation, skinning]
 ---
@@ -202,17 +202,17 @@ tail fan inside the glass), cory snouts on E's bank (fixed: the snout wins over 
 | Layout | crayfish | corydoras | shrimp | snail |
 |---|---|---|---|---|
 | A | 4 / 4 (0.24 cm stone) | 1 / 1 | 4 / 4 (0.27 net) | 0 |
-| C | 0 | 7 / 7 (0.32 bed) | 3 / 3 (0.21 net) | 0 |
-| D | 0 | 4 / 4 (0.52 bed) | 2 / 2 | 0 |
-| E | 118 / 33 (0.30, feet in the net's bag) | 5 / 5 | 23 / 15 (0.29 net) | 0 |
-| F root tangle | 0 | 7 / 5 (0.41 album) | 12 / 8 | 0 |
-| G cobbles | 12 / 11 (0.57 album) | 3 / 3 | 15 / 14 | 0 |
-| H jungle | 1 / 1 | 10 / 8 | 0 | 0 |
-| K iwagumi | 4 / 4 (1.11 stone) | 26 / 25 (1.57, the crayfish's box) | 1 / 1 | 0 |
+| C | 0 | 7 / 7 (0.85 bed) | 3 / 3 (0.21 net) | 0 |
+| D | 0 | 2 / 2 (0.45 album) | 2 / 2 | 0 |
+| E | 118 / 33 (0.30, feet in the net's bag) | 4 / 4 | 23 / 15 (0.29 net) | 0 |
+| F root tangle | 0 | 1 / 1 | 12 / 8 (0.30 net) | 0 |
+| G cobbles | 15 / 13 (0.57 album) | 2 / 2 | 15 / 14 | 0 |
+| H jungle | 1 / 1 | 7 / 7 (0.57 bed) | 0 | 0 |
+| K iwagumi | 12 / 12 (0.93 stone) | 8 / 8 (0.43 bed) | 1 / 1 | 0 |
 | I reef | not installed | not installed | not installed | 0 |
 | J jellies | not installed | not installed | not installed | 0 |
 
-Known: the crayfish's box is a coarse stand-in for its body (10 x 2.2 x 4.5 cm half sizes at 1x), so corydoras
+(Final run at 03:15, after the three-box crayfish and the squeeze fix.) Known: the crayfish's box is a coarse stand-in for its body (10 x 2.2 x 4.5 cm half sizes at 1x), so corydoras
 "in the box" beside it are often not touching the animal itself. D, F and K were re-run after the corydoras learned
 to slide out sideways from under a lying album (D was 237 / 233, F 184 / 178).
 
@@ -232,6 +232,27 @@ to slide out sideways from under a lying album (D was 237 / 233, F 184 / 178).
   now feels a knock through its own pane and clamps down.
 - **The snail** is easier to find from the couch: a lighter shell (its bands clearer against the dark pane), a faint
   glow and a small sharp glint. The film and trail are off by default (`AQ_SNAIL_FILM=1`): the pane is seen edge-on.
+
+### Round 4, third pass: claws, morsels, the crayfish's shape, draws
+
+- The crayfish publishes three boxes (carapace, tail, the claws' reach) instead of one coarse box: K's corydoras
+  "inside the crayfish" went from 26 to 0. It turns to a morsel it can see beside it, creeps up, eats one per lift to
+  the mouth (`crayfish t= ... ate a morsel` in `AQ_CRAY_LOG`). Its two claws live apart (independent sweeps, alternate
+  lifts, one now and then probing down onto the gravel).
+- E's last residue (crayfish feet and shrimp touching the net's bag, about 0.3 cm for a few frames at t=64) is the net
+  moving after the crew in the frame; `netDistance(..., ahead:)` lets readers look a frame ahead.
+- Draw calls (`AQ_STATS=1` prints them; main pass / shadow / per mirror pass):
+
+| Animal | main | shadow | per mirror | triangles |
+|---|---|---|---|---|
+| crayfish (one skinned mesh, shell + limbs materials) | 2 | 2 | 2 | 15.4 k |
+| corydoras (5 fish, one skinned mesh each) | 5 | 5 | 5 | 25 k |
+| shrimp (5, shell texture + procedural limbs each) | 10 | 0 | 10 | 27.7 k |
+| snail (foot, skirt, shell, snout, 4 feeler segments, 2 eyes; the mouth is now hidden) | 14 | 0 | 0 | 11.4 k |
+
+  Not merged yet: the five corydoras could share one skinned mesh (one skinner over 5 x the bones) and the shrimp's two
+  materials could become one (the limbs' vertex colours over a white patch of the shell texture), 4 + 5 draws fewer
+  per pass; the snail's static parts could be flattened (about 6 fewer). Each is an hour's careful work.
 
 ## Render tool flags
 
