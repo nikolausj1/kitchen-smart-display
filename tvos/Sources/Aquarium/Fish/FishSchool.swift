@@ -706,14 +706,15 @@ public final class AquariumFishSchool: AquariumAnimals {
                                  radius: L * 0.3, range: 7 * K, side: fish[i].side)
             // night: down to the lower third of the water, near cover, unless frightened
             if nightK > 0 && fish[i].fear < 0.3 && alarm < 0.3 {
-                let low = max(sp.depthBand.lowerBound, tank.waterline * 0.28) + fish[i].depthBias * 0.3
+                let low = (sp.depthBand.lowerBound < 10 ? sp.depthBand.lowerBound + 2
+                           : max(min(sp.depthBand.lowerBound, tank.waterline * 0.3), tank.waterline * 0.22)) + fish[i].depthBias * 0.3
                 desire.y += max(-1, min(1, (low - me.pos.y) / 12)) * nightK
                 desire.x *= 1 - 0.6 * nightK; desire.z *= 1 - 0.6 * nightK
             }
             // depth preference
             let band = sp.depthBand
             if stickerD == nil {   // (going for the sticker it leaves its own water: the sticker may lie on the gravel)
-                if me.pos.y < band.lowerBound { desire.y += (band.lowerBound - me.pos.y) / 8 }
+                if me.pos.y < band.lowerBound { desire.y += (band.lowerBound - me.pos.y) / 8 * (1 - 0.8 * nightK) }   // (night: lower)
                 if me.pos.y > band.upperBound { desire.y -= (me.pos.y - band.upperBound) / 8 }
             }
             desire.y *= 0.8
@@ -1557,6 +1558,10 @@ extension AquariumFishSchool {
             return
         }
         scene.looseSticker?.carriedTo = m.pos + m.forward * (0.5 * m.L)
+        if ProcessInfo.processInfo.environment["AQ_STICKER_LOG"] != nil, stepIndex % 240 < 4 {
+            print(String(format: "sticker: carried at (%.0f %.0f %.0f) %@ murk %.2f, sticker at (%.0f %.0f %.0f)", m.pos.x, m.pos.y, m.pos.z,
+                         String(describing: fish[c].visit.state), fish[c].visit.murk, scene.looseSticker!.position.x, scene.looseSticker!.position.y, scene.looseSticker!.position.z))
+        }
         // the carrier swims with purpose
         fish[c].intent.speed = max(fish[c].intent.speed, species.cruiseBL * 1.8 * m.L)
     }
