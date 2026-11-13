@@ -46,7 +46,9 @@ public final class AquariumArcherfish: AquariumAnimals {
     private var stepIndex = 0
     // the shot
     private enum Phase { case idle, target, aim, spit, fall, race }
-    private var phase = Phase.idle
+    private var phase = Phase.idle {
+        didSet { if oldValue != phase, ProcessInfo.processInfo.environment["AQ_ARCHER_DEBUG"] != nil { print(String(format: "archer: %@ at %.2f s", "\(phase)", simTime)) } }
+    }
     private var phaseT: Float = 0
     private var nextShot: Float = 40
     private var shooter = 0
@@ -80,15 +82,16 @@ public final class AquariumArcherfish: AquariumAnimals {
             bug.addChildNode(wn)
         }
         bug.isHidden = true
+        bug.simdScale = SIMD3(repeating: 1.7)   // a fly about a centimetre long
         bugNode = bug
         // the jet: a chain of small bright droplets along the arc
         let jet = SCNNode()
-        let drop = SCNSphere(radius: 0.12)
+        let drop = SCNSphere(radius: 0.15)
         let dm = SCNMaterial(); dm.lightingModel = .physicallyBased
         dm.diffuse.contents = AQColor.aq(0.85, 0.92, 1.0); dm.transparency = 0.7
         dm.roughness.contents = NSNumber(value: 0.05); dm.emission.contents = AQColor.aq(0.2, 0.22, 0.25)
         drop.materials = [dm]
-        for _ in 0..<14 { jet.addChildNode(SCNNode(geometry: drop)) }
+        for _ in 0..<44 { jet.addChildNode(SCNNode(geometry: drop)) }
         jet.isHidden = true
         jetNode = jet
         node.addChildNode(bug); node.addChildNode(jet)
@@ -145,13 +148,15 @@ public final class AquariumArcherfish: AquariumAnimals {
         bugNode.simdPosition = bug
         jetNode.isHidden = phase != .spit
         if phase == .spit {
-            let k = min(1, phaseT / 0.18)     // the jet reaches the bug in about 0.18 s
+            let k = min(1, phaseT / 0.22)     // the jet reaches the bug in about 0.2 s, then hangs a moment and breaks up
             for (j, c) in jetNode.childNodes.enumerated() {
                 let u = Float(j) / Float(jetNode.childNodes.count - 1) * k
                 var q = jetFrom + (target - jetFrom) * u
                 q.y += sin(u * .pi) * 1.2            // a slight arc
                 c.simdPosition = q
-                c.simdScale = SIMD3(repeating: 0.7 + 0.6 * (1 - u))
+                // the tail of the jet falls back as droplets once it has hit
+                if phaseT > 0.22 { q.y -= 490 * (phaseT - 0.22) * (phaseT - 0.22) * (1 - u) }
+                c.simdScale = SIMD3(repeating: 0.6 + 0.7 * (1 - u))
             }
         }
     }
@@ -182,7 +187,7 @@ public final class AquariumArcherfish: AquariumAnimals {
                 scene?.splashes.append(AquariumSplash(x: jetFrom.x, z: jetFrom.z, strength: 0.15, entering: false))
             }
         case .spit:
-            if phaseT > 0.3 { phase = .fall; phaseT = 0; bugV = SIMD3(rng.range(-6, 6), 8, 0) }
+            if phaseT > 0.5 { phase = .fall; phaseT = 0; bugV = SIMD3(rng.range(-6, 6), 8, 0) }
         case .fall:
             bugV.y -= 981 * h
             bug += bugV * h

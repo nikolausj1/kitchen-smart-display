@@ -239,7 +239,7 @@ public final class AquariumLionfish: AquariumAnimals {
     if (part < 1.5) {
         float side = part < 0.5 ? 1.0 : -1.0;
         // the fan: from pointing down and back (f 0) to up and back (f 1), spread with lf_fan.y, swung forward with .z
-        float a = mix(-0.95, 0.55, f) * (0.5 + 0.5 * lf_fan.y);
+        float a = mix(-0.95, 0.8, f) * (0.5 + 0.5 * lf_fan.y);
         float yawOut = (0.75 + 0.45 * lf_fan.y) + lf_fan.z;     // away from the body, like wings
         float droop = -0.45 * t * t + 0.14 * flutter * t;          // the rays arc and their tips curl and flutter
         float3 back = float3(-1.0, 0.0, 0.0);
