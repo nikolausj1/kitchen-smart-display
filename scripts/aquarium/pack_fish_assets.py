@@ -500,7 +500,7 @@ def pack(species):
         if not lodtex:
             alb, fixed = fix_dorsal_streak(alb, pos, uv, groups, outline)
         if mesh_only:
-            Image.fromarray(resize_tex(alb, tsz)).save(dst / "mesh_albedo.jpg", quality=90)
+            Image.fromarray(resize_tex(alb, tsz)).save(dst / "mesh_albedo.jpg", quality=85)
         else:
             Image.fromarray(resize_tex(alb, tsz)).save(dst / "mesh_albedo.png", optimize=True)
         if lodtex:
@@ -518,7 +518,7 @@ def pack(species):
             nm = np.asarray(Image.open(od / names[1]).convert("RGB"))
         orm = np.asarray(Image.open(od / names[2]).convert("RGB"))
         if mesh_only:
-            Image.fromarray(resize_tex(nm, 512)).save(dst / "mesh_normal.png", optimize=True)
+            Image.fromarray(resize_tex(nm, 512)).save(dst / "mesh_normal.jpg", quality=90)
             Image.fromarray(resize_tex(orm, 256)).save(dst / "mesh_orm.jpg", quality=85)
         else:
             Image.fromarray(resize_tex(nm, tsz)).save(dst / "mesh_normal.png", optimize=True)
@@ -530,7 +530,8 @@ def pack(species):
             fin_alpha_texture(dst, alb, pos, uv, groups[1], FIN_TEX.get(species, 512) if mesh_only else min(tsz, 1024), body=groups[0])
             minfo["finAlbedo"] = "mesh_fin_albedo.png"
         minfo.update({"file": "mesh.bin", "albedo": "mesh_albedo.jpg" if mesh_only else "mesh_albedo.png",
-                      "normal": "mesh_normal.png", "orm": "mesh_orm.jpg" if mesh_only else "mesh_orm.png",
+                      "normal": "mesh_normal.jpg" if mesh_only else "mesh_normal.png",
+                      "orm": "mesh_orm.jpg" if mesh_only else "mesh_orm.png",
                       "vertices": int(len(pos)), "dorsalStreakTexelsFixed": fixed,
                       "triangles": int(sum(len(g) for g in groups)), "source": obj.name})
         tvobj = od / "fish_tv.obj"
@@ -544,6 +545,15 @@ def pack(species):
                            "hinge": i2["hinge"], "pecRestAngle": i2["pecRestAngle"],
                            "triangles": int(sum(len(g) for g in g2))}
         info["mesh"] = minfo
+    # round 4: keep the eye measured on the mesh (measure_mesh_eye.py) across a re-pack
+    old = dst / "fish.json"
+    if old.exists() and "mesh" in info:
+        om = json.loads(old.read_text()).get("mesh", {})
+        for k in ("eye", "eyeSource"):
+            if k in om:
+                info["mesh"][k] = om[k]
+        if "tv" in info["mesh"] and "eye" in om.get("tv", {}):
+            info["mesh"]["tv"]["eye"] = om["tv"]["eye"]
     (dst / "fish.json").write_text(json.dumps(info, indent=1))
     print(species, "bodyFrac %.4f" % body_frac, "->", dst)
     if "mesh" in info:

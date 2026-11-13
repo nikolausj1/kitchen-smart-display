@@ -11,11 +11,11 @@ public struct FishEyeLook {
     public var upper: SIMD3<Float>?
     /// Pupil radius and the iris's outer edge in the dome's UV disc (0.5 is the dome's equator; a dome sunk into the
     /// head shows less: FishTemplate.meshEyeLook rescales these to the part that stands out).
-    public var pupil: Float = 0.22
+    public var pupil: Float = 0.16
     public var iris: Float = 0.5
     /// Skin round the eye (the dome's outer band blends into it).
     public var rim: SIMD3<Float> = SIMD3(0.42, 0.42, 0.38)
-    public init(inner: SIMD3<Float>, outer: SIMD3<Float>, upper: SIMD3<Float>? = nil, pupil: Float = 0.22, iris: Float = 0.5,
+    public init(inner: SIMD3<Float>, outer: SIMD3<Float>, upper: SIMD3<Float>? = nil, pupil: Float = 0.16, iris: Float = 0.5,
                 rim: SIMD3<Float> = SIMD3(0.42, 0.42, 0.38)) {
         self.inner = inner; self.outer = outer; self.upper = upper; self.pupil = pupil; self.iris = iris; self.rim = rim
     }
@@ -46,12 +46,12 @@ enum FishEyePainter {
                 var c: SIMD3<Float>
                 let pe = look.pupil
                 if rp < pe {
-                    c = SIMD3(0.006, 0.007, 0.01) + SIMD3(0.0, 0.004, 0.012) * (1 - rp / pe)
+                    c = SIMD3(0.0, 0.0, 0.002) + SIMD3(0.0, 0.003, 0.008) * (1 - rp / pe)
                 } else if r < look.iris {
                     let t = (rp - pe) / max(0.05, look.iris - pe)
                     var iris = mix3(look.inner, look.outer, ss(0.0, 0.75, t))
                     if let u = look.upper { iris = mix3(iris, u, ss(0.1, -0.75, dy) * 0.85) }   // v down: negative dy is up
-                    let streak = pow(abs(sin(az * 13 + AQNoise.hash(Int32((az * 40).rounded()), 3, seed) * 2)), 9) * 0.28
+                    let streak = pow(abs(sin(az * 23 + AQNoise.hash(Int32((az * 60).rounded()), 3, seed) * 3)), 14) * 0.12
                     c = iris * (0.86 + 0.24 * AQNoise.value(az * 6 + 10, t * 4, seed: seed)) * (1 - streak)
                     // a thin dark edge at the pupil, the iris darkening into its rim
                     c *= 1 - (1 - ss(0, 0.1, t)) * 0.55 - ss(0.78, 1, t) * 0.5

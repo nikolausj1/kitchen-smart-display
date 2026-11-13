@@ -226,7 +226,20 @@ public final class FishTemplate {
         m.metalness.contents = NSNumber(value: 0.0)
         m.clearCoat.contents = NSNumber(value: 1.0)
         m.clearCoatRoughness.contents = NSNumber(value: 0.03)
-        medium.apply(to: m, extra: [.geometry: FishSwimShader.geometry(c, part: .eye, tangent: false)])
+        medium.apply(to: m, extra: [.geometry: FishSwimShader.geometry(c, part: .eye, tangent: false), .surface: eyeGlint])
         return m
     }
+
+    /// Round 4: the cornea's glint, the lights overhead seen in a wet dome: a tight highlight from above and a little in
+    /// front, plus a faint rim. Worked out from the surface normal, which at a fixed point of a spinning sphere does not
+    /// change, so the glint holds still while the pupil moves under it (what reads from the couch).
+    static let eyeGlint = """
+    #pragma body
+    float3 N = normalize(_surface.normal);
+    float3 V = normalize(_surface.view);
+    float3 Lg = normalize((scn_frame.viewTransform * float4(0.2, 1.0, 0.45, 0.0)).xyz);
+    float3 Hg = normalize(Lg + V);
+    float g = pow(max(0.0, dot(N, Hg)), 90.0) * 1.6 + pow(max(0.0, dot(N, Hg)), 18.0) * 0.1;
+    _surface.emission.rgb += float3(g);
+    """
 }

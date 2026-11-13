@@ -13,7 +13,7 @@ extension FishSpecies {
         s.thrustBL = 10; s.glideTau = 0.26
         s.coastLow = 0.72...0.86; s.coastHigh = 1.08...1.25     // steadier than the cardinal: little burst, little coast
         s.cruiseBL = 2.0
-        s.depthBand = 16...40
+        s.depthBand = 10...30
         s.schoolRadiusBL = 5; s.separationBL = 0.85
         s.alignW = 1.7; s.cohesionW = 0.85; s.separationW = 1.9; s.wanderW = 0.12
         s.topologicalNeighbours = 6

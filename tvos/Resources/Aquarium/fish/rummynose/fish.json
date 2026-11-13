@@ -328,7 +328,7 @@
   "finAlbedo": "mesh_fin_albedo.png",
   "file": "mesh.bin",
   "albedo": "mesh_albedo.jpg",
-  "normal": "mesh_normal.png",
+  "normal": "mesh_normal.jpg",
   "orm": "mesh_orm.jpg",
   "vertices": 3258,
   "dorsalStreakTexelsFixed": 0,

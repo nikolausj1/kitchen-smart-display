@@ -80,7 +80,7 @@ struct FishGaze {
     var r = FishEye(side: 1), l = FishEye(side: -1)
     var rng: AquariumRandom
     /// Travel in the socket (rad): back ... forward, and up/down.
-    var yawRange: ClosedRange<Float> = -0.3 ... 0.55
+    var yawRange: ClosedRange<Float> = -0.28 ... 0.4
     var pitchRange: ClosedRange<Float> = -0.3 ... 0.3
     /// Size of the roaming jumps (1 a tetra; the puffer's famous eyes roam wider and more often).
     var roam: Float = 1
