@@ -470,11 +470,10 @@ extension AquariumSnail {
     public func settle(progress p: Float?, playing pl: Bool, rate r: Float, song serial: Int) {
         setPlayback(progress: p, playing: pl, rate: r, song: serial, at: simTime)
         guard let p else { return }
+        // integration: the snail climbs the side pane now (aq4/gravel), bottom to top over the song
         dir = 1
-        travelStart = xMin
-        x = xMin + (xMax - xMin) * min(1, max(0, p))
-        clean = (xMin, x)
-        old = nil
+        travelStart = yMin
+        y = yMin + (yMax - yMin) * min(1, max(0, p))
         speed = 0
     }
 }
