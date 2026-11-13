@@ -142,7 +142,8 @@ public final class AquariumSurfaceMirror {
         guard due else { return false }
         if !allowRefresh && owed == 0 { owed += 1; return false }
         owed = 0
-        guard let cb = (liveQueue ?? queue).makeCommandBuffer() else { return false }
+        let useQ = liveQueue.map { AquariumSurfaceMirror.ownQueue ? queue : $0 } ?? queue
+        guard let cb = useQ.makeCommandBuffer() else { return false }
         renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: colorTexture.width, height: colorTexture.height),
                         commandBuffer: cb, passDescriptor: pass)
         if AquariumSurfaceMirror.timing {
@@ -156,6 +157,7 @@ public final class AquariumSurfaceMirror {
         return true
     }
     /// AQ_MIRROR_GPU=1: GPU ms of every mirror pass (the bench prints the median and p95).
+    static let ownQueue = ProcessInfo.processInfo.environment["AQ_MIRROR_OWNQ"] != nil
     static let timing = ProcessInfo.processInfo.environment["AQ_MIRROR_GPU"] != nil
     static let lock = NSLock()
     static var gpu: [Double] = []
