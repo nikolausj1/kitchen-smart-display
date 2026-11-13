@@ -126,6 +126,26 @@ enum CrayfishModel {
             // the generated body sits lower than the procedural one: ride a little higher on the legs
             rig.rideHeight = max(1.45, -(a.num("bodyBottom") ?? -0.9) + 0.55)
             m.toSecond = true
+            // round 4: stalked black eyes either side of the rostrum's base (the generated head has none that read):
+            // a short pale stalk and a glossy black eye with the wet film's highlight
+            do {
+                var frontX: Float = -99
+                for i in a.pos.indices where a.lab[i].x == 0 { frontX = max(frontX, a.pos[i].x) }
+                var topY: Float = -99
+                for i in a.pos.indices where a.lab[i].x == 0 && a.pos[i].x > frontX - 1.6 && abs(a.pos[i].z) < 1.0 { topY = max(topY, a.pos[i].y) }
+                if frontX > -90 && topY > -90 {
+                    for s: Float in [-1, 1] {
+                        let b0 = SIMD3<Float>(frontX - 1.35, topY - 0.65, 0.3 * s)
+                        let b1 = SIMD3<Float>(frontX - 1.0, topY - 0.5, 0.58 * s)
+                        let b2 = SIMD3<Float>(frontX - 0.8, topY - 0.46, 0.72 * s)
+                        m.limb([b0, b1, b2], radii: [SIMD2(0.13, 0.13), SIMD2(0.16, 0.16), SIMD2(0.18, 0.18)], up: SIMD3(0, 1, 0),
+                               color: { _ in pale }, bones: { _ in (rig.body, rig.body, 0) }, sides: 8)
+                        m.limb([b2 - SIMD3(0.05, 0, 0.02 * s), b2 + SIMD3(0.12, 0.02, 0.1 * s), b2 + SIMD3(0.3, 0.02, 0.17 * s), b2 + SIMD3(0.4, 0.02, 0.19 * s)],
+                               radii: [SIMD2(0.17, 0.17), SIMD2(0.23, 0.23), SIMD2(0.19, 0.19), SIMD2(0.05, 0.05)], up: SIMD3(0, 1, 0),
+                               color: { _ in SIMD4(0.012, 0.015, 0.02, 1) }, bones: { _ in (rig.body, rig.body, 0) }, sides: 10)
+                    }
+                }
+            }
         } else {
         // ---- body (carapace with rostrum)
         let cara: [(x: Float, w: Float, h: Float, cy: Float)] = [

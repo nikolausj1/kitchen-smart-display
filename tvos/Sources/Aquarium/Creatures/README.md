@@ -2,7 +2,7 @@
 title: "Aquarium bottom crew: the crayfish, the progress snail, the corydoras"
 created: 2026-11-11
 modified: 2026-11-12
-version: 1.6
+version: 1.7
 author: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, animation, skinning]
 ---
@@ -214,6 +214,23 @@ tail fan inside the glass), cory snouts on E's bank (fixed: the snout wins over 
 
 Known: the crayfish's box is a coarse stand-in for its body (10 x 2.2 x 4.5 cm half sizes at 1x), so corydoras
 "in the box" beside it are often not touching the animal itself; a cory under a lying album can still be squeezed.
+
+### Round 4, second pass: looks, food, the tapped glass, the snail
+
+- **Crayfish looks.** Its generated albedo is repainted from the mesh (`scripts/aquarium/bake_crayfish_albedo.py`:
+  every texel of the UV atlas gets its 3D position and part label by rasterising the mesh in UV space): the claws go
+  blue-black toward the fingertips, pale blue-white membranes with an orange tinge at the claw's base and the
+  finger's hinge, fine pale speckle on claws and carapace with a few dark pits, a dark overlap band at the front of
+  each tail plate and a pale rear rim. The procedural legs' joint colour is pale with an orange tinge. The round 3
+  albedo stays in `art-src/aquarium/creatures/crayfish_albedo_r3.jpg`. Vertex colours on the generated shell did not
+  show, which is why this is in the texture. Shell: rougher, a thinner wet film.
+- **Food** (`AquariumFood.current`, the fish worker's): corydoras and shrimp already went for bits on the bottom. The
+  crayfish now smells them across the tank (110 cm x k), walks up until the morsel lies under its mouthparts, picks
+  with the leg on the morsel's side and eats it as the leg reaches the mouth (`pickT` 0.6), then picks again.
+- **Tapping the glass** (`AquariumDisturbance.felt(at:)`): crayfish, corydoras and shrimp already read it. The snail
+  now feels a knock through its own pane and clamps down.
+- **The snail** is easier to find from the couch: a lighter shell (its bands clearer against the dark pane), a faint
+  glow and a small sharp glint. The film and trail are off by default (`AQ_SNAIL_FILM=1`): the pane is seen edge-on.
 
 ## Render tool flags
 
