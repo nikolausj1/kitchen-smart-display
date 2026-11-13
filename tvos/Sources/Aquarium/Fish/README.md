@@ -1,10 +1,8 @@
 ---
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
-modified: 2026-11-12
-version: 2.7
 modified: 2026-11-13
-version: 2.6
+version: 2.8
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -1101,3 +1099,16 @@ Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)`
   70 to 160 s a small insect lands on the underside of the frame 3.5 to 5.5 cm over the water; the nearest fish lines up
   under it, holds still nose up, spits (a chain of bright droplets along the arc, about 0.2 s, a small splash where the
   jet leaves the water), the insect falls (gravity), splashes (`AquariumSplash`), and all of them race for it.
+
+### Feeding time (`AquariumFood.swift`)
+
+A pinch of 26 to 35 flakes and 5 to 7 pellets lands at the surface near the front (three tiny splash dimples). Flakes
+float with the surface current and soak 3 to 18 s, then flutter down at 0.7 to 2.2 cm/s, tipping and side-slipping;
+pellets go under in 1 to 2 s and sink at 4 to 5 cm/s. School fish go for the bits in their own water (never below
+their band), the bold within a second, the shy after a few; a fish takes a bit only by reaching it with its mouth,
+opens its mouth, swallows for 1.5 to 4 s before the next, and now and then spits a flake out and takes it again.
+Bottom fish (a band starting under 10 cm: rams, loaches, kuhlis) take what sinks under 14 cm or lies on the sand. The
+eyes look at the food (`FishLookField.extraPoints`). Schedule: every 25 to 40 minutes of scene time, never while the net
+is in, never within 20 s of a disturbance (a sleeve landing). `--feed t` (render tool), `AQ_FEED=t1,t2`,
+`AQ_FEED_LOG=1`. In the South American tank nothing reaches the sand yet (the rams take it on the way down).
+Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)` and `eat(_:)`.

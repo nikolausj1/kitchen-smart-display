@@ -49,9 +49,18 @@ extension AquariumComposition {
             AQPlantZone(kind: .hairgrass, rect: SIMD4(20, 71.5, -54, -1.5), count: 3600),
             AQPlantZone(kind: .hairgrass, rect: SIMD4(-20, 20, -54, -42), count: 500),
             AQPlantZone(kind: .rotala, rect: SIMD4(-71, -46, -54, -46), count: 26, scale: 0.75...1.0),
-            AQPlantZone(kind: .rotala, rect: SIMD4(-40, -14, -54.5, -50), count: 14, scale: 0.55...0.75),
+            // round 4b: the middle back stems fuller and taller, and an Amazon sword as the feature plant
+            AQPlantZone(kind: .rotala, rect: SIMD4(-40, -14, -54.5, -49), count: 18, scale: 0.8...1.05),
+            AQPlantZone(kind: .sword, rect: SIMD4(2, 8, -52, -49), count: 1, scale: 1.05...1.15),
+            // round 4c: a midground to match A: low stem groups and crypts between and behind the stones
+            AQPlantZone(kind: .rotala, rect: SIMD4(-34, -20, -44, -36), count: 7, scale: 0.55...0.75),
+            AQPlantZone(kind: .ludwigia, rect: SIMD4(16, 30, -44, -36), count: 6, scale: 0.55...0.75),
+            AQPlantZone(kind: .crypt, rect: SIMD4(-14, -6, -42, -36), count: 2, scale: 0.9...1.1),
+            AQPlantZone(kind: .crypt, rect: SIMD4(8, 14, -42, -36), count: 2, scale: 0.9...1.1),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -66, -40, -28), count: 4, scale: 0.8...1.0),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(66, 71.5, -40, -28), count: 4, scale: 0.8...1.0),
             AQPlantZone(kind: .ludwigia, rect: SIMD4(46, 71, -54, -46), count: 20, scale: 0.75...0.95),
-            AQPlantZone(kind: .ludwigia, rect: SIMD4(18, 42, -54.5, -50), count: 12, scale: 0.55...0.75),
+            AQPlantZone(kind: .ludwigia, rect: SIMD4(18, 42, -54.5, -49), count: 16, scale: 0.75...1.0),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -58, -54.5, -46), count: 12, scale: 0.9...1.2),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(58, 71.5, -54.5, -46), count: 12, scale: 0.9...1.2),
             AQPlantZone(kind: .crypt, rect: SIMD4(-34, -26, -50, -44), count: 2, scale: 0.8...1.0),
@@ -95,8 +104,10 @@ extension AquariumComposition {
             AQLandingRequest(name: "open sand", kind: .openSand, x: 0, z: -8, yaw: 0)
         ]
         plants = [
-            AQPlantZone(kind: .rotala, rect: SIMD4(-34, -6, -54, -47), count: 28, scale: 0.85...1.1),
-            AQPlantZone(kind: .ludwigia, rect: SIMD4(8, 34, -54, -48), count: 22, scale: 0.85...1.05),
+            // round 4: the back stems taller so they read above the stones, and a sword between them
+            AQPlantZone(kind: .rotala, rect: SIMD4(-40, -6, -54, -47), count: 30, scale: 1.0...1.3),
+            AQPlantZone(kind: .ludwigia, rect: SIMD4(8, 40, -54, -48), count: 24, scale: 0.95...1.25),
+            AQPlantZone(kind: .sword, rect: SIMD4(-3, 3, -53, -50), count: 1, scale: 1.0...1.1),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -54, -54.5, -46), count: 14, scale: 0.95...1.25),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(54, 71.5, -54.5, -46), count: 14, scale: 0.9...1.2),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -68, -44, -34), count: 3, scale: 0.8...1.0),

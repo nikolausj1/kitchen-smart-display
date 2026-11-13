@@ -288,6 +288,251 @@ def pack_snail(P, T, N, F, a, rig):
     return P, T, N, F, lab, wt
 
 
+def _albedo_at(T, name):
+    img = Image.open(SRC / name / "mesh" / "lod_albedo.png").convert("RGB")
+    arr = np.asarray(img, np.float32) / 255
+    uvp = np.clip((T * [img.width - 1, img.height - 1]).astype(int), 0, [img.width - 1, img.height - 1])
+    return arr[img.height - 1 - uvp[:, 1], uvp[:, 0]]
+
+
+def _keep_faces(P, T, N, F, keep):
+    F2 = F[keep]
+    used = np.unique(F2)
+    remap = -np.ones(len(P), np.int64); remap[used] = np.arange(len(used))
+    return P[used], T[used], N[used], remap[F2], used
+
+
+def _bands(t, cuts, first_label, blend):
+    """Labels along a parameter t (increasing): band k for t past cuts[k-1], blended over +-blend at each cut."""
+    lab = np.zeros((len(t), 2), np.uint8); wt = np.zeros(len(t), np.float32)
+    for i in range(len(t)):
+        k = int(np.searchsorted(cuts, t[i]))
+        lab[i] = (first_label + k, first_label + k)
+        # blend with the previous band near its start
+        if k > 0 and t[i] < cuts[k - 1] + blend:
+            lab[i] = (first_label + k, first_label + k - 1); wt[i] = 0.5 - (t[i] - cuts[k - 1]) / (2 * blend)
+        elif k < len(cuts) and t[i] > cuts[k] - blend:
+            lab[i] = (first_label + k, first_label + k + 1); wt[i] = 0.5 - (cuts[k] - t[i]) / (2 * blend)
+    return lab, wt
+
+
+def pack_seahorse(P, T, N, F, a, rig):
+    """Upright seahorse (round 4, critters). Rig space: snout +X, up +Y, right +Z, origin at the trunk's centre,
+    21 cm from the tail tip to the coronet (1.8x a 12 cm Hippocampus kuda). The generated dorsal fin (baked grey) is
+    cut away (the app flutters its own). Parts: 0 trunk, 1 head (blended across the neck), 2.. the tail in bands
+    along its centreline (rig.json `tailPivots`, from the root down to the tip)."""
+    cols = _albedo_at(T, "seahorse")
+    X, Y, Z = P[:, 2].copy(), P[:, 1].copy(), -P[:, 0].copy()
+    s = 21.0 / (Y.max() - Y.min())
+    Y = (Y - Y.min()) * s; X *= s; Z *= s
+    N = np.stack([N[:, 2], N[:, 1], -N[:, 0]], 1)
+    sat = cols.max(1) - cols.min(1); lum = cols.mean(1)
+    # the fin: grey (translucent when generated) behind the trunk
+    fin_v = (sat < 0.16) & (X < -2.4) & (Y > 9.5) & (Y < 14.5)
+    keep = ~fin_v[F].any(1)
+    fin_pts = np.stack([X[fin_v], Y[fin_v], Z[fin_v]], 1)
+    P = np.stack([X, Y, Z], 1)
+    P, T, N, F, used = _keep_faces(P, T, N, F, keep)
+    cols, sat, lum = cols[used], sat[used], lum[used]
+    X, Y, Z = P[:, 0], P[:, 1], P[:, 2]
+    print(f"seahorse: cut {int((~keep).sum())} fin faces")
+    # tail root: where the trunk ends (girth along X drops), from the slices
+    tail_root_y = 9.9
+    trunk = (Y > tail_root_y) & (Y < 15.0)
+    centre = np.array([np.median(X[trunk]), np.median(Y[trunk]), 0.0])
+    P = P - centre
+    X, Y, Z = P[:, 0], P[:, 1], P[:, 2]
+    fin_pts = fin_pts - centre
+    root_y = tail_root_y - centre[1]
+    # tail centreline by slices from the root down
+    ys = np.linspace(root_y, Y.min() + 0.15, 40)
+    cl = []
+    for y0 in ys:
+        m = np.abs(Y - y0) < 0.35
+        m &= Y < root_y + 0.4
+        cl.append([np.mean(X[m]), y0, np.mean(Z[m])] if m.any() else cl[-1])
+    cl = np.array(cl)
+    seg = np.linalg.norm(np.diff(cl, axis=0), axis=1)
+    arc = np.concatenate([[0], np.cumsum(seg)])
+    L = arc[-1]
+    NT = 14
+    piv_s = np.linspace(0, L, NT + 1)[:-1]
+    pivots = np.array([[np.interp(t, arc, cl[:, k]) for k in range(3)] for t in piv_s])
+    # each vertex's arc position: nearest centreline point (tail only)
+    lab = np.zeros((len(P), 2), np.uint8); wt = np.zeros(len(P), np.float32)
+    neck_y = 15.2 - centre[1]
+    tail = Y < root_y + 0.6
+    tv = np.where(tail)[0]
+    d = np.linalg.norm(P[tv][:, None, :] - cl[None, :, :], axis=2)
+    ta = arc[np.argmin(d, 1)]
+    blab, bwt = _bands(ta, piv_s[1:], 2, 0.35)
+    lab[tv] = blab; wt[tv] = bwt
+    # the tail root blends into the trunk
+    rootish = tail & (Y > root_y - 0.4)
+    f = np.clip((Y[rootish] - (root_y - 0.4)) / 1.0, 0, 1)
+    lab[rootish, 1] = 0; wt[rootish] = f
+    # head above the neck, blended over 1.2 cm (snout is part of the head; the head bends forward from the back of the neck)
+    hv = Y > neck_y - 0.6
+    w = np.clip((Y[hv] - (neck_y - 0.6)) / 1.2, 0, 1)
+    lab[hv, 0] = 1; lab[hv, 1] = 0; wt[hv] = 1 - w
+    # eyes: dark spots on the sides of the head
+    head = Y > neck_y + 1.0
+    eyes = {}
+    for side, sg in (("eyeL", -1), ("eyeR", 1)):
+        m = head & (lum < 0.22) & (Z * sg > 0.35) & (X > -1.5)
+        if m.sum() < 3:
+            m = head & (lum < np.percentile(lum[head], 3)) & (Z * sg > 0.2)
+        eyes[side] = [float(np.mean(X[m])), float(np.mean(Y[m])), float(np.mean(Z[m]))] if m.any() else None
+        print("seahorse:", side, eyes[side], int(m.sum()))
+    hx = np.where(head)[0]
+    snout = P[hx[np.argmax(X[hx])]]
+    crown = P[np.argmax(Y)]
+    rig.update({"tailPivots": pivots.tolist(), "tailLength": float(L), "neck": [float(np.median(X[np.abs(Y - neck_y) < 0.4])), float(neck_y), 0.0],
+                "snout": snout.tolist(), "crown": crown.tolist(), **eyes,
+                "fin": {"yRange": [float(fin_pts[:, 1].min()), float(fin_pts[:, 1].max())] if len(fin_pts) else [-2, 1],
+                        "backX": float(np.percentile(X[(np.abs(Y + 0.5) < 2) & (Y > root_y)], 2)),
+                        "depth": float(-fin_pts[:, 0].min() + np.percentile(X[(np.abs(Y + 0.5) < 2) & (Y > root_y)], 2)) if len(fin_pts) else 1.5},
+                "yRange": [float(Y.min()), float(Y.max())]})
+    return P, T, N, F, lab, wt
+
+
+def pack_mantis(P, T, N, F, a, rig):
+    """Peacock mantis shrimp (round 4, critters). Rig space: head +X, up +Y, right +Z, 17 cm from the tail fan to the
+    front of the head at 1.8x; origin on the midline under the carapace's back edge, y 0 on the ground line. The
+    generated legs, eyes, antennae and raptorial claws are cut away (the app's procedural ones move); the body is cut
+    into the carapace (0), four abdominal bands (1..4, blended) and the tail fan (5)."""
+    X, Y, Z = P[:, 2].copy(), P[:, 1].copy(), -P[:, 0].copy()
+    N = np.stack([N[:, 2], N[:, 1], -N[:, 0]], 1)
+    s0 = 18.0 / (X.max() - X.min())
+    X = (X - X.min()) * s0 - 9; Y = (Y - Y.min()) * s0; Z *= s0
+    cent = np.stack([X, Y, Z], 1)[F].mean(1)
+    cx, cy, cz = cent[:, 0], cent[:, 1], cent[:, 2]
+    keep = (np.abs(cz) < 1.5) | (cx < -5.8)
+    keep &= cx < 6.2
+    keep &= ~((cx > 3.9) & (cy > 3.85))       # the eyes
+    keep &= ~((cx > 2.6) & (cy < 1.0))        # the raptorial claws and mouthparts under the head
+    keep &= ~((cx > -5.8) & (cy < 0.42))      # leg tips under the body
+    eyes = (cx > 4.0) & (cy > 3.85)
+    eye_base = [float(np.percentile(cx[eyes], 30)), float(np.percentile(cy[eyes], 10)), 0.0] if eyes.any() else [5.5, 3.9, 0]
+    P = np.stack([X, Y, Z], 1)
+    P, T, N, F, used = _keep_faces(P, T, N, F, keep)
+    print(f"mantis: kept {int(keep.sum())} of {len(keep)} faces")
+    # rescale: tail fan to head front 17 cm
+    lo, hi = np.percentile(P[:, 0], 0.2), np.percentile(P[:, 0], 99.8)
+    s1 = 17.0 / (hi - lo)
+    P = P * s1
+    eye_base = [float(e * s1) for e in eye_base]
+    back = 2.0 * s1                          # carapace back edge
+    P[:, 0] -= back; eye_base[0] -= back
+    ground = np.percentile(P[:, 1], 1)
+    P[:, 1] -= ground; eye_base[1] -= ground
+    x = P[:, 0]
+    cuts = np.array([0.0, -2.6, -5.2, -7.8, -9.9])   # carapace | abd1 | abd2 | abd3 | abd4 | fan
+    lab, wt = _bands(-x, -cuts[::-1][::-1] * -1, 0, 0.5) if False else (None, None)
+    t = -x
+    lab, wt = _bands(t, np.array([0.0, 2.6, 5.2, 7.8, 9.9]), 0, 0.45)
+    front = float(P[:, 0].max())
+    top = [float(np.percentile(P[np.abs(P[:, 0] - xx) < 0.4, 1], 97)) for xx in (front - 1.0, 0.5, -3.0, -6.0)]
+    rig.update({"eyeBase": eye_base, "front": front, "tail": float(P[:, 0].min()), "top": top,
+                "halfWidth": float(np.percentile(np.abs(P[(P[:, 0] > -8) & (P[:, 0] < 2), 2]), 97)),
+                "bellyY": float(np.percentile(P[(P[:, 0] > -6) & (P[:, 0] < 3), 1], 8))})
+    return P, T, N, F, lab, wt
+
+
+def pack_axolotl(P, T, N, F, a, rig):
+    """Axolotl (round 4, critters). Rig space: head +X, up +Y, right +Z, 22 cm along the body at 1.8x-ish (a 12 cm
+    juvenile), y 0 on the ground. The generated gills and legs are cut away (the app's procedural ones flick and
+    walk). The body is bound in bands along its own centreline (rig.json `spine`, head tip to tail tip; the tail
+    is curved as generated, the app straightens it with the bones): labels 0..9."""
+    cols = _albedo_at(T, "axolotl")
+    X, Y, Z = P[:, 2].copy(), P[:, 1].copy(), -P[:, 0].copy()
+    N = np.stack([N[:, 2], N[:, 1], -N[:, 0]], 1)
+    s0 = 21.0 / (X.max() - X.min())
+    X = (X - X.min()) * s0 - 10.5; Y = (Y - Y.min()) * s0; Z *= s0
+    red = (cols[:, 0] - cols[:, 1] > 0.17)
+    gill_v = red & (X > 2.0) & (X < 8.2)
+    # body centre and half width per slice from the upper (non-leg) vertices
+    xs = np.linspace(X.min(), X.max(), 43)
+    zc = np.zeros(len(xs)); hw = np.zeros(len(xs)); yc = np.zeros(len(xs))
+    for i, x0 in enumerate(xs):
+        m = (np.abs(X - x0) < 0.5) & ~gill_v & (Y > 1.6)
+        if m.sum() < 4:
+            zc[i], hw[i], yc[i] = (zc[i - 1], hw[i - 1], yc[i - 1]) if i else (0, 1, 2)
+            continue
+        zc[i] = np.median(Z[m]); hw[i] = np.percentile(np.abs(Z[m] - zc[i]), 92); yc[i] = np.median(Y[m])
+    zc_v = np.interp(X, xs, zc); hw_v = np.interp(X, xs, hw)
+    # smooth the slice centres (the legs and gill stubs pull them about)
+    ker = np.ones(7) / 7
+    zc = np.convolve(np.pad(zc, 3, mode="edge"), ker, "valid"); hw = np.convolve(np.pad(hw, 3, mode="edge"), ker, "valid")
+    zc_v = np.interp(X, xs, zc); hw_v = np.interp(X, xs, hw)
+    leg_v = (np.abs(Z - zc_v) > hw_v * 1.08 + 0.2) & (Y < 2.6) & (X > -7) & (X < 7.0)
+    # gill stalks sticking up or out above the head
+    gill_v |= (X > 3.0) & (X < 7.5) & ((np.abs(Z - zc_v) > hw_v * 1.15 + 0.3) | (Y > np.interp(X, xs, yc) + 1.9))
+    cut_v = gill_v | leg_v
+    keep = ~cut_v[F].any(1)
+    # the gills' fringe is what the remesh spent its triangles on: tiny faces round the head go too
+    V = np.stack([X, Y, Z], 1)
+    area = np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1) / 2
+    fcx = V[F].mean(1)[:, 0]
+    keep &= ~((fcx > 3.0) & (fcx < 8.0) & (area < 0.03))
+    gills = np.stack([X[gill_v], Y[gill_v], Z[gill_v]], 1)
+    legs = np.stack([X[leg_v], Y[leg_v], Z[leg_v]], 1)
+    P = np.stack([X, Y, Z], 1)
+    P, T, N, F, used = _keep_faces(P, T, N, F, keep)
+    cols = cols[used]
+    print(f"axolotl: cut {int((~keep).sum())} gill and leg faces, {len(F)} left")
+    # centreline from the head tip to the tail tip
+    X, Y, Z = P[:, 0], P[:, 1], P[:, 2]
+    xs = np.linspace(X.max() - 0.3, X.min() + 0.2, 60)
+    cl = []
+    for x0 in xs:
+        m = np.abs(X - x0) < 0.35
+        cl.append([x0, np.median(Y[m]) if m.any() else (cl[-1][1] if cl else 2), np.median(Z[m]) if m.any() else (cl[-1][2] if cl else 0)])
+    cl = np.array(cl)
+    # a smooth centreline: low-order fits of y(x) and z(x)
+    for kk in (1, 2):
+        cl[:, kk] = np.polyval(np.polyfit(cl[:, 0], cl[:, kk], 5), cl[:, 0])
+    seg = np.linalg.norm(np.diff(cl, axis=0), axis=1)
+    arc = np.concatenate([[0], np.cumsum(seg)])
+    NB = 10
+    # denser bones in the tail: the head and trunk get 4, the tail 6
+    tfrac = np.array([0, 0.13, 0.27, 0.40, 0.50, 0.60, 0.70, 0.79, 0.87, 0.94])
+    piv_s = tfrac * arc[-1]
+    pivots = np.array([[np.interp(t, arc, cl[:, k]) for k in range(3)] for t in piv_s])
+    d = np.linalg.norm(P[:, None, :] - cl[None, :, :], axis=2)
+    va = arc[np.argmin(d, 1)]
+    lab, wt = _bands(va, piv_s[1:], 0, 0.5)
+    ground = float(np.percentile(Y, 0.5))
+    P[:, 1] -= ground; pivots[:, 1] -= ground
+    if len(gills):
+        gills[:, 1] -= ground
+    if len(legs):
+        legs[:, 1] -= ground
+    head = P[:, 0] > P[:, 0].max() - 3.5
+    lum = cols.mean(1)
+    eyes = {}
+    for side, sg in (("eyeL", -1), ("eyeR", 1)):
+        m = head & (lum < 0.2) & ((P[:, 2] - np.interp(P[:, 0], xs[::-1], cl[::-1, 2])) * sg > 0.3)
+        eyes[side] = P[m].mean(0).tolist() if m.any() else None
+        print("axolotl:", side, eyes[side], int(m.sum()))
+    gb = {}
+    for side, sg in (("gillL", -1), ("gillR", 1)):
+        m = (gills[:, 2] * sg > 0) if len(gills) else None
+        gb[side] = [float(np.percentile(gills[m, 0], 60)), float(np.percentile(gills[m, 1], 50)),
+                    float(np.percentile(gills[m, 2] * sg, 15)) * sg] if m is not None and m.any() else None
+    hips = []
+    if len(legs):
+        for fx in (1, -1):
+            for sg in (-1, 1):
+                m = ((legs[:, 0] > 0) == (fx > 0)) & (legs[:, 2] * sg > 0)
+                if m.any():
+                    hips.append([float(np.median(legs[m, 0])), float(np.percentile(legs[m, 1], 70)), float(np.percentile(np.abs(legs[m, 2]), 10)) * sg])
+    rig.update({"spine": pivots.tolist(), "length": float(arc[-1]), **eyes, **gb, "hips": hips,
+                "mouth": [float(P[:, 0].max()), float(np.percentile(P[head, 1], 25)), 0.0],
+                "halfWidth": float(np.median(hw[(xs > -4) & (xs < 3)])) if False else float(np.percentile(np.abs(P[(P[:, 0] > -3) & (P[:, 0] < 3), 2]), 90))})
+    return P, T, N, F, lab, wt
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("name")
@@ -297,7 +542,7 @@ def main():
     P, T, N, F = load_obj(src / "lod.obj")
     print(f"{a.name}: {len(P)} vertices, {len(F)} triangles in")
     rig = {"name": a.name}
-    fn = {"crayfish": pack_crayfish, "cory": pack_cory, "snail": pack_snail, "shrimp": pack_shrimp}[a.name]
+    fn = {"crayfish": pack_crayfish, "cory": pack_cory, "snail": pack_snail, "shrimp": pack_shrimp, "seahorse": pack_seahorse, "mantis": pack_mantis, "axolotl": pack_axolotl}[a.name]
     P, T, N, F, lab, wt = fn(P, T, N, F, a, rig)
     N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-6)
     img = Image.open(src / "lod_albedo.png").convert("RGB")
@@ -325,7 +570,7 @@ def main():
             f.write(struct.pack("<8f2B2xf", *P[i], *N[i], *T[i], int(lab[i, 0]), int(lab[i, 1]), float(wt[i])))
         f.write(F.astype("<u4").tobytes())
     img.resize((1024, 1024), Image.LANCZOS).save(out / "albedo.jpg", quality=88)
-    (out / "rig.json").write_text(json.dumps(rig, indent=1))
+    (out / "rig.json").write_text(json.dumps(rig, indent=1, default=float))
     print(f"{a.name}: packed {len(P)} vertices, {len(F)} triangles -> {out}")
 
 

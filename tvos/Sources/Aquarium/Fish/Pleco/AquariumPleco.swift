@@ -89,6 +89,9 @@ public final class AquariumPleco: AquariumAnimals {
     private var seen = Set<String>()
     private var external: [AquariumDisturbance] = []
 
+    /// Round 4 (extras): the oral disc's contact point while it clings to the front glass and rasps (nil otherwise),
+    /// for the glass algae (`AquariumGlassGrazer`, adopted in AquariumGlassFilm.swift).
+    public var glassRaspPoint: SIMD3<Float>? { mode == .cling && surface.glass && rasping ? surface.point : nil }
     /// Look development: hold on the glass at this contact point (x, y), heading up.
     public var pinGlass: SIMD2<Float>?
     /// Look development: let go at these times (s).
@@ -349,7 +352,12 @@ public final class AquariumPleco: AquariumAnimals {
         while simTime + Self.step <= context.time + 1e-7 {
             external.sort { $0.time < $1.time }
             while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
-            if let t = forcedMoves.first, t <= simTime { forcedMoves.removeFirst(); letGo(to: rng.unit() < 0.5 ? pickRock(awayFrom: nil, low: false) : nil) }
+            if let t = forcedMoves.first, t <= simTime {
+                forcedMoves.removeFirst()
+                // (look development, round 4: AQ_PLECO_ROCK=1 sends a forced move to a stone, to see it side on)
+                let rock = ProcessInfo.processInfo.environment["AQ_PLECO_ROCK"] != nil || rng.unit() < 0.5
+                letGo(to: rock ? pickRock(awayFrom: nil, low: false) : nil)
+            }
             stepOnce(h, flow: context.flow.flow(at: pos, time: simTime))
             simTime += Self.step
         }
@@ -361,6 +369,7 @@ public final class AquariumPleco: AquariumAnimals {
     }
 
     private func react(to d: AquariumDisturbance) {
+        let d = d.felt(at: pos)   // tap the glass (AquariumTapGlass.swift)
         let r = simd_length(d.position - pos)
         let reach = (35 + 50 * d.strength) * sqrt(lengthCM / 12)
         guard r < reach, mode == .cling || mode == .settle else { return }

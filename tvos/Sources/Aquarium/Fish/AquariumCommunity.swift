@@ -202,21 +202,21 @@ public struct AquariumCommunity {
     public static let reef = AquariumCommunity(name: "reef", members: [
         Member(species: "clownfish", role: .host, count: 2, weight: 2),
         Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.75, band: 18...62, boldness: 0.6, netCatchable: 0),
-        Member(species: "mandarin", role: .bottom, count: 1, weight: 2, band: 3...14, boldness: 0.4, netCatchable: 0),
+        Member(species: "mandarin", role: .loner, count: 1, weight: 1, presence: 0.8, band: 3...14, boldness: 0.4, netCatchable: 0),
     ], maxWeight: 40, minWeight: 2)
-    /// A bigger reef: the lionfish drifting (it would eat the clownfish, so they are not here), the tang, a mandarin pair.
+    /// Species pass 3: a bigger reef, the lionfish (it would eat clownfish, so none here), the tang, a mandarin pair.
     public static let reefBig = AquariumCommunity(name: "reefbig", members: [
-        Member(species: "lionfish", role: .loner, count: 1, weight: 8, presence: 0.9, band: 10...45, boldness: 0.9, netCatchable: 0),
-        Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.8, band: 18...62, boldness: 0.6, netCatchable: 0),
-        Member(species: "mandarin", role: .pair, count: 2, weight: 2, presence: 0.8, band: 3...14, boldness: 0.4, netCatchable: 0),
+        Member(species: "lionfish", role: .resident, count: 1, weight: 8),
+        Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.75, band: 18...62, boldness: 0.6, netCatchable: 0),
+        Member(species: "mandarin", role: .pair, count: 2, weight: 1, presence: 0.8, band: 3...14, boldness: 0.4, netCatchable: 0),
     ], maxWeight: 40, minWeight: 2)
-    /// The archerfish shooting at bugs over the water, hatchetfish beside them, a cardinal school below.
+    /// Species pass 3: the archerfish shooting flies off the frame over the water, hatchetfish beside them, cardinals.
     public static let archers = AquariumCommunity(name: "archers", members: [
-        Member(species: "archerfish", role: .resident, count: 3, weight: 5),
-        Member(species: "hatchet", role: .schooler, count: 10, inView: 5...10, groupSize: 3...5, band: 70...76, boldness: 0.5),
-        Member(species: "tetra", role: .schooler, count: 40, countLean: 30, inView: 24...38, groupSize: 5...10, boldness: 0.6),
+        Member(species: "archerfish", role: .resident, count: 3, weight: 3),
+        Member(species: "hatchet", role: .schooler, count: 10, inView: 5...10, groupSize: 3...5, band: 66...72, boldness: 0.5),
+        Member(species: "tetra", role: .schooler, count: 50, countLean: 36, inView: 30...46, groupSize: 6...14, boldness: 0.6),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
-    ], maxWeight: 90, minWeight: 25)
+    ], maxWeight: 80, minWeight: 20)
     /// The default (the most impressive that fits the TV budget).
     public static let standard = southAmerican
     /// Everyone always in view (the round 3 tank; look development).
@@ -230,7 +230,8 @@ public struct AquariumCommunity {
     /// The ready-made communities by name (for the swipe presets).
     public static let named: [String: AquariumCommunity] = [
         "southamerican": southAmerican, "asian": asian, "barbs": barbs, "bigschool": bigSchool, "centrepiece": centrepiece,
-        "quiet": quiet, "planted": planted, "everyone": everyone, "shoal": bigSchool, "reef": reef, "reefbig": reefBig, "archers": archers,
+        "quiet": quiet, "planted": planted, "everyone": everyone, "shoal": bigSchool, "reef": reef,
+        "reefbig": reefBig, "archers": archers,
     ]
 }
 
@@ -238,11 +239,13 @@ public struct AquariumCommunity {
 
 extension AquariumCommunity {
     /// The round 4 species built as an AquariumFishSchool from `FishSpecies.named(key)` (the species stream).
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "mandarin", "betta"]
-    public static var lionfish: AquariumLionfish?
-    public static var archerfish: AquariumArcherfish?
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "mandarin"]
     /// The clownfish pair of the last install (look development framing; the species stream's hosting pair).
     public static var clownfish: AquariumClownfishPair?
+    /// Species pass 3: the lionfish and the archerfish of the last build (look development framing).
+    public static var lionfish: AquariumLionfish?
+    public static var archerfish: AquariumArcherfish?
+    public static var betta: AquariumBetta?
 
     /// Where a species' school starts (true cm): the middle of its band, spread across the tank so schools do not
     /// begin on top of each other (the species stream's placement).
@@ -275,14 +278,19 @@ extension AquariumCommunity {
             clownfish = cp
             return cp
         }
-        // the lionfish and the archerfish have their own brains (Lionfish/, Archerfish/)
+        // species pass 3: the lionfish (own brain, procedural rays) and the archerfish (own brain, the shot at the air)
         out["lionfish"] = { scene, scale, label, _ in
             guard let lf = AquariumLionfish(scene: scene, scale: scale, label: label) else { return nil }
             lionfish = lf
             return lf
         }
+        out["betta"] = { scene, scale, label, _ in
+            guard let b = AquariumBetta(scene: scene, scale: scale, label: label) else { return nil }
+            betta = b
+            return b
+        }
         out["archerfish"] = { scene, scale, label, count in
-            guard let af = AquariumArcherfish(scene: scene, scale: scale, count: count, label: label) else { return nil }
+            guard let af = AquariumArcherfish(scene: scene, scale: scale, count: max(1, count), label: label) else { return nil }
             if let t = ProcessInfo.processInfo.environment["AQ_ARCHER_SHOT"].flatMap({ Float($0) }) { af.forcedShot = t }
             archerfish = af
             return af
@@ -533,12 +541,19 @@ public final class AquariumPopulation: AquariumAnimals {
     }
 
     private func step(_ dt: Float, now: Double, netIn: Bool) {
+        let budget = scene?.populationBudget ?? 1
         for g in groups.indices {
             groups[g].wantLeft -= dt * fast
             if groups[g].wantLeft <= 0 {
                 let m = groups[g].member
                 groups[g].want = rollWant(g, start: false)
                 groups[g].wantLeft = rng.range(m.dwell.lowerBound, m.dwell.upperBound)
+            }
+            // the governor's "fewer fish" tier (integration): schools drift down to a share of their range
+            let m = groups[g].member
+            if budget < 1, m.role == .schooler {
+                let cap = max(m.inView.lowerBound / 2, Int(Float(m.inView.upperBound) * budget))
+                if groups[g].want > cap { groups[g].want = cap }
             }
         }
         nextEvent -= dt * (shed > 0 && overShed() ? 3 : 1)

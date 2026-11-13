@@ -161,6 +161,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         for i in fish.indices {
             if fish[i].visit.isAway { continue }
             let m = fish[i].motor
+            let d = d.felt(at: m.pos)   // tap the glass (AquariumTapGlass.swift)
             let r = simd_length(m.pos - d.position)
             if r > reach { continue }
             let lat = Double(0.08 + 0.12 * rng.unit() + r / 300)

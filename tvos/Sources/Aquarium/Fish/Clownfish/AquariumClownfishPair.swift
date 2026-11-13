@@ -14,7 +14,7 @@ import simd
 //  - a disturbance in reach, the net or a falling album: both dive into the tentacles and stay low for a while.
 // Deterministic: fixed 1/120 s steps from forks of the scene's random stream.
 
-public final class AquariumClownfishPair: AquariumAnimals {
+public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
     public let node = SCNNode()
     public var society: FishSociety?
     /// Where the host anemone is (true cm: crown centre, radius). Integration: `{ $0.hostAnemone }`.
@@ -91,6 +91,7 @@ public final class AquariumClownfishPair: AquariumAnimals {
             external.sort { $0.time < $1.time }
             while let d = external.first, d.time <= simTime + Self.step {
                 external.removeFirst()
+                let d = d.felt(at: host.position)   // tap the glass (AquariumTapGlass.swift)
                 if simd_length(d.position - host.position) < 60 + 50 * d.strength { hide = max(hide, 10 + 8 * d.strength) }
             }
             if stepIndex % 4 == 0 { think(h * 4) }

@@ -130,6 +130,8 @@ public final class AquariumCast {
             guard let b = speciesBuilders[m.species], let c = b(scene, scale, "fish.\(m.species)" + salt, m.count) else { continue }
             if let s = c as? AquariumFishSchool { s.society = society; if lean { s.mirrored = false } }   // (lean: out of the mirrors)
             if let fs = c as? FishSocial, !(c is AquariumFishSchool) { fs.society = society }
+            if let cr = c as? AquariumCritterSocial { cr.critterSociety = society }   // round 4 (critters)
+            if let sm = c as? FishSocietyMember { sm.society = society }   // (species pass 3: lionfish, archerfish, betta)
             scene.addAnimals(wrap?(c) ?? c)
             cast.extras[m.species] = c
         }
@@ -142,7 +144,9 @@ public final class AquariumCast {
                 pop.add(g, as: m)
             }
             join(tetra, "tetra"); join(angels, "angelfish"); join(puff, "puffer"); join(cast.gouramis, "gourami")
-            for (sp, c) in cast.extras { join(c as? AquariumVisitorGroup, sp) }
+            // integration: in the community's order, not the dictionary's (Swift randomises dictionary order per
+            // process: the population differed run to run, a determinism break)
+            for m in community.members { if let c = cast.extras[m.species] { join(c as? AquariumVisitorGroup, m.species) } }
             scene.addAnimals(pop)
             cast.population = pop
         }

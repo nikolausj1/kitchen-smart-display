@@ -275,6 +275,7 @@ public final class AquariumPuffer: AquariumAnimals {
         for i in fish.indices {
             if fish[i].visit.isAway { continue }
             let m = fish[i].motor
+            let d = d.felt(at: m.pos)   // tap the glass (AquariumTapGlass.swift)
             let r = simd_length(m.pos - d.position)
             let reach = 22 + 45 * d.strength
             if r > reach { continue }

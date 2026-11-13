@@ -351,10 +351,11 @@ enum CrayfishModel {
         m.diffuse.contentsTransform = SCNMatrix4Identity
         m.diffuse.wrapS = .clamp; m.diffuse.wrapT = .clamp
         m.normal.contentsTransform = SCNMatrix4MakeScale(6, 6, 1)
-        m.normal.intensity = 0.35
-        m.roughness.contents = NSNumber(value: 0.4)
-        m.clearCoat.contents = NSNumber(value: 0.45)
-        m.clearCoatRoughness.contents = NSNumber(value: 0.2)
+        // round 4: wet chitin, not plastic: a rougher base with the fine pitting showing, a thin sharp wet film
+        m.normal.intensity = 0.55
+        m.roughness.contents = NSNumber(value: 0.52)
+        m.clearCoat.contents = NSNumber(value: 0.28)
+        m.clearCoatRoughness.contents = NSNumber(value: 0.1)
         return m
     }
 

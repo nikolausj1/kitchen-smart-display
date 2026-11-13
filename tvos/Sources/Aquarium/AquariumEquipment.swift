@@ -2,6 +2,7 @@ import Foundation
 import SceneKit
 import CoreText
 import simd
+import Metal
 
 /// The kit a real planted tank has, as real objects: the canister filter's glass lily-pipe outflow at the
 /// top of one end (its jet drives `AquariumFilterFlow` and churns the surface) and the glass intake below
@@ -26,20 +27,7 @@ public final class AquariumEquipment: AquariumComponent {
     let flow: AquariumFilterFlow
     private let sandHeight: (Float, Float) -> Float
     private let bubbleNode = SCNNode()
-    private var bubbleMaterial: SCNMaterial?
-    private var stoneTop = SIMD3<Float>(0, 0, 0)
     public private(set) var triangleCount = 0
-
-    private struct Bubble {
-        var p: SIMD3<Float>; var r0: Float; var phase: Float; var wobF: Float; var wobA: Float
-        var y0: Float; var rest: Float = -1; var restLen: Float; var pop: Float = -1; var micro: Bool
-    }
-    private var bubbles: [Bubble] = []
-    private var simTime: Double = -1
-    private var rng: AquariumRandom
-    private let seedRng: AquariumRandom
-    private var emitAcc: Float = 0, microAcc: Float = 0
-    private var pumpLevel: Float = 1
 
     init(composition: AquariumComposition, tank: AquariumTankSpec, flow: AquariumFilterFlow, random: AquariumRandom,
          sandHeight: @escaping (Float, Float) -> Float) {
@@ -54,7 +42,7 @@ public final class AquariumEquipment: AquariumComponent {
 
     // MARK: - Build
 
-    func build(medium: AquariumMedium) -> SCNNode {
+    func build(medium: AquariumMedium, device: MTLDevice?) -> SCNNode {
         let glass = AquariumEquipment.glassMaterial()
         var gm = AQMesh()
         // lily-pipe outflow: down from the rim at the back, a bend, then the flattened lily mouth along the jet
@@ -102,14 +90,8 @@ public final class AquariumEquipment: AquariumComponent {
         for c in [hTop + axis * 10, hTop + axis * 24, SIMD3(ii.x, ii.y + 10, ii.z), SIMD3(ii.x, ii.y + 30, ii.z), SIMD3(back.x, o.y + 6, back.z)] {
             om.append(AquariumEquipment.disc(centre: SIMD3(c.x, c.y, -tank.depth + 0.15), radius: 1.3, color: SIMD3(0.55, 0.62, 0.60)))
         }
-        // airstone: a porous grey-blue cylinder half sunk in the sand; airline up the back glass
-        let a = comp.airstone
-        let sy = sandHeight(a.x, a.y)
-        stoneTop = SIMD3(a.x, sy + 1.2, a.y)
-        om.append(AquariumEquipment.tube([SIMD3(a.x, sy - 1.0, a.y), SIMD3(a.x, sy + 1.2, a.y)], radius: { _ in 1.6 }, sides: 24, color: SIMD3(0.20, 0.21, 0.22), capEnd: true, porous: true))
-        let line = [SIMD3<Float>(a.x + 1.4, sy + 0.6, a.y), SIMD3(a.x + 2.4, sy + 0.8, a.y - 1.5),
-                    SIMD3(a.x + 3.0, sy + 2, -tank.depth + 0.6), SIMD3(a.x + 3.0, tank.height + 4, -tank.depth + 0.6)]
-        om.append(AquariumEquipment.tube(AQCurve.sample(line, step: 0.8), radius: { _ in 0.3 }, sides: 8, color: SIMD3(0.55, 0.62, 0.55)))
+        // the bubbler: airstone and airline (round 4)
+        buildBubbler(into: &om)
         om.recomputeNormals()
         let og = om.geometry()
         let opm = SCNMaterial()
@@ -131,8 +113,8 @@ public final class AquariumEquipment: AquariumComponent {
         bm.blendMode = .add
         bm.writesToDepthBuffer = false
         bm.isDoubleSided = true
-        medium.apply(to: bm, fragment: AQShaders.bubbleFragment)
-        bubbleMaterial = bm
+        medium.apply(to: bm, fragment: AquariumEquipment.bubblerFragment)
+        if let d = device ?? MTLCreateSystemDefaultDevice() { makeSlots(device: d, material: bm) }
         bubbleNode.name = "equipment.bubbles"
         bubbleNode.renderingOrder = 12
         bubbleNode.castsShadow = false
@@ -142,15 +124,141 @@ public final class AquariumEquipment: AquariumComponent {
         return AquariumEquipment.thermometer(at: comp.thermometer, glass: tank.glass)
     }
 
+    // MARK: - The bubbler (round 4, extras)
+    //
+    // A real airstone's stream: many small bubbles of mixed sizes that leave the stone tiny, grow as the pressure
+    // drops and speed up toward their terminal speed, the larger ones zigzag and spiral and flatten (the largest
+    // into wobbling caps), now and then two merge, and at the surface they sit a moment, burst and leave a small ring
+    // in an agitated patch. The water the stream drags up (the plume) is published in the flow field
+    // (`AquariumFilterFlow.plume`), so the motes, the micro-bubbles, the fish's flow and the plants (baked into the
+    // GPU flow) lean into it, and as `bubbleColumn` for other code (fish playing in it). A share of the smallest
+    // bubbles are carried off by the filter's current, swept through the plants and round the stones, and some are
+    // caught under the wood, stone overhangs and leaves, where they gather and let go.
+    //
+    // Play state: the pump runs while music plays (`airPumpOn`); paused, it drops to a thin trickle (`pausedLevel`).
+    // Cost: CPU fixed steps at 60 Hz over at most `bubbleBudget` bubbles; drawn as camera-facing quads written into
+    // one of three rotating Metal buffers (no geometry rebuilt per frame) with a draw range, one draw call.
+
+    private enum Kind: UInt8 { case stream, fine, micro, ring, patch }
+    private enum State: UInt8 { case rising, trapped, surface, popping }
+    private struct Bubble {
+        var p: SIMD3<Float>
+        var v: SIMD3<Float>
+        var r0: Float            // radius at the stone (cm)
+        var r: Float             // radius now
+        var phase: Float
+        var wobF: Float          // zigzag frequency (Hz)
+        var kind: Kind
+        var state: State = .rising
+        var age: Float = 0
+        var timer: Float = 0     // trapped / surface / popping clock
+        var hold: Float = 0      // how long it stays trapped or on the surface
+        var drift = SIMD2<Float>(0, 0)   // its own sideways slip (cm/s): the column widens into a cone
+        var y0: Float
+    }
+
+    /// Bubbles the stream may hold at once (the scene sets it from `Quality.bubbleBudget`: fewer on the TV).
+    public var bubbleBudget = 700
+    /// Pump level while paused (0 stops the stream; a thin trickle by default).
+    public var pausedLevel: Float = 0.07
+    /// Look development: `AQ_BUBBLE_RATE` scales the stream's emission (0 ... 2).
+    public var streamScale: Float = Float(ProcessInfo.processInfo.environment["AQ_BUBBLE_RATE"] ?? "") ?? 1
+    /// The column as a flow feature (base on the stone, top at the surface, radius and upwelling speed now), for
+    /// fish that play in it and anything else that wants to read it.
+    public private(set) var bubbleColumn = AquariumFlowFeature(kind: .bubbleColumn, base: .zero, top: 0, radius: 0, speed: 0)
+    weak var scene: AquariumScene?
+
+    private var bubbles: [Bubble] = []
+    private var simTime: Double = -1
+    private var rng: AquariumRandom
+    private let seedRng: AquariumRandom
+    private var emitAcc: Float = 0, microAcc: Float = 0
+    private var pumpLevel: Float = 1
+    private var plumeLevel: Float = 1
+    private var nextRipple: Double = 0
+    private var stoneTop = SIMD3<Float>(0, 0, 0)
+    private var stoneRadius: Float = 1.6
+
+    // three rotating vertex buffers (the GPU may still read the last one) and their geometries
+    private struct Slot { let buffer: MTLBuffer; let geometry: SCNGeometry; let element: SCNGeometryElement }
+    private var slots: [Slot] = []
+    private var slotIndex = 0
+    private static let vertexStride = MemoryLayout<Float>.stride * 9   // position 3, uv 2, colour 4
+
+    private func makeSlots(device: MTLDevice, material: SCNMaterial) {
+        let cap = bubbleBudget + 64
+        var idx = [UInt32](); idx.reserveCapacity(cap * 6)
+        for i in 0..<cap { let b = UInt32(i * 4); idx += [b, b + 1, b + 2, b + 1, b + 3, b + 2] }
+        let idxData = idx.withUnsafeBufferPointer { Data(buffer: $0) }
+        for _ in 0..<3 {
+            guard let buf = device.makeBuffer(length: cap * 4 * AquariumEquipment.vertexStride, options: .storageModeShared) else { return }
+            memset(buf.contents(), 0, buf.length)
+            let s = AquariumEquipment.vertexStride
+            let pos = SCNGeometrySource(buffer: buf, vertexFormat: .float3, semantic: .vertex, vertexCount: cap * 4, dataOffset: 0, dataStride: s)
+            let uv = SCNGeometrySource(buffer: buf, vertexFormat: .float2, semantic: .texcoord, vertexCount: cap * 4, dataOffset: 12, dataStride: s)
+            let col = SCNGeometrySource(buffer: buf, vertexFormat: .float4, semantic: .color, vertexCount: cap * 4, dataOffset: 20, dataStride: s)
+            let el = SCNGeometryElement(data: idxData, primitiveType: .triangles, primitiveCount: cap * 2, bytesPerIndex: 4)
+            el.primitiveRange = NSRange(location: 0, length: 0)
+            let g = SCNGeometry(sources: [pos, uv, col], elements: [el])
+            g.materials = [material]
+            slots.append(Slot(buffer: buf, geometry: g, element: el))
+        }
+    }
+
+    /// The airstone (a blue-grey porous stone half sunk in the gravel toward the back) and its airline: along the
+    /// back at gravel level to the nearer free back corner, up the corner on suction cups, over the rim and out.
+    private func buildBubbler(into om: inout AQMesh) {
+        let a = comp.airstone
+        let sy = sandHeight(a.x, a.y)
+        stoneRadius = 1.7
+        stoneTop = SIMD3(a.x, sy + 1.0, a.y)
+        if ProcessInfo.processInfo.environment["AQ_BUBBLE_LOG"] != nil { print("bubbler: airstone at x \(a.x) z \(a.y), top y \(sy + 1)") }
+        // a squat porous cylinder, slightly irregular, its top domed
+        let blue = SIMD3<Float>(0.30, 0.37, 0.44)
+        om.append(AquariumEquipment.tube([SIMD3(a.x, sy - 1.2, a.y), SIMD3(a.x, sy + 0.9, a.y)], radius: { _ in 1.7 }, sides: 28,
+                                         color: blue, capEnd: true, porous: true))
+        // the airline: soft silicone tube, pale grey-green, about 6 mm
+        let corner: Float = {
+            let l = -tank.width / 2 + 2.2, r = tank.width / 2 - 2.2
+            // away from the heater and the intake
+            let busyL = abs(comp.heater.x - l) < 12 || abs(comp.intake.x - l) < 12
+            let busyR = abs(comp.heater.x - r) < 12 || abs(comp.intake.x - r) < 12
+            if busyL != busyR { return busyL ? r : l }
+            return abs(a.x - l) < abs(a.x - r) ? l : r
+        }()
+        let zb = -tank.depth + 0.7
+        let leave = SIMD3<Float>(a.x + (corner > a.x ? 1.6 : -1.6), sy + 0.4, a.y)
+        var line = [leave, SIMD3(leave.x + (corner > a.x ? 2 : -2), sy + 0.2, (a.y + zb) / 2), SIMD3(leave.x + (corner > a.x ? 5 : -5), sy - 0.1, zb)]
+        // along the back, just under the gravel surface (a few humps where it shows)
+        let n = 6
+        for k in 1...n {
+            let x = line[2].x + (corner - line[2].x) * Float(k) / Float(n)
+            line.append(SIMD3(x, sandHeight(x, zb) - 0.15 + (k % 2 == 0 ? 0.35 : 0), zb))
+        }
+        let topY = tank.height + 1.5
+        line += [SIMD3(corner, sandHeight(corner, zb) + 3, zb), SIMD3(corner, topY - 2, zb), SIMD3(corner, topY, zb + 0.5),
+                 SIMD3(corner, topY + 0.8, zb + 2.5), SIMD3(corner, topY - 1, zb + 4.5)]
+        om.append(AquariumEquipment.tube(AQCurve.sample(line, step: 0.7), radius: { _ in 0.32 }, sides: 10, color: SIMD3(0.50, 0.56, 0.52)))
+        // suction cups on the back glass up the corner
+        var y = sandHeight(corner, zb) + 9
+        while y < tank.waterline - 4 {
+            om.append(AquariumEquipment.disc(centre: SIMD3(corner, y, -tank.depth + 0.15), radius: 0.9, color: SIMD3(0.58, 0.64, 0.62)))
+            y += 16
+        }
+    }
+
     public func update(context: AquariumContext) {
         let t = context.time
-        if t < simTime || simTime < 0 { bubbles = []; simTime = 0; rng = seedRng; emitAcc = 0; microAcc = 0; pumpLevel = 1 }
+        if t < simTime || simTime < 0 {
+            bubbles = []; simTime = 0; rng = seedRng; emitAcc = 0; microAcc = 0; pumpLevel = 1; plumeLevel = 1; nextRipple = 0
+        }
         let dt = 1.0 / 60
         while simTime + dt <= t + 1e-9 {
             simTime += dt
             step(Float(dt), time: simTime)
         }
-        rebuildBubbleGeometry()
+        publishColumn()
+        writeBubbleGeometry()
     }
 
     private func pumpOn(at time: Double) -> Bool {
@@ -159,99 +267,259 @@ public final class AquariumEquipment: AquariumComponent {
         return on
     }
 
+    /// Upwelling speed of the plume at full stream (cm/s, on the axis near the stone).
+    static let plumeSpeed: Float = 9
+    static let plumeRadius: Float = 1.6
+
+    private func publishColumn() {
+        let speed = AquariumEquipment.plumeSpeed * plumeLevel
+        bubbleColumn = AquariumFlowFeature(kind: .bubbleColumn, base: stoneTop, top: tank.waterline, radius: AquariumEquipment.plumeRadius, speed: speed)
+        flow.plume = SIMD4(stoneTop.x, stoneTop.z, stoneTop.y, speed)
+    }
+
+    private func spawn(kind: Kind, at p: SIMD3<Float>, r0: Float) {
+        guard bubbles.count < bubbleBudget else { return }
+        var b = Bubble(p: p, v: SIMD3(0, kind == .micro ? 1 : 2, 0), r0: r0, r: r0, phase: rng.range(0, 6.28),
+                       wobF: rng.range(3.5, 7.5), kind: kind, y0: p.y)
+        if kind != .micro { b.drift = SIMD2(rng.gauss(), rng.gauss()) * (kind == .fine ? 1.6 : 1.1) }
+        bubbles.append(b)
+    }
+
+    /// Terminal rise speed in still water (cm/s) for a bubble of radius r (cm): small ones slow (nearly Stokes),
+    /// about 2 mm and up near 23 to 28 cm/s.
+    @inline(__always) private static func terminal(_ r: Float) -> Float {
+        r < 0.04 ? 1.2 + 4200 * r * r : min(27, 7.9 + 180 * (r - 0.04))
+    }
+
     private func step(_ dt: Float, time: Double) {
-        // the pump spins down over about half a second
-        let target: Float = pumpOn(at: time) ? 1 : 0
-        pumpLevel += (target - pumpLevel) * min(1, dt * 3)
-        // airstone: about 22 bubbles a second, in little bursts
-        let burst = 0.75 + 0.5 * sin(Float(time) * 7.3) * sin(Float(time) * 2.9)
-        emitAcc += dt * 22 * pumpLevel * burst
+        let target: Float = pumpOn(at: time) ? 1 : pausedLevel
+        pumpLevel += (target - pumpLevel) * min(1, dt * 2.2)
+        plumeLevel += (pumpLevel - plumeLevel) * min(1, dt * 0.6)   // the water keeps moving a few seconds
+        let budgetK = min(1, Float(bubbleBudget) / 700)
+        // the stone: about 45 bubbles a second at full stream on the Mac (fewer on the TV budget), in pulses
+        let burst = 0.7 + 0.45 * sin(Float(time) * 6.1) * sin(Float(time) * 2.3) + 0.15 * sin(Float(time) * 17)
+        emitAcc += dt * 150 * budgetK * pumpLevel * burst * streamScale
         while emitAcc >= 1 {
             emitAcc -= 1
-            let rr = 0.05 + pow(rng.unit(), 3) * 0.19
-            let ang = rng.range(0, 6.28), off = rng.range(0, 0.9)
-            let p = stoneTop + SIMD3(cos(ang) * off, 0, sin(ang) * off)
-            bubbles.append(Bubble(p: p, r0: rr, phase: rng.range(0, 6.28), wobF: rng.range(8, 15), wobA: 0.08 + rr * 1.6, y0: p.y,
-                                  restLen: rng.range(0.05, 0.3) + rr * 2.5, micro: false))
+            let ang = rng.range(0, 6.28), off = sqrt(rng.unit()) * stoneRadius * 0.85
+            let p = stoneTop + SIMD3(cos(ang) * off, 0.05, sin(ang) * off)
+            if rng.unit() < 0.3 {
+                spawn(kind: .fine, at: p, r0: rng.range(0.014, 0.028))
+            } else {
+                let u = rng.unit()
+                let r0 = u < 0.07 ? rng.range(0.12, 0.2) : 0.045 + pow(rng.unit(), 1.8) * 0.09
+                spawn(kind: .stream, at: p, r0: r0)
+            }
         }
         // micro-bubbles entrained by the outflow
-        microAcc += dt * 26 * flow.strength
+        microAcc += dt * 22 * budgetK * flow.strength
         while microAcc >= 1 {
             microAcc -= 1
             let d = simd_normalize(comp.outflowDir)
             let p = comp.outflow + d * 0.5 + SIMD3(rng.gauss() * 0.6, rng.gauss() * 0.4, rng.gauss() * 0.6)
-            bubbles.append(Bubble(p: p, r0: 0.018 + pow(rng.unit(), 2) * 0.04, phase: rng.range(0, 6.28), wobF: rng.range(3, 6), wobA: 0.05, y0: p.y,
-                                  restLen: rng.range(0.02, 0.1), micro: true))
+            spawn(kind: .micro, at: p, r0: 0.015 + pow(rng.unit(), 2) * 0.03)
         }
         let top = tank.waterline
+        let hs = scene?.scape
+        let stems = (time.truncatingRemainder(dividingBy: 0.25) < Double(dt)) ? (scene?.stemObstacles ?? []) : cachedStems
+        cachedStems = stems
         var i = 0
+        var rings: [SIMD3<Float>] = []
         while i < bubbles.count {
             var b = bubbles[i]
-            if b.pop >= 0 {
-                b.pop += dt
-                if b.pop > 0.07 { bubbles.swapAt(i, bubbles.count - 1); bubbles.removeLast(); continue }
-            } else if b.rest >= 0 {
-                b.rest += dt
+            b.age += dt
+            var remove = false
+            switch b.state {
+            case .popping:
+                b.timer += dt
+                let life: Float = b.kind == .ring ? 0.55 : (b.kind == .patch ? 1.2 : 0.07)
+                if b.kind == .ring || b.kind == .patch {
+                    let f = flow.flow(at: SIMD3(b.p.x, top - 0.5, b.p.z), time: time)
+                    b.p.x += f.x * dt * 0.5; b.p.z += f.z * dt * 0.5
+                }
+                if b.timer > life { remove = true }
+            case .surface:
+                b.timer += dt
                 let f = flow.flow(at: SIMD3(b.p.x, top - 0.5, b.p.z), time: time)
                 b.p.x += f.x * dt * 0.6; b.p.z += f.z * dt * 0.6
-                if b.rest > b.restLen { b.pop = 0 }
-            } else {
-                let grow = 1 + 0.18 * max(0, (b.p.y - b.y0) / top)
-                let r = b.r0 * grow
-                let f = flow.flow(at: b.p, time: time)
-                let rise: Float = b.micro ? (1.2 + r * 60) : min(26, 9 + r * 75)
-                var v = SIMD3<Float>(f.x * (b.micro ? 1 : 0.7), rise + f.y * 0.5, f.z * (b.micro ? 1 : 0.7))
-                // spiral wobble (larger bubbles wobble more)
-                let w = b.phase + Float(time) * b.wobF
-                v.x += cos(w) * b.wobA * b.wobF * 0.35
-                v.z += sin(w) * b.wobA * b.wobF * 0.35
-                b.p += v * dt
+                if b.timer > b.hold {
+                    b.state = .popping; b.timer = 0
+                    if b.r > 0.05 && b.kind != .micro { rings.append(SIMD3(b.p.x, top - 0.1, b.p.z)) }
+                }
+            case .trapped:
+                b.timer += dt
+                // gathering: it swells a little as smaller ones join it, then lets go
+                b.r = min(0.3, b.r + dt * 0.004)
+                if b.timer > b.hold { b.state = .rising; b.v = SIMD3(0, 1.5, 0) }
+            case .rising:
+                let grow = 1 + 0.30 * max(0, (b.p.y - b.y0) / top)
+                if b.kind != .ring { b.r = max(b.r, b.r0 * grow) }
+                let f = flow.flow(at: b.p, time: time)       // includes the plume
+                let vt = AquariumEquipment.terminal(b.r)
+                // velocity relaxes to the water's plus the slip; small bubbles follow the water closely
+                let tau = 0.04 + 1.2 * b.r
+                var goal = SIMD3<Float>(f.x + b.drift.x, f.y + vt, f.z + b.drift.y)
+                if b.r > 0.06 && b.kind == .stream {
+                    // zigzag in a slowly turning plane, a spiral for the bigger ones, caps rock
+                    let w = b.phase + b.age * b.wobF * 6.283
+                    let amp = vt * (b.r > 0.15 ? 0.16 : 0.24)
+                    let plane = b.phase * 3 + b.age * 0.7
+                    goal.x += cos(plane) * sin(w) * amp + (b.r > 0.1 ? cos(w) * amp * 0.4 * sin(plane) : 0)
+                    goal.z += sin(plane) * sin(w) * amp
+                }
+                b.v += (goal - b.v) * min(1, dt / tau)
+                b.p += b.v * dt
                 b.p.x = max(-tank.width / 2 + 0.3, min(tank.width / 2 - 0.3, b.p.x))
                 b.p.z = max(-tank.depth + 0.3, min(-0.3, b.p.z))
-                if b.p.y >= top - r * 0.6 { b.p.y = top - r * 0.6; b.rest = 0 }
-                if b.micro && b.p.y < 1 { b.pop = 0 }
+                // the small ones get caught under wood and stone overhangs, and on leaves, gather and let go
+                if (b.kind == .fine || b.kind == .micro) && b.age > 0.4 {
+                    if let hs, hs.distance(to: b.p) < b.r + 0.35 {
+                        let n = hs.normal(at: b.p)
+                        if n.y < -0.25 { b.state = .trapped; b.timer = 0; b.hold = rng.range(4, 22); b.v = .zero }
+                        else { b.p += n * 0.2 }
+                    } else if !stems.isEmpty, rng.unit() < dt * 0.9 {
+                        for s in stems where b.p.y > s.base.y + s.height * 0.35 && b.p.y < s.base.y + s.height {
+                            let dx = b.p.x - s.base.x, dz = b.p.z - s.base.z
+                            if dx * dx + dz * dz < s.radius * s.radius {
+                                b.state = .trapped; b.timer = 0; b.hold = rng.range(1.5, 9); b.v = .zero
+                                break
+                            }
+                        }
+                    }
+                }
+                if b.p.y >= top - b.r * 0.6 {
+                    b.p.y = top - b.r * 0.6; b.state = .surface; b.timer = 0
+                    b.hold = b.kind == .micro ? rng.range(0.02, 0.1) : rng.range(0.03, 0.25) + b.r * 2.2
+                }
+                if b.kind == .micro && b.p.y < 1 { remove = true }
+                if b.age > 60 { remove = true }
             }
+            if remove { bubbles.swapAt(i, bubbles.count - 1); bubbles.removeLast(); continue }
             bubbles[i] = b
             i += 1
         }
+        // bursts: a small ring each, and the agitated patch over the column
+        for p in rings where bubbles.count < bubbleBudget {
+            var rb = Bubble(p: p, v: .zero, r0: 0, r: 0, phase: rng.range(0, 6.28), wobF: 0, kind: .ring, y0: p.y)
+            rb.state = .popping
+            bubbles.append(rb)
+        }
+        if pumpLevel > 0.3, rng.unit() < dt * 5 * pumpLevel, bubbles.count < bubbleBudget {
+            let c = SIMD3<Float>(stoneTop.x, top - 0.05, stoneTop.z)
+            let f = flow.flow(at: SIMD3(c.x, top - 3, c.z), time: time)
+            let lean = SIMD3<Float>(f.x, 0, f.z) * (top - stoneTop.y) / 20
+            var pb = Bubble(p: c + lean + SIMD3(rng.gauss() * 1.6, 0, rng.gauss() * 1.0), v: .zero, r0: 0, r: rng.range(1.2, 2.4),
+                            phase: rng.range(0, 6.28), wobF: 0, kind: .patch, y0: top)
+            pb.state = .popping
+            bubbles.append(pb)
+        }
+        mergeStream()
+        // a faint ripple in the caustics now and then (shares the kernel's ring slots with splashes: at most a few)
+        if let c = scene?.caustics, pumpLevel > 0.3, time >= nextRipple {
+            nextRipple = time + Double(rng.range(0.6, 1.1))
+            let ctr = SIMD2<Float>(stoneTop.x + rng.gauss() * 1.2, stoneTop.z + rng.gauss() * 0.8)
+            c.ripples.removeAll { $0.amp == AquariumEquipment.rippleAmp && Float(time) - $0.t0 > 2.2 }
+            c.ripples.append(AquariumCaustics.Ripple(center: ctr, t0: Float(time), amp: AquariumEquipment.rippleAmp, k: 3.4, speed: 16, decay: 2.0, width: 0.8))
+        }
+    }
+    static let rippleAmp: Float = 0.0021
+    private var cachedStems: [AquariumStemObstacle] = []
+
+    /// Now and then two rising stream bubbles touch and merge (volume kept).
+    private func mergeStream() {
+        var idx: [Int] = []
+        for (k, b) in bubbles.enumerated() where b.state == .rising && b.kind == .stream && b.r > 0.05 { idx.append(k) }
+        guard idx.count > 1 else { return }
+        var dead = Set<Int>()
+        for ai in 0..<idx.count {
+            let a = idx[ai]
+            if dead.contains(a) { continue }
+            for bi in (ai + 1)..<idx.count {
+                let c = idx[bi]
+                if dead.contains(c) { continue }
+                let d = simd_length(bubbles[a].p - bubbles[c].p)
+                if d < (bubbles[a].r + bubbles[c].r) * 0.85 {
+                    let ra = bubbles[a].r, rc = bubbles[c].r
+                    let r = pow(ra * ra * ra + rc * rc * rc, 1.0 / 3.0)
+                    bubbles[a].r = r; bubbles[a].r0 = max(bubbles[a].r0, r / 1.3)
+                    bubbles[a].v = (bubbles[a].v * ra * ra * ra + bubbles[c].v * rc * rc * rc) / (r * r * r)
+                    dead.insert(c)
+                    break
+                }
+            }
+        }
+        for k in dead.sorted(by: >) { bubbles.swapAt(k, bubbles.count - 1); bubbles.removeLast() }
     }
 
-    /// Camera-facing quads (the camera never turns, so quads in the x-y plane face it).
-    /// texcoord0: corner (0...1). texcoord1: (state: 0 rising, 1 resting dome, 2 popping, pop fraction).
-    private func rebuildBubbleGeometry() {
-        guard let mat = bubbleMaterial else { return }
-        if bubbles.isEmpty { bubbleNode.geometry = nil; return }
-        var pos = [SIMD3<Float>](), uv = [SIMD2<Float>](), st = [SIMD4<Float>](), idx = [UInt32]()
-        pos.reserveCapacity(bubbles.count * 4)
-        for b in bubbles {
-            let grow = 1 + 0.18 * max(0, (b.p.y - b.y0) / tank.waterline)
-            var rx = b.r0 * grow * 1.3, ry = rx
-            var state: Float = 0, k: Float = 0
-            if b.pop >= 0 { state = 2; k = b.pop / 0.07; rx *= 1 + 0.6 * k; ry = rx * 0.5 }
-            else if b.rest >= 0 { state = 1; rx *= 1.25; ry = rx * 0.55 }
-            else {
-                // rising bubbles over about 2 mm flatten and flutter
-                let flat = b.r0 > 0.1 ? 0.8 + 0.08 * sin(b.phase + Float(simTime) * b.wobF * 2) : 1
-                ry *= flat
+    /// Camera-facing quads (the camera never turns, so quads in the x-y plane face it), written straight into the
+    /// next of three Metal buffers. uv: corner (0...1). colour: (fade, kind 0 bubble / 1 ring / 2 patch, flatten, 1).
+    private func writeBubbleGeometry() {
+        guard !slots.isEmpty else { return }
+        slotIndex = (slotIndex + 1) % slots.count
+        let slot = slots[slotIndex]
+        let cap = bubbleBudget + 64
+        let n = min(bubbles.count, cap)
+        let f = slot.buffer.contents().bindMemory(to: Float.self, capacity: cap * 4 * 9)
+        var o = 0
+        let simT = Float(simTime)
+        for k in 0..<n {
+            let b = bubbles[k]
+            var rx = max(b.r * 1.3, 0.08), ry = rx
+            var fade: Float = 1, kind: Float = 0, flat: Float = 0
+            switch b.state {
+            case .popping:
+                if b.kind == .ring {
+                    let q = b.timer / 0.55
+                    rx = 0.25 + 1.6 * q; ry = rx * 0.16; fade = (1 - q) * 0.55; kind = 1
+                } else if b.kind == .patch {
+                    let q = b.timer / 1.2
+                    rx = b.r * (0.8 + 0.4 * q); ry = rx * 0.14; fade = sin(q * Float.pi) * 0.35; kind = 2
+                } else {
+                    let q = b.timer / 0.07
+                    rx *= 1 + 0.6 * q; ry = rx * 0.5; fade = (1 - q) * 0.8
+                }
+            case .surface:
+                rx *= 1.25; ry = rx * 0.55; fade = 0.85
+            case .trapped:
+                ry = rx * 0.85; fade = 0.9
+            case .rising:
+                if b.kind == .fine || b.kind == .micro { fade = 0.8; rx = max(rx, 0.1); ry = rx }
+                if b.r > 0.08 {
+                    // flattening with size, wobbling; caps over about 1.5 mm
+                    let wob = sin(b.phase + simT * b.wobF * 12.57) * 0.07
+                    let a = max(0.5, 1 - (b.r - 0.08) * 3.2) + wob
+                    ry = rx * a; rx *= 1 + (1 - a) * 0.25
+                    flat = b.r > 0.15 ? 1 : 0
+                }
             }
-            let base = UInt32(pos.count)
+            let p = b.p
             for (cx, cy) in [(Float(0), Float(0)), (1, 0), (0, 1), (1, 1)] {
-                pos.append(b.p + SIMD3((cx * 2 - 1) * rx, (cy * 2 - 1) * ry, 0))
-                uv.append(SIMD2(cx, 1 - cy))
-                let fade: Float = state == 2 ? (1 - k) * 0.8 : (state == 1 ? 0.85 : 1)
-                st.append(SIMD4(fade, fade, fade, 1))
+                f[o] = p.x + (cx * 2 - 1) * rx; f[o + 1] = p.y + (cy * 2 - 1) * ry; f[o + 2] = p.z
+                f[o + 3] = cx; f[o + 4] = 1 - cy
+                f[o + 5] = fade; f[o + 6] = kind; f[o + 7] = flat; f[o + 8] = 1
+                o += 9
             }
-            idx += [base, base + 1, base + 2, base + 1, base + 3, base + 2]
         }
-        let nrm = [SIMD3<Float>](repeating: SIMD3(0, 0, 1), count: pos.count)
-        let g = SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(nrm, .normal), AQGeometry.source(uv), AQGeometry.colors(st)],
-                            elements: [AQGeometry.element(idx)])
-        g.materials = [mat]
-        bubbleNode.geometry = g
+        slot.element.primitiveRange = NSRange(location: 0, length: n * 2)
+        bubbleNode.geometry = n > 0 ? slot.geometry : nil
+    }
+
+    /// Release a burst of bubbles at `p` (true cm) into the stream's system (the treasure chest, round 4): `count`
+    /// bubbles with radii in `sizes` (cm), spread over a disc of `spread` cm, with a little upward kick. They rise,
+    /// zigzag, merge, drift with the flow and burst at the surface like the stream's. Within the bubble budget.
+    public func releaseBurst(at p: SIMD3<Float>, count: Int, sizes: ClosedRange<Float>, spread: Float) {
+        for _ in 0..<count where bubbles.count < bubbleBudget {
+            let u = pow(rng.unit(), 1.8)
+            let r0 = sizes.lowerBound + (sizes.upperBound - sizes.lowerBound) * u
+            let q = p + SIMD3(rng.gauss() * spread * 0.5, rng.range(0, 0.6), rng.gauss() * spread * 0.35)
+            bubbles.append(Bubble(p: q, v: SIMD3(rng.gauss() * 3, rng.range(6, 16), rng.gauss() * 2), r0: r0, r: r0, phase: rng.range(0, 6.28),
+                                  wobF: rng.range(3, 6.5), kind: .stream, y0: q.y))
+        }
     }
 
     /// Bubbles alive now (for tests and the report).
     public var bubbleCount: Int { bubbles.count }
+
 
     // MARK: - Geometry helpers
 
@@ -427,4 +695,94 @@ extension AQShaders {
     col = aq_medium(col, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 1.0);
     _output.color = float4(col, 0.0);
     """
+}
+
+/// A feature of the water's motion other code can read (round 4, extras): today the bubbler's column. `base` is the
+/// stone's top (true cm), `top` the surface, `radius` the plume's core radius at the base (it widens about 1 cm per
+/// 10 cm of rise) and `speed` the upwelling on the axis now (cm/s; it falls to a trickle when the music pauses).
+/// Fish that play in it: swim into the column, let it lift them a little, peel off at the top.
+public struct AquariumFlowFeature {
+    public enum Kind { case bubbleColumn }
+    public var kind: Kind
+    public var base: SIMD3<Float>
+    public var top: Float
+    public var radius: Float
+    public var speed: Float
+    /// The column's core radius at height y (cm).
+    public func radius(atHeight y: Float) -> Float { radius + 0.10 * max(0, y - base.y) }
+}
+
+extension AquariumEquipment {
+    /// Round 4 (extras): the bubbler's sprites. colour.r: fade, .g: kind (0 bubble, 1 burst ring, 2 agitated
+    /// patch), .b: 1 for a cap (bright rim on top). A bubble in water: a dark-edged ring silvery where the light
+    /// reflects totally, a bright highlight and a smaller one opposite, a nearly clear centre. Additive.
+    static let bubblerFragment: String = [AQShaders.mediumFunctions, "#pragma arguments", AQShaders.mediumArguments, bubblerBody].joined(separator: "\n")
+    static let bubblerBody: String = [bubblerHead, AQShaders.worldPos, bubblerMain].joined(separator: "\n")
+    static let bubblerHead = """
+    #pragma transparent
+    #pragma body
+    """
+    static let bubblerMain = """
+    float2 c = _surface.diffuseTexcoord * 2.0 - 1.0;
+    float d = length(c);
+    float bFade = _surface.diffuse.r, bKind = _surface.diffuse.g, bCap = _surface.diffuse.b;
+    float3 col;
+    if (bKind < 0.5) {
+        float ring = smoothstep(0.62, 0.92, d) * (1.0 - smoothstep(0.92, 1.0, d));
+        float hl = exp(-dot(c - float2(-0.35, 0.42), c - float2(-0.35, 0.42)) / 0.03);
+        float hl2 = exp(-dot(c - float2(0.3, -0.4), c - float2(0.3, -0.4)) / 0.05) * 0.35;
+        col = float3(0.85, 0.95, 1.0) * (ring * 1.8 + 0.08 * (1.0 - d)) + float3(1.0) * (hl * 2.4 + hl2 * 1.5);
+        col += float3(0.9, 0.97, 1.0) * ring * smoothstep(0.1, 0.8, c.y) * bCap * 1.2;
+        col *= (1.0 - smoothstep(0.98, 1.0, d)) * 1.6;
+    } else if (bKind < 1.5) {
+        col = float3(0.8, 0.92, 1.0) * exp(-((d - 0.86) / 0.06) * ((d - 0.86) / 0.06)) * 1.4;
+    } else {
+        float2 cell = floor(c * float2(11.0, 3.0));
+        float sp = fract(sin(dot(cell, float2(12.9898, 78.233)) + floor(scn_frame.time * 9.0)) * 43758.5453);
+        col = float3(0.70, 0.86, 0.92) * (1.0 - smoothstep(0.25, 1.0, d)) * (0.3 + 0.9 * sp * sp);
+    }
+    col *= bFade;
+    col = aq_medium(col, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 1.0);
+    _output.color = float4(col, 0.0);
+    """
+}
+
+extension AquariumEquipment {
+    /// Round 4 (extras): where the bubbler goes. The layouts put the airstone at the back of the middle, right behind
+    /// the album, which hid the stream. Pick, deterministically, a back spot whose column is not behind any landing
+    /// spot's sleeve on screen (fewest overlaps), clear of the hardscape, the heater and the filter pipes, preferring
+    /// a third of the way in from an end. `AQ_AIRSTONE=x,z` forces one.
+    static func chooseAirstone(comp: AquariumComposition, scape: AquariumScape?, tank: AquariumTankSpec,
+                               sandHeight: (Float, Float) -> Float) -> SIMD2<Float> {
+        if let s = ProcessInfo.processInfo.environment["AQ_AIRSTONE"]?.split(separator: ",").compactMap({ Float($0) }), s.count == 2 {
+            return SIMD2(s[0], s[1])
+        }
+        guard let hs = scape else { return comp.airstone }
+        let half = hs.sleeveSide / 2 + 4
+        var best = comp.airstone, bestScore = Float.greatestFiniteMagnitude
+        let xs: [Float] = [-60, -54, -48, -42, -36, -28, -20, 20, 28, 36, 42, 48, 54, 60, comp.airstone.x]
+        for z in [Float(-47), -42] {
+            for x in xs {
+                var score: Float = 0
+                for spot in hs.landingSpots where abs(spot.base.x - x) < half { score += 10 }
+                for px in [comp.heater.x, comp.intake.x, comp.outflow.x] where abs(px - x) < 9 { score += 6 }
+                let y = sandHeight(x, z)
+                let d = hs.distance(to: SIMD3(x, y + 2.5, z))
+                if d < 3.5 { score += 8 }
+                for h in stride(from: Float(12), through: tank.waterline - 6, by: 12) where hs.distance(to: SIMD3(x, h, z)) < 2 { score += 3 }
+                // the column should be seen: count the heights where wood or stone stands between it and the couch
+                for h in stride(from: y + 8, through: tank.waterline - 4, by: 6) {
+                    var zz = z + 3
+                    while zz < -1 {
+                        let xx = x * (350 - zz * 0.75) / (350 - z * 0.75)
+                        if hs.distance(to: SIMD3(xx, h, zz)) < 0.8 { score += 1.5; break }
+                        zz += 2.5
+                    }
+                }
+                score += abs(abs(x) - 44) * 0.05
+                if score < bestScore { bestScore = score; best = SIMD2(x, z) }
+            }
+        }
+        return best
+    }
 }
