@@ -208,6 +208,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             d = min(d, simd_length(off) - r.radius * 0.75)
         }
         if sleeves { for o in scene?.sleeveObstacles ?? [] { d = min(d, o.distance(to: p)) } }
+        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p)) }
         return d
     }
     /// The same plus the glass panes (front, back, ends).
@@ -257,6 +258,15 @@ public final class AquariumCrayfish: AquariumAnimals {
         let c = toWorld(SIMD3(0, -0.6, 0))
         let lift = sand(c.x, c.z) + 0.2 - c.y
         if lift > 0 { s.pos.y += lift }
+        // last resort: head, claws' reach, sides and the tail fan inside the tank's glass, whatever happened above
+        for b in [SIMD3<Float>(11, 0, 3), SIMD3(11, 0, -3), SIMD3(-13, -0.3, 0), SIMD3(0, 0, 4), SIMD3(0, 0, -4)] {
+            let p = toWorld(b)
+            let m: Float = 0.4
+            if p.z > -m { s.pos.z -= p.z + m }
+            if p.z < -tank.depth + m { s.pos.z += (-tank.depth + m) - p.z }
+            if p.x > tank.width / 2 - m { s.pos.x -= p.x - (tank.width / 2 - m) }
+            if p.x < -tank.width / 2 + m { s.pos.x += (-tank.width / 2 + m) - p.x }
+        }
     }
 
     /// Penetration probes for the render tool's `--solid-check` (world): feet, claw tips and mid points, the
