@@ -402,7 +402,16 @@ public final class AquariumCorydoras: AquariumAnimals {
                                  solidD(at + SIMD3(0, e, 0)) - solidD(at - SIMD3(0, e, 0)),
                                  solidD(at + SIMD3(0, 0, e)) - solidD(at - SIMD3(0, 0, e)))
             if simd_length(g) < 1e-5 { g = SIMD3(0, 1, 0) }
-            f.pos += simd_normalize(g) * (margin - worst + 0.02)
+            g = simd_normalize(g)
+            // squeezed between a lying album and the gravel (the way out is not down into the bed): slide out sideways
+            if g.y < -0.3 || (g.y > 0.6 && worst < 0 && at.y < sand(at.x, at.z) + 0.6 * L) {
+                var side = SIMD3<Float>(g.x, 0, g.z)
+                if simd_length(side) < 0.1, let o = (scene?.movingObstacles ?? []).min(by: { $0.distance(to: at) < $1.distance(to: at) }) {
+                    side = at - o.center; side.y = 0
+                }
+                if simd_length(side) > 1e-4 { g = simd_normalize(side) }
+            }
+            f.pos += g * (margin - worst + 0.02)
         }
         bedClamp(&f)
     }
