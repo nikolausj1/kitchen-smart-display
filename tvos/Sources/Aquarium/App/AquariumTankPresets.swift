@@ -293,8 +293,15 @@ public final class AquariumMoodController {
             scene.scene.rootNode.enumerateHierarchy { n, _ in
                 guard (n.name ?? "").hasPrefix("sand"), let mats = n.geometry?.materials else { return }
                 for mat in mats {
-                    mat.multiply.contents = AQColor.aq(CGFloat(tint.x), CGFloat(tint.y), CGFloat(tint.z))
-                    mat.diffuse.intensity = CGFloat(lift)
+                    if var mods = mat.shaderModifiers, let surf = mods[.surface], !surf.contains("aq_substrate") {
+                        // round 4d: the gravel bed computes its albedo in its shader; recolour it there (desaturate and
+                        // scale: white coral sand, a black floor)
+                        mods[.surface] = surf + "\n" + String(format: "{ // aq_substrate\n float sl = dot(_surface.diffuse.rgb, float3(0.3, 0.5, 0.2));\n _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(sl), 0.8) * float3(%.3f, %.3f, %.3f) * 1.9;\n}", t.x, t.y, t.z)
+                        mat.shaderModifiers = mods
+                    } else {
+                        mat.multiply.contents = AQColor.aq(CGFloat(tint.x), CGFloat(tint.y), CGFloat(tint.z))
+                        mat.diffuse.intensity = CGFloat(lift)
+                    }
                     mat.emission.intensity *= CGFloat(lift)
                 }
             }
