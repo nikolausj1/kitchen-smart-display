@@ -625,6 +625,10 @@ extension AquariumGouramiPair {
             let net = nv!.net
             if c.plan == .wriggleFree && simTime >= net.releaseTime - 0.8 {
                 c.stage = .dive; c.t = 0; c.vel = nv!.fwd * 30 + SIMD3(0, 8, 0)
+            } else if c.plan == .leapFromNet && c.pos.y <= wl && simTime >= net.releaseTime {
+                // QA (round 4): released with the bag still under water. A leap from there never reached the surface
+                // and the gourami fell through the bed (y -200 to -2400). Out over the rim under water instead.
+                c.stage = .dive; c.t = 0; c.vel = nv!.fwd * 30 + SIMD3(0, 8, 0)
             } else if c.plan == .leapFromNet && ((c.pos.y > wl + 0.5 && netAir > 0.15) || simTime >= net.releaseTime) {
                 c.stage = .air; c.t = 0
                 let vd = scene?.viewDistance ?? 350
@@ -635,7 +639,9 @@ extension AquariumGouramiPair {
         case .air:
             c.vel.y -= 981 * h
             c.pos += c.vel * h
-            if c.pos.y < wl && wasAbove {
+            if c.pos.y < wl && !wasAbove && c.vel.y < 0 {
+                c.stage = .dive; c.t = 0; c.vel *= 0.45   // QA: sinking under water without ever clearing it
+            } else if c.pos.y < wl && wasAbove {
                 scene?.splashes.append(AquariumSplash(x: c.pos.x, z: c.pos.z, strength: 0.4, entering: true))
                 c.stage = .dive; c.t = 0; c.vel *= 0.45
             }
@@ -644,6 +650,12 @@ extension AquariumGouramiPair {
             c.pos += c.vel * h
             if c.t > 0.5 { c.stage = .done }
         default: break
+        }
+        // QA (round 4): inside the glass in every stage (in the bag it showed 0.6 to 2.4 cm in front of the front pane)
+        do {
+            let mx = tank.width / 2 - m.L * 0.4, zf = -m.L * 0.4, zb = -tank.depth + m.L * 0.4
+            c.pos.x = max(-mx, min(mx, c.pos.x)); c.pos.z = max(zb, min(zf, c.pos.z))
+            if let sh = sandHeight { c.pos.y = max(c.pos.y, sh(c.pos.x, c.pos.z) + m.L * 0.3) }
         }
         m.pos = c.pos
         switch c.stage {

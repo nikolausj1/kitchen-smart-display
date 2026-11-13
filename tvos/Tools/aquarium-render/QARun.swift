@@ -165,7 +165,11 @@ func runQA() {
         st.sleeve.drop(track(song), at: t + 1.0 / 30)
         song += 1
     }
+    var lastCatch = ""
     func check(_ t: Double) {
+        // the net's catch, as the fish code publishes it (a forced AQ_NET_CATCH run should show one)
+        let cs = aq.netCaughtFish.map { String(format: "caught fish at (%.0f, %.0f, %.0f) L %.1f %@", $0.position.x, $0.position.y, $0.position.z, $0.length, $0.inBag ? "in the bag" : "out") } ?? ""
+        if cs != lastCatch { if !cs.isEmpty { print(String(format: "qa-net t=%.1f %@", t - t0, cs)) }; lastCatch = cs }
         let an = animals()
         counts.append(an.count)
         if an.isEmpty && st.cast != nil { issue("empty tank", t, "no animal positions") }
