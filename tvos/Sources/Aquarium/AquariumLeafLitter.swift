@@ -210,7 +210,8 @@ extension AquariumLeafLitter {
         let n = SCNNode(geometry: plane)
         n.name = "moon.glow"
         n.renderingOrder = 30
-        n.simdPosition = SIMD3(-48, t.waterline + 1, -t.depth - 4)
+        // just inside the back glass near the surface (behind the back film it was hidden), additive like a glow
+        n.simdPosition = SIMD3(-46, t.waterline - 12, -t.depth * t.apparentDepthScale + 1.5)
         return n
     }
 }
