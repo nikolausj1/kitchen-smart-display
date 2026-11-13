@@ -50,6 +50,16 @@ public final class AquariumSand {
     private var envSteps = false
 
     /// The quality preset's parallax (the `AQ_GRAVEL_POM=N` environment override wins, for A/B timing).
+    /// Round 4: the bed's material by tank. Gravel (freshwater), fine coral sand (the reef), a plain black floor (the
+    /// jellyfish tank), dark fine sand (the blackwater creek, under its leaf litter).
+    public enum BedStyle: Int { case gravel = 0, coralSand = 1, blackFloor = 2, darkSand = 3 }
+    var style: BedStyle = .gravel
+    static func style(for layout: AquariumLayoutChoice) -> BedStyle {
+        switch layout { case .i: return .coralSand; case .j: return .blackFloor; case .f: return .darkSand; default: return .gravel }
+    }
+    /// The tile size (cm) the grain is drawn at: the gravel tile shrunk to 0.5 to 1.5 mm grains for the sands.
+    var grainTileCm: Float { style == .gravel ? AquariumSand.gravelTileCm : AquariumSand.gravelTileCm / 3.4 }
+
     func configure(parallaxSteps steps: Int, reach: Float) {
         if !envSteps { parallaxSteps = steps }
         parallaxReach = reach
@@ -144,7 +154,12 @@ public final class AquariumSand {
             for i in 0..<nx {
                 let x = -tank.width / 2 + Float(i) * step
                 let z = -Float(j) * step
-                let y = baseHeight(x: x, z: z, undulation: false)
+                var y = baseHeight(x: x, z: z, undulation: false)
+                if style == .coralSand || style == .darkSand {
+                    // soft ripple marks a few cm apart in the fine sand (drawn only: 2 mm, the physics bed is unchanged)
+                    let warp = AQNoise.fbm(x / 16, z / 16, octaves: 2, seed: seed &+ 71) * 5
+                    y += (style == .coralSand ? 0.07 : 0.05) * sin((x * 0.83 + z * 0.55) * (2 * Float.pi / 4.2) + warp) * (0.5 + 0.5 * AQNoise.fbm(x / 20 + 3, z / 20, octaves: 2, seed: seed &+ 73))
+                }
                 hgt.append(y)
                 pos.append(SIMD3(x, y, z))
                 uv.append(SIMD2(x / tileCm, z / tileCm))
@@ -228,11 +243,14 @@ public final class AquariumSand {
         m.diffuse.contents = AquariumSand.white
         m.roughness.contents = NSNumber(value: 0.75)
         m.metalness.contents = NSNumber(value: 0.0)
+        m.emission.contents = AQColor.black   // compiled in so the shader's emission (the sand's bounce) is honoured
         m.setValue(prop(t.albedo), forKey: "gv_alb")
         m.setValue(prop(t.normal), forKey: "gv_nrm")
         m.setValue(prop(t.hao), forKey: "gv_hao")
         let steps = Float(parallaxSteps)
-        m.setValue(NSValue(scnVector4: SCNVector4(SIMD4<Float>(steps, AquariumSand.depthUV, parallaxReach, AquariumSand.gravelTileCm))), forKey: "gv_param")
+        let fine = style != .gravel
+        m.setValue(NSValue(scnVector4: SCNVector4(SIMD4<Float>(fine ? 0 : steps, AquariumSand.depthUV, parallaxReach, grainTileCm))), forKey: "gv_param")
+        m.setValue(NSValue(scnVector4: SCNVector4(SIMD4<Float>(Float(style.rawValue), 0, 0, 0))), forKey: "gv_style")
         // the modifier is kept in `gravelSurface` so the sleeve's dents can be merged after it (`mergeSurface`)
         m.setValue(NSNumber(value: 1), forKey: "gv_on")
         return m
@@ -250,6 +268,7 @@ public final class AquariumSand {
     texture2d<float> gv_macro;
     float4 gv_param;
     float4 gv_macroRect;
+    float4 gv_style;
 
     #pragma body
     constexpr sampler gvS(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
@@ -257,6 +276,7 @@ public final class AquariumSand {
     constexpr sampler gvC(filter::linear, address::clamp_to_edge);
     float2 gvXZ = _surface.diffuseTexcoord * 8.0;
     float4 gvMac = gv_macro.sample(gvC, (gvXZ - gv_macroRect.xy) * gv_macroRect.zw);
+    if (gv_style.x > 0.5) { gvMac.rg *= 0.25; }
     // two layers of the tile: A as it is, B larger, turned 37 degrees and shifted; the macro mask decides which
     // layer's stones lie on top, stone by stone (the higher crown wins), so neither repeat can be followed
     float2 gvA = gvXZ / gv_param.w;
@@ -332,12 +352,36 @@ public final class AquariumSand {
     // the strip along the front glass sits in the shadow of the tank's bottom rim and is seen almost edge-on
     gvAlb *= mix(0.72, 1.0, smoothstep(-0.4, -2.6, gvXZ.y));
     gvAlb *= gvMac.b;
+    float gvRough = mix(1.0, mix(gvHao.b, 0.95, gvMulm), smoothstep(0.08, 0.45, gvVt.z));
+    if (gv_style.x > 0.5) {
+        // the sands (round 4): the same stones drawn tiny, nearly flat, their colour pulled to the sand's
+        // grain-to-grain variation from the tile's own height (not from the gravel's mulm or algae: no blotches)
+        float gvG = clamp(0.8 + 0.32 * gvHt + 0.1 * (gvHao.g - 0.7), 0.7, 1.12);
+        float gvShade = mix(1.0, gvMac.b, 0.45);   // soft contact shade under the rocks
+        gvMac.b = gvShade;
+        if (gv_style.x < 1.5) {
+            // fine coral sand: bright white-cream, a few pink and grey grains, slightly blue where it is in shade
+            gvAlb = float3(0.86, 0.84, 0.78) * gvG * mix(float3(0.82, 0.9, 1.04), float3(1.0), gvHao.g) * gvMac.b;
+            gvAlb *= mix(float3(0.97, 0.97, 0.98), float3(1.02, 1.0, 0.96), gvMac.a);   // a faint warm-grey drift only
+        } else if (gv_style.x < 2.5) {
+            gvAlb = float3(0.012, 0.012, 0.014);   // the jellyfish tank: a plain black floor
+            gvTn = float3(0.0, 0.0, 1.0);
+        } else {
+            // dark fine sand of a blackwater creek: brown-black, silty
+            gvAlb = float3(0.20, 0.15, 0.10) * gvG * gvMac.b;
+        }
+        gvTn = normalize(mix(float3(0.0, 0.0, 1.0), gvTn, 0.35));
+        gvRough = 0.92;
+    }
+    // white sand bounces the reef light back into its own shade: lift the darks (no black gaps between the caustics)
+    // (the reef preset's substrate tint scales emission by a quarter after this: about 0.35 of the albedo remains)
+    _surface.emission = (gv_style.x > 0.5 && gv_style.x < 1.5) ? float4(gvAlb * 1.4, 1.0) : float4(0.0, 0.0, 0.0, 1.0);
     _surface.diffuse = float4(gvAlb * _surface.diffuse.rgb, 1.0);
     _surface.normal = normalize(gvT * gvTn.x + gvBt * gvTn.y + gvN * gvTn.z);
-    _surface.ambientOcclusion = gvHao.g;
+    _surface.ambientOcclusion = gv_style.x > 1.5 && gv_style.x < 2.5 ? 1.0 : gvHao.g;
     // stone under water has almost no sheen (the stone to water step in index is small): at grazing views the
     // bed would otherwise pick up a pale specular band along the front glass
-    _surface.roughness = mix(1.0, mix(gvHao.b, 0.95, gvMulm), smoothstep(0.08, 0.45, gvVt.z));
+    _surface.roughness = gvRough;
     """
 
     /// Merge two surface modifiers (each optionally with a function prefix, `#pragma arguments` and `#pragma body`)
@@ -482,6 +526,7 @@ public final class AquariumSand {
             m.setValue(prop(tex.albedo), forKey: "gf_alb")
             m.setValue(prop(tex.normal), forKey: "gf_nrm")
             m.setValue(prop(tex.hao), forKey: "gf_hao")
+            m.setValue(NSValue(scnVector4: SCNVector4(SIMD4<Float>(Float(style.rawValue), grainTileCm, 0, 0))), forKey: "gf_style")
             m.setValue(NSNumber(value: 1), forKey: "gv_front")
             // opaque: without this SceneKit blends the strip (the discard in its modifier marks it transparent) and
             // the bed behind shows through its top as a pale haze band
@@ -506,15 +551,16 @@ public final class AquariumSand {
     texture2d<float> gf_alb;
     texture2d<float> gf_nrm;
     texture2d<float> gf_hao;
+    float4 gf_style;
 
     #pragma body
     constexpr sampler gfS(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
     float2 gfP = _surface.diffuseTexcoord * 8.0;          // x, depth below the top (cm)
     // a different patch of the tile from the bed's (another stone face), turned a quarter
-    float2 gfUv = float2(gfP.y + 3.7, gfP.x + 1.3) / 10.0;
+    float2 gfUv = float2(gfP.y + 3.7, gfP.x + 1.3) / max(gf_style.y, 0.5);
     float4 gfH = gf_hao.sample(gfS, gfUv);
     // the top edge: the topmost stones' outlines, the voids between them open onto the bed behind
-    if (gfP.y < (1.0 - gfH.r) * 0.6) { discard_fragment(); }
+    if (gfP.y < (1.0 - gfH.r) * 0.6 * (gf_style.x > 0.5 ? 0.2 : 1.0)) { discard_fragment(); }
     float3 gfA = gf_alb.sample(gfS, gfUv).rgb;
     float3 gfN = gf_nrm.sample(gfS, gfUv).xyz * 2.0 - 1.0;
     gfN = float3(gfN.y, gfN.x, gfN.z);
@@ -532,6 +578,17 @@ public final class AquariumSand {
     _surface.ambientOcclusion = gfH.g;
     _surface.roughness = gfH.b;
     _surface.emission = float4(gfA * 0.10 * (1.0 - gfDeep * 0.6), 1.0);
+    if (gf_style.x > 0.5) {
+        float gfL = dot(gfA, float3(0.3, 0.55, 0.15));
+        float gfG = clamp(0.85 + gfL * 1.2, 0.6, 1.15) * mix(1.0, gf_style.x < 1.5 ? 0.82 : 0.6, gfDeep);
+        float3 gfC = gf_style.x < 1.5 ? float3(0.82, 0.80, 0.75) * mix(float3(0.85, 0.9, 1.03), float3(1.0), gfH.g)
+                   : (gf_style.x < 2.5 ? float3(0.012, 0.012, 0.014) : float3(0.18, 0.13, 0.09));
+        gfA = gf_style.x > 1.5 && gf_style.x < 2.5 ? gfC : gfC * gfG;
+        _surface.diffuse = float4(gfA * _surface.diffuse.rgb, 1.0);
+        _surface.normal = normalize(mix(gfNv, _surface.normal, 0.35));
+        _surface.emission = float4(gfA * (gf_style.x < 1.5 ? 0.9 : 0.06), 1.0);   // the white sand against the glass glows with the room
+        _surface.roughness = 0.92;
+    }
     """
 
     /// The extra surface modifiers per substrate material, for `AquariumMedium.apply(to:extra:)`.
@@ -547,7 +604,8 @@ public final class AquariumSand {
     private func scatter() -> SCNNode {
         let root = SCNNode()
         root.name = "sand.scatter"
-        guard AquariumSand.gravelTextures() != nil else { return root }
+        guard AquariumSand.gravelTextures() != nil, style != .blackFloor else { return root }
+        if style == .coralSand { return coralRubble(root) }
         var rng = AquariumRandom(seed: UInt64(seed) &+ 977).fork("gravel.scatter")
         // pebbles: settled against the feet of the stones and roots (where the gravel was pushed when the scape was
         // set), half sunk; none in the open foreground the sleeves and the corydoras use
@@ -685,6 +743,35 @@ public final class AquariumSand {
         let nrm = AQGeometry.normals(pos, idx)
         return SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(nrm, .normal), AQGeometry.source(uv)],
                            elements: [AQGeometry.element(idx)])
+    }
+
+    /// The reef's sand: shell fragments and bits of coral rubble lying on it (small, pale, flattened).
+    private func coralRubble(_ root: SCNNode) -> SCNNode {
+        var rng = AquariumRandom(seed: UInt64(seed) &+ 991).fork("coral.rubble")
+        let colours: [SIMD3<Float>] = [SIMD3(0.92, 0.90, 0.85), SIMD3(0.88, 0.80, 0.78), SIMD3(0.80, 0.78, 0.72), SIMD3(0.95, 0.93, 0.90)]
+        let mats = colours.enumerated().map { (i, c) in AquariumSand.pebbleMaterial(c, seed: seed &+ 200 &+ UInt32(i)) }
+        let shapes = (0..<4).map { AquariumSand.pebbleGeometry(seed: seed &+ 300 &+ UInt32($0)) }
+        var placed = 0, tries = 0
+        while placed < 26 && tries < 400 {
+            tries += 1
+            let x = rng.range(-tank.width / 2 + 4, tank.width / 2 - 4), z = rng.range(-tank.depth + 5, -2.5)
+            let dx = (x - scoop.x) / scoop.z, dz = (z - scoop.y) / scoop.w
+            if dx * dx + dz * dz < 0.5 { continue }
+            if contacts.contains(where: { ($0.x - x) * ($0.x - x) + ($0.z - z) * ($0.z - z) < $0.r * $0.r }) { continue }
+            let rubble = rng.unit() < 0.45
+            let r = rubble ? rng.range(0.35, 0.8) : rng.range(0.25, 0.55)
+            let g = shapes[Int(rng.range(0, 3.999))].copy() as! SCNGeometry
+            g.materials = [mats[Int(rng.range(0, Float(mats.count) - 0.001))]]
+            let n = SCNNode(geometry: g)
+            // shell fragments are thin curved flakes, rubble is a stubby branch piece
+            n.simdScale = rubble ? SIMD3(r * 2.2, r * 0.6, r * 0.7) : SIMD3(r * 1.3, r * 0.22, r * 1.0)
+            n.simdEulerAngles = SIMD3(rng.range(-0.25, 0.25), rng.range(0, 6.28), rng.range(-0.25, 0.25))
+            n.simdPosition = SIMD3(x, baseHeight(x: x, z: z, undulation: false) - r * 0.1, z)
+            n.name = "sand.rubble"
+            root.addChildNode(n)
+            placed += 1
+        }
+        return root
     }
 
     static func pebbleMaterial(_ c: SIMD3<Float>, seed: UInt32) -> SCNMaterial {

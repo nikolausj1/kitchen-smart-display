@@ -375,6 +375,7 @@ public final class AquariumScene {
             scape = hs
             comp = c
         }
+        sand.style = AquariumSand.style(for: options.layout)   // round 4: coral sand (reef), black floor (jellies), dark sand (creek)
         sand.configure(parallaxSteps: quality.gravelParallaxSteps, reach: quality.gravelParallaxReach)
         sand.build()
         sand.applyMedium(medium)   // round 4: the gravel's surface modifiers go in with the medium's fragment
