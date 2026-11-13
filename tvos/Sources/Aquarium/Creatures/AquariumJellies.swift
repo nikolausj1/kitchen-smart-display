@@ -102,6 +102,13 @@ public final class AquariumJellies: AquariumAnimals {
         reset()
     }
 
+    /// The jellies light themselves (constant, additive): keep them out of the key light's category, or SceneKit
+    /// darkens them with its shadow term (dark ghosts of the oral arms). They stay in the mirrors' category.
+    /// Called after `addAnimals` (which marks every node reflected and lit).
+    public func excludeFromLights() {
+        node.enumerateHierarchy { n, _ in n.categoryBitMask = AquariumScene.reflectedCategory; n.castsShadow = false }
+    }
+
     func reset() {
         var r = rng
         js = []
@@ -158,7 +165,8 @@ public final class AquariumJellies: AquariumAnimals {
             let R = baseR * j.size
             // pulse: the rate eases toward what the jelly needs (faster when low or pushed)
             var needUp: Float = 0
-            let floorY: Float = 16 + R
+            // nettles keep their 30 cm of tentacles off the floor
+            let floorY: Float = 16 + R + (kind == .nettle ? 30 * j.size : 0)
             if j.p.y < floorY + 8 { needUp = (floorY + 8 - j.p.y) / 8 }
             let rateNow = j.rate * (1 + 0.6 * min(1, needUp))
             let prevPhase = j.phase
@@ -203,10 +211,11 @@ public final class AquariumJellies: AquariumAnimals {
             }
             for o in sleeves {
                 let dd = o.distance(to: j.p)
-                if dd < R + 8 {
+                // the album is only a solid thing to bump off (they may drift in front of it)
+                if dd < R + 1.5 {
                     let g = simd_normalize(j.p - o.center)
-                    want += g * 1.5
-                    j.v += g * (R + 8 - dd) * 0.6 * h
+                    want += g * 0.5
+                    j.v += g * (R + 1.5 - dd) * 1.5 * h
                 }
             }
             want = simd_normalize(want)
@@ -235,7 +244,7 @@ public final class AquariumJellies: AquariumAnimals {
             bump(SIMD3(-1, 0, 0), j.p.x - (t.width / 2 - R - 1))
             bump(SIMD3(0, 0, 1), (-t.depth + R + 1) - j.p.z)
             bump(SIMD3(0, 0, -1), j.p.z - (-R - 1))
-            bump(SIMD3(0, 1, 0), (12 + R * 0.6) - j.p.y)
+            bump(SIMD3(0, 1, 0), (12 + R * 0.6 + (kind == .nettle ? 26 * j.size : 0)) - j.p.y)
             bump(SIMD3(0, -1, 0), j.p.y - (t.waterline - R - 2))
             j.p += j.v * h
             js[i] = j
@@ -496,7 +505,7 @@ public final class AquariumJellies: AquariumAnimals {
             let phi = Float(a) * .pi / 2 + 0.4
             let L = R * rnd.range(4.5, 6.0)
             let y0 = H - 0.18 * R - 0.05 * R
-            let n = 48
+            let n = 72
             var rows = [UInt32]()
             for i in 0...n {
                 let f = Float(i) / Float(n)
@@ -508,7 +517,7 @@ public final class AquariumJellies: AquariumAnimals {
                 rows.append(UInt32(m.pos.count))
                 for k in 0...4 {
                     let u = Float(k) / 4 * 2 - 1
-                    let ruff = pow(abs(u), 1.3) * 0.16 * R * sin(l * 2.2 + u * 3)
+                    let ruff = pow(abs(u), 1.6) * 0.10 * R * sin(l * 1.3 + u * 2)
                     let p = c + tg * u * w + out * ruff
                     _ = m.add(p, out + tg * (ruff * 3 / R), s: 0.1, kind: 4, phi: phi, l: l, c: armC)
                 }
@@ -599,7 +608,7 @@ enum AQJellyShaders {
     float3 jN = normalize(_surface.normal);
     float3 jV = normalize(_surface.view);
     float jNV = abs(dot(jN, jV));
-    float jRim = pow(1.0 - jNV, 2.4);
+    float jRim = pow(max(0.0, 1.0 - jNV), 2.4);
     float3 jWN = normalize((scn_frame.inverseViewTransform * float4(jN, 0.0)).xyz);
     float jUp = 0.55 + 0.45 * abs(jWN.y);
     float3 jBase = _surface.diffuse.rgb;

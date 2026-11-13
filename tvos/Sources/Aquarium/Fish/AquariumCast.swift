@@ -129,7 +129,8 @@ public final class AquariumCast {
         for m in community?.members ?? [] where m.count > 0 && !off.contains(m.species) {
             guard let b = speciesBuilders[m.species], let c = b(scene, scale, "fish.\(m.species)" + salt, m.count) else { continue }
             if let s = c as? AquariumFishSchool { s.society = society; if lean { s.mirrored = false } }   // (lean: out of the mirrors)
-            if let cp = c as? AquariumClownfishPair { cp.society = society }
+            if let fs = c as? FishSocial, !(c is AquariumFishSchool) { fs.society = society }
+            if let cr = c as? AquariumCritterSocial { cr.critterSociety = society }   // round 4 (critters)
             if let sm = c as? FishSocietyMember { sm.society = society }   // (species pass 3: lionfish, archerfish, betta)
             scene.addAnimals(wrap?(c) ?? c)
             cast.extras[m.species] = c

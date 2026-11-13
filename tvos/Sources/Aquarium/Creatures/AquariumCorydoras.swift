@@ -160,6 +160,25 @@ public final class AquariumCorydoras: AquariumAnimals {
                 }
             }
         }
+        // round 4: an album coming down on them (the sleeve publishes it while it falls): dart out from under it,
+        // sideways, before it lands; and the net's hoop sweeping close does the same
+        var threats: [(SIMD3<Float>, Float)] = []
+        for o in scene?.movingObstacles ?? [] where o.falling && !o.animal { threats.append((o.center, 0)) }
+        for i in fish.indices where fish[i].mode != .flee {
+            var hit: SIMD3<Float>? = nil
+            for o in scene?.movingObstacles ?? [] where o.falling && !o.animal {
+                if o.distance(to: fish[i].pos, ahead: 0.6) < 0.5 * L + 2 || o.distance(to: fish[i].pos) < 0.5 * L + 2 { hit = o.center; break }
+            }
+            if hit == nil, let n = scene?.net, n.phase == .reaching || n.phase == .scooping,
+               simd_length(n.hoopCenter - fish[i].pos) < max(n.hoopHalf.x, n.hoopHalf.y) + 6 { hit = n.hoopCenter }
+            if let c = hit {
+                var away = fish[i].pos - c; away.y = 0
+                away = simd_length(away) > 1e-3 ? simd_normalize(away) : SIMD3(1, 0, 0)
+                fish[i].vel = away * 34 * kk.squareRoot()
+                fish[i].mode = .flee; fish[i].t = rng.range(0.6, 1.0); fish[i].fear = 0.8
+            }
+        }
+        _ = threats
         // the gang's patch drifts over the sand
         patchT -= h
         if patchT <= 0 {
@@ -360,6 +379,7 @@ public final class AquariumCorydoras: AquariumAnimals {
     func solidD(_ p: SIMD3<Float>) -> Float {
         var d = scene?.hardscape?.distance(to: p) ?? 99
         for o in scene?.movingObstacles ?? [] { d = min(d, o.distance(to: p)) }
+        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p)) }
         let tk = scene?.tank
         return min(d, (tk?.width ?? 144) / 2 - abs(p.x), -p.z, (tk?.depth ?? 55) + p.z)
     }

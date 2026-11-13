@@ -13,7 +13,7 @@ import simd
 
 public enum AquariumSoftBodies {
     /// Keys the builders know, with each one's default count.
-    public static let defaults: [String: Int] = ["octopus": 1, "moon_jelly": 12, "sea_nettle": 3, "nudibranch": 3]
+    public static let defaults: [String: Int] = ["octopus": 1, "moon_jelly": 12, "sea_nettle": 3, "nudibranch": 3, "cuttlefish": 1]
 
     /// Builders by key (the community's species key). Each builds, adds to the scene (`addAnimals`) and returns the
     /// component, or nil for an unknown key.
@@ -26,7 +26,13 @@ public enum AquariumSoftBodies {
         "moon_jelly": { scene, n, seed in
             let j = AquariumJellies(scene: scene, count: n, kind: .moon, seed: 71 &+ seed)
             scene.addAnimals(j)
+            j.excludeFromLights()
             return j
+        },
+        "cuttlefish": { scene, _, seed in
+            let c = AquariumCuttlefish(scene: scene, seed: 101 &+ seed)
+            scene.addAnimals(c)
+            return c
         },
         "nudibranch": { scene, n, seed in
             let s = AquariumNudibranchs(scene: scene, count: n, seed: 97 &+ seed)
@@ -36,6 +42,7 @@ public enum AquariumSoftBodies {
         "sea_nettle": { scene, n, seed in
             let j = AquariumJellies(scene: scene, count: n, kind: .nettle, seed: 83 &+ seed)
             scene.addAnimals(j)
+            j.excludeFromLights()
             return j
         },
     ]

@@ -104,19 +104,28 @@ final class AquariumSleeveFX {
     /// normal, color and uv1.
     static func quads(count n: Int, fill: (Int) -> (p: SIMD3<Float>, n: SIMD3<Float>, c: SIMD4<Float>, uv1: SIMD2<Float>)) -> SCNGeometry? {
         if n == 0 { return nil }
-        var pos = [Float](), nrm = [Float](), col = [Float](), uv0 = [Float](), uv1 = [Float]()
-        pos.reserveCapacity(n * 12); nrm.reserveCapacity(n * 12); col.reserveCapacity(n * 16); uv0.reserveCapacity(n * 8); uv1.reserveCapacity(n * 8)
-        var idx = [UInt32](); idx.reserveCapacity(n * 6)
-        let corners: [(Float, Float)] = [(0, 0), (1, 0), (0, 1), (1, 1)]
-        for i in 0..<n {
-            let d = fill(i)
-            for (cx, cy) in corners {
-                pos += [d.p.x, d.p.y, d.p.z]; nrm += [d.n.x, d.n.y, d.n.z]; col += [d.c.x, d.c.y, d.c.z, d.c.w]
-                uv0 += [cx, cy]; uv1 += [d.uv1.x, d.uv1.y]
+        // (round 4, the stutter: written into preallocated buffers by index, was appended a few floats at a time;
+        // the frames after a splash, with a thousand or more bubbles, built this in up to 6 ms)
+        var pos = [Float](repeating: 0, count: n * 12), nrm = [Float](repeating: 0, count: n * 12)
+        var col = [Float](repeating: 0, count: n * 16), uv0 = [Float](repeating: 0, count: n * 8), uv1 = [Float](repeating: 0, count: n * 8)
+        var idx = [UInt32](repeating: 0, count: n * 6)
+        let cx: [Float] = [0, 1, 0, 1], cy: [Float] = [0, 0, 1, 1]
+        pos.withUnsafeMutableBufferPointer { P in nrm.withUnsafeMutableBufferPointer { N in col.withUnsafeMutableBufferPointer { C in
+        uv0.withUnsafeMutableBufferPointer { U0 in uv1.withUnsafeMutableBufferPointer { U1 in idx.withUnsafeMutableBufferPointer { I in
+            for i in 0..<n {
+                let d = fill(i)
+                for k in 0..<4 {
+                    let v = i * 4 + k
+                    P[v * 3] = d.p.x; P[v * 3 + 1] = d.p.y; P[v * 3 + 2] = d.p.z
+                    N[v * 3] = d.n.x; N[v * 3 + 1] = d.n.y; N[v * 3 + 2] = d.n.z
+                    C[v * 4] = d.c.x; C[v * 4 + 1] = d.c.y; C[v * 4 + 2] = d.c.z; C[v * 4 + 3] = d.c.w
+                    U0[v * 2] = cx[k]; U0[v * 2 + 1] = cy[k]
+                    U1[v * 2] = d.uv1.x; U1[v * 2 + 1] = d.uv1.y
+                }
+                let b = UInt32(i * 4), o = i * 6
+                I[o] = b; I[o + 1] = b + 1; I[o + 2] = b + 2; I[o + 3] = b + 1; I[o + 4] = b + 3; I[o + 5] = b + 2
             }
-            let b = UInt32(i * 4)
-            idx += [b, b + 1, b + 2, b + 1, b + 3, b + 2]
-        }
+        } } } } } }
         func src(_ a: [Float], _ sem: SCNGeometrySource.Semantic, _ comps: Int) -> SCNGeometrySource {
             let data = a.withUnsafeBufferPointer { Data(buffer: $0) }
             return SCNGeometrySource(data: data, semantic: sem, vectorCount: a.count / comps, usesFloatComponents: true,

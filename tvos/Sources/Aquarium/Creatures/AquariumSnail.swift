@@ -193,11 +193,13 @@ public final class AquariumSnail: AquariumAnimals {
         film.name = "snail.film"
         film.castsShadow = false
         film.renderingOrder = 4
-        film.isHidden = ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] == "0"
+        // the pane is seen edge-on, so a trail on it cannot be seen: off unless asked for (AQ_SNAIL_FILM=1)
+        film.isHidden = ProcessInfo.processInfo.environment["AQ_SNAIL_FILM"] != "1"
     }
 
     /// Rebuild the film's colours when the snail has moved 0.4 cm (or while the last trail grows back).
     func updateFilm() {
+        if film.isHidden { return }
         let regrowing = oldTrail.map { simTime - $0.since < 30 } ?? false
         if abs(y - filmLast.y) < 0.4 && !(regrowing && simTime - filmLast.t > 1) && filmLast.t > -999 { return }
         filmLast = (y, simTime)
@@ -422,9 +424,14 @@ public final class AquariumSnail: AquariumAnimals {
         let smat = SCNMaterial()
         smat.lightingModel = .physicallyBased
         smat.diffuse.contents = asset?.albedo ?? shellTexture()
-        smat.roughness.contents = NSNumber(value: 0.5)
-        smat.clearCoat.contents = NSNumber(value: 0.22)
-        smat.clearCoatRoughness.contents = NSNumber(value: 0.3)
+        // round 4 (owner): easy to find from the couch against the dark side pane: a lighter shell with its bands
+        // clear, a faint glow of the room through the water on it, and a small sharp glint from the wet top
+        smat.diffuse.intensity = 1.45
+        smat.emission.contents = asset?.albedo ?? shellTexture()
+        smat.emission.intensity = 0.14
+        smat.roughness.contents = NSNumber(value: 0.38)
+        smat.clearCoat.contents = NSNumber(value: 0.7)
+        smat.clearCoatRoughness.contents = NSNumber(value: 0.06)
         smat.isDoubleSided = true
         scene.applyWater(to: smat)
         sh.materials = [smat]

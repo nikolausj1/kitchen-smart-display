@@ -208,6 +208,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             d = min(d, simd_length(off) - r.radius * 0.75)
         }
         if sleeves { for o in scene?.sleeveObstacles ?? [] { d = min(d, o.distance(to: p)) } }
+        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p)) }
         return d
     }
     /// The same plus the glass panes (front, back, ends).
@@ -224,7 +225,7 @@ public final class AquariumCrayfish: AquariumAnimals {
     }
     /// Move a point out of everything solid (bed included) to `margin` cm clear.
     func pushOut(_ p: inout SIMD3<Float>, margin: Float, sleeves: Bool = true) {
-        for _ in 0..<3 {
+        for _ in 0..<6 {
             let d = solid3D(p, sleeves: sleeves)
             if d >= margin { break }
             p += solidGrad(p, sleeves: sleeves) * (margin - d + 0.02)
@@ -236,7 +237,7 @@ public final class AquariumCrayfish: AquariumAnimals {
     /// tail and the shoulders of the legs end up clear of stone, wood, the albums and the glass.
     func holdOutOfSolids() {
         let den0 = s.mode == .den && den.cave
-        let probes: [(SIMD3<Float>, Float)] = [(SIMD3(6, 0, 0), 1.0), (SIMD3(0, 0, 0), 1.4), (SIMD3(-5, 0, 0), 1.2), (SIMD3(-10, -0.2, 0), 0.8),
+        let probes: [(SIMD3<Float>, Float)] = [(SIMD3(6, 0, 0), 1.0), (SIMD3(0, 0, 0), 1.4), (SIMD3(-5, 0, 0), 1.2), (SIMD3(-10, -0.2, 0), 0.8), (SIMD3(-12.5, -0.3, 0), 0.6),
                                                (SIMD3(1, 0, 3.4), 0.8), (SIMD3(1, 0, -3.4), 0.8), (SIMD3(-3, 0, 3.2), 0.8), (SIMD3(-3, 0, -3.2), 0.8)]
         for _ in 0..<3 {
             var moved = false
@@ -257,6 +258,15 @@ public final class AquariumCrayfish: AquariumAnimals {
         let c = toWorld(SIMD3(0, -0.6, 0))
         let lift = sand(c.x, c.z) + 0.2 - c.y
         if lift > 0 { s.pos.y += lift }
+        // last resort: head, claws' reach, sides and the tail fan inside the tank's glass, whatever happened above
+        for b in [SIMD3<Float>(11, 0, 3), SIMD3(11, 0, -3), SIMD3(-13, -0.3, 0), SIMD3(0, 0, 4), SIMD3(0, 0, -4)] {
+            let p = toWorld(b)
+            let m: Float = 0.4
+            if p.z > -m { s.pos.z -= p.z + m }
+            if p.z < -tank.depth + m { s.pos.z += (-tank.depth + m) - p.z }
+            if p.x > tank.width / 2 - m { s.pos.x -= p.x - (tank.width / 2 - m) }
+            if p.x < -tank.width / 2 + m { s.pos.x += (-tank.width / 2 + m) - p.x }
+        }
     }
 
     /// Penetration probes for the render tool's `--solid-check` (world): feet, claw tips and mid points, the
@@ -618,7 +628,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             if abs(ang) > 0.2 { s.yawRate = max(-1.2, min(1.2, ang * 2)); s.vf = 0; return }
             s.yawRate = ang * 2
             let d = simd_dot(toIn, -faceOut)
-            s.vf = d > 1 ? -2.4 * k.squareRoot() : 0
+            // round 4: it stops a few cm short of the back (head and claws in the mouth, legs clear of the walls)
+            s.vf = d > 3.5 * k ? -2.4 * k.squareRoot() : 0
         } else {
             var toIn = den.inside - s.pos; toIn.y = 0
             if simd_length(toIn) > 2 { steerTo(den.inside, speed: 3); return }
@@ -794,7 +805,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
         let meanY = (fy[0] + fy[1]) / 2
         let centreG = ground(s.pos.x, s.pos.z, from: s.pos.y)
-        var targetY = max(meanY + rig.rideHeight * k, centreG + (rig.rideHeight - 0.4) * k)
+        var targetY = max(meanY + rig.rideHeight * k, centreG + (rig.rideHeight - 0.4) * k) + 0.3   // round 4: feet stand 3 mm up on the stone tips
         // the steps lift the body a hair at each power stroke; picking dips the front
         targetY += 0.06 * k * sin(s.gait * 4 * .pi)
         if s.mode == .den && den.cave { targetY = min(targetY, centreG + 1.55 * k) }
@@ -990,6 +1001,10 @@ public final class AquariumCrayfish: AquariumAnimals {
                     d = simd_normalize(p - pts[j - 1])
                     p = pts[j - 1] + d * len
                 }
+                // the glass is flat and hard: the whip bends along it, never through it
+                p.z = min(p.z, -0.15); p.z = max(p.z, -tank.depth + 0.15)
+                p.x = max(-tank.width / 2 + 0.15, min(tank.width / 2 - 0.15, p.x))
+                p.y = max(p.y, sand(p.x, p.z) + 0.1)
                 pts[j] = p
                 dPrev = d
             }
@@ -1049,7 +1064,9 @@ public final class AquariumCrayfish: AquariumAnimals {
                 let leg = rig.legs[si][i]
                 let li = si * 4 + i
                 var footW = s.legs[li].foot
-                footW.y = max(footW.y, sand(footW.x, footW.z) + 0.05)   // a swinging foot passes over the gravel, not through it
+                // a foot stands on the tips of the top stones (the dactyl's mesh runs a little past its bone, and the
+                // gravel's crowns are the bed height): kept 3 mm up, a swinging foot passes over, never through
+                footW.y = max(footW.y, sand(footW.x, footW.z) + 0.3)
                 footW.z = min(footW.z, -0.3); footW.z = max(footW.z, -tank.depth + 0.3)
                 footW.x = max(-tank.width / 2 + 0.3, min(tank.width / 2 - 0.3, footW.x))
                 if solid3D(footW, sleeves: !hauling) < 0.08 { pushOut(&footW, margin: 0.12, sleeves: !hauling) }   // planted under an overhang
@@ -1060,9 +1077,9 @@ public final class AquariumCrayfish: AquariumAnimals {
                 // round 4: a picking or tucked foot obeys the same solids as a planted one
                 do {
                     var fw2 = toWorld(foot, q: q)
-                    let gy = sand(fw2.x, fw2.z) + 0.05
+                    let gy = sand(fw2.x, fw2.z) + 0.3
                     if fw2.y < gy { fw2.y = gy }
-                    if solid3D(fw2, sleeves: !hauling) < 0.08 { pushOut(&fw2, margin: 0.14, sleeves: !hauling) }
+                    if solid3D(fw2) < 0.1 { pushOut(&fw2, margin: 0.18) }
                     foot = toBody(fw2, q: q)
                 }
                 let hip = leg.hip

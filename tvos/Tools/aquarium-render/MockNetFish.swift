@@ -125,3 +125,44 @@ final class MockNetFish: AquariumAnimals {
         }
     }
 }
+
+// MockStickerFish (--mock-sticker-fish): a stand-in for the fish side of the loose sticker (round 4): once the sticker
+// is loose it swims to `grip`, claims it (`claimedBy`), and carries it off into the back of the tank, writing
+// `carriedTo` (its mouth) every frame. Not the product.
+final class MockStickerFish: AquariumAnimals {
+    let node = SCNNode()
+    weak var scene: AquariumScene?
+    var pos = SIMD3<Float>(-60, 45, -25)
+    var lastT: Double = 0
+    var carrying = false
+    init(scene: AquariumScene) {
+        self.scene = scene
+        let body = SCNSphere(radius: 1); body.segmentCount = 16
+        let m = SCNMaterial(); m.lightingModel = .physicallyBased
+        m.diffuse.contents = NSColor(calibratedRed: 0.2, green: 0.45, blue: 0.95, alpha: 1)
+        scene.applyWater(to: m); body.materials = [m]
+        let n = SCNNode(geometry: body); n.simdScale = SIMD3(3.4, 1.4, 0.8)
+        node.addChildNode(n)
+    }
+    func update(context: AquariumContext) {
+        guard let sc = scene else { return }
+        let dt = Float(min(0.1, max(0, context.time - lastT))); lastT = context.time
+        guard var ls = sc.looseSticker else { node.isHidden = true; return }
+        node.isHidden = false
+        let target: SIMD3<Float>
+        if !carrying {
+            target = ls.grip + SIMD3(0, 1, 2)
+            if simd_length(pos - target) < 2.5 { carrying = true; ls.claimedBy = 77 }
+        } else {
+            target = SIMD3(pos.x * 0.98 + 0.3, 30 + 6 * sin(Float(context.time)), -context.tank.depth + 1)
+        }
+        var d = target - pos
+        let L = simd_length(d)
+        if L > 1e-3 { d /= L }
+        pos += d * min(L, (carrying ? 14 : 22) * dt)
+        node.simdPosition = pos
+        node.simdEulerAngles = SIMD3(0, atan2(-d.z, d.x), 0)
+        if carrying { ls.claimedBy = 77; ls.carriedTo = pos + d * 3.2 }
+        sc.looseSticker = ls
+    }
+}

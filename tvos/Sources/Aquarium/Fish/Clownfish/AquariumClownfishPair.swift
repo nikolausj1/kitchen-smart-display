@@ -91,6 +91,7 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
             external.sort { $0.time < $1.time }
             while let d = external.first, d.time <= simTime + Self.step {
                 external.removeFirst()
+                let d = d.felt(at: host.position)   // tap the glass (AquariumTapGlass.swift)
                 if simd_length(d.position - host.position) < 60 + 50 * d.strength { hide = max(hide, 10 + 8 * d.strength) }
             }
             if stepIndex % 4 == 0 { think(h * 4) }

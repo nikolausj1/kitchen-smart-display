@@ -159,7 +159,7 @@ public final class AquariumFood: AquariumAnimals {
             scene.splashes.append(AquariumSplash(x: x0 + rng.gauss() * 4, z: z0 + rng.gauss() * 2, strength: 0.04, entering: true))
         }
         feedStart = simTime
-        if ProcessInfo.processInfo.environment["AQ_FEED_LOG"] != nil { print(String(format: "food: sprinkled %d flakes, %d pellets at t=%.1f", flakes, pellets, simTime)) }
+        if ProcessInfo.processInfo.environment["AQ_FEED_LOG"] != nil { print(String(format: "food: sprinkled %d flakes, %d pellets at t=%.1f, x %.0f z %.0f", flakes, pellets, simTime, x0, z0)) }
     }
 
     public func update(context: AquariumContext) {

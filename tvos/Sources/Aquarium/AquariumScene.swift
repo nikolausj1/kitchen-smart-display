@@ -318,7 +318,7 @@ public final class AquariumScene {
             q.gravelParallaxSteps = 8; q.gravelParallaxReach = 15   // gravel: parallax on the front 15 cm only
             q.fishLOD = 1
             q.appleTVPreset = true
-            q.bubbleBudget = 380
+            q.bubbleBudget = 480   // a faster Apple TV arrives soon: kept generous
             return q
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).
