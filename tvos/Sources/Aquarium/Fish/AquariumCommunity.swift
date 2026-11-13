@@ -125,7 +125,7 @@ public struct AquariumCommunity {
 
     // Round 4 integration: real, different tanks built from the full species list (the swipe presets name them by
     // string: `AquariumCommunity.named`). Species keys: tetra, rummynose, harlequin, tigerbarb, zebradanio, ram,
-    // clownloach, discus, angelfish, puffer, gourami, pleco (corydoras live in the bottom crew, always there).
+    // clownloach, discus, hatchet, kuhli, angelfish, puffer, gourami, pleco (corydoras live in the bottom crew, always there).
     // Counts are Mac / Apple TV preset (`countLean`), tuned so the fish update stays at or under 2 ms on the TV.
 
     /// South American soft water (the default): cardinals and rummy-noses schooling at two heights, the discus and the
@@ -136,6 +136,7 @@ public struct AquariumCommunity {
         Member(species: "discus", role: .pair, count: 3, weight: 8, presence: 0.7, band: 28...52, boldness: 0.3, netCatchable: 0),
         Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.6, band: 42...60, boldness: 0.4, netCatchable: 0),
         Member(species: "ram", role: .pair, count: 2, weight: 2, presence: 0.8, band: 7...18, boldness: 0.5, netCatchable: 0),
+        Member(species: "hatchet", role: .schooler, count: 10, countLean: 8, inView: 5...10, groupSize: 3...5, band: 70...76, boldness: 0.5),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 150, minWeight: 50)
     /// South-east Asian stream: a big copper harlequin shoal mid water, danios racing under the surface, clown loaches
@@ -144,6 +145,7 @@ public struct AquariumCommunity {
         Member(species: "harlequin", role: .schooler, count: 64, countLean: 44, inView: 36...60, groupSize: 6...14, band: 22...46, boldness: 0.5),
         Member(species: "zebradanio", role: .schooler, count: 20, countLean: 14, inView: 10...18, groupSize: 3...6, band: 56...72, boldness: 0.8),
         Member(species: "clownloach", role: .bottom, count: 3, inView: 1...3, groupSize: 1...3, weight: 3, band: 3...12, boldness: 0.6),
+        Member(species: "kuhli", role: .bottom, count: 4, inView: 1...4, groupSize: 1...2, weight: 1, band: 2...7, boldness: 0.2),
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.7, band: 50...66, boldness: 0.3, netCatchable: 0.6),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 120, minWeight: 40)
@@ -174,6 +176,9 @@ public struct AquariumCommunity {
         Member(species: "harlequin", role: .schooler, count: 30, countLean: 22, inView: 16...28, dwell: 120...300, groupSize: 4...8, band: 24...46, boldness: 0.4),
         Member(species: "ram", role: .pair, count: 2, dwell: 120...300, weight: 2, presence: 0.9, band: 7...18),
         Member(species: "gourami", role: .pair, count: 2, dwell: 120...300, weight: 4, presence: 0.8, band: 50...66),
+        Member(species: "hatchet", role: .schooler, count: 8, countLean: 6, inView: 4...8, dwell: 120...300, groupSize: 2...4, band: 70...76, boldness: 0.4),
+        // a single betta when the species stream has built it (a loner; skipped until `FishSpecies.named("betta")` exists)
+        Member(species: "betta", role: .loner, count: 1, weight: 2, presence: 0.8, band: 40...66, boldness: 0.6, netCatchable: 0),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 60, minWeight: 20)
     /// Round 4 first pass: the cardinal school and the round 3 big fish coming and going (kept for the presets).
@@ -205,12 +210,12 @@ public struct AquariumCommunity {
 
 extension AquariumCommunity {
     /// The round 4 species built as an AquariumFishSchool from `FishSpecies.named(key)` (the species stream).
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach"]
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "betta"]
 
     /// Where a species' school starts (true cm): the middle of its band, spread across the tank so schools do not
     /// begin on top of each other (the species stream's placement).
     static func start(for sp: FishSpecies, index: Int) -> SIMD3<Float> {
-        let xs: [Float] = [-38, 30, -10, 45, -50, 12, 0]
+        let xs: [Float] = [-38, 30, -10, 45, -50, 12, 0, 25, -25, 40]
         let y = (sp.depthBand.lowerBound + sp.depthBand.upperBound) / 2
         return SIMD3(xs[index % xs.count], max(8, y), index % 2 == 0 ? -26 : -18)
     }
@@ -221,7 +226,13 @@ extension AquariumCommunity {
         var out: [String: (AquariumScene, Float, String, Int) -> AquariumAnimals?] = [:]
         for (k, id) in speciesIDs.enumerated() {
             out[id] = { scene, scale, label, count in
-                guard let sp0 = FishSpecies.named(id) else { return nil }
+                guard var sp0 = FishSpecies.named(id) else { return nil }   // (a species not built yet, e.g. betta: skipped)
+                // the water near the surface comes from the tank's waterline, not constants (it moved from 77 to 73 cm)
+                let wl = scene.tank.waterline
+                if sp0.depthBand.upperBound > wl - 0.5 {
+                    let sh = sp0.depthBand.upperBound - (wl - 0.5)
+                    sp0.depthBand = max(2, sp0.depthBand.lowerBound - sh)...(wl - 0.5)
+                }
                 let sp = sp0.scaled(by: scale)
                 return AquariumFishSchool(scene: scene, species: sp, methods: [.mesh], count: count, center: start(for: sp, index: k), label: label)
             }
@@ -501,7 +512,7 @@ public final class AquariumPopulation: AquariumAnimals {
     private func pickDoor(for m: AquariumCommunity.Member) -> SIMD3<Float> {
         guard let scene else { return SIMD3(0, 40, -50) }
         let t = scene.tank
-        let band = m.band
+        let band = Self.inWater(m.band, scene.tank.waterline)
         var best = SIMD3<Float>(0, (band.lowerBound + band.upperBound) / 2, -t.depth + 5), bestS: Float = -1e9
         // round 4, second pass: the door must have the black film behind it, not a lit plant (a fish fading in front
         // of a plant reads as a ghost). Score each candidate by the plants standing behind or around it at the back
@@ -521,12 +532,22 @@ public final class AquariumPopulation: AquariumAnimals {
         return best
     }
 
+    /// A member's band moved down under the waterline when it reaches above it (the bands are written for a 77 cm
+    /// waterline; the tank's own waterline decides).
+    static func inWater(_ b: ClosedRange<Float>, _ wl: Float) -> ClosedRange<Float> {
+        let top = wl - 1.5
+        guard b.upperBound > top else { return b }
+        let sh = b.upperBound - top
+        return max(2, b.lowerBound - sh)...top
+    }
+
     private func pickToward(from door: SIMD3<Float>, member m: AquariumCommunity.Member) -> SIMD3<Float> {
         guard let scene else { return SIMD3(0, 40, -25) }
         let t = scene.tank
         let x = door.x * rng.range(0.2, 0.7) + rng.range(-12, 12)
         let front = 0.6 - 0.3 * m.boldness     // the bold come further forward
-        return SIMD3(max(-t.width / 2 + 15, min(t.width / 2 - 15, x)), max(m.band.lowerBound, min(m.band.upperBound, door.y + rng.range(-5, 5))),
+        let band = Self.inWater(m.band, t.waterline)
+        return SIMD3(max(-t.width / 2 + 15, min(t.width / 2 - 15, x)), max(band.lowerBound, min(band.upperBound, door.y + rng.range(-5, 5))),
                      -t.depth * rng.range(front - 0.1, front + 0.1))
     }
 }

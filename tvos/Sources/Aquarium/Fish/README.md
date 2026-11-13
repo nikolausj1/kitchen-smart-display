@@ -880,6 +880,8 @@ bodies in `FishSociety.schools[key]` (the tetras still in `tetras`). Bands are a
 | `ram` | `.germanBlueRam` | pair | 2 | 7 to 18 | 0.8 | slow, hovering | 0.5 | near bottom | pecks the sand |
 | `clownloach` | `.clownLoach` | small group (trio) | 3 | 3 to 12 | 0.95 | medium | 0.6 | yes | eel-like wave, lies on a flank |
 | `discus` | `.discus` | small group / pair | 2 to 3 | 26 to 52 | 0.35 | slowest (scull gait) | 0.3 | no | big fish (19.5 cm at 1.3x): treat like the angelfish for room and the album rule |
+| `hatchet` | `.hatchetfish` | schooler (surface) | 7 to 8 | 74 to 78 (pressed to the waterline) | 0.7 | still hangs, sudden bursts | 0.5 | no | the only fish at the meniscus; darts 3 to 10 s at 3.2x |
+| `kuhli` | `.kuhliLoach` | small loose group | 3 to 4 | 2 to 7 | 0.45 | slow wriggle | 0.2 | yes | anguilliform wave; often out of sight behind stones (as a real one) |
 
 ### Communities (species stream, superseded at integration by `AquariumCommunity.named`, see "Round 4 integration")
 
@@ -986,3 +988,34 @@ Measured with `--app-bench --layout C --quality appletv --size 1920x1080` throug
 were rendering (noisy). The most expensive are `southamerican` and `bigschool` (about 1.9 ms). GPU p50 on a busy machine:
 `everyone` 8.5 ms, `southamerican` 9.4 to 10 ms, `bigschool` 10.6 ms (on a quiet machine `everyone` read 6.2 ms, so
 expect about 7.7 and 8.6 ms).
+## Round 4, second pass (`aq4/species`)
+
+- **The TV level has soft fin rims.** `pack_fish_assets.py` bakes `mesh_tv_fin.png` (512, RGBA, alpha fading over the
+  rim) for every community species from the TV mesh's own atlas; `FishTemplate.make` and `makeScull` use it
+  (`fish.json` `mesh.tv.finAlbedo`). The discus now builds its TV mesh too (`makeScull` reads `mesh.tv`). Capture:
+  `tv_level_rummynose_mac_left_tv_right.jpg`.
+- **Angelfish streamers.** Its fin alpha is baked with a lighter outline smoothing (`smooth 0.003`, `thresh 0.45`,
+  `fade 0.01`): the thin trailing caudal and dorsal streamers stay. The small teeth where its fins meet the body: not
+  fixed.
+- **Gourami feeler root.** The procedural feelers no longer start in a wide pale membrane (`FishScullSpec.ventralRootFlare`
+  0.12, was 0.88). A forked pale stub of the generated mesh remains at the root: it belongs partly to the body group and
+  partly to the fin group (`AQ_SCULL_DROP=g0` and `g1` each remove part of it), and cutting it by height either missed
+  or opened a hole in the belly. Not fixed.
+- **Pleco eyes** (`Pleco/PlecoEyes.swift`): two domes laid over the painted eyes, found from above on its mesh (s 0.205,
+  |z| 0.062), looking up and out, each jumping on its own (quicker while it is wary), with the shared cornea glint.
+  It clings belly to the glass, so they show only when it sits on a stone or swims side on (not seen in a capture yet).
+  Corydoras: not done (they live in `Creatures/`, another stream).
+- **Puffer close-up**: `eyes_puffer_closeup.mp4`, the head in a three-quarter view, both eyes swivelling on their own.
+- **Two more species**: the marbled hatchetfish (a deep-keeled school that hangs at the waterline, the water nobody else
+  used) and the kuhli loach (a banded worm-thin loach with a whole-body anguilliform wave, low on the sand). Both in the
+  roster table above and in `presets` (`amazon` and `gentle` get hatchetfish, `asian` gets kuhlis). Not done: betta
+  (long fins want procedural fins), swordtails, glowlight (reads as a smaller cardinal from the couch).
+
+| Species | Triangles (Mac / TV, without eyes) | Bundle |
+|---|---|---|
+| hatchetfish | 3683 / 1381 | 1.94 MB |
+| kuhli loach | 3733 / 1399 | 2.01 MB |
+
+All nine community species with their TV fin textures: 19.3 MB (rummy-nose 1.92, harlequin 1.93, tiger barb 2.02, zebra
+danio 1.90, ram 2.13, clown loach 1.80, discus 3.68, hatchetfish 1.94, kuhli 2.01 MB). Spend in the second pass: two
+image calls and two Meshy tasks, about $1.40 (round 4 in all about $7.20).
