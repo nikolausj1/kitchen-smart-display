@@ -21,6 +21,8 @@ final class AquariumPlantPushers {
         var drag = SIMD3<Float>.zero, dragV = SIMD3<Float>.zero
         var held = false
         var targetDrag = SIMD3<Float>.zero
+        /// The body's velocity (cm/s, eased), for the per-stem delay in the shader (round 4c).
+        var vel = SIMD3<Float>.zero
         var energy: Float { abs(amount) + abs(amountV) * 0.2 + simd_length(drag) * 0.1 + simd_length(dragV) * 0.02 }
     }
 
@@ -87,6 +89,7 @@ final class AquariumPlantPushers {
             let l = simd_length(dv), lim = min(p.radius * 0.9, 5)   // the drag stays a few cm for big fish too
             if l > lim { dv *= lim / l }
             s.targetDrag = dv
+            s.vel = simd_mix(s.vel, p.velocity, SIMD3(repeating: 0.5))
             slots[best] = s
         }
         acc += max(0, min(0.1, dt))
@@ -105,6 +108,7 @@ final class AquariumPlantPushers {
                 let wd: Float = 2 * .pi * 1.3, zd: Float = 0.22
                 s.dragV += (wd * wd * (tdrag - s.drag) - 2 * zd * wd * s.dragV) * h
                 s.drag += s.dragV * h
+                if !s.held { s.vel *= 0.985 }
                 if !s.held && s.energy < 0.003 { s = Slot() }
                 slots[i] = s
             }
