@@ -610,6 +610,12 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   the surface clamp); a vein bump (midrib ridge, parallel veins, faded where finer than a pixel); rounded tips.
   Swords darker and each leaf its own olive; backlit glow less lime; stem tops lighter near the light. Checked at
   the 73 cm waterline (`--waterline 73`).
+- **Round 4d (night of the 13th).** Pusher slots are never stolen while they still move plants (a school of 60
+  saturating the 8 slots no longer pops stems back; a newcomer waits for a free or settled slot). Tapes ease into
+  the surface over 8 to 11 cm. Each stem has its own leaf size, tone and lean and the heights spread wider, so a
+  bush separates into stems from the couch. Hairgrass lighter for the gravel. Layouts F and G planted (crypt beds,
+  tape stands, a sword, low stems). Seagrass for the seahorses (critters' file, small marked edit): the plant
+  fragment with the water medium and backlit transmission, tape palette, wider blades with a twist.
 - **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
   green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
   detail and the round 2 scans were judged enough).
