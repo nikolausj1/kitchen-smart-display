@@ -27,8 +27,8 @@ final class AquariumNet {
     let hoopHalf = SIMD2<Float>(12.5, 9.5)
     let bagDepth: Float = 21
     let corner: Float = 3.2
-    let wireR: Float = 0.21
-    let handleR: Float = 0.27
+    let wireR: Float = 0.25          // 5 mm coated wire
+    let handleR: Float = 0.45        // the twisted double-wire handle, 9 mm across
     let handleLen: Float = 150
 
     // cloth
@@ -156,7 +156,7 @@ final class AquariumNet {
         style = st; side = sd; catchPlan = cp
         rng = AquariumRandom(seed: seed).fork("net.motion")
         for i in wob.indices { wob[i] = rng.range(0, 6.283) }
-        timeScale = style == .clean ? 0.82 : (style == .careful ? 1.28 : 1.0)
+        timeScale = style == .clean ? 0.62 : (style == .careful ? 0.85 : 0.68)
         active = true
         albumOut = false
         albumHiddenTime = -1
@@ -231,7 +231,7 @@ final class AquariumNet {
         let start = SIMD3<Float>(F.x + s * 30, wl + 40, -14)
         let under = SIMD3<Float>(F.x + s * 27, wl - 9, -12)
         key(0, start, SIMD3(-s * 0.3, -1, 0.1), stop: true)
-        key(0.9 * k, under, SIMD3(-s, -0.4, -0.3))
+        key(0.8 * k, under, SIMD3(-s, -0.4, -0.3))
         // across to the top edge, a touch fast, a small overshoot and a correction
         let nHook = -nh + Y * 0.12 + rh * s * 0.15
         func hookCentre(_ th: Float) -> SIMD3<Float> {
@@ -241,14 +241,14 @@ final class AquariumNet {
         }
         let approach = hookCentre(0) + nh * 6 + Y * 4 + rh * s * 3
         if style == .careful {
-            key(1.85 * k, approach + nh * 3 + Y * 3, nHook + rh * s * 0.3)
-            key(2.45 * k, approach + nh * 1, nHook, stop: true)
+            key(1.6 * k, approach + nh * 3 + Y * 3, nHook + rh * s * 0.3)
+            key(2.1 * k, approach + nh * 1, nHook, stop: true)
         } else {
             let dir = simd_normalize(approach - under)
-            key(1.75 * k, approach + dir * 1.8, nHook)
-            key(2.2 * k, approach, nHook, stop: true)
+            key(1.5 * k, approach + dir * 1.8, nHook)
+            key(1.9 * k, approach, nHook, stop: true)
         }
-        var t = K.last!.t + 0.5 * k
+        var t = K.last!.t + 0.4 * k
         key(t, hookCentre(0), nHook, stop: true)
         if style == .miss {
             // the first pull: the rim slips off the edge, the album rocks and settles back; back off, again
@@ -290,20 +290,20 @@ final class AquariumNet {
             // the first lift: it slides back out of the bag onto its stone; the net settles its grip, goes again
             key(t + 0.5 * k, catchC + Y * 4 - nh * 1, nTake)
             tSlip = t + 0.45 * k
-            key(t + 1.1 * k, catchC + Y * 7 + nh * 6, nHook + Y * 0.3)
-            key(t + 1.8 * k, hookCentre(0) + nh * 4 + Y * 2, nHook)
-            let t2 = t + 2.3 * k
+            key(t + 0.95 * k, catchC + Y * 7 + nh * 6, nHook + Y * 0.3)
+            key(t + 1.45 * k, hookCentre(0) + nh * 4 + Y * 2, nHook)
+            let t2 = t + 1.8 * k
             key(t2, hookCentre(0), nHook, stop: true)
             tCatch2 = take(t2)
             t = tCatch2 + 0.7 * k
         }
         tLift = t
         // up: the foot leaves the gravel at once (it hangs from its top edge), the net turning its face away
-        let liftK: Float = style == .careful ? 1.2 : (style == .clean ? 0.8 : 0.95)
+        let liftK: Float = style == .careful ? 1.0 : (style == .clean ? 0.85 : 0.9)
         let x1 = max(-tank.width / 2 + 30, min(tank.width / 2 - 30, catchC.x + s * 4))
         let zl: Float = max(-30, min(-16, catchC.z - 2))
-        key(tLift + 1.3 * k * liftK, SIMD3(x1, catchC.y + 12, zl), nTake + nh * 0.2)
-        key(tLift + 2.5 * k * liftK, SIMD3(x1 + s * 3, wl - 4, zl - 1), nTake)
+        key(tLift + 0.95 * k * liftK, SIMD3(x1, catchC.y + 12, zl), nTake + nh * 0.2)
+        key(tLift + 1.85 * k * liftK, SIMD3(x1 + s * 3, wl - 4, zl - 1), nTake)
         // through the surface: slower, water pouring off it, then away up and out of the frame
         // leapFromNet: a fish starts flapping as the hoop clears the water, and a person pauses: the hoop holds just
         // above the surface, in frame, about a second (the fish leaps out in that beat), then carries on up
@@ -311,18 +311,18 @@ final class AquariumNet {
         if catchPlan == .leapFromNet {
             pause = 1.0
             let hold = SIMD3<Float>(x1 + s * 4, wl + hoopHalf.y * 0.45, zl - 1.5)
-            key(tLift + 3.0 * k * liftK, hold, nTake + Y * 0.2, stop: true)
-            key(tLift + 3.0 * k * liftK + pause * 0.55, hold + SIMD3(-s * 0.8, 0.6, 0.3), nTake + Y * 0.25)
-            key(tLift + 3.0 * k * liftK + pause, hold + SIMD3(-s * 0.4, 1.2, 0), nTake + Y * 0.3, stop: true)
-            pauseStart = tLift + 3.0 * k * liftK
+            key(tLift + 2.2 * k * liftK, hold, nTake + Y * 0.2, stop: true)
+            key(tLift + 2.2 * k * liftK + pause * 0.55, hold + SIMD3(-s * 0.8, 0.6, 0.3), nTake + Y * 0.25)
+            key(tLift + 2.2 * k * liftK + pause, hold + SIMD3(-s * 0.4, 1.2, 0), nTake + Y * 0.3, stop: true)
+            pauseStart = tLift + 2.2 * k * liftK
         }
-        key(tLift + 3.8 * k * liftK + pause, SIMD3(x1 + s * 5, wl + 22, zl - 2), nTake + Y * 0.3)
-        key(tLift + 5.0 * k * liftK + pause, SIMD3(x1 + s * 9, wl + 85, zl - 3), nTake + Y * 0.3, stop: true)
-        tEnd = tLift + 5.2 * k * liftK + pause
-        yawSpan = (tLift - 0.2 * k, tLift + 2.3 * k * liftK)
+        key(tLift + 2.9 * k * liftK + pause, SIMD3(x1 + s * 5, wl + 22, zl - 2), nTake + Y * 0.3)
+        key(tLift + 3.9 * k * liftK + pause, SIMD3(x1 + s * 9, wl + 85, zl - 3), nTake + Y * 0.3, stop: true)
+        tEnd = tLift + 4.1 * k * liftK + pause
+        yawSpan = (tCatch - 0.3 * k, tLift + 1.1 * k * liftK)
         keys = K
         tPhaseLift = tLift
-        tPhaseLeave = tLift + 2.9 * k * liftK
+        tPhaseLeave = tLift + 2.15 * k * liftK
         tRelease = catchPlan == .leapFromNet ? pauseStart + 0.25 : tLift + 1.0 * k
     }
 
@@ -330,6 +330,9 @@ final class AquariumNet {
     private var yawTarget: Float = 2
     private var pauseStart: Float = 0
     private var jerkClock: Float = 0
+    /// The hanging album's swing (rad) about its grip, driven by the hoop's accelerations, damped by the water.
+    private var pend: Float = 0, pendV: Float = 0
+    private var prevHoopV = SIMD3<Float>(repeating: 0)
     private var jerk = SIMD3<Float>(repeating: 0)
     private var yawSpan: (Float, Float) = (0, 1)
     private var tips: [(Float, Float)] = []
@@ -426,7 +429,7 @@ final class AquariumNet {
         var q = q0
         var x = pocket
         // (the foot trails forward of the face, so the face tips down as it drags: hidden sooner)
-        var beta: Float = 0.12
+        var beta: Float = 0.12 + pend
         for _ in 0..<10 {
             let d = simd_normalize(-Y * cos(beta) + nYaw * sin(beta))
             var n = nYaw - d * simd_dot(nYaw, d); n = simd_normalize(n)
@@ -545,6 +548,15 @@ final class AquariumNet {
                 rippleClock = 0.22
                 ripple(AquariumCaustics.Ripple(center: SIMD2(cut.x, cut.z), t0: now, amp: min(0.03, 0.006 + sp * 0.0006 + abs(hoopV.y) * 0.0004), k: 2.6, speed: 20, decay: 1.6, width: 1.3))
             }
+        }
+        // the swing of the hanging album: a damped pendulum (about 0.55 s period in water) kicked by the hoop
+        do {
+            let acc = (hoopV - prevHoopV) / dt
+            prevHoopV = hoopV
+            let nY = simd_quatf(angle: yawAt(clock), axis: SIMD3(0, 1, 0)).act(nh)
+            let a = -24 * pend - 3.2 * pendV - max(-400, min(400, simd_dot(acc, nY))) / 30
+            pendV += a * dt; pend += pendV * dt
+            pend = max(-0.45, min(0.45, pend))
         }
         // the album
         if let s = album, !albumOut {
@@ -670,15 +682,18 @@ final class AquariumNet {
         for i in 1...R { perim.append(perim[i - 1] + simd_length(rimLocal[i % R] - rimLocal[i - 1])) }
         for k in 0...K {
             let f = Float(k) / Float(K)
-            let shrink = 1 - 0.62 * pow(f, 1.25)
+            let shrink = 1 - 0.86 * pow(f, 1.1)   // a limp pocket narrowing to a seamed point
             for i in 0..<R {
                 let r = rimLocal[i]
                 restLocal.append(SIMD3(r.x * shrink, r.y * shrink - 2.2 * f * f, -bagDepth * f))
-                uvs.append(SIMD2(perim[i] * shrink.squareRoot() / tile, bagDepth * f / tile * 1.15))
+                let uu = perim[i] * shrink.squareRoot() / tile, vv = bagDepth * f / tile * 1.15
+                // a diamond mesh, as aquarium nets are knotted: no thread runs round the bag, so the narrowing bottom
+                // shows no concentric rows
+                uvs.append(SIMD2(uu + vv, vv - uu) * 0.7071)
             }
         }
-        restLocal.append(SIMD3(0, -2.4, -bagDepth * 1.04))
-        uvs.append(SIMD2(perim[R / 2] * 0.5 / tile, bagDepth * 1.1 / tile))
+        restLocal.append(SIMD3(0, -3.0, -bagDepth * 1.08))
+        do { let uu = perim[R / 2] * 0.5 / tile, vv = bagDepth * 1.1 / tile; uvs.append(SIMD2(uu + vv, vv - uu) * 0.7071) }
         let apex = restLocal.count - 1
         P = restLocal; Q = restLocal; wet = [Float](repeating: 99, count: P.count)
         func idx(_ k: Int, _ i: Int) -> Int { k * R + ((i % R) + R) % R }
@@ -733,7 +748,7 @@ final class AquariumNet {
                 let home = hoopC + hoopQ.act(restLocal[i])
                 // (weaker toward the bottom, which is the softest part of a real bag, and while it holds the album)
                 let ring = Float(i / AquariumNet.ringN) / Float(AquariumNet.rings)
-                let k: Float = (albumHeld ? 0.45 : 1.1) * (1 - 0.6 * ring)
+                let k: Float = (albumHeld ? 0.2 : 0.45) * (1 - 0.7 * ring)
                 P[i] += (home - P[i]) * min(1, dt * k)
             }
         }
@@ -855,6 +870,8 @@ final class AquariumNet {
         var low: Float = 1e3
         for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] { low = min(low, b.world(SIMD3(u * half, v * half, 0)).y) }
         if low > tank.waterline - 6 && hoopC.y - hoopHalf.y > tank.waterline - 2 { return true }
+        // most of the way up and not over where the new one comes down (it falls from the surface for a second or two)
+        if let x = targetX, low > tank.waterline - 22, abs(x - b.x.x) > 38, abs(x - hoopC.x) > 30 { return true }
         if let x = targetX, abs(x - b.x.x) > 55 && abs(x - hoopC.x) > 50 { return true }
         return false
     }
@@ -980,29 +997,48 @@ final class AquariumNet {
         func wireMaterial(clip: Float, water: Bool) -> SCNMaterial {
             let m = SCNMaterial()
             m.lightingModel = .physicallyBased
-            // green PVC over the wire, wet: a dark saturated green, glossy
-            m.diffuse.contents = AQColor.aq(0.035, 0.20, 0.06)
+            // green PVC over the wire, wet: a mid saturated green (it must read against the dark water), glossy
+            m.diffuse.contents = AQColor.aq(0.07, 0.36, 0.11)
             m.roughness.contents = NSNumber(value: 0.32)
             m.metalness.contents = NSNumber(value: 0)
             m.clearCoat.contents = NSNumber(value: water ? 0.7 : 0.9)
             m.clearCoatRoughness.contents = NSNumber(value: 0.08)
-            let mods: [SCNShaderModifierEntryPoint: String] = [.surface: AquariumNet.clipSurface]
+            let mods: [SCNShaderModifierEntryPoint: String] = [.surface: AquariumNet.clipSurface + AquariumNet.rimBody]
             if water { scene.medium.apply(to: m, extra: mods) } else { m.shaderModifiers = mods }
             m.setValue(NSNumber(value: clip), forKey: "nt_clip")
             m.setValue(NSNumber(value: scene.tank.waterline), forKey: "nt_waterline")
             return m
         }
+        // the fabric binding the mesh is sewn into, wrapped round the hoop: a matte green tape, thicker than the
+        // wire, so the hoop's rectangle reads from the couch
+        var bp: [Float] = [], bn: [Float] = [], bu: [Float] = [], bi: [UInt32] = []
+        twistedTube(hoop, closed: true, radius: wireR * 1.75, pitch: 2.4, sides: 8, into: &bp, &bn, &bu, &bi)
+        func bindingMaterial(clip: Float, water: Bool) -> SCNMaterial {
+            let m = SCNMaterial()
+            m.lightingModel = .lambert
+            m.diffuse.contents = AQColor.aq(0.08, 0.40, 0.12)
+            let mods: [SCNShaderModifierEntryPoint: String] = [.surface: AquariumNet.clipSurface + AquariumNet.rimBody]
+            if water { scene.medium.apply(to: m, extra: mods) } else { m.shaderModifiers = mods }
+            m.setValue(NSNumber(value: clip), forKey: "nt_clip")
+            m.setValue(NSNumber(value: scene.tank.waterline), forKey: "nt_waterline")
+            return m
+        }
+        let bSources = [src(bp, .vertex, 3), src(bn, .normal, 3), src(bu, .texcoord, 2)]
+        let bEl = SCNGeometryElement(indices: bi, primitiveType: .triangles)
         let gW = SCNGeometry(sources: sources, elements: [el]); gW.materials = [wireMaterial(clip: 1, water: true)]
         let gA = SCNGeometry(sources: sources, elements: [el]); gA.materials = [wireMaterial(clip: -1, water: false)]
         let ww = SCNNode(geometry: gW); ww.name = "net.wire"
         let wa = SCNNode(geometry: gA); wa.name = "net.wire.air"
+        let bgW = SCNGeometry(sources: bSources, elements: [bEl]); bgW.materials = [bindingMaterial(clip: 1, water: true)]
+        let bgA = SCNGeometry(sources: bSources, elements: [bEl]); bgA.materials = [bindingMaterial(clip: -1, water: false)]
+        ww.addChildNode(SCNNode(geometry: bgW)); wa.addChildNode(SCNNode(geometry: bgA))
         waterNode.addChildNode(ww); airNode.addChildNode(wa)
         wireWater = ww; wireAir = wa
         // the mesh
         let weave = AquariumNet.weaveTexture(device: scene.caustics?.device ?? AQSleeveTexture.device)
         func meshMaterial(clip: Float, water: Bool) -> SCNMaterial {
             let m = SCNMaterial()
-            m.lightingModel = .physicallyBased
+            m.lightingModel = .lambert   // matte nylon: no sheen, no specular
             m.diffuse.contents = weave ?? AQColor.aq(0.08, 0.32, 0.1)
             m.diffuse.mipFilter = .linear
             m.diffuse.maxAnisotropy = 16
@@ -1183,6 +1219,16 @@ final class AquariumNet {
     if (nt_clip != 0.0) {
         float nt_wy = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).y;
         if (nt_clip * (nt_wy - nt_waterline) > 0.0) discard_fragment();
+    }
+    """
+
+    /// A rim from the tank light along the silhouette of the wire and tape (appended to `clipSurface`'s body), so
+    /// the frame and handle read against the dark water.
+    static let rimBody = """
+
+    {
+        float nt_r = pow(1.0 - abs(dot(normalize(_surface.normal), normalize(_surface.view))), 2.5);
+        _surface.emission.rgb += nt_r * float3(0.05, 0.16, 0.07);
     }
     """
 
