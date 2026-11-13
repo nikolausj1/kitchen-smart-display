@@ -138,7 +138,8 @@ public final class FishTemplate {
             if sp.meshBuiltEyes, let me = tv?.eye ?? mi.eye, me.count >= 4,
                ProcessInfo.processInfo.environment["AQ_FISH_EYES"] != "painted" {
                 let e = FishTemplate.meshEyeCentre(me, scale: sp.eyeScale, bulge: sp.eyeBulge)
-                FishGeometry.eyes(e, into: &b, name: "eyes")
+                // only the cap that can show (what stands out of the head plus the turn): 192 triangles an eye
+                FishGeometry.eyes(e, into: &b, name: "eyes", maxTheta: min(.pi, acos(1 - sp.eyeBulge) + 0.55), seg: 16, rings: 6)
                 var ce = c; ce.eye = e
                 let em = eyeMaterial(ce, medium: medium)
                 em.diffuse.contents = FishEyePainter.eye(FishTemplate.meshEyeLook(sp.eyeLook, bulge: sp.eyeBulge))
