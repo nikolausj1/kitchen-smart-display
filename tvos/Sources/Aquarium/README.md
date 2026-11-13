@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.7
+version: 2.8
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -898,8 +898,13 @@ solver, post, bubbles and the net.
   glass, set 4 to 16 cm deeper among the plants, none of the composition penalties, and a pose with up to 18 of 49 art
   rays behind stone, wood or anubias preferred. It arrives by the same fall steering and contacts, so it slides and
   settles into it. If such a pose has no way down the textbook lean is planned instead (layout J has one stone). The
-  net takes it from any of these (checked on A to J). Not done yet: wedged between stones, against the side glass, flat
-  on the gravel.
+  net takes it from any of these (checked on A to J). About one imperfect landing in three is flat instead
+  (`AQ_SLEEVE_FLAT=1|0`): it misses the stones and ends nearly flat on the gravel, face up, tipped 2 to 5 degrees to the
+  room, square to the glass in the middle depth band (47 cm of clear bed are needed: in practice the bare floor of J and
+  open stretches; elsewhere it leans as above). The net lifts a flat one by its far edge. Not done yet: wedged between
+  stones, against the side glass.
+- The album now stops a few degrees short of upright in the net, its face still tipped to the light (square upright
+  under the overhead bar it went nearly black).
 - **Host anemone** (layout I): no pose rests on or brushes `scene.hostAnemone` (its radius plus 3 cm).
 - **Stutter on F and H**: the silt step was the unexplained share (up to 22 ms on F): the flow field is costly on the
   dense layouts. The particles, the silt and the loose sticker now read the flow from a coarse cache (8 cm cells,

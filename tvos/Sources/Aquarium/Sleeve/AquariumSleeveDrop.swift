@@ -247,6 +247,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         /// art crossed by leaves or rock (most of it still seen). Seeded per song; AQ_SLEEVE_IMPERFECT=1|0 forces it.
         var imperfect = false
         var imperfectOff = false
+        /// Imperfect, flat: it ends nearly flat on the gravel, face up (about one imperfect landing in three).
+        var flat = false
         /// Round 4 (stutter): the rest checks are rate limited and the ease off a stone is spread over updates.
         var lastHideCheck: Float = -10
         var easeLeft = 0
@@ -907,6 +909,38 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         return (b.spot, (b.center, b.q))
     }
 
+    /// A nearly flat resting pose on clear gravel, face up and tipped a few degrees toward the room (imperfect,
+    /// round 4): a strip of open bed 47 cm deep is needed (the tank is 55), so it lies square to the glass, a little
+    /// turned, in the middle depth band, where no stone or wood is under it and no other board.
+    private func planFlat(ctx: PlanContext, for s: Sleeve, ignore: [Sleeve]) -> (center: SIMD3<Float>, q: simd_quatf)? {
+        let others = ctx.visible.filter { o in o !== s && !ignore.contains { $0 === o } }.map(\.body)
+        var best: (Float, SIMD3<Float>, simd_quatf)?
+        var x = -tank.width / 2 + physics.half + 2
+        while x <= tank.width / 2 - physics.half - 2 {
+            for z: Float in [-physics.half - 1.5, -physics.half - 3.5] {
+                let yaw = ctx.rng.range(-0.12, 0.12)
+                let q = AquariumSleevePose.leaning(lean: ctx.rng.range(0.03, 0.09), yaw: yaw)
+                var c = SIMD3<Float>(x, 0, z)
+                var top: Float = -1e3, hard = 0
+                for j in 0...4 { for i in 0...4 {
+                    let l = SIMD3<Float>((Float(i) / 4 - 0.5) * physics.side * 0.96, (Float(j) / 4 - 0.5) * physics.side * 0.96, 0)
+                    let p = c + q.act(l)
+                    let h = baseSand.height(p.x, p.z)
+                    top = max(top, h - q.act(l).y)
+                    if groundDistance(SIMD3(p.x, h + 1.2, p.z)) < 2.0 { hard += 1 }
+                } }
+                if hard > 0 { continue }   // (only on clear gravel: over a stone's foot it ended up lying on the stones' tops)
+                c.y = top + physics.thickness / 2 + 0.25
+                if !insideTank(c, q) || others.contains(where: { platesOverlap(c, q, $0) }) || crushesAnemone(c, q) { continue }
+                let score = ctx.rng.unit() * 4 + abs(abs(x) - 30) * 0.03
+                if best == nil || score < best!.0 { best = (score, c, q) }
+            }
+            x += 5
+        }
+        if log { print(best.map { String(format: "  planned flat on the gravel at (%.1f, %.1f, %.1f)", $0.1.x, $0.1.y, $0.1.z) } ?? "  no clear gravel to lie flat on") }
+        return best.map { ($0.1, $0.2) }
+    }
+
     /// The reef layout's big host anemone (`AquariumScene.hostAnemone`): no pose may rest on it or brush it (its
     /// radius plus 3 cm, sampled over the board).
     private func crushesAnemone(_ c: SIMD3<Float>, _ q: simd_quatf) -> Bool {
@@ -1126,6 +1160,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         do {
             let env = ProcessInfo.processInfo.environment["AQ_SLEEVE_IMPERFECT"]
             s.imperfect = !s.imperfectOff && (env.map { $0 == "1" } ?? (AquariumSleeveSticker.hash(s.track.key + "#imperfect") % 1000 < 340))
+            let fe = ProcessInfo.processInfo.environment["AQ_SLEEVE_FLAT"]
+            s.flat = s.imperfect && (fe.map { $0 == "1" } ?? (AquariumSleeveSticker.hash(s.track.key + "#flat") % 100 < 30))
         }
         var chosen: (pick: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float, clearance: Float, att: Float), tgt: (center: SIMD3<Float>, q: simd_quatf), st: FallStyle, spot: Int, arrival: Arrival, fallback: Bool, sway: SIMD3<Float>, roll: Float)?
         // plan, then check the predicted way down against the hardscape: a release whose path still comes within
@@ -1150,7 +1186,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             }
             switch arrival {
             case .lean, .dive, .glide, .tumble, .stack, .knock:
-                _ = planLeanAny()
+                // imperfect, now and then: it misses the stones and ends nearly flat on the gravel, face up
+                if s.flat, arrival != .dive, let pose = planFlat(ctx: ctx, for: s, ignore: leaving) { s.spot = -1; s.target = pose }
+                else { s.flat = false; _ = planLeanAny() }
             case .fork:
                 if let (i, pose) = planLean(ctx: ctx, for: s, preferFree: true, kinds: [.woodFork], ignore: leaving), !s.fallback { s.spot = i; s.target = pose }
                 else { s.fallback = false; if planLeanAny() { arrival = .lean } }
@@ -2011,7 +2049,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             return String(format: "sleeve %d %@ state=%@ entry=%.2f land=%.2f fall=%.2fs settled=%.2f lean=%.1f normalZ=%.2f up=(%.2f,%.2f,%.2f) pos=(%.1f,%.1f,%.1f) readable=%@ spot='%@'%@",
                           s.id, s.arrival.rawValue, "\(s.state)", s.entryTime, s.landTime, s.landTime - s.entryTime, s.settledTime,
                           leanDegrees(b), b.normal.z, b.up.x, b.up.y, b.up.z, b.x.x, b.x.y, b.x.z,
-                          readable(s) ? "yes" : "NO", spotName, s.fallback ? " FALLBACK" : "") + (s.imperfect ? " imperfect" : "") + ((s.state == .resting && coverHidden(center: b.x, q: b.q)) ? " partly-hidden" : "") +
+                          readable(s) ? "yes" : "NO", spotName, s.fallback ? " FALLBACK" : "") + (s.imperfect ? (s.flat ? " imperfect flat" : " imperfect") : "") + ((s.state == .resting && coverHidden(center: b.x, q: b.q)) ? " partly-hidden" : "") +
                 (s.retireStart >= 0 ? String(format: " netted=%.2f hidden=%.2f", s.retireStart, s.hiddenTime) : "")
         }
     }
@@ -2021,6 +2059,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     func readable(_ s: Sleeve) -> Bool {
         let b = s.body
         guard s.state == .resting || s.state == .propped else { return s.state == .buried || s.state == .netted }
+        if s.flat && s.state == .resting { return s.body.normal.y > 0.85 }
         let minLean: Float = s.state == .propped ? 18 : (s.imperfect ? 45 : 60)
         return leanDegrees(b) >= minLean && b.normal.z > 0.35 && coverHiddenReason(center: b.x, q: b.q, allow: partlyHiddenAllow) == 0
     }

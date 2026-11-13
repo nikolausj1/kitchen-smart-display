@@ -222,7 +222,9 @@ final class AquariumNet {
         let a0 = asin(max(-1, min(1, u0.y)))
         let topZUpright = F.z
         let past: Float = min(0.10, max(0, asin(max(0, min(1, (-2.5 - topZUpright) / (2 * half))))))
-        thetaV = (Float.pi / 2 - a0) + past
+        // (it stops a few degrees short of upright: its face still tipped a little to the light from above; square
+        // upright under the overhead bar the cover went nearly black)
+        thetaV = (Float.pi / 2 - a0) - 0.07; _ = past
         // which way the face turns as it hangs: through the net's side and round toward the back
         yawTarget = s * (Float.pi * 0.66)
         if log { print(String(format: "  net plan: side %+.0f, lean %.0f deg, tip %.2f rad (past upright %.2f)", s, a0 * 180 / .pi, thetaV, past)) }
