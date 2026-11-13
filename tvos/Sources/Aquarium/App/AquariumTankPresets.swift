@@ -281,9 +281,9 @@ public final class AquariumMoodController {
         float rockVar = sin(dot(cwp, float3(0.021, 0.0, 0.017)) * 3.0 + 0.8);       // coverage varies rock to rock
         float up = saturate(cwn.y * 0.8 + 0.35);                                     // lit tops and edges
         float field = lo * 0.45 + mid * 0.35 + hi * 0.12 + up * 0.55 + rockVar * 0.25;
-        float crust = smoothstep(0.05, 0.30, field);                                 // ragged borders from mid/hi
+        float crust = smoothstep(-0.12, 0.16, field);                                 // ragged borders from mid/hi
         float3 bare = mix(float3(0.95, 0.82, 0.60), float3(0.78, 0.70, 0.56), saturate(mid + 0.5)) * (0.78 + lum * 0.6);
-        float hue = saturate(lo * 0.35 + 0.5 + hi * 0.1);
+        float hue = saturate(lo * 0.4 + 0.35 + hi * 0.1);
         float3 coral = mix(float3(0.88, 0.40, 0.60), float3(0.55, 0.26, 0.62), hue);   // pink to mauve
         coral = mix(coral, float3(0.45, 0.13, 0.22), smoothstep(0.55, 0.9, -lo * 0.5 + mid * 0.4));   // maroon plates
         float3 c = mix(bare, coral * (0.6 + lum * 0.6), crust);
