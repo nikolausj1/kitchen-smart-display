@@ -41,7 +41,9 @@ public final class FishTemplate {
     /// Build (or reuse) the template for a species and method. Needs the scene for the water medium.
     public static func make(_ sp: FishSpecies, method: FishMethod, scene: AquariumScene) -> FishTemplate? {
         if sp.scull != nil { return makeScull(sp, method: method, scene: scene) }   // angelfish: AngelfishModel.swift
-        let key = "\(sp.id).\(method.rawValue).\(ObjectIdentifier(scene).hashValue)"
+        // round 4: the .appleTV preset takes the species' cheaper mesh and atlas where it ships one
+        let tv = scene.baseQuality.fishLOD >= 1 ? AquariumFishAssets.info(sp.id)?.mesh?.tv : nil
+        let key = "\(sp.id).\(method.rawValue).\(ObjectIdentifier(scene).hashValue)" + (tv != nil ? ".tv" : "")
         if let t = cache[key] { return t }
         guard let info = AquariumFishAssets.info(sp.id) else {
             print("FishTemplate: no assets for \(sp.id) (AquariumFishAssets.baseURL = \(AquariumFishAssets.baseURL?.path ?? "bundle"))")
@@ -97,9 +99,9 @@ public final class FishTemplate {
             }
             mats["eyes"] = eyeMaterial(c, medium: medium)
         case .mesh, .meshPhoto:
-            guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id) else { return nil }
-            if let h = mi.hinge { c.pecHinge = SIMD3(0.5 - h[0], h[1], abs(h[2])) }
-            c.pecRest = mi.pecRestAngle
+            guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id, file: tv?.file) else { return nil }
+            if let h = tv?.hinge ?? mi.hinge { c.pecHinge = SIMD3(0.5 - h[0], h[1], abs(h[2])) }
+            c.pecRest = tv?.pecRestAngle ?? mi.pecRestAngle
             c.pecScale = sp.meshPecScale
             c.tailFlatten = sp.meshTailFlatten
             let names = ["body", "fins", "pecs"]
@@ -108,9 +110,10 @@ public final class FishTemplate {
                 let part: FishShaderPart = gi == 0 ? .body : (gi == 1 ? .medianFin : .pectoral)
                 b.parts.append((part, names[gi], idx))
             }
-            var alb = AquariumFishAssets.image(sp.id, mi.albedo)
-            let nrm = AquariumFishAssets.image(sp.id, mi.normal)
-            let orm = AquariumFishAssets.image(sp.id, mi.orm)
+            var alb = AquariumFishAssets.image(sp.id, tv?.albedo ?? mi.albedo)
+            // (the TV level: no normal or ORM map unless it ships one; a flat roughness instead)
+            let nrm = tv == nil ? AquariumFishAssets.image(sp.id, mi.normal) : tv?.normal.flatMap { AquariumFishAssets.image(sp.id, $0) }
+            let orm = tv == nil ? AquariumFishAssets.image(sp.id, mi.orm) : nil
             let finAlb = alb
             if method == .meshPhoto, let a = alb, let side = AquariumFishAssets.image(sp.id, info.side.image),
                let top = AquariumFishAssets.image(sp.id, info.top.image) {
@@ -125,6 +128,17 @@ public final class FishTemplate {
             mats["body"] = body
             mats["fins"] = meshFinMaterial(finAlb, c, part: .medianFin, medium: medium, opacity: 0.42)
             mats["pecs"] = meshFinMaterial(finAlb, c, part: .pectoral, medium: medium, opacity: 0.2)
+            if orm == nil { body.roughness.contents = NSNumber(value: 0.42) }
+            // round 4: a built eye over the painted one, so it can look about (Eyes/FishGaze.swift)
+            if sp.meshBuiltEyes, let me = tv?.eye ?? mi.eye, me.count >= 4,
+               ProcessInfo.processInfo.environment["AQ_FISH_EYES"] != "painted" {
+                let e = FishTemplate.meshEyeCentre(me, scale: sp.eyeScale, bulge: sp.eyeBulge)
+                FishGeometry.eyes(e, into: &b, name: "eyes")
+                var ce = c; ce.eye = e
+                let em = eyeMaterial(ce, medium: medium)
+                em.diffuse.contents = FishEyePainter.eye(FishTemplate.meshEyeLook(sp.eyeLook, bulge: sp.eyeBulge))
+                mats["eyes"] = em
+            }
         }
         // look development: AQ_FISH_HIDE=pecs,fins,eyes,body hides parts (names are prefixes)
         if let hide = ProcessInfo.processInfo.environment["AQ_FISH_HIDE"] {
@@ -135,6 +149,22 @@ public final class FishTemplate {
         let t = FishTemplate(species: sp, method: method, geometry: g, constants: c)
         cache[key] = t
         return t
+    }
+
+    /// Round 4: the built eye's centre and radius from the measured painted eye (s, h, |z| of the skin at the pupil, iris
+    /// radius): a dome a little wider than the iris, sunk into the head so only `bulge` of its depth stands out.
+    static func meshEyeCentre(_ me: [Float], scale: Float, bulge: Float) -> SIMD4<Float> {
+        let r = me[3] * scale
+        return SIMD4(me[0], me[1], me[2] - 0.62 * r * (1 - bulge), r)
+    }
+
+    /// The look rescaled to the cap of the dome that stands out of the head (UV radius acos(1 - bulge) / pi): the pupil
+    /// and iris fill what shows, as they would on a dome sitting on the skin.
+    static func meshEyeLook(_ look: FishEyeLook, bulge: Float) -> FishEyeLook {
+        var l = look
+        let k = (2 * acos(max(-1, min(1, 1 - bulge))) / .pi) / 0.5
+        l.pupil *= k; l.iris *= k
+        return l
     }
 
     static func skinMaterial(_ albedo: Any?, _ normal: Any?, _ c: FishShaderConstants, part: FishShaderPart, medium: AquariumMedium) -> SCNMaterial {

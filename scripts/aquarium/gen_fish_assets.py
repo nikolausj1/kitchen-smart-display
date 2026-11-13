@@ -160,6 +160,102 @@ SPECIES = {
         "views": ["side", "top"],
         "size": "1536x1024",
     },
+    # ---- round 4: community species (side plate only, Meshy image-to-3D) ----
+    "rummynose": {
+        "name": "rummy-nose tetra (Hemigrammus bleheri)",
+        "desc": (
+            "An adult rummy-nose tetra, Hemigrammus bleheri: a small slim torpedo-shaped "
+            "tetra, the whole snout and head a vivid blood red that fades out just behind the "
+            "gill cover, a silvery translucent greenish-silver body, a black and white "
+            "horizontally striped forked caudal fin (one black bar in the middle of each lobe, "
+            "one black wedge in the centre, white between), clear fins, small adipose fin, "
+            "red iris. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "harlequin": {
+        "name": "harlequin rasbora (Trigonostigma heteromorpha)",
+        "desc": (
+            "An adult harlequin rasbora, Trigonostigma heteromorpha: a small deep-bodied, "
+            "laterally compressed rasbora, glowing copper-orange to salmon pink body with a "
+            "silvery violet sheen, a bold black triangular wedge patch on the rear half of the "
+            "body pointing forward toward the belly, orange-tinted dorsal and forked caudal "
+            "fins with reddish leading edges, clear pectorals. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "tigerbarb": {
+        "name": "tiger barb (Puntigrus tetrazona)",
+        "desc": (
+            "An adult tiger barb, Puntigrus tetrazona: a deep, high-backed, laterally "
+            "compressed barb, golden-yellow to pale orange body with exactly four bold "
+            "vertical black bands (one through the eye, one in front of the dorsal fin, one "
+            "behind the dorsal fin, one at the base of the tail), the dorsal fin black with a "
+            "bright red edge, red snout tip, red-edged pelvic fins and red tinge on the forked "
+            "caudal fin. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "zebradanio": {
+        "name": "zebra danio (Danio rerio)",
+        "desc": (
+            "An adult zebra danio, Danio rerio: a small slender elongated fish, "
+            "five even horizontal dark blue stripes running from the gill cover all the way "
+            "into the forked caudal fin, separated by pale silver-gold stripes, a pale "
+            "silvery-gold belly, the anal fin also striped blue and gold, clear pectorals, "
+            "two tiny barbels at the mouth. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "discus": {
+        "name": "discus (Symphysodon aequifasciatus), wild-type brown-blue",
+        "desc": (
+            "An adult discus, Symphysodon aequifasciatus: an almost perfectly round, very "
+            "laterally compressed disc-shaped body, warm orange-brown to red-brown with wavy "
+            "horizontal turquoise-blue lines across the head, flanks and into the fins, nine "
+            "faint darker vertical bars (the one through the eye clearer), the low continuous "
+            "dorsal and anal fins wrap round the disc edge with blue wavy lines and a red-orange "
+            "rim, small fan-shaped translucent caudal fin, small clear pectorals, bright red "
+            "eye, small mouth. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1536",
+    },
+    "ram": {
+        "name": "German blue ram (Mikrogeophagus ramirezi), male",
+        "desc": (
+            "An adult male German blue ram, Mikrogeophagus ramirezi: a small oval dwarf "
+            "cichlid, golden-yellow head and breast, the body pale with many iridescent "
+            "electric blue spangles all over the flanks and fins, a black vertical bar through "
+            "a red eye, a black spot in the middle of the flank, a tall dorsal fin with the "
+            "first spines black, red-orange edges and blue dots on the dorsal, anal and "
+            "rounded caudal fins, a pinkish-orange belly. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "clownloach": {
+        "name": "clown loach (Chromobotia macracanthus), young adult",
+        "desc": (
+            "A young adult clown loach, Chromobotia macracanthus: an elongated "
+            "torpedo-shaped bottom-dwelling loach with an arched back and a flat belly, a "
+            "pointed downward snout with four short barbels, bright orange-yellow body with "
+            "three thick black vertical bands (one through the eye, one in front of the "
+            "dorsal fin running down to the belly, one from the dorsal fin to the anal fin), "
+            "red-orange pelvic and pectoral fins, a deeply forked red caudal fin, black dorsal "
+            "fin with a red tip. Smooth skin with tiny scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "glowlight": {
+        "name": "glowlight tetra (Hemigrammus erythrozonus)",
+        "desc": (
+            "An adult glowlight tetra, Hemigrammus erythrozonus: a small slim translucent "
+            "silvery-peach tetra with a single glowing neon orange-red stripe running from "
+            "the snout through the eye to the base of the tail, white tips on the dorsal, "
+            "anal and pelvic fins, an orange-red patch at the front of the dorsal fin, clear "
+            "forked caudal fin, red upper iris. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
 }
 
 

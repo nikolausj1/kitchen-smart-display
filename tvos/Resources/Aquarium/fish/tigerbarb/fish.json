@@ -1,0 +1,359 @@
+{
+ "species": "tigerbarb",
+ "version": 1,
+ "bodyFrac": 0.73657,
+ "convention": "model space: nose +X, total length 1, x in [-0.5, 0.5]; s = 0.5 - x (0 nose, 1 tail tip); outline heights in total-length units above/below the nose to tail-base axis; plate pixels in the shipped images",
+ "outline": [
+  {
+   "s": 0.0,
+   "upper": 0.00552,
+   "lower": 0.00552,
+   "half": 0.02281
+  },
+  {
+   "s": 0.01567,
+   "upper": 0.02189,
+   "lower": 0.02053,
+   "half": 0.03077
+  },
+  {
+   "s": 0.03134,
+   "upper": 0.0362,
+   "lower": 0.03354,
+   "half": 0.03828
+  },
+  {
+   "s": 0.04702,
+   "upper": 0.0483,
+   "lower": 0.04438,
+   "half": 0.0453
+  },
+  {
+   "s": 0.06269,
+   "upper": 0.05758,
+   "lower": 0.05237,
+   "half": 0.05073
+  },
+  {
+   "s": 0.07836,
+   "upper": 0.06672,
+   "lower": 0.06007,
+   "half": 0.05509
+  },
+  {
+   "s": 0.09403,
+   "upper": 0.07577,
+   "lower": 0.06755,
+   "half": 0.05823
+  },
+  {
+   "s": 0.1097,
+   "upper": 0.08505,
+   "lower": 0.07492,
+   "half": 0.05967
+  },
+  {
+   "s": 0.12537,
+   "upper": 0.09433,
+   "lower": 0.08216,
+   "half": 0.06064
+  },
+  {
+   "s": 0.14105,
+   "upper": 0.10359,
+   "lower": 0.08922,
+   "half": 0.06112
+  },
+  {
+   "s": 0.15672,
+   "upper": 0.11255,
+   "lower": 0.09593,
+   "half": 0.06131
+  },
+  {
+   "s": 0.17239,
+   "upper": 0.12127,
+   "lower": 0.10243,
+   "half": 0.06146
+  },
+  {
+   "s": 0.18806,
+   "upper": 0.12965,
+   "lower": 0.10865,
+   "half": 0.06161
+  },
+  {
+   "s": 0.20373,
+   "upper": 0.13729,
+   "lower": 0.1143,
+   "half": 0.06189
+  },
+  {
+   "s": 0.2194,
+   "upper": 0.14439,
+   "lower": 0.11958,
+   "half": 0.06219
+  },
+  {
+   "s": 0.23508,
+   "upper": 0.15071,
+   "lower": 0.12435,
+   "half": 0.06252
+  },
+  {
+   "s": 0.25075,
+   "upper": 0.15611,
+   "lower": 0.12849,
+   "half": 0.06286
+  },
+  {
+   "s": 0.26642,
+   "upper": 0.16108,
+   "lower": 0.13228,
+   "half": 0.0632
+  },
+  {
+   "s": 0.28209,
+   "upper": 0.16552,
+   "lower": 0.13559,
+   "half": 0.06353
+  },
+  {
+   "s": 0.29776,
+   "upper": 0.1697,
+   "lower": 0.13841,
+   "half": 0.06376
+  },
+  {
+   "s": 0.31343,
+   "upper": 0.17407,
+   "lower": 0.14109,
+   "half": 0.06384
+  },
+  {
+   "s": 0.32911,
+   "upper": 0.17908,
+   "lower": 0.14371,
+   "half": 0.06363
+  },
+  {
+   "s": 0.34478,
+   "upper": 0.18687,
+   "lower": 0.1469,
+   "half": 0.06247
+  },
+  {
+   "s": 0.36045,
+   "upper": 0.19674,
+   "lower": 0.15031,
+   "half": 0.06056
+  },
+  {
+   "s": 0.37612,
+   "upper": 0.21031,
+   "lower": 0.15388,
+   "half": 0.05726
+  },
+  {
+   "s": 0.39179,
+   "upper": 0.22491,
+   "lower": 0.15618,
+   "half": 0.05312
+  },
+  {
+   "s": 0.40746,
+   "upper": 0.23901,
+   "lower": 0.15732,
+   "half": 0.04874
+  },
+  {
+   "s": 0.42314,
+   "upper": 0.25013,
+   "lower": 0.15602,
+   "half": 0.04452
+  },
+  {
+   "s": 0.43881,
+   "upper": 0.25706,
+   "lower": 0.15217,
+   "half": 0.04048
+  },
+  {
+   "s": 0.45448,
+   "upper": 0.26118,
+   "lower": 0.1469,
+   "half": 0.03646
+  },
+  {
+   "s": 0.47015,
+   "upper": 0.26068,
+   "lower": 0.13999,
+   "half": 0.03216
+  },
+  {
+   "s": 0.48582,
+   "upper": 0.2553,
+   "lower": 0.13382,
+   "half": 0.02829
+  },
+  {
+   "s": 0.5015,
+   "upper": 0.24579,
+   "lower": 0.12843,
+   "half": 0.02493
+  },
+  {
+   "s": 0.51717,
+   "upper": 0.22705,
+   "lower": 0.1252,
+   "half": 0.02317
+  },
+  {
+   "s": 0.53284,
+   "upper": 0.20031,
+   "lower": 0.12313,
+   "half": 0.02231
+  },
+  {
+   "s": 0.54851,
+   "upper": 0.16888,
+   "lower": 0.1218,
+   "half": 0.02201
+  },
+  {
+   "s": 0.56418,
+   "upper": 0.13562,
+   "lower": 0.12118,
+   "half": 0.02201
+  },
+  {
+   "s": 0.57985,
+   "upper": 0.10961,
+   "lower": 0.12078,
+   "half": 0.02201
+  },
+  {
+   "s": 0.59553,
+   "upper": 0.08934,
+   "lower": 0.12053,
+   "half": 0.02201
+  },
+  {
+   "s": 0.6112,
+   "upper": 0.08012,
+   "lower": 0.12044,
+   "half": 0.02201
+  },
+  {
+   "s": 0.62687,
+   "upper": 0.07328,
+   "lower": 0.12019,
+   "half": 0.02201
+  },
+  {
+   "s": 0.64254,
+   "upper": 0.0682,
+   "lower": 0.11966,
+   "half": 0.02201
+  },
+  {
+   "s": 0.65821,
+   "upper": 0.06368,
+   "lower": 0.11698,
+   "half": 0.02201
+  },
+  {
+   "s": 0.67388,
+   "upper": 0.05959,
+   "lower": 0.11095,
+   "half": 0.02201
+  },
+  {
+   "s": 0.68956,
+   "upper": 0.05584,
+   "lower": 0.10192,
+   "half": 0.02201
+  },
+  {
+   "s": 0.70523,
+   "upper": 0.05242,
+   "lower": 0.08538,
+   "half": 0.02201
+  },
+  {
+   "s": 0.7209,
+   "upper": 0.04889,
+   "lower": 0.06644,
+   "half": 0.02201
+  },
+  {
+   "s": 0.73657,
+   "upper": 0.04525,
+   "lower": 0.04525,
+   "half": 0.02201
+  }
+ ],
+ "side": {
+  "image": "side.png",
+  "width": 1416,
+  "height": 806,
+  "noseX": 39.0,
+  "noseY": 454.5,
+  "tailBaseX": 1040.0,
+  "tailBaseY": 407.0,
+  "tipX": 1398.0
+ },
+ "top": {
+  "image": "side.png",
+  "width": 1416,
+  "height": 806,
+  "noseX": 39.0,
+  "noseY": 454.5,
+  "tailBaseX": 1040.0,
+  "tailBaseY": 407.0,
+  "tipX": 1398.0
+ },
+ "mesh": {
+  "hinge": null,
+  "pecRestAngle": 0.0,
+  "groups": [
+   2247,
+   1453,
+   0
+  ],
+  "finAlbedo": "mesh_fin_albedo.png",
+  "file": "mesh.bin",
+  "albedo": "mesh_albedo.jpg",
+  "normal": "mesh_normal.png",
+  "orm": "mesh_orm.jpg",
+  "vertices": 2881,
+  "dorsalStreakTexelsFixed": 0,
+  "triangles": 3700,
+  "source": "fish_lod.obj",
+  "tv": {
+   "file": "mesh_tv.bin",
+   "albedo": "mesh_tv_albedo.jpg",
+   "groups": [
+    894,
+    494,
+    0
+   ],
+   "hinge": null,
+   "pecRestAngle": 0.0,
+   "triangles": 1388,
+   "eye": [
+    0.093,
+    -0.01,
+    0.06066,
+    0.021
+   ]
+  },
+  "eye": [
+   0.093,
+   -0.01,
+   0.06072,
+   0.021
+  ],
+  "eyeSource": "hand-read from measure_mesh_eye.py --debug (the eye sits in a black band; the ring test fails)"
+ }
+}

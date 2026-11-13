@@ -56,6 +56,8 @@ extension FishSpecies {
         sc.meshFinOpacity = 0.96     // its fins are dense with the pearl lace (and a near-opaque fin hides the stepped body/fin split)
         sc.meshNormalIntensity = 0.22   // the albedo relief read as hammered foil at 0.7
         sc.meshBuiltEyes = false   // its painted eye reads well (red-brown iris); the built one sat off the head
+        // round 4: a built eye on the painted one measured on the mesh (fish.json mesh.eye), so it can look about
+        sc.meshEyeLook = FishEyeLook(inner: SIMD3(0.78, 0.5, 0.3), outer: SIMD3(0.45, 0.16, 0.08), upper: SIMD3(0.55, 0.12, 0.06))
         sc.pecAccelBL = 0.45
         sc.glideTau = 2.0
         sc.lateralTau = 0.25

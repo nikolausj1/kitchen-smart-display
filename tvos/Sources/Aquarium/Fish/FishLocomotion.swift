@@ -87,6 +87,8 @@ public struct FishMotor {
     var eyeYaw: Float = 0, eyePitch: Float = 0
     var eyeTarget = SIMD2<Float>(0, 0)
     var eyeWait: Float = 0.5
+    /// Round 4: the two eyes, each on its own (Eyes/FishGaze.swift); its own random stream.
+    var gaze: FishGaze
     var flash: Float = 0
     var escape: FishEscape?
     var rng: AquariumRandom
@@ -103,6 +105,7 @@ public struct FishMotor {
 
     public init(species: FishSpecies, length: Float, position: SIMD3<Float>, yaw: Float, rng: AquariumRandom) {
         sp = species; L = length; pos = position; self.yaw = yaw; self.rng = rng
+        gaze = FishGaze(rng: rng.fork("gaze"))
         phase = self.rng.range(0, 2 * .pi)
         pecPhase = self.rng.range(0, 2 * .pi)
         breath = self.rng.range(0, 2 * .pi)
@@ -302,11 +305,8 @@ public struct FishMotor {
         exert *= exp(-h / 10)
         if beating { exert = min(1, exert + h * 0.05 * drive) }
         breath += 2 * .pi * sp.breathHz * (1 + 1.2 * exert) * h
-        eyeWait -= h
-        if eyeWait <= 0 { eyeTarget = SIMD2(rng.range(-0.32, 0.32), rng.range(-0.12, 0.12)); eyeWait = rng.range(0.35, 2.0) * sp.timeScale }
-        let lead = max(-0.35, min(0.35, yawRate * 0.08))
-        eyeYaw += (eyeTarget.x + lead - eyeYaw) * min(1, h * 30)
-        eyePitch += (eyeTarget.y - eyePitch) * min(1, h * 30)
+        // round 4: the eyes jump, fixate, follow and counter-rotate on their own (Eyes/FishGaze.swift)
+        gaze.step(h, pos: pos, yaw: yaw, pitch: pitch, L: L, ts: sp.timeScale, alert: min(1, exert * 2 + flash))
     }
 
     /// The shader uniforms for this instant.
@@ -320,6 +320,7 @@ public struct FishMotor {
         u.fins = SIMD4(pecR, pecL, gill * (0.6 + 0.6 * exert) + 1.4 * yo, gape)
         u.life = SIMD4(eyeYaw, eyePitch, 0, 0)
         u.flash = flash
+        u.eye = gaze.shader
         return u
     }
 }

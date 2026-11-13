@@ -143,13 +143,20 @@ extension FishTemplate {
             } else {
                 mats["vents"] = meshFin(alb, c, part: .ventral, medium: medium, opacity: 0.75, backlit: 0.35)
             }
-            if env["AQ_ANGEL_MESH_EYES"] != "painted" && sc.meshBuiltEyes {
+            if env["AQ_ANGEL_MESH_EYES"] != "painted" && env["AQ_FISH_EYES"] != "painted" && (sc.meshBuiltEyes || mi.eye != nil) {
                 // built eyes over the painted ones: a wet, glinting eye that turns (the bake's eyes read dead)
+                // (round 4: placed on the eye measured on the mesh where fish.json has one, measure_mesh_eye.py; the
+                // gourami's hand-placed one had sat off the head)
                 var e = sc.meshEye
                 e.z += 0.004
+                if let me = mi.eye, me.count >= 4 { e = FishTemplate.meshEyeCentre(me, scale: sp.eyeScale, bulge: sp.eyeBulge) }
                 FishGeometry.eyes(e, into: &b, name: "eyes")
                 var ce = c; ce.eye = e
-                mats["eyes"] = eyeMat(ce, medium: medium)
+                let em = eyeMat(ce, medium: medium)
+                if let look = sc.meshEyeLook {
+                    em.diffuse.contents = FishEyePainter.eye(mi.eye != nil ? FishTemplate.meshEyeLook(look, bulge: sp.eyeBulge) : look)
+                }
+                mats["eyes"] = em
             }
         }
         if let hide = env["AQ_FISH_HIDE"] {

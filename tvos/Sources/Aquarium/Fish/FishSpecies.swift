@@ -141,6 +141,15 @@ public struct FishSpecies {
     /// Squeeze of the mesh caudal fin toward the midline (its lobes splay sideways).
     public var meshTailFlatten: Float = 0.25
 
+    /// Round 4: the built eye laid over the generated mesh's painted one (where `fish.json` has a measured `mesh.eye`),
+    /// its look, and how freely the eyes roam (Eyes/FishGaze.swift).
+    public var meshBuiltEyes = true
+    public var eyeLook = FishEyeLook.silver
+    /// Dome radius over the measured iris radius, and how far its pole stands out of the head (fraction of its depth).
+    public var eyeScale: Float = 1.06
+    public var eyeBulge: Float = 0.32
+    public var gazeRoam: Float = 1
+
     /// Sculling species (angelfish): tall-fin, ventral-filament and scull-gait constants (FishScull.swift).
     public var scull: FishScullSpec?
 
@@ -190,6 +199,8 @@ public struct FishSpecies {
     public static var cardinalTetra: FishSpecies {
         var s = FishSpecies(id: "tetra", lengthCM: 3.5, lengthSpread: 0.07,
                             pectoral: FishPectoralSpec(hinge: SIMD3(0.178, -0.046, 0.036), length: 0.13, spread: 0.32, droop: 0.35, rays: 10))
+        // round 4: the built eye over the mesh's painted one: silver round a big pupil, blue-green over the top
+        s.eyeLook = FishEyeLook(inner: SIMD3(0.92, 0.9, 0.78), outer: SIMD3(0.6, 0.62, 0.6), upper: SIMD3(0.3, 0.62, 0.7))
         s.fins = [
             FishFinSpec(kind: .dorsal, base0: SIMD2(0.405, -0.006), base1: SIMD2(0.49, -0.006), followBody: true,
                         tip0: SIMD2(0.545, 0.188), tipMid: SIMD2(0.535, 0.150), tip1: SIMD2(0.505, 0.102), rays: 10, nt: 12, nr: 8),

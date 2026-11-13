@@ -59,6 +59,13 @@ OUTLINE_OVERRIDE = {
 # was generated too long and thin (angelfish), rescale them to the side view's body length
 # (both plates were generated at the same pixel scale).
 TOP_HALF_TO_SIDE = {"angelfish": True, "gourami": True}
+# Round 4: the community species. One generated side plate each and the mesh only: no top plate (the half widths come
+# from the mesh), no plates shipped (only method C is built for them), the median fins split by the mesh's own
+# thickness (the gourami's test), soft-edged fin alpha, JPEG albedo, and a cheaper TV level (fish_tv.obj ->
+# mesh_tv.bin, a 512 atlas) for the .appleTV preset.
+MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "glowlight"}
+# species whose median fins are dense and drawn in the skin (the scull path) keep their fin alpha at 1024
+FIN_TEX = {"discus": 1024}
 
 
 # ----------------------------------------------------------------------------
@@ -268,6 +275,22 @@ def build_mesh(obj_path, outline, body_frac, species=""):
               "feeler vertices", int(vent_v.sum()), "y range", y.min().round(3), y.max().round(3))
         pec_v = pec_v & ~vent_v
         fin_v = fin_v & ~vent_v
+    if species in MESH_ONLY:
+        bins = np.clip((s / 0.02).astype(int), 0, 60)
+        under = np.full(61, -1.0); over = np.full(61, 1.0)
+        for b in range(61):
+            m = (bins == b) & (az > 0.02)
+            if m.any():
+                under[b] = np.percentile(y[m], 2); over[b] = np.percentile(y[m], 98)
+        sb = np.clip((s / 0.015).astype(int), 0, 80)
+        yb = np.clip(((y + 0.6) / 0.012).astype(int), 0, 110)
+        thick = np.zeros((81, 111))
+        np.maximum.at(thick, (sb, yb), az)
+        from scipy.ndimage import maximum_filter
+        thick = maximum_filter(thick, size=3)
+        fin_v = (thick[sb, yb] < 0.011) & ((y > over[bins] - 0.02) | (y < under[bins] + 0.01) | (s > body_frac - 0.05))
+        fin_v |= (s > body_frac + 0.015)
+        pec_v = pec_v & ~fin_v
     tri_pec = pec_v[tris].sum(1) >= 2
     tri_vent = (vent_v[tris].sum(1) >= 2) & ~tri_pec
     tri_fin = (fin_v[tris].sum(1) >= 2) & ~tri_pec & ~tri_vent
@@ -387,6 +410,20 @@ def fin_alpha_texture(dst, alb, pos, uv, tris, size, fade=0.018, res=1024, body=
     Image.fromarray(rgba, "RGBA").save(dst / "mesh_fin_albedo.png", optimize=True)
 
 
+def mesh_half_widths(src, t, body_frac):
+    """Half widths along the body from the mesh itself (no top plate): the 95th percentile of |z| per station."""
+    obj = src / "mesh" / "obj" / "fish_lod.obj"
+    V = np.array([list(map(float, l.split()[1:4])) for l in open(obj) if l.startswith("v ")])
+    L = V[:, 0].max() - V[:, 0].min()
+    s = (V[:, 0].max() - V[:, 0]) / L
+    z = np.abs(V[:, 2] - (V[:, 2].max() + V[:, 2].min()) / 2) / L
+    out = []
+    for x in t:
+        m = np.abs(s - x * body_frac) < 0.015
+        out.append(np.percentile(z[m], 90) / body_frac if m.sum() > 3 else 0.0)
+    return smooth_outline(t, out)
+
+
 def resize_tex(arr, size):
     if arr.shape[0] == size:
         return arr
@@ -400,7 +437,8 @@ def pack(species):
     dst.mkdir(parents=True, exist_ok=True)
     ol = json.loads((src / "outline.json").read_text())
     side_m = plate_mapping(src / "side.png", src / "side_body.png", "side")
-    top_m = plate_mapping(src / "top.png", src / "top_body.png", "top")
+    mesh_only = species in MESH_ONLY
+    top_m = side_m if mesh_only else plate_mapping(src / "top.png", src / "top_body.png", "top")
     body_px = side_m["tailBaseX"] - side_m["noseX"]
     total_px = side_m["tipX"] - side_m["noseX"]
     body_frac = body_px / total_px
@@ -408,11 +446,14 @@ def pack(species):
         # register the too-long top plate to the side plate's body: its tail base lands at bodyFrac
         top_m["tipX"] = top_m["noseX"] + (top_m["tailBaseX"] - top_m["noseX"]) / body_frac
 
-    sv, tv = ol["views"]["side"]["stations"], ol["views"]["top"]["stations"]
+    sv = ol["views"]["side"]["stations"]
     t = np.array([q["t"] for q in sv])
     upper = smooth_outline(t, [q["upper"] for q in sv])
     lower = smooth_outline(t, [q["lower"] for q in sv])
-    half = smooth_outline(t, [q["half_width"] for q in tv])
+    if mesh_only:
+        half = mesh_half_widths(src, t, body_frac)
+    else:
+        half = smooth_outline(t, [q["half_width"] for q in ol["views"]["top"]["stations"]])
     if species in OUTLINE_OVERRIDE:
         ov = OUTLINE_OVERRIDE[species]
         upper = np.interp(t, ov["t"], ov["upper"])
@@ -426,8 +467,14 @@ def pack(species):
                 "half": round(float(np.interp(x, t, half) * body_frac), 5)} for x in ts]
 
     mx = PLATE_MAX.get(species, 2048)
-    side = pack_plate(src / "side.png", dst / "side.png", side_m, mx)
-    top = pack_plate(src / "top.png", dst / "top.png", top_m, mx)
+    if mesh_only:
+        # the mapping only (method C never reads the plates): keep the bundle small
+        side = pack_plate(src / "side.png", Path("/tmp") / f"aq_{species}_side.png", side_m, mx)
+        side["image"] = "side.png"
+        top = dict(side)
+    else:
+        side = pack_plate(src / "side.png", dst / "side.png", side_m, mx)
+        top = pack_plate(src / "top.png", dst / "top.png", top_m, mx)
 
     info = {"species": species, "version": 1, "bodyFrac": round(body_frac, 5),
             "convention": "model space: nose +X, total length 1, x in [-0.5, 0.5]; s = 0.5 - x "
@@ -452,7 +499,10 @@ def pack(species):
         fixed = 0
         if not lodtex:
             alb, fixed = fix_dorsal_streak(alb, pos, uv, groups, outline)
-        Image.fromarray(resize_tex(alb, tsz)).save(dst / "mesh_albedo.png", optimize=True)
+        if mesh_only:
+            Image.fromarray(resize_tex(alb, tsz)).save(dst / "mesh_albedo.jpg", quality=90)
+        else:
+            Image.fromarray(resize_tex(alb, tsz)).save(dst / "mesh_albedo.png", optimize=True)
         if lodtex:
             # a baked tangent-space normal map does not match the app's tangents (it shades in blotches), so
             # the decimated mesh gets fine relief from its own albedo instead: the scales and the lateral
@@ -466,18 +516,33 @@ def pack(species):
             nm = ((n * 0.5 + 0.5) * 255).clip(0, 255).astype(np.uint8)
         else:
             nm = np.asarray(Image.open(od / names[1]).convert("RGB"))
-        Image.fromarray(resize_tex(nm, tsz)).save(dst / "mesh_normal.png", optimize=True)
         orm = np.asarray(Image.open(od / names[2]).convert("RGB"))
-        Image.fromarray(resize_tex(orm, min(tsz, 1024))).save(dst / "mesh_orm.png", optimize=True)
-        if species in ("gourami", "angelfish"):
+        if mesh_only:
+            Image.fromarray(resize_tex(nm, 512)).save(dst / "mesh_normal.png", optimize=True)
+            Image.fromarray(resize_tex(orm, 256)).save(dst / "mesh_orm.jpg", quality=85)
+        else:
+            Image.fromarray(resize_tex(nm, tsz)).save(dst / "mesh_normal.png", optimize=True)
+            Image.fromarray(resize_tex(orm, min(tsz, 1024))).save(dst / "mesh_orm.png", optimize=True)
+        if species in ("gourami", "angelfish") or mesh_only:
             # round 3: a fin texture with soft edges. Meshy's fins are closed slabs with spiky, saw-toothed rims; the
             # fin texels fade out over the outer ~2 percent of a length from the fins' side-view silhouette, so the
             # rim is a soft membrane edge from the texture alpha, not a cut
-            fin_alpha_texture(dst, alb, pos, uv, groups[1], min(tsz, 1024), body=groups[0])
+            fin_alpha_texture(dst, alb, pos, uv, groups[1], FIN_TEX.get(species, 512) if mesh_only else min(tsz, 1024), body=groups[0])
             minfo["finAlbedo"] = "mesh_fin_albedo.png"
-        minfo.update({"file": "mesh.bin", "albedo": "mesh_albedo.png", "normal": "mesh_normal.png",
-                      "orm": "mesh_orm.png", "vertices": int(len(pos)), "dorsalStreakTexelsFixed": fixed,
+        minfo.update({"file": "mesh.bin", "albedo": "mesh_albedo.jpg" if mesh_only else "mesh_albedo.png",
+                      "normal": "mesh_normal.png", "orm": "mesh_orm.jpg" if mesh_only else "mesh_orm.png",
+                      "vertices": int(len(pos)), "dorsalStreakTexelsFixed": fixed,
                       "triangles": int(sum(len(g) for g in groups)), "source": obj.name})
+        tvobj = od / "fish_tv.obj"
+        if mesh_only and tvobj.exists():
+            # the TV level: its own decimation (about 1.4 k triangles) and a 512 atlas, no normal or ORM map
+            p2, n2, u2, g2, i2 = build_mesh(tvobj, outline, body_frac, species)
+            write_mesh(dst / "mesh_tv.bin", p2, n2, u2, g2)
+            a2 = np.asarray(Image.open(od / "fish_tv_albedo.png").convert("RGB"))
+            Image.fromarray(resize_tex(a2, 512)).save(dst / "mesh_tv_albedo.jpg", quality=88)
+            minfo["tv"] = {"file": "mesh_tv.bin", "albedo": "mesh_tv_albedo.jpg", "groups": i2["groups"],
+                           "hinge": i2["hinge"], "pecRestAngle": i2["pecRestAngle"],
+                           "triangles": int(sum(len(g) for g in g2))}
         info["mesh"] = minfo
     (dst / "fish.json").write_text(json.dumps(info, indent=1))
     print(species, "bodyFrac %.4f" % body_frac, "->", dst)

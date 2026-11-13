@@ -27,6 +27,10 @@ public struct FishBody {
 
 public final class FishSociety {
     public var tetras: [FishBody] = []
+    /// Round 4: the small community species (rummy-noses, harlequins, barbs, danios ...), keyed by species id, each
+    /// school publishing its own list; `community` is all of them (what the eyes glance at).
+    public var schools: [String: [FishBody]] = [:]
+    public var community: [FishBody] { schools.values.flatMap { $0 } }
     public var angelfish: [FishBody] = []
     public var puffers: [FishBody] = []
     /// Round 3: the bristlenose pleco (on the glass, a stone or swimming between them) and the pearl gouramis.
