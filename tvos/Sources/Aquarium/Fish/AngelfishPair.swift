@@ -73,6 +73,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     private let count: Int
     private let start: SIMD3<Float>
     private var fish: [Fish] = []
+    private var netWatch = FishNetWatch()
     private var rng: AquariumRandom
     private var simTime: Double = 0
     private var stepIndex = 0
@@ -204,6 +205,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
             }
             let tb = FishProfiler.now()
+            if stepIndex % 4 == 0, let d = netWatch.firstSight(scene, time: simTime) { react(to: d) }   // round 4: the net
             if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
             FishProfiler.add(.angelBrain, since: tb)
             let tm = FishProfiler.now()
@@ -645,6 +647,14 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 if me.pos.z > -1.0 * L { it.direction.z -= 0.5 * min(1, (me.pos.z + 1.0 * L) / (0.4 * L)); it.speed = max(it.speed, 0.2 * L) }
             }
             if f.motor.scull.dart > 0 { it.urgency = max(it.urgency, 0.6) }
+            // round 4: the net. Out of its way early, at a dart if it is close (its own cover comes from react(to:))
+            if let na = FishNetWatch.turnAway(scene, position: me.pos, length: L) {
+                it.direction = simd_normalize(it.direction * (1 - na.urgency) + na.dir * (0.5 + na.urgency))
+                it.speed = max(it.speed, (0.6 + 1.6 * na.urgency) * L)
+                it.urgency = max(it.urgency, na.urgency)
+                if na.urgency > 0.5 && f.motor.scull.dart <= 0 { f.motor.scull.dartRequest = max(f.motor.scull.dartRequest, 0.7) }
+                f.faceYaw = nil
+            }
             // round 4: on its way out into the murk at the back, or in from it (AquariumPopulation)
             if let vs = f.visit.steer(position: me.pos, dt: dt, backZ: -tank.depth, cruiseBL: 0.55) {
                 let w = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: vs.dir, length: L,

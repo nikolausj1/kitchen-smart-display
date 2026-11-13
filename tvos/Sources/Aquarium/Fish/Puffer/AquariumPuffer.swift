@@ -133,6 +133,7 @@ public final class AquariumPuffer: AquariumAnimals {
     public static let step: Double = 1.0 / 120.0
     /// Wood, rock and the sleeves (resting or falling): steering and the hard limit (Fish/FishAvoidance.swift).
     private var field: FishObstacleField?
+    private var netWatch = FishNetWatch()
     private var pathGrid: FishPathGrid?
     /// Sleeves it has already gone to look at (resting centres), and the inspection it has queued.
     private var inspectedSleeves: [SIMD3<Float>] = []
@@ -290,6 +291,7 @@ public final class AquariumPuffer: AquariumAnimals {
                 while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
             }
             let tb = FishProfiler.now()
+            if stepIndex % 4 == 0, let d = netWatch.firstSight(scene, time: simTime) { react(to: d) }   // round 4: the net
             if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
             FishProfiler.add(.pufferBrain, since: tb)
             let tm = FishProfiler.now()
@@ -442,8 +444,15 @@ public final class AquariumPuffer: AquariumAnimals {
         watchSleeves(now)
         for i in fish.indices where !fish[i].visit.isAway {
             thinkOne(i, dt, now)
-            // round 4: on its way out into the murk at the back, or in from it (AquariumPopulation)
             let m = fish[i].motor
+            // round 4: the net. A slow, heavy fish: it backs off early and sideways out of the net's way
+            if let na = FishNetWatch.turnAway(scene, position: m.pos, length: m.L) {
+                fish[i].cmd.target = m.pos + na.dir * (1.5 * m.L)
+                fish[i].cmd.speed = max(fish[i].cmd.speed, (0.8 + 1.5 * na.urgency) * spec.cruiseBL * m.L)
+                fish[i].cmd.faceYaw = nil
+                fish[i].cmd.burst = na.urgency > 0.7
+            }
+            // round 4: on its way out into the murk at the back, or in from it (AquariumPopulation)
             if let vs = fish[i].visit.steer(position: m.pos, dt: dt, backZ: -tank.depth, cruiseBL: spec.cruiseBL) {
                 var dir = vs.dir
                 if let fl = field {

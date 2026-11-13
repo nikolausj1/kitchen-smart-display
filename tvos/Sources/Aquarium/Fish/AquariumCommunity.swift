@@ -32,18 +32,22 @@ public struct AquariumCommunity {
         public var groupSize: ClosedRange<Int>
         /// Rough size on screen (tetra = 1), for the "never crowded" budget.
         public var weight: Float
+        /// For members that come and go whole (a pair, a single fish): the share of the time they are in view.
+        public var presence: Float
         public init(species: String, count: Int, inView: ClosedRange<Int>, dwell: ClosedRange<Float>,
-                    groupSize: ClosedRange<Int> = 1...1, weight: Float = 1) {
+                    groupSize: ClosedRange<Int> = 1...1, weight: Float = 1, presence: Float = 0.7) {
             self.species = species; self.count = count; self.inView = inView; self.dwell = dwell
-            self.groupSize = groupSize; self.weight = weight
+            self.groupSize = groupSize; self.weight = weight; self.presence = presence
         }
+        /// Comes and goes whole (all of it at once), not a few at a time.
+        var whole: Bool { groupSize.lowerBound >= count || count == 1 }
     }
     public var name: String
     public var members: [Member]
     /// Screen budget (sum of weights in view) and the floor (never an empty tank).
     public var maxWeight: Float
     public var minWeight: Float
-    public init(name: String, members: [Member], maxWeight: Float = 60, minWeight: Float = 20) {
+    public init(name: String, members: [Member], maxWeight: Float = 62, minWeight: Float = 18) {
         self.name = name; self.members = members; self.maxWeight = maxWeight; self.minWeight = minWeight
     }
 
@@ -52,9 +56,9 @@ public struct AquariumCommunity {
     /// The standard planted community at 1.3x (round 4).
     public static let standard = AquariumCommunity(name: "planted", members: [
         Member(species: "tetra", count: 42, inView: 20...36, dwell: 50...140, groupSize: 4...9, weight: 1),
-        Member(species: "angelfish", count: 2, inView: 0...2, dwell: 70...200, groupSize: 2...2, weight: 6),
-        Member(species: "puffer", count: 1, inView: 0...1, dwell: 80...220, weight: 8),
-        Member(species: "gourami", count: 2, inView: 0...2, dwell: 60...180, groupSize: 2...2, weight: 4),
+        Member(species: "angelfish", count: 2, inView: 0...2, dwell: 60...200, groupSize: 2...2, weight: 6, presence: 0.75),
+        Member(species: "puffer", count: 1, inView: 0...1, dwell: 70...220, weight: 8, presence: 0.7),
+        Member(species: "gourami", count: 2, inView: 0...2, dwell: 50...160, groupSize: 2...2, weight: 4, presence: 0.6),
         Member(species: "pleco", count: 1, inView: 1...1, dwell: 1e6...1e6, weight: 0),
     ])
     /// Everyone always in view (the round 3 behaviour; look development).
@@ -135,8 +139,10 @@ public struct FishVisit {
 /// Darkens one fish's own material copies by its murk (multiply, a uniform: no shader change).
 public final class FishShade {
     private var mats: [(SCNMaterial, SIMD3<Float>)] = []
+    private weak var node: SCNNode?
     private var last: Float = 0
     public init(node: SCNNode) {
+        self.node = node
         node.enumerateHierarchy { n, _ in
             for m in n.geometry?.materials ?? [] {
                 var base = SIMD3<Float>(1, 1, 1)
@@ -153,12 +159,18 @@ public final class FishShade {
             }
         }
     }
+    /// The look of the murk (round 4, first pass: dimming all the way to black left a black silhouette in front
+    /// of the lit plants and the film, darker than anything else at the back). The fish dims to about a third
+    /// (with the medium's haze in front of it, about the tone of the back of the tank), and only the last part
+    /// of the way, when it is already that dim, does it thin out.
+    public static var darkest: Float = 0.32
     public func set(_ murk: Float) {
         guard abs(murk - last) > 0.004 || (murk == 0 && last != 0) || (murk == 1 && last != 1) else { return }
         last = murk
-        // ease: the fish dims slowly at first, then the last of it goes quickly into the dark
-        let k = 1 - murk * murk * (3 - 2 * murk)
+        func ss(_ a: Float, _ b: Float, _ x: Float) -> Float { let t = max(0, min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+        let k = 1 - (1 - Self.darkest) * ss(0, 0.7, murk)
         for (m, b) in mats { m.multiply.contents = AQColor.aq(Double(b.x * k), Double(b.y * k), Double(b.z * k)) }
+        node?.opacity = CGFloat(1 - ss(0.62, 1, murk))
     }
 }
 
@@ -185,6 +197,8 @@ public final class AquariumPopulation: AquariumAnimals {
     public private(set) var log: [String] = []
     /// No arrivals for this long after a sleeve lands (or anything disturbs the tank).
     public var quietAfterLanding: Double = 14
+    /// Look development: AQ_POP_FAST=k divides every dwell and the gap between events by k (to film the traffic).
+    private let fast: Float = Float(ProcessInfo.processInfo.environment["AQ_POP_FAST"] ?? "") ?? 1
 
     public init(scene: AquariumScene, community: AquariumCommunity, label: String = "fish.population") {
         self.scene = scene
@@ -208,16 +222,24 @@ public final class AquariumPopulation: AquariumAnimals {
         groups.indices.map { "\(groups[$0].member.species) \(inView($0))/\(groups[$0].fish.visitorCount)" }.joined(separator: ", ")
     }
 
+    /// A new wanted number in view for group g: a whole member is in or out (by its presence); a school picks
+    /// any number in its range, nearer the middle.
+    private func rollWant(_ g: Int, start: Bool) -> Int {
+        let m = groups[g].member
+        let hi = min(m.inView.upperBound, groups[g].fish.visitorCount)
+        let lo = min(m.inView.lowerBound, hi)
+        if m.whole { return rng.unit() < (start ? max(m.presence, 0.8) : m.presence) ? hi : lo }
+        let mid = Float(lo + hi) * 0.5, half = Float(hi - lo) * 0.5
+        return max(lo, min(hi, Int((mid + half * (rng.unit() * 2 - 1)).rounded())))
+    }
+
     private func reset() {
         rng = baseRandom
         tick = -1; nextEvent = rng.range(14, 26); quietUntil = 0; seenDisturb = -1; log.removeAll()
         for g in groups.indices {
             let m = groups[g].member
-            let lo = min(m.inView.lowerBound, groups[g].fish.visitorCount), hi = min(m.inView.upperBound, groups[g].fish.visitorCount)
             // the starting line-up: residents and most species in view, the rest out at the back
-            var w = lo + Int(rng.unit() * Float(hi - lo + 1))
-            if m.species == "tetra" { w = max(lo, min(hi, Int(Float(lo + hi) * 0.5 + rng.gauss() * 3))) }
-            groups[g].want = min(hi, max(lo, w))
+            groups[g].want = rollWant(g, start: true)
             groups[g].wantLeft = rng.range(m.dwell.lowerBound, m.dwell.upperBound) * (0.4 + 0.6 * rng.unit())
             let f = groups[g].fish
             for i in groups[g].want..<max(groups[g].want, f.visitorCount) { f.setAway(i) }
@@ -231,7 +253,8 @@ public final class AquariumPopulation: AquariumAnimals {
         for g in groups.indices.reversed() where w > community.maxWeight {
             let f = groups[g].fish
             while groups[g].want > groups[g].member.inView.lowerBound && w > community.maxWeight {
-                groups[g].want -= 1; f.setAway(groups[g].want); w -= groups[g].member.weight
+                let k = groups[g].member.whole ? groups[g].want - groups[g].member.inView.lowerBound : 1
+                for _ in 0..<k { groups[g].want -= 1; f.setAway(groups[g].want); w -= groups[g].member.weight }
             }
         }
     }
@@ -253,18 +276,16 @@ public final class AquariumPopulation: AquariumAnimals {
 
     private func step(_ dt: Float, now: Double, netIn: Bool) {
         for g in groups.indices {
-            groups[g].wantLeft -= dt
+            groups[g].wantLeft -= dt * fast
             if groups[g].wantLeft <= 0 {
                 let m = groups[g].member
-                let hi = min(m.inView.upperBound, groups[g].fish.visitorCount)
-                let lo = min(m.inView.lowerBound, hi)
-                groups[g].want = lo + Int(rng.unit() * Float(hi - lo + 1))
+                groups[g].want = rollWant(g, start: false)
                 groups[g].wantLeft = rng.range(m.dwell.lowerBound, m.dwell.upperBound)
             }
         }
         nextEvent -= dt
         guard nextEvent <= 0, !netIn else { return }
-        nextEvent = rng.range(6, 16)
+        nextEvent = rng.range(6, 16) / fast
         let quiet = now < quietUntil
         let w = weightInView()
         // the member furthest from what it wants moves first (ties broken by the stream)
@@ -272,14 +293,16 @@ public final class AquariumPopulation: AquariumAnimals {
         for g in groups.indices {
             let d = Float(groups[g].want - inView(g))
             if d == 0 { continue }
-            if d > 0 && (quiet || w + groups[g].member.weight > community.maxWeight) { continue }
-            if d < 0 && w - groups[g].member.weight < community.minWeight { continue }
+            let dw = groups[g].member.weight * (groups[g].member.whole ? abs(d) : 1)
+            if d > 0 && (quiet || w + dw > community.maxWeight) { continue }
+            if d < 0 && w - dw < community.minWeight { continue }
             let s = abs(d) * groups[g].member.weight.squareRoot() * (0.6 + 0.8 * rng.unit())
             if s > bestScore { bestScore = s; best = g }
         }
         guard best >= 0 else { return }
         let g = best, m = groups[g].member, f = groups[g].fish
-        let n = min(abs(groups[g].want - inView(g)), m.groupSize.lowerBound + Int(rng.unit() * Float(m.groupSize.count)))
+        let n = m.whole ? abs(groups[g].want - inView(g))
+                        : min(abs(groups[g].want - inView(g)), m.groupSize.lowerBound + Int(rng.unit() * Float(m.groupSize.count)))
         let door = pickDoor(for: m)
         if groups[g].want > inView(g) {
             let away = (0..<f.visitorCount).filter { f.visitState($0) == .away }

@@ -97,6 +97,7 @@ struct Options {
     var crew = false
     var followCrew: String?
     var mockRetired: [Double] = []
+    var mockNet: [(AquariumNetState.CatchPlan, Double)] = []
     var forceHaul = false
     var songLength: Double?
     var songStarts: [Double] = []
@@ -217,6 +218,12 @@ func parse() -> Options {
         case "--crew": o.crew = true
         case "--crew-members": o.crewMembers = next()
         case "--mock-retired-sleeve": o.mockRetired.append(Double(next()) ?? 5)
+        case "--mock-net":
+            // round 4: plan,t0 (plan none|nearMiss|wriggleFree|leapFromNet), repeatable
+            let v = next().split(separator: ",")
+            let plans: [String: AquariumNetState.CatchPlan] = ["none": .none, "nearMiss": .nearMiss, "wriggleFree": .wriggleFree, "leapFromNet": .leapFromNet]
+            guard v.count == 2, let pl = plans[String(v[0])], let t0 = Double(v[1]) else { usage() }
+            o.mockNet.append((pl, t0))
         case "--force-haul": o.forceHaul = true
         case "--song-length": o.songLength = Double(next())
         case "--song-start": o.songStarts.append(Double(next()) ?? 0)
@@ -495,6 +502,7 @@ if let f = opt.followCrew, f.hasPrefix("shrimp"), let s = crew?.shrimp { let n =
 // --mock-retired-sleeve t: a dusty square lying face down from time t that implements AquariumSleeveHauling (the
 // crayfish's haul before the real sleeve side is merged)
 var mockSleeve: MockRetiredSleeve?
+if !opt.mockNet.isEmpty { aq.addAnimals(MockNet(scene: aq, runs: opt.mockNet)) }
 if !opt.mockRetired.isEmpty {
     let m = MockRetiredSleeve(scene: aq, appearAt: opt.mockRetired, side: AquariumSleevePhysics.lpSide * opt.options.sleeveScale)
     aq.addAnimals(m)
