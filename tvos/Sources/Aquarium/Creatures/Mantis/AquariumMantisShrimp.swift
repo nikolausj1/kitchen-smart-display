@@ -442,10 +442,13 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
                 else if r >= 0.32 && r < 0.48 { setMode(.walk, 12); goal = burrow + SIMD3(0, 0, 3 * k); strikes = -1 }   // tidy: to the doorway
                 else if r < 0.32 {
                     // strike: the shell or the glass
-                    let glass = rng.unit() < 0.3
+                    let glass = rng.unit() < 0.15
                     strikeTarget = glass ? SIMD3(pos.x + rng.range(-6, 6), 0, -1.0) : shell
                     if glass { strikeTarget.y = world.sand(strikeTarget.x, -3) + 1.6 * k }
-                    goal = strikeTarget - simd_normalize(SIMD3(strikeTarget.x - pos.x, 0, strikeTarget.z - pos.z) + SIMD3(0, 0, 1e-3)) * (front + 1.6) * k
+                    // the shell is struck side on to the camera (along x); the glass head on
+                    let sideX: Float = pos.x < strikeTarget.x ? -1 : 1
+                    let approach = glass ? simd_normalize(SIMD3(strikeTarget.x - pos.x, 0, strikeTarget.z - pos.z) + SIMD3(0, 0, 1e-3)) : SIMD3<Float>(-sideX, 0, 0)
+                    goal = strikeTarget - approach * (front + 1.6) * k
                     goal.z = min(goal.z, -2.2 - 0.6 * k)
                     strikes = Int(rng.range(1, 3.99))
                     setMode(.walk, 14)

@@ -431,3 +431,25 @@ Behaviour in brief:
 
 Render tool: `--tank "Coral Reef"` builds the whole preset stage; `--critters key:n,...`; `--zoom seahorseN,s |
 eelN,s | mantis0,s | axolotl0,s`.
+
+### Cost (round 4 critters, `--app-bench --preset "Coral Reef" --quality appletv --size 1920x1080 --at 20 --frames 240`)
+
+M1 Pro, 5 heavy jobs from other workers running at the same time, so the GPU numbers are noise (the run with the
+critters came out faster). `AQ_CRITTERS_OFF=1` builds none of them.
+
+| | Without | With | Difference |
+|---|---|---|---|
+| Update, mean (ms) | 3.33 | 4.19 | +0.86 (the animals' share 0.17 to 0.41) |
+| Encode, mean (ms) | 3.71 | 4.84 | +1.1 (about 220 bone transforms committed each frame) |
+| GPU p50 (ms) | 8.35 | 7.39 | noise |
+| Worst update after 1 s (ms) | 24.7 | 64.4 | one hitch at t 2.2, during the warm-up window |
+
+| Animal | Triangles (TV) | Draw calls (main) | Bones |
+|---|---|---|---|
+| Seahorse (each, x3) | about 9 k (generated 8.2 k, lofted tail, fins) + 2 eye spheres | 2 + 2 eyes | 25 |
+| Seagrass (all clumps) | about 1.5 k | 1 | 7 per blade, 12 to 18 blades |
+| Garden eel (each, x8) | about 0.5 k | 1 | 14 |
+| Mantis | 5.7 k generated + about 3 k limbs, eyes, shell, rubble | about 16 (rubble stones are separate nodes) | 22 |
+
+The TV level of detail: fewer rings and sides on the eels and the seahorse tail, coarser eye spheres, no seahorse or eel
+shadows. Cheaper still if needed: merge the mantis rubble into one geometry, and fold the eels into two skinned meshes.
