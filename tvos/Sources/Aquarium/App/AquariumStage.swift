@@ -84,6 +84,8 @@ public final class AquariumStage {
     public internal(set) var bottomCrew: AquariumBottomCrew?
     /// The lighting mood and the tank light's level (round 4); call `mood?.update(time:)` before each scene update.
     public internal(set) var mood: AquariumMoodController?
+    /// Round 4: the scene time a swapped-in stage was warmed to (`assembleForSwap`); its clock carries on from here.
+    public internal(set) var swapClock: Double = 1.0 / 30
     public let config: AquariumStageConfig
     public let profile: AquariumUpdateProfile?
     /// Wall time of `assemble` (scene, aquascape, fish, sleeve component), seconds.

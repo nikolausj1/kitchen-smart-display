@@ -134,7 +134,7 @@ func runTankBench() {
                 let (st, bt) = build(p)
                 off.show(st)
                 st.mood?.setLevel(1)
-                run(st, from: 1.0 / 30, to: at)
+                run(st, from: st.swapClock, to: at)
                 let moods: [AquariumMood] = moodArg == "all" ? AquariumMood.all : [moodArg.flatMap { AquariumMood.named($0) } ?? p.mood]
                 for m in moods {
                     st.mood?.set(m)
@@ -170,7 +170,7 @@ func runTankBench() {
         off.show(A)
         A.mood?.setLevel(1)
         let t0 = at
-        run(A, from: 1.0 / 30, to: t0)
+        run(A, from: A.swapClock, to: t0)
         // 2.5 s of the first tank, the swipe, then the new tank is built (the app builds it in the background
         // while this one keeps running; here the build is timed and the first tank keeps running over that time)
         var t = t0
@@ -183,7 +183,7 @@ func runTankBench() {
         for _ in 0..<Int(1.0 * fps) { frameA() }
         // swap while dark, then the new tank's light strikes
         off.show(B)
-        var tb = 1.0 / 30 + 1 / fps
+        var tb = B.swapClock + 1 / fps
         B.mood?.lightUp()
         for _ in 0..<Int(5.0 * fps) {
             autoreleasepool { B.mood?.update(time: tb); B.scene.update(time: tb); emit(off.frame(tb, read: true)!) }
@@ -211,7 +211,7 @@ func runTankBench() {
                 if let c = current { ghosts.append((p.name, Weak(c), Weak(c.scene.scene), Weak(c.scene))) }
                 off.show(st)
                 current = st
-                var t = 1.0 / 30
+                var t = st.swapClock
                 st.mood?.lightUp()
                 for _ in 0..<60 { autoreleasepool { st.mood?.update(time: t); st.scene.update(time: t); off.frame(t, read: false) }; t += 1.0 / 30 }
                 idx = AquariumTankPreset.step(idx, by: 1)

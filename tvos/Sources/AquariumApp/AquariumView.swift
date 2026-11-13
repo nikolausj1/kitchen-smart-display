@@ -292,6 +292,19 @@ final class AquariumHost: ObservableObject {
         let cfg = baseConfig()
         let device = view.device ?? MTLCreateSystemDefaultDevice()
         let log = AquariumModel.log
+        // Two tanks alive at once roughly doubles the footprint for a few seconds (1.8 GB peak on the Mac against
+        // 1.0 to 1.2 GB with one). When the OS says memory is short, change over the slow way instead: dim, let
+        // the old tank go, build the new one in the dark (the name card stays up), light it.
+        let avail = AquariumMemory.availableMB()
+        if avail > 0 && avail < 900 {
+            log.info("aquarium tank change: \(Int(avail)) MB available, building in the dark")
+            director.beginSwap(onDark: { [weak self] in
+                Task { @MainActor in self?.swapInTheDark(preset: preset, index: idx, arrival: arrival, songKey: arrivalKey, cfg: cfg, device: device) }
+            }, onLit: { [weak self] in
+                Task { @MainActor in guard let self else { return }; self.swapping = false; self.pumpSwap() }
+            })
+            return
+        }
         Task.detached(priority: .userInitiated) { [weak self] in
             let m0 = AquariumMemory.footprintMB()
             let t0 = Date()
@@ -317,6 +330,26 @@ final class AquariumHost: ObservableObject {
                                 self.pumpSwap()
                             }
                         })
+                    }
+                }
+            }
+        }
+    }
+
+    /// The low-memory change: the tank is dark; let it go, then build and show the new one.
+    private func swapInTheDark(preset: AquariumTankPreset, index: Int, arrival: AquariumStage.Arrival?, songKey: String?,
+                               cfg: AquariumStageConfig, device: MTLDevice?) {
+        director.dropStage()
+        view.scene = nil
+        stage = nil
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let st = AquariumStage.assembleForSwap(device: device, config: cfg, preset: preset, arrival: arrival)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.view.prepare([st.scene.scene]) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        self.finishSwap(st, index: index, songKey: songKey)
                     }
                 }
             }
@@ -391,6 +424,8 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
     }
     private var pendingTier: Int?
     func detach() { lock.withLock { stage = nil; swapRequest = nil; lightUpPending = false }; dimming = nil; lighting = nil }
+    /// The low-memory tank change: no stage for a while (the render loop idles), the change-over state kept.
+    func dropStage() { lock.withLock { stage = nil } }
 
     // MARK: Tank change (round 4)
     private var swapRequest: (onDark: () -> Void, onLit: () -> Void)?   // under the lock
@@ -407,7 +442,7 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
     /// The new stage (main thread, in `onDark`): its own clock from the start, its light struck at its first frame.
     func attachSwapped(_ s: AquariumStage) {
         lock.withLock {
-            stage = s; clock = 1.0 / 30; lastTime = nil; lightUpPending = true
+            stage = s; clock = s.swapClock; lastTime = nil; lightUpPending = true
         }
         if governor.tier > 0 { pendingTier = governor.tier }
     }

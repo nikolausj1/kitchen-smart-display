@@ -180,6 +180,7 @@ public final class AquariumMoodController {
     private var transMaterials: [(SCNMaterial, SIMD3<Float>)] = []
     private var glowMaterials: [(SCNMaterial, Float)] = []
     private var emissionMaterials: [(SCNMaterial, CGFloat)] = []
+    private var fishTerms: [(SCNMaterial, String, Float)] = []
     private var baseHaze = SIMD3<Float>(0.06, 0.10, 0.12)
     private var baseExposure: CGFloat = 0.55
     private var baseSaturation: CGFloat = 1
@@ -215,6 +216,7 @@ public final class AquariumMoodController {
         // light-independent terms that must follow the tank light: the plants' and the reef's backlit glow
         // (aq_trans), the reef's fluorescence (aq_glow), emission (the sand's lift)
         var tr: [(SCNMaterial, SIMD3<Float>)] = [], gl: [(SCNMaterial, Float)] = [], em: [(SCNMaterial, CGFloat)] = []
+        fishTerms.removeAll()
         seen.removeAll()
         scene.scene.rootNode.enumerateHierarchy { n, _ in
             for m in n.geometry?.materials ?? [] where !seen.contains(ObjectIdentifier(m)) {
@@ -222,6 +224,10 @@ public final class AquariumMoodController {
                 let src = m.shaderModifiers?.values.joined() ?? ""
                 if src.contains("aq_trans"), let v = m.value(forKey: "aq_trans") as? NSValue { let c = v.scnVector3Value; tr.append((m, SIMD3(Float(c.x), Float(c.y), Float(c.z)))) }
                 if src.contains("aq_glow"), let v = m.value(forKey: "aq_glow") as? NSNumber { gl.append((m, v.floatValue)) }
+                // the fish's sheen, iridescence and backlit glow (emission terms set once at build)
+                for k in ["fs_backlit", "fs_sheen", "fs_iridGlow"] where src.contains(k) {
+                    if let v = m.value(forKey: k) as? NSNumber { fishTerms.append((m, k, v.floatValue)) }
+                }
                 if m.emission.contents != nil, m.emission.intensity > 0, !(m.emission.contents is AQColor) { em.append((m, m.emission.intensity)) }
             }
         }
@@ -334,6 +340,7 @@ public final class AquariumMoodController {
         for (mat, b) in transMaterials { mat.setValue(NSValue(scnVector3: SCNVector3(b * f)), forKey: "aq_trans") }
         for (mat, b) in glowMaterials { mat.setValue(NSNumber(value: b * L * min(1, 0.35 + 0.65 * f + (m.keyColor.z - m.keyColor.x) * 0.5)), forKey: "aq_glow") }
         for (mat, b) in emissionMaterials { mat.emission.intensity = b * CGFloat(0.06 + 0.94 * f) }
+        for (mat, k, b) in fishTerms { mat.setValue(NSNumber(value: b * f), forKey: k) }
         if let cam = scene.cameraNode.camera {
             cam.exposureOffset = baseExposure + CGFloat(m.exposure) - CGFloat(1 - L) * 2.2
             cam.saturation = baseSaturation * CGFloat(m.saturation)
@@ -469,7 +476,7 @@ extension AquariumStage {
     /// the current song's sleeve already at rest on its spot (not dropped again), the snail at the song's
     /// progress, the first update done (pipelines compiled), and the tank light OFF, ready for `mood.lightUp()`.
     public static func assembleForSwap(device: MTLDevice?, tank: AquariumTankSpec = AquariumTankSpec(), config base: AquariumStageConfig,
-                                       preset: AquariumTankPreset, arrival: Arrival?) -> AquariumStage {
+                                       preset: AquariumTankPreset, arrival: Arrival?, warmSeconds: Double = 4) -> AquariumStage {
         var cfg = base
         cfg.apply(preset)
         let stage = assemble(device: device, tank: tank, config: cfg)
@@ -489,6 +496,11 @@ extension AquariumStage {
         stage.mood?.setLevel(0)
         stage.mood?.update(time: 0)
         stage.scene.update(time: 1.0 / 30)
+        // a few seconds of life before it is shown (the fish leave their start positions), at 10 Hz: the
+        // simulations step in fixed substeps inside; `swapClock` is where the director carries on from
+        var t = 1.0 / 30
+        while t < warmSeconds { t += 0.1; autoreleasepool { stage.scene.update(time: t) } }
+        stage.swapClock = t
         return stage
     }
 }
