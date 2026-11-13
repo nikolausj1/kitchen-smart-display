@@ -288,7 +288,13 @@ final class AquariumHost: ObservableObject {
             // The first update compiles the mirror and caustic pipelines (about a second on the Mac): do it
             // here, before the scene is on a view, so the render thread never stalls on it.
             let w0 = Date()
-            stage.scene.update(time: 1.0 / 30)
+            // (integration: on a thread with a big stack: the first update of a full community overflowed the
+            // concurrency pool's small stack in the Debug simulator build, a crash at launch)
+            let warmDone = DispatchSemaphore(value: 0)
+            let warmThread = Thread { stage.scene.update(time: 1.0 / 30); warmDone.signal() }
+            warmThread.stackSize = 16 << 20
+            warmThread.start()
+            warmDone.wait()
             let warm = Date().timeIntervalSince(w0)
             let m1 = AquariumMemory.footprintMB()
             let report = String(format: "built %.1f s + warm %.1f s, seed %llu, mem %.0f -> %.0f MB (avail %.0f MB)",
