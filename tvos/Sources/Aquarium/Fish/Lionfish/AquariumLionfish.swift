@@ -57,7 +57,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     private var gape: Float = 0
     public static let step: Double = 1.0 / 120.0
 
-    public init?(scene: AquariumScene, scale: Float, start: SIMD3<Float> = SIMD3(-30, 30, -28), label: String = "fish.lionfish") {
+    public init?(scene: AquariumScene, scale: Float, start: SIMD3<Float> = SIMD3(-20, 42, -12), label: String = "fish.lionfish") {
         let sp = FishSpecies.lionfish.scaled(by: scale)
         guard let tp = FishTemplate.make(sp, method: .mesh, scene: scene) else { return nil }
         species = sp; self.scene = scene; template = tp; self.start = start
@@ -99,15 +99,30 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             case .herd:
                 it.speed = min(0.35 * motor.L, d * 0.5); it.gait = .hover
             default:
-                it.speed = min(species.cruiseBL * motor.L, d * 0.3); it.gait = .hover
-                // drifting nose down
-                it.direction = simd_normalize(it.direction + SIMD3(0, -0.35, 0))
+                it.speed = min(max(species.cruiseBL, 0.35) * motor.L, d * 0.4); it.gait = d > 2 * motor.L ? .burstCoast : .hover
+                // drifting a little nose down (a posture: it had sunk down behind the rock and stayed there)
+                it.direction = simd_normalize(it.direction + SIMD3(0, -0.1, 0))
             }
             motor.gapeBias = gape
             motor.step(h, intent: it, flow: .zero)
             if let hs = scene?.hardscape {
+                // out of the rock along its field's gradient (straight up had carried it over the towers to the surface)
                 let r = motor.L * 0.3, dd = hs.distance(to: motor.pos)
-                if dd < r { motor.pos.y += r - dd; motor.vel.y = max(0, motor.vel.y) }
+                if dd < r {
+                    let e: Float = 0.3, p = motor.pos
+                    let g = SIMD3(hs.distance(to: p + SIMD3(e, 0, 0)) - hs.distance(to: p - SIMD3(e, 0, 0)),
+                                  hs.distance(to: p + SIMD3(0, e, 0)) - hs.distance(to: p - SIMD3(0, e, 0)),
+                                  hs.distance(to: p + SIMD3(0, 0, e)) - hs.distance(to: p - SIMD3(0, 0, e)))
+                    let n = simd_length(g) > 1e-5 ? simd_normalize(g) : SIMD3<Float>(0, 1, 0)
+                    motor.pos += n * (r - dd)
+                    let vn = simd_dot(motor.vel, n); if vn < 0 { motor.vel -= n * vn }
+                }
+            }
+            if let t = scene?.tank {
+                let half = motor.L * 0.6
+                motor.pos.y = min(t.waterline - motor.L * 0.7, max(half + 4, motor.pos.y))
+                motor.pos.x = min(t.width / 2 - half, max(-t.width / 2 + half, motor.pos.x))
+                motor.pos.z = min(-half * 0.6, max(-t.depth + half, motor.pos.z))
             }
             // fins: a slow flutter travelling across the fan; spread and swing ease toward the act's pose
             let spreadT: Float = act == .herd ? 1.0 : (act == .lunge ? 0.3 : 0.88)   // (held open most of the time)
