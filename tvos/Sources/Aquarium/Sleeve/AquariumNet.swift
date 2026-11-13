@@ -356,7 +356,7 @@ final class AquariumNet {
     private let gripOff: Float = 0.42
 
     /// Bag pocket (where the album's edge sits), hoop local.
-    private var pocketLocal: SIMD3<Float> { SIMD3(0, -hoopHalf.y * 0.35, -bagDepth * 0.62) }
+    private var pocketLocal: SIMD3<Float> { SIMD3(0, -hoopHalf.y * 0.15, -bagDepth * 0.5) }
 
     /// The pull off the stone: slow to start (it sticks), then it comes.
     private func pullCurve(_ u: Float) -> Float { let v = max(0, min(1, u)); return v * v * (3 - 2 * v) * (0.7 + 0.3 * v) / 1.0 }
@@ -445,7 +445,7 @@ final class AquariumNet {
         let nYaw = simd_quatf(angle: yaw, axis: Y).act(nh)
         // the grip, album local: a hand's width below the top edge, so the album's top corner rides up inside the bag
         // (QA D11: held by its very edge it hung a whole board's length below the hoop and read as left behind)
-        let lp = SIMD3<Float>(side * half * gripOff, half * 0.62, 0)
+        let lp = SIMD3<Float>(side * half * gripOff, half * 0.85, 0)
         let dl = simd_normalize(-lp)                                    // grip to centre, album local
         let reach = simd_length(lp)
         var q = q0
@@ -612,7 +612,7 @@ final class AquariumNet {
                 // (checked once it hangs free of the bed: while its foot still drags, it is pushed up off the gravel)
                 var lowGap: Float = 1e3
                 for (u, w) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] { let p = b.world(SIMD3(u * half, w * half, 0)); lowGap = min(lowGap, p.y - sand(p.x, p.z)) }
-                let grip = lowGap > 1.5 ? b.world(SIMD3(side * half * gripOff, half * 0.62, 0)) : hc + hq.act(pocketLocal)
+                let grip = lowGap > 1.5 ? b.world(SIMD3(side * half * gripOff, half * 0.85, 0)) : hc + hq.act(pocketLocal)
                 let gap = simd_length(grip - (hc + hq.act(pocketLocal)))
                 maxGripGap = max(maxGripGap, gap)
                 if gap > 14 && !gapReported { gapReported = true; invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the album is %.1f cm off the net's pocket (t=%.2f)", gap, now)) }
