@@ -86,7 +86,10 @@ public enum AquariumCommunityAdapter {
         // round 4c: only the freshwater fish today's install builds count (a reef's clownfish and tang, unknown here,
         // must not bring the angelfish pair and the puffer with them; integration maps the marine keys)
         let anyFish = c.members.contains { $0.count > 0 && known.contains($0.species) && !crewKeys.contains($0.species) && !nonFish.contains($0.species) }
-            || !c.fishCommunity(name: "plan", quiet: true).members.isEmpty   // integration (QA): named and marine communities count
+            // QA (round 4): a named community or a built marine or new species counts too. Without this, Coral Reef
+            // (clownfish, tang, chromis), Night Reef ("reefbig": lionfish, tang, mandarins) and Mangrove ("archers":
+            // archerfish, hatchetfish, tetras) never installed the cast and showed no fish at all.
+            || !c.fishCommunity(name: "plan", quiet: true).members.isEmpty
         return Plan(tetraCount: c.count("cardinal_tetra"), pleco: c.has("bristlenose_pleco"), gourami: c.has("pearl_gourami"),
                     angelfish: c.has("angelfish"), puffer: c.has("puffer"), crew: crew, anyFish: anyFish)
     }
