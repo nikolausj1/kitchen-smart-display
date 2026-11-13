@@ -2,7 +2,7 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-13
-version: 2.9
+version: 3.1
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -1202,6 +1202,19 @@ With the batch merged, the Apple TV counts are 80 percent of the Mac's again (`l
 update 1.5 ms; `bigschool` 9.5 ms, 1.75 ms; `asian` 7.6 ms, 1.24 ms; `everyone` (the round 3 tank) 8.6 ms, 1.0 ms. The
 schools now cost about what the round 3 tank did in draw time.
 
+## Last pass (species stream, before 04:30)
+
+- **Blue tang** (`BlueTang/AquariumBlueTang.swift`, the `bluetang` builder): its own brain (as a school of one it
+  hovered in a top corner): long legs end to end at new heights and depths; every 25 to 60 s it grazes the rock tilted on
+  its side with its mouth working; at night (`scene.fishActivity` < 0.5) it lies wedged low against the rock.
+- **Lionfish**: 24 cm life size, fans held open (spread 0.88 at rest), brighter bands with a little emission (they read
+  under the actinic mood), lives in open water in front of the reef, pushed out of the rock along the field's gradient,
+  clamped inside the tank. On layout I it is in view the whole minute.
+- **Pairs' draw calls**: the angelfish's and gourami's built eyes join the body element (painted in the shader, as the
+  schools): one draw less a fish. `AQ_FISH_MERGE=0` restores.
+- **Breathing**: gill covers pump a little wider (they ride the batch's `fs_fins` texel; resting rate, faster with
+  exertion after a fright or a chase, the jaw with it; yawns as before).
+- Not done: nipped fins and scars; the angelfish's teeth where fins meet the body; the gourami stub's forked shape.
 ### Night shift, verified
 
 - Sticker (layout E, `AQ_STICKER_PEEL=5`, `AQ_STICKER_LOG=1`): a cardinal goes for it at 50 s and gives up as it drifts

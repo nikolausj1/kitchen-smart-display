@@ -174,13 +174,31 @@ extension FishTemplate {
                 var e = sc.meshEye
                 e.z += 0.004
                 if let me = tv?.eye ?? mi.eye, me.count >= 4 { e = FishTemplate.meshEyeCentre(me, scale: sp.eyeScale, bulge: sp.eyeBulge) }
+                let v0 = b.pos.count
                 FishGeometry.eyes(e, into: &b, name: "eyes")
                 var ce = c; ce.eye = e
-                let em = eyeMat(ce, medium: medium)
-                if let look = sc.meshEyeLook {
-                    em.diffuse.contents = FishEyePainter.eye(mi.eye != nil ? FishTemplate.meshEyeLook(look, bulge: sp.eyeBulge) : look)
+                if env["AQ_FISH_MERGE"] != "0", let old = mats["body"] {
+                    // draw calls (the pairs): the eyes join the body's element (u + 2) and its material paints them
+                    for k in v0..<b.uv.count { b.uv[k].x += 2 }
+                    if let ei = b.parts.firstIndex(where: { $0.1 == "eyes" }), let bi = b.parts.firstIndex(where: { $0.1 == "body" }) {
+                        b.parts[bi].2 += b.parts[ei].2
+                        b.parts.remove(at: ei)
+                    }
+                    let angel = FishEyeLook(inner: SIMD3(0.62, 0.5, 0.3), outer: SIMD3(0.4, 0.09, 0.05), upper: SIMD3(0.5, 0.1, 0.05))
+                    let base = sc.meshEyeLook ?? angel
+                    let look = mi.eye != nil ? FishTemplate.meshEyeLook(base, bulge: sp.eyeBulge) : base
+                    let bm = silverSkin(old.diffuse.contents, old.normal.contents, ce, medium: medium, sheen: 0.9, mirror: 0.8, eyes: look)
+                    bm.roughness.contents = old.roughness.contents; bm.roughness.textureComponents = old.roughness.textureComponents
+                    bm.normal.intensity = old.normal.intensity
+                    bm.diffuse.wrapS = .repeat; bm.normal.wrapS = .repeat; bm.roughness.wrapS = .repeat
+                    mats["body"] = bm
+                } else {
+                    let em = eyeMat(ce, medium: medium)
+                    if let look = sc.meshEyeLook {
+                        em.diffuse.contents = FishEyePainter.eye(mi.eye != nil ? FishTemplate.meshEyeLook(look, bulge: sp.eyeBulge) : look)
+                    }
+                    mats["eyes"] = em
                 }
-                mats["eyes"] = em
             }
         }
         if let hide = env["AQ_FISH_HIDE"] {
@@ -194,7 +212,7 @@ extension FishTemplate {
     }
 
     static func silverSkin(_ albedo: Any?, _ normal: Any?, _ c: FishShaderConstants, medium: AquariumMedium, sheen: Float, mirror: Float,
-                           part: FishShaderPart = .body) -> SCNMaterial {
+                           part: FishShaderPart = .body, eyes: FishEyeLook? = nil) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = albedo
@@ -207,8 +225,8 @@ extension FishTemplate {
         m.metalness.contents = NSNumber(value: 0.05)
         m.clearCoat.contents = NSNumber(value: 0.35)
         m.clearCoatRoughness.contents = NSNumber(value: 0.18)
-        medium.apply(to: m, extra: [.geometry: FishSwimShader.geometry(c, part: part, tangent: normal != nil),
-                                    .surface: FishScullShader.silverSurface])
+        medium.apply(to: m, extra: [.geometry: FishSwimShader.geometry(c, part: part, alt: eyes != nil ? .eye : nil, tangent: normal != nil),
+                                    .surface: eyes.map { FishScullShader.silverSurface + "\n" + FishTemplate.mergedEyeSurface($0) } ?? FishScullShader.silverSurface])
         m.setValue(NSNumber(value: sheen), forKey: "fs_sheen")
         m.setValue(NSNumber(value: mirror), forKey: "fs_mirror")
         return m
