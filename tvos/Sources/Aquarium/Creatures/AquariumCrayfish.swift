@@ -981,6 +981,10 @@ public final class AquariumCrayfish: AquariumAnimals {
                     d = simd_normalize(p - pts[j - 1])
                     p = pts[j - 1] + d * len
                 }
+                // the glass is flat and hard: the whip bends along it, never through it
+                p.z = min(p.z, -0.15); p.z = max(p.z, -tank.depth + 0.15)
+                p.x = max(-tank.width / 2 + 0.15, min(tank.width / 2 - 0.15, p.x))
+                p.y = max(p.y, sand(p.x, p.z) + 0.1)
                 pts[j] = p
                 dPrev = d
             }
