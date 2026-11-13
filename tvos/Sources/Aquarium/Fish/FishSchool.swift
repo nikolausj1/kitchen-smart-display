@@ -119,6 +119,7 @@ public final class AquariumFishSchool: AquariumAnimals {
     private var publishedCatch = false
     private var netBrush: Float = 0
     private var netNow: FishNetView?
+    private var looking = false
     private var netBrushFish = 0
     private var netAirTime: Float = 0
 
@@ -160,7 +161,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         case "pause": mode = .pause; modeLeft = 1e9
         default: break
         }
-        goal = start; goalAge = 0; alarm = 0; curiosity = nil
+        goal = start; goalAge = 0; alarm = 0; curiosity = nil; looking = false
         netCatch = nil; netWasIn = false; netPlanDone = false; netBrush = 0
         seenDisturbances.removeAll(); external.removeAll()
         let heading = rng.range(-Float.pi, Float.pi)
@@ -226,7 +227,8 @@ public final class AquariumFishSchool: AquariumAnimals {
             alarmPoint = d.position
             // shelter on the far side of the tank from the scare, low, toward the back plants
             let farX: Float = d.position.x > 0 ? -1 : 1
-            var r = SIMD3<Float>(farX * rng.range(28, 48), max(species.depthBand.lowerBound + 2, 18), rng.range(-40, -30))
+            // (round 4: 22 to 40 cm, was 28 to 48: the smaller, slower 1.3x fish took longer to come back from the far side)
+            var r = SIMD3<Float>(farX * rng.range(22, 40), max(species.depthBand.lowerBound + 2, 18), rng.range(-40, -30))
             if let ob = obstacle { for _ in 0..<8 where ob(r) < 10 * K { r.z += 3; r.y += 2 } }
             refuge = r
             curiosity = SIMD3(d.position.x, min(d.position.y, 30), max(-30, min(-12, d.position.z + 6)))
@@ -369,9 +371,11 @@ public final class AquariumFishSchool: AquariumAnimals {
             goal = refuge
         } else if let c = curiosity, alarm < 0.12 && maxFear < 0.15 {
             // everyone calm again: the school as a whole drifts over to look, then life goes on
-            goal = c; goalAge = 0; curiosity = nil
-            if mode == .pause { mode = .mill; modeLeft = rng.range(8, 14) }
-        } else if simd_length(goal - cen) < 12 * K || goalAge > 22 { pickGoal(far: mode == .travel, from: cen) }
+            goal = c; goalAge = 0; curiosity = nil; looking = true
+            if mode == .pause || mode == .travel { mode = .mill; modeLeft = rng.range(10, 16) }
+        } else if looking && goalAge < 12 {
+            // round 4: at 1.3x the school reached the spot (12 body-scaled cm) and left at once; it stays to look
+        } else if simd_length(goal - cen) < 12 * K || goalAge > 22 { looking = false; pickGoal(far: mode == .travel, from: cen) }
         let calm = 1 - alarm
         let modeSpeed: Float, alignK: Float, goalK: Float, wanderK: Float
         switch mode {
@@ -432,6 +436,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             }
             desire += simd_normalize(goal - me.pos + SIMD3(0, 0.001, 0)) * goalK * calm
             // a frightened fish holds back toward the refuge; once over it, it goes to look (scouts first)
+            var scoutBoost: Float = 1
             if fear > 0.2 {
                 desire += simd_normalize(refuge - me.pos + SIMD3(0, 0.001, 0)) * min(1.4, fear * 1.8)
             } else if let c = curiosity, alarm < 0.7 {
@@ -439,8 +444,9 @@ public final class AquariumFishSchool: AquariumAnimals {
                 // scout); it creeps, stops short of the thing, and its fear can flare up again (a start)
                 let toC = c - me.pos
                 let dC = simd_length(toC)
-                let pull: Float = dC > 14 * K ? 1.0 : 0.25
+                let pull: Float = dC > max(14 * K, 16) ? 1.0 : 0.25
                 desire += simd_normalize(toC + SIMD3(0, 0.001, 0)) * pull * (1 - fear / 0.2)
+                if pull > 0.5 { scoutBoost = 1.35 }   // round 4: a scout on its way swims with purpose
             }
             // personal wander: smooth, mostly horizontal
             let seed = UInt32(fish[i].id * 37 + 11)
@@ -505,7 +511,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             var intent = FishIntent()
             intent.direction = simd_normalize(desire)
             let personal = fish[i].personal * (0.85 + 0.3 * (AQNoise.fbm(t * 0.3, 2.2, octaves: 2, seed: seed &+ 5)))
-            intent.speed = modeSpeed * L * personal * (1 + 1.6 * max(alarm, fish[i].fear))
+            intent.speed = modeSpeed * L * personal * (1 + 1.6 * max(alarm, fish[i].fear)) * scoutBoost
             intent.urgency = max(alarm, fish[i].fear)
             intent.gait = sp.gait
             let relaxed = alarm < 0.15 && fish[i].fear < 0.1
