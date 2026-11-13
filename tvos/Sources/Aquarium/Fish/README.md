@@ -1153,3 +1153,10 @@ Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)`
   mandarin pair), `archers` (archerfish, hatchetfish, cardinals). Any component that wants the fish society adopts
   `FishSocial`; the octopus, jellies and the rest join by key with a builder and a roster line. A tap on the glass goes
   through `scene.disturb(...)`.
+
+### After the school batching (species worker, two draws per school)
+
+With the batch merged, the Apple TV counts are 80 percent of the Mac's again (`leanFraction`, no per-member
+`countLean`). `--app-bench --layout C --quality appletv`, busy machine: `southamerican` GPU p50 8.1 to 8.3 ms, fish
+update 1.5 ms; `bigschool` 9.5 ms, 1.75 ms; `asian` 7.6 ms, 1.24 ms; `everyone` (the round 3 tank) 8.6 ms, 1.0 ms. The
+schools now cost about what the round 3 tank did in draw time.
