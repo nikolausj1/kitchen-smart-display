@@ -46,6 +46,10 @@ public struct FishScullSpec {
     public var meshEye = SIMD4<Float>(0.117, 0.039, 0.031, 0.027)
     /// Round 4: the built eye's look (nil: the angelfish's own painted eye).
     public var meshEyeLook: FishEyeLook?
+    /// How much wider than the thread the filament's root membrane is (round 4: the gourami's read as a pale stub).
+    public var ventralRootFlare: Float = 0.88
+    /// Round 4: drop thin body and fin triangles hanging below the belly between these fractions of the length.
+    public var meshStubCut: SIMD2<Float>?
     /// Round 3: lay built eyes over the mesh's painted ones (the angelfish); the gourami keeps its painted eye.
     public var meshBuiltEyes = true
     /// Round 3: the mesh build's median-fin opacity and body relief strength (the angelfish's 0.55 and 0.7).

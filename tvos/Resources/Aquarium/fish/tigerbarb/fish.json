@@ -333,6 +333,7 @@
   "tv": {
    "file": "mesh_tv.bin",
    "albedo": "mesh_tv_albedo.jpg",
+   "finAlbedo": "mesh_tv_fin.png",
    "groups": [
     894,
     494,

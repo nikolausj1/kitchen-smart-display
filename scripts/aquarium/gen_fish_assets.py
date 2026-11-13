@@ -245,6 +245,17 @@ SPECIES = {
         ),
         "views": ["side"], "size": "1536x1024",
     },
+    "hatchet": {
+        "name": "marbled hatchetfish (Carnegiella strigata)",
+        "desc": (
+            "An adult marbled hatchetfish, Carnegiella strigata: a small fish with a perfectly straight flat back and "
+            "a very deep, rounded, keel-shaped belly like a hatchet blade, extremely laterally compressed, silvery "
+            "body with a bold dark brown and cream marbled pattern of diagonal bands across the deep belly, a thin "
+            "dark line along the flank, long wing-like pectoral fins held out, a small dorsal fin set far back, a "
+            "small forked clear caudal fin, upturned mouth, large silvery eye. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
     "glowlight": {
         "name": "glowlight tetra (Hemigrammus erythrozonus)",
         "desc": (

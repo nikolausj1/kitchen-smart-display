@@ -357,7 +357,7 @@ def fix_dorsal_streak(albedo, pos, uv, groups, outline):
     return np.clip(out, 0, 255).astype(np.uint8), int(pale.sum())
 
 
-def fin_alpha_texture(dst, alb, pos, uv, tris, size, fade=0.018, res=1024, body=None):
+def fin_alpha_texture(dst, alb, pos, uv, tris, size, fade=0.018, res=1024, body=None, out="mesh_fin_albedo.png", smooth=0.008, thresh=0.62):
     """RGBA copy of the albedo whose alpha fades to 0 at the fins' side-view outline (round 3, the gourami)."""
     # the fins' silhouette in the side view (x, y), and the distance inside it
     lo = pos[:, :2].min(0) - 0.02
@@ -373,8 +373,8 @@ def fin_alpha_texture(dst, alb, pos, uv, tris, size, fade=0.018, res=1024, body=
         for t in body:
             cv2.fillConvexPoly(sil, np.round(allp[t]).astype(np.int32), 255)
     # a smoothed outline: the saw teeth of the generated rims fall outside it (alpha 0), the membrane edge is round
-    sg = 0.008 * sc
-    sm = cv2.GaussianBlur(sil.astype(np.float32) / 255, (0, 0), sg) > 0.62
+    sg = smooth * sc
+    sm = cv2.GaussianBlur(sil.astype(np.float32) / 255, (0, 0), sg) > thresh
     dist = cv2.distanceTransform(sm.astype(np.uint8), cv2.DIST_L2, 5) / sc
     a_img = np.full((size, size), 2.0, np.float32)    # 2: no fin texel here (filled from the nearest below)
     rgba = np.dstack([resize_tex(alb, size), np.full((size, size), 255, np.uint8)])
@@ -407,7 +407,7 @@ def fin_alpha_texture(dst, alb, pos, uv, tris, size, fade=0.018, res=1024, body=
         _, (iy, ix) = distance_transform_edt(unset, return_indices=True)
         a_img = a_img[iy, ix]
     rgba[..., 3] = (np.clip(a_img, 0, 1) * 255).astype(np.uint8)
-    Image.fromarray(rgba, "RGBA").save(dst / "mesh_fin_albedo.png", optimize=True)
+    Image.fromarray(rgba, "RGBA").save(dst / out, optimize=True)
 
 
 def mesh_half_widths(src, t, body_frac):
@@ -527,7 +527,9 @@ def pack(species):
             # round 3: a fin texture with soft edges. Meshy's fins are closed slabs with spiky, saw-toothed rims; the
             # fin texels fade out over the outer ~2 percent of a length from the fins' side-view silhouette, so the
             # rim is a soft membrane edge from the texture alpha, not a cut
-            fin_alpha_texture(dst, alb, pos, uv, groups[1], FIN_TEX.get(species, 512) if mesh_only else min(tsz, 1024), body=groups[0])
+            # (second pass: the angelfish's thin trailing streamers vanished under the outline smoothing; it gets a lighter one)
+            sm_kw = {"smooth": 0.003, "thresh": 0.45, "fade": 0.01} if species == "angelfish" else {}
+            fin_alpha_texture(dst, alb, pos, uv, groups[1], FIN_TEX.get(species, 512) if mesh_only else min(tsz, 1024), body=groups[0], **sm_kw)
             minfo["finAlbedo"] = "mesh_fin_albedo.png"
         minfo.update({"file": "mesh.bin", "albedo": "mesh_albedo.jpg" if mesh_only else "mesh_albedo.png",
                       "normal": "mesh_normal.jpg" if mesh_only else "mesh_normal.png",
@@ -541,7 +543,9 @@ def pack(species):
             write_mesh(dst / "mesh_tv.bin", p2, n2, u2, g2)
             a2 = np.asarray(Image.open(od / "fish_tv_albedo.png").convert("RGB"))
             Image.fromarray(resize_tex(a2, 512)).save(dst / "mesh_tv_albedo.jpg", quality=88)
-            minfo["tv"] = {"file": "mesh_tv.bin", "albedo": "mesh_tv_albedo.jpg", "groups": i2["groups"],
+            # (second pass: the TV level gets its own soft-rimmed fin texture; the hard slab rims showed on the TV)
+            fin_alpha_texture(dst, a2, p2, u2, g2[1], 512, body=g2[0], out="mesh_tv_fin.png")
+            minfo["tv"] = {"file": "mesh_tv.bin", "albedo": "mesh_tv_albedo.jpg", "finAlbedo": "mesh_tv_fin.png", "groups": i2["groups"],
                            "hinge": i2["hinge"], "pecRestAngle": i2["pecRestAngle"],
                            "triangles": int(sum(len(g) for g in g2))}
         info["mesh"] = minfo

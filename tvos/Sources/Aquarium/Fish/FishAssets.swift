@@ -70,6 +70,8 @@ public struct FishMeshTV: Codable {
     public var hinge: [Float]?
     public var pecRestAngle: Float?
     public var eye: [Float]?
+    /// Second pass: the TV level's soft-rimmed fin texture.
+    public var finAlbedo: String?
 }
 
 public struct FishAssetInfo: Codable {

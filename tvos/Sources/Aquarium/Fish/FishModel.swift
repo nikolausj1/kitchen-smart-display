@@ -128,7 +128,7 @@ public final class FishTemplate {
             if let t = sp.meshBodyTint { body.multiply.contents = AQColor.aq(CGFloat(t.x), CGFloat(t.y), CGFloat(t.z)) }
             mats["body"] = body
             // round 4: the community species ship a fin texture whose alpha fades over the rim (no saw teeth)
-            if let fa = tv == nil ? mi.finAlbedo : nil, let ft = AquariumFishAssets.image(sp.id, fa) {
+            if let fa = tv == nil ? mi.finAlbedo : tv?.finAlbedo, let ft = AquariumFishAssets.image(sp.id, fa) {
                 mats["fins"] = meshFinMaterial(ft, c, part: .medianFin, medium: medium, opacity: sp.meshFinOpacity)
             } else {
                 mats["fins"] = meshFinMaterial(finAlb, c, part: .medianFin, medium: medium, opacity: sp.meshFinOpacity)
