@@ -257,7 +257,7 @@ public final class AquariumMoodController {
         float b2 = sin(cwp.x * 0.93 + cwp.z * 0.21) * sin(cwp.y * 1.07 - cwp.x * 0.17) * sin(cwp.z * 0.89 + cwp.y * 0.23);
         float b3 = sin(cwp.x * 2.3 + cwp.y * 0.7) * sin(cwp.y * 2.1 + cwp.z * 0.9) * sin(cwp.z * 2.7 + cwp.x * 0.4);
         float blot = b1 * 0.6 + b2 * 0.3 + b3 * 0.15;
-        float3 bare = mix(float3(0.62, 0.57, 0.48), float3(0.50, 0.50, 0.48), saturate(b2 * 2.0 + 0.5)) * (0.55 + lum * 0.9);
+        float3 bare = mix(float3(0.86, 0.78, 0.62), float3(0.70, 0.68, 0.62), saturate(b2 * 2.0 + 0.5)) * (0.75 + lum * 0.6);
         float3 c = bare;
         c = mix(c, float3(0.92, 0.40, 0.62) * (0.55 + lum * 0.7), smoothstep(0.16, 0.30, blot) * 0.9);
         c = mix(c, float3(0.50, 0.22, 0.62) * (0.55 + lum * 0.7), smoothstep(0.30, 0.42, b2 * 0.7 + b1 * 0.5) * 0.85);
@@ -309,11 +309,14 @@ public final class AquariumMoodController {
                     if var mods = mat.shaderModifiers, let surf = mods[.surface], !surf.contains("aq_substrate") {
                         // round 4d: the gravel bed computes its albedo in its shader; recolour it there (desaturate and
                         // scale: white coral sand, a black floor)
-                        mods[.surface] = surf + "\n" + String(format: "{ // aq_substrate\n float sl = dot(_surface.diffuse.rgb, float3(0.3, 0.5, 0.2));\n _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(sl), 0.8) * float3(%.3f, %.3f, %.3f) * 1.9;\n _surface.emission.rgb = mix(_surface.emission.rgb, float3(dot(_surface.emission.rgb, float3(0.3, 0.5, 0.2))), 0.8) * float3(%.3f, %.3f, %.3f) * 1.9;\n}", t.x, t.y, t.z, t.x, t.y, t.z)
+                        mods[.surface] = surf + "\n" + String(format: "{ // aq_substrate\n float sl = dot(_surface.diffuse.rgb, float3(0.3, 0.5, 0.2));\n _surface.diffuse.rgb = float3(%.3f, %.3f, %.3f) * 0.72 * clamp(0.92 + (sl - 0.22) * 0.6, 0.78, 1.12);\n _surface.emission.rgb *= 0.25;\n}", t.x, t.y, t.z)
                         mat.shaderModifiers = mods
                     } else {
-                        mat.multiply.contents = AQColor.aq(CGFloat(tint.x), CGFloat(tint.y), CGFloat(tint.z))
-                        mat.diffuse.intensity = CGFloat(lift)
+                        // a plain textured material (the front cross-section strip when the gravel textures are not
+                        // in): the colour itself, the grain kept in the normal map
+                        let c = AQColor.aq(CGFloat(min(1, t.x * 0.72)), CGFloat(min(1, t.y * 0.72)), CGFloat(min(1, t.z * 0.72)))
+                        mat.diffuse.contents = c
+                        if mat.emission.contents != nil { mat.emission.contents = c }
                     }
                     mat.emission.intensity *= CGFloat(lift)
                 }
