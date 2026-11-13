@@ -206,9 +206,12 @@ extension AquariumComposition {
             on(50, -49, 9, 11, 7, yaw: 1.0, tz: -0.25),
             on(45, -50, 7, 9, 6, yaw: 0.3, tz: 0.1),
             // the back wall between the stacks, lower, holed with gaps
-            AQRockSpec(x: 14, z: -52, radii: P(9, 18, 5.5), yaw: 1.4, tiltZ: -0.12, sink: 0.1),
-            AQRockSpec(x: -63, z: -48, radii: P(9, 20, 7), yaw: 0.4, tiltZ: 0.14, sink: 0.1),
-            AQRockSpec(x: 66, z: -48, radii: P(7, 22, 6), yaw: 2.2, tiltZ: -0.16, sink: 0.1),
+            // (round 4c review: no spires) broad, low back pieces with gaps between
+            AQRockSpec(x: 14, z: -51, radii: P(12, 11, 6), yaw: 1.4, tiltZ: -0.08, sink: 0.12),
+            AQRockSpec(x: -2, z: -50, radii: P(8, 8, 6), yaw: 0.5, tiltZ: 0.1, sink: 0.15),
+            AQRockSpec(x: 26, z: -52, radii: P(7, 7, 5), yaw: 2.7, sink: 0.15),
+            AQRockSpec(x: -63, z: -48, radii: P(11, 13, 7), yaw: 0.4, tiltZ: 0.1, sink: 0.12),
+            AQRockSpec(x: 66, z: -48, radii: P(9, 14, 6), yaw: 2.2, tiltZ: -0.1, sink: 0.12),
             // a low rock at the front left for a group of anemones large on screen
             AQRockSpec(x: -50, z: -14, radii: P(11, 6, 8.5), yaw: 1.2, tiltZ: 0.05, sink: 0.25),
             AQRockSpec(x: -36, z: -20, radii: P(6, 5, 5), yaw: 0.2, sink: 0.3),

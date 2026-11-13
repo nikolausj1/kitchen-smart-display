@@ -81,6 +81,7 @@ func runTankBench() {
     var a = Array(CommandLine.arguments.dropFirst())
     var presetArg: String?, moodArg: String?, at = 10.0, out = "tank", qname = "tv", w = 1920, h = 1080, crf = 27
     var swapClip: (String, String)?, swapBench: Int?, cover: String?, level: Float = 1
+    var presetClip: String?, seconds = 20.0
     func next() -> String { a.isEmpty ? "" : a.removeFirst() }
     while !a.isEmpty {
         switch a.removeFirst() {
@@ -95,6 +96,8 @@ func runTankBench() {
         case "--level": level = Float(next()) ?? 1
         case "--swap-clip": let p = next().split(separator: ",").map(String.init); if p.count == 2 { swapClip = (p[0], p[1]) }
         case "--swap-bench": swapBench = Int(next()) ?? 20
+        case "--seconds": seconds = Double(next()) ?? seconds
+        case "--preset-clip": presetClip = next()
         default: break
         }
     }
@@ -122,6 +125,31 @@ func runTankBench() {
     func run(_ st: AquariumStage, from: Double, to t: Double) {
         var x = from
         while x < t { autoreleasepool { st.mood?.update(time: x); st.scene.update(time: x) }; x += 1.0 / 30 }
+    }
+
+    // MARK: a clip of one preset (--preset-clip NAME [--seconds 20] [--mood M])
+    if let pc = presetClip {
+        guard let p = AquariumTankPreset.named(pc) else { print("unknown preset"); exit(2) }
+        let (st, _) = build(p)
+        off.show(st)
+        st.mood?.setLevel(1)
+        if let m = moodArg.flatMap({ AquariumMood.named($0) }) { st.mood?.set(m) }
+        run(st, from: st.swapClock, to: at)
+        let ff = Process()
+        ff.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
+        ff.arguments = ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "\(w)x\(h)", "-framerate", "30", "-i", "-",
+                        "-c:v", "libx264", "-preset", "medium", "-crf", String(crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
+        let pipe = Pipe(); ff.standardInput = pipe
+        try? ff.run()
+        var t = at
+        for _ in 0..<Int(seconds * 30) {
+            autoreleasepool { st.mood?.update(time: t); st.scene.update(time: t); off.frame(t, read: true)!.withUnsafeBytes { pipe.fileHandleForWriting.write(Data($0)) } }
+            t += 1.0 / 30
+        }
+        try? pipe.fileHandleForWriting.close()
+        ff.waitUntilExit()
+        print(ff.terminationStatus == 0 ? "wrote \(out)" : "ffmpeg failed")
+        return
     }
 
     // MARK: stills
