@@ -111,12 +111,15 @@ public final class AquariumStage {
         let t0 = Date()
         let options = config.resolvedOptions
         let aq = AquariumScene(device: device, seed: config.seed, tank: tank, quality: config.quality, options: options)
+        // round 4c: what the clownfish and the octopus look for
+        aq.hostAnemone = aq.plantBed?.reef?.host
+        if let c = aq.scape?.cave, c.width > 0 { aq.octopusDen = c }
         aq.live = config.live
         let profile = config.profile ? AquariumUpdateProfile() : nil
         var cast: AquariumCast?
         // round 4: a preset's community, through the adapter (today's install calls)
         let plan = config.community.map { AquariumCommunityAdapter.plan($0) }
-        if config.fish && config.castScale > 0 {
+        if config.fish && config.castScale > 0 && (plan?.anyFish ?? true) {
             cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: plan?.tetraCount ?? config.tetraCount,
                                         pleco: plan?.pleco, gourami: plan?.gourami,
                                         wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a })

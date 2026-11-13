@@ -32,6 +32,8 @@ public final class AquariumReef {
     public static var zoanthidsEnabled = ProcessInfo.processInfo.environment["AQ_REEF_ZOAS"] == "1"
     /// What the fish should steer round (anemones and urchins are firm, worms soft).
     public internal(set) var obstacles: [AquariumStemObstacle] = []
+    /// Round 4c: the host anemone (layouts with `reefHost`): the crown's centre (true cm) and radius.
+    public internal(set) var host: (position: SIMD3<Float>, radius: Float)?
 
     enum Kind { case anemone, worm, urchin, starfish, zoanthid }
 
@@ -154,7 +156,9 @@ public final class AquariumReef {
             }
         }
         // the showpiece anemones: 15 to 25 cm across, two to four per layout (by density)
-        let nAnem = max(density > 0.2 ? 2 : 0, min(4, Int((3 * density + rng.unit() * 0.9).rounded(.down))))
+        // round 4c: a layout may ask for more (the reef tank: seven, the TV preset scaling them down) or none
+        let nAnem = comp.reefAnemones.map { n in n == 0 ? 0 : max(2, Int((Float(n) * min(1, density + 0.15)).rounded())) }
+            ?? max(density > 0.2 ? 2 : 0, min(4, Int((3 * density + rng.unit() * 0.9).rounded(.down))))
         var placed = 0
         // seats: low to mid height, facing up and forward, rock on two to seven sides of a ring (a crevice holds the
         // foot, a shoulder carries it), open water over the crown, and the crown seen from the couch
@@ -163,7 +167,9 @@ public final class AquariumReef {
         for a in anchors {
             let n = simd_normalize(a.n)
             let hgt = a.p.y - sandHeight(a.p.x, a.p.z)
-            guard n.y > 0.35, n.z > -0.3, hgt < 32, a.p.z < -8, a.p.z > -45, abs(a.p.x) < 58 else { continue }
+            // round 4c: a reef tank's rockwork is taller and deeper (seats up to 46 cm, back to z -50, out to 62)
+            guard n.y > 0.35, n.z > -0.3, hgt < (comp.marine ? 46 : 32), a.p.z < -8, a.p.z > (comp.marine ? -50 : -45),
+                  abs(a.p.x) < (comp.marine ? 62 : 58) else { continue }
             rej[0] += 1
             guard usable(a.p, clear: 7) else { continue }
             rej[1] += 1
@@ -236,7 +242,7 @@ public final class AquariumReef {
             if taken.contains(where: { simd_distance($0.0, st.p) < 0.01 }) { continue }
             let hs = hidingSpots(st.p)
             // the last resort only to reach two anemones: a third that shares a sleeve with another is left out
-            if pass == 3 && placed >= 2 { break }
+            if pass == 3 && placed >= 2 && !comp.marine { break }   // round 4c: a reef may have them behind an album too
             if pass < 3 {
                 // the crown must not reach through a resting sleeve (behind its plane, on the support stone, is fine)
                 if sc.inFrontOfSleeve(st.p + SIMD3(0, 6, 0), margin: 3) { continue }
@@ -244,9 +250,11 @@ public final class AquariumReef {
                 if pass == 2 && !hs.isDisjoint(with: hiddenUsed) { continue }
                 if pass == 0 && taken.contains(where: { abs($0.0.x - st.p.x) < 25 }) { continue }
             }
-            let name = meshNames[placed % meshNames.count]
+            // round 4c: the host anemone first, in the best seat that holds it (a magnificent, `comp.reefHost` across)
+            let hostNow = comp.reefHost != nil && host == nil
+            let name = hostNow ? "magnifica" : meshNames[placed % meshNames.count]
             // magnificent anemones are the big ones; bubble tips 17 to 22 cm
-            let D: Float = name == "magnifica" ? rng.range(21, 25) : rng.range(17, 22)
+            let D: Float = hostNow ? comp.reefHost! : (name == "magnifica" ? rng.range(21, 25) : rng.range(17, 22))
             guard free(st.p, D * 0.42 + 2) else { rej2[0] += 1; continue }
             guard usable(st.p, clear: D * 0.4) else { rej2[1] += 1; continue }
             guard abs(st.p.x) + D * 0.5 < 70 else { rej2[2] += 1; continue }
@@ -291,6 +299,7 @@ public final class AquariumReef {
             }
             guard !knob else { rej2[3] += 1; continue }
             addAnemone(seat: st.p, up: up, diameter: D, sink: sink, species: name, medium: medium)
+            if hostNow { host = (st.p + up * (3 - sink), D / 2) }
             hiddenUsed.formUnion(hs)
             passLog.append(pass)
             taken.append((st.p, D * 0.42))
@@ -341,7 +350,7 @@ public final class AquariumReef {
             }
         }
         // zoanthids (experimental): one colony on a stone face turned to the room, in view
-        if AquariumReef.zoanthidsEnabled && density > 0.3 {
+        if (AquariumReef.zoanthidsEnabled || comp.marine) && density > 0.3 {
             for a in anchors {
                 let n = simd_normalize(a.n)
                 let hgt = a.p.y - sandHeight(a.p.x, a.p.z)

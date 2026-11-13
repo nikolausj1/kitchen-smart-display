@@ -151,7 +151,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             triangleCount += m.triangleCount
             drawCalls += 1
         }
-        buildFloaters(medium: medium, geo: geoShader)
+        if !comp.marine { buildFloaters(medium: medium, geo: geoShader) }   // round 4c: no floating plants on a reef
         if let sc = scape, reefDensity > 0 {
             let rf = AquariumReef(scape: sc, composition: comp, tank: tank, flow: flow, random: r.fork("reef"), sandHeight: sandHeight)
             rf.density = reefDensity

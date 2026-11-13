@@ -23,6 +23,10 @@ public enum AquariumLayoutChoice: String, CaseIterable {
     case f = "F"
     case g = "G"
     case h = "H"
+    /// Round 4c: I a saltwater reef (live rock arch and ledges, many anemones, a host anemone), J an open-water
+    /// jellyfish tank (bare dark floor).
+    case i = "I"
+    case j = "J"
 
     /// Layouts with open sand front and centre and at least three lean spots: what the app picks from.
     public static let openSandPool: [AquariumLayoutChoice] = [.a, .c, .d, .e]
@@ -45,6 +49,8 @@ public enum AquariumLayoutChoice: String, CaseIterable {
         case .f: return "blackwater creek: a tangle of roots, few plants"
         case .g: return "river rock: cobbles and pebbles, strong flow"
         case .h: return "jungle: dense tall plants, a clearing in the middle"
+        case .i: return "reef: live rock arch and ledges, anemones and a host anemone"
+        case .j: return "jellyfish: open water over a bare dark floor"
         }
     }
 }
@@ -135,6 +141,12 @@ struct AquariumComposition {
     var airstone = SIMD2<Float>(-6, -44)
     var thermometer = SIMD2<Float>(60, 62)    // x, y on the outside of the front glass
     var floaterSpan: ClosedRange<Float> = -70 ... -38
+    /// Round 4c (reef and jelly layouts): how many anemones the reef places (nil: by density, 2 to 4), the host
+    /// anemone's crown diameter (nil: none; the first and best seat gets a magnificent anemone that size), and a
+    /// marine tank (zoanthid colonies on, no floaters).
+    var reefAnemones: Int?
+    var reefHost: Float?
+    var marine = false
 
     init(choice: AquariumLayoutChoice, stone: AquariumStone?, random: AquariumRandom) {
         self.choice = choice
@@ -148,6 +160,8 @@ struct AquariumComposition {
         case .f: self.stone = stone ?? .dragon; buildF(&r)
         case .g: self.stone = stone ?? .seiryu; buildG(&r)
         case .h: self.stone = stone ?? .seiryu; buildH(&r)
+        case .i: self.stone = stone ?? .dragon; buildI(&r)
+        case .j: self.stone = stone ?? .seiryu; buildJ(&r)
         }
         for i in wood.indices { wood[i].seed = UInt32(truncatingIfNeeded: r.next()) }
         for i in rocks.indices { rocks[i].seed = UInt32(truncatingIfNeeded: r.next()) }

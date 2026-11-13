@@ -64,18 +64,25 @@ public enum AquariumCommunityAdapter {
         public var angelfish: Bool
         public var puffer: Bool
         public var crew: AquariumBottomCrew.Members
+        /// Any free-swimming fish at all (a jellyfish tank has none: the cast is not installed, the crew still is).
+        public var anyFish: Bool = true
     }
 
     public static let known: Set<String> = ["cardinal_tetra", "angelfish", "puffer", "bristlenose_pleco", "pearl_gourami",
                                             "crayfish", "corydoras", "shrimp", "nerite_snail"]
+    /// Members that are not fish (built by other components once they exist: the `softbody` worker's octopus and
+    /// jellyfish); carried as data, ignored here.
+    public static let nonFish: Set<String> = ["octopus", "jelly"]
 
     public static func plan(_ c: AquariumTankCommunity) -> Plan {
         var crew: AquariumBottomCrew.Members = [.snail]   // the snail is the progress bar: every tank has it
         if c.has("crayfish") { crew.insert(.crayfish) }
         if c.has("corydoras") { crew.insert(.corydoras) }
         if c.has("shrimp") { crew.insert(.shrimp) }
+        let crewKeys: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail"]
+        let anyFish = c.members.contains { $0.count > 0 && !crewKeys.contains($0.species) && !nonFish.contains($0.species) }
         return Plan(tetraCount: c.count("cardinal_tetra"), pleco: c.has("bristlenose_pleco"), gourami: c.has("pearl_gourami"),
-                    angelfish: c.has("angelfish"), puffer: c.has("puffer"), crew: crew)
+                    angelfish: c.has("angelfish"), puffer: c.has("puffer"), crew: crew, anyFish: anyFish)
     }
 
     /// What today's adapter cannot honour (species it does not know, and big fish it cannot leave out).
@@ -123,6 +130,8 @@ public struct AquariumMood: Equatable {
     /// How lively the fish are (1 day, about 0.3 resting low at night). Published on `AquariumScene.fishActivity`;
     /// the fish read it once their integration lands.
     public var fishActivity: Float
+    /// Round 4c: fluorescence (the anemones' and corals' glow) relative to the light (1; actinic blue about 2.2).
+    public var fluorescence: Float = 1
 
     public static let midday = AquariumMood(name: "Midday", keyColor: SIMD3(1.0, 0.975, 0.94), key: 1, keyTilt: 0, shadowRadius: 10,
                                             barColor: SIMD3(1.0, 0.98, 0.95), bar: 1, ambient: 1, shafts: 1, caustics: 1,
@@ -163,7 +172,23 @@ public struct AquariumMood: Equatable {
                                             haze: 0.75, hazeTint: SIMD3(0.95, 1.0, 1.05), exposure: -0.05, saturation: 1.05,
                                             sleeveTint: 0.2, sleeveFloor: 1, fishActivity: 1)
 
-    public static let all: [AquariumMood] = [.midday, .afternoon, .overcast, .dusk, .moonlight, .blackwater, .bright]
+    /// Round 4c: reef light, crisp blue-white LEDs (about 14000 K), strong shimmer.
+    public static let reef = AquariumMood(name: "Reef", keyColor: SIMD3(0.86, 0.93, 1.0), key: 1.15, keyTilt: 0, shadowRadius: 6,
+                                          barColor: SIMD3(0.80, 0.90, 1.0), bar: 1.0, ambient: 1.0, ambientTint: SIMD3(0.85, 0.97, 1.15),
+                                          shafts: 1.3, caustics: 1.45, haze: 0.8, hazeTint: SIMD3(0.8, 1.0, 1.2), exposure: 0, saturation: 1.08,
+                                          sleeveTint: 0.15, sleeveFloor: 1, fishActivity: 1, fluorescence: 1.2)
+    /// Round 4c: the actinic dusk of a reef tank: only the blue channels on, the anemones and corals fluorescing.
+    public static let actinic = AquariumMood(name: "Actinic", keyColor: SIMD3(0.30, 0.40, 1.0), key: 0.45, keyTilt: 0, shadowRadius: 9,
+                                             barColor: SIMD3(0.35, 0.35, 1.0), bar: 0.35, ambient: 0.35, ambientTint: SIMD3(0.45, 0.55, 1.3),
+                                             shafts: 0.9, caustics: 1.4, haze: 0.4, hazeTint: SIMD3(0.5, 0.65, 1.5), exposure: 0.2, saturation: 0.95,
+                                             sleeveTint: 0, sleeveFloor: 0.3, fishActivity: 0.55, fluorescence: 2.4)
+    /// Round 4c: a public aquarium's jellyfish tank: the open water lit deep blue from behind, black below.
+    public static let jelly = AquariumMood(name: "Jelly", keyColor: SIMD3(0.55, 0.70, 1.0), key: 0.35, keyTilt: 0, shadowRadius: 18,
+                                           barColor: SIMD3(0.5, 0.7, 1.0), bar: 0.3, ambient: 0.55, ambientTint: SIMD3(0.25, 0.5, 1.4),
+                                           shafts: 0.6, caustics: 0.5, haze: 2.4, hazeTint: SIMD3(0.18, 0.5, 1.6), exposure: 0.1, saturation: 1.05,
+                                           sleeveTint: 0, sleeveFloor: 0.45, fishActivity: 0.6, fluorescence: 1)
+
+    public static let all: [AquariumMood] = [.midday, .afternoon, .overcast, .dusk, .moonlight, .blackwater, .bright, .reef, .actinic, .jelly]
     public static func named(_ s: String) -> AquariumMood? {
         let k = s.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "-", with: "")
         return all.first { $0.name.lowercased().replacingOccurrences(of: " ", with: "") == k }
@@ -179,7 +204,8 @@ public struct AquariumMood: Equatable {
                             ambient: m(a.ambient, b.ambient), ambientTint: t < 1 ? a.ambientTint : b.ambientTint, shafts: m(a.shafts, b.shafts), caustics: m(a.caustics, b.caustics),
                             haze: m(a.haze, b.haze), hazeTint: v(a.hazeTint, b.hazeTint), exposure: m(a.exposure, b.exposure),
                             saturation: m(a.saturation, b.saturation), sleeveTint: m(a.sleeveTint, b.sleeveTint),
-                            sleeveFloor: m(a.sleeveFloor, b.sleeveFloor), fishActivity: m(a.fishActivity, b.fishActivity))
+                            sleeveFloor: m(a.sleeveFloor, b.sleeveFloor), fishActivity: m(a.fishActivity, b.fishActivity),
+                            fluorescence: m(a.fluorescence, b.fluorescence))
     }
 }
 
@@ -224,6 +250,24 @@ public final class AquariumMoodController {
             f.outflowSpeed *= water.flow; f.turbulence *= water.flow; f.circulation *= water.flow
         }
         scene.caustics?.drift *= water.surface
+        if let t = water.rockTint, let rocks = scene.scene.rootNode.childNode(withName: "hardscape.rocks", recursively: true) {
+            rocks.enumerateHierarchy { n, _ in
+                for mat in n.geometry?.materials ?? [] { mat.multiply.contents = AQColor.aq(CGFloat(t.x), CGFloat(t.y), CGFloat(t.z)) }
+            }
+        }
+        if let t = water.substrate {
+            // the bed's materials (AquariumSand's nodes; the gravel worker's bed keeps the "sand" names): tint and lift
+            let lift = max(t.x, max(t.y, t.z))
+            let tint = t / max(lift, 1e-3)
+            scene.scene.rootNode.enumerateHierarchy { n, _ in
+                guard (n.name ?? "").hasPrefix("sand"), let mats = n.geometry?.materials else { return }
+                for mat in mats {
+                    mat.multiply.contents = AQColor.aq(CGFloat(tint.x), CGFloat(tint.y), CGFloat(tint.z))
+                    mat.diffuse.intensity = CGFloat(lift)
+                    mat.emission.intensity *= CGFloat(lift)
+                }
+            }
+        }
         if let pm = scene.water.node.childNode(withName: "water.particles", recursively: false)?.geometry?.firstMaterial {
             pm.setValue(NSNumber(value: water.particles), forKey: "aq_particleGain")
         }
@@ -391,7 +435,7 @@ public final class AquariumMoodController {
         // the glow through thin leaves is the key and the surround shining through them; fluorescence needs
         // the light to excite it but holds up better under the blue moonlight than white light falls
         for (mat, b) in transMaterials { mat.setValue(NSValue(scnVector3: SCNVector3(b * f)), forKey: "aq_trans") }
-        for (mat, b) in glowMaterials { mat.setValue(NSNumber(value: b * L * min(1, 0.35 + 0.65 * f + (m.keyColor.z - m.keyColor.x) * 0.5)), forKey: "aq_glow") }
+        for (mat, b) in glowMaterials { mat.setValue(NSNumber(value: b * L * m.fluorescence * min(1, 0.35 + 0.65 * f + (m.keyColor.z - m.keyColor.x) * 0.5)), forKey: "aq_glow") }
         for (mat, b) in emissionMaterials { mat.emission.intensity = b * CGFloat(0.06 + 0.94 * f) }
         // the fish's sheen and backlit glow fall faster than the light (round 4b: angelfish read self-lit at night)
         for (mat, k, b) in fishTerms { mat.setValue(NSNumber(value: b * f * min(1, f * 1.4)), forKey: k) }
@@ -412,6 +456,11 @@ public struct AquariumWaterStyle: Equatable {
     public var particles: Float
     public var flow: Float
     public var surface: Float
+    /// Round 4c: the bed's colour, multiplied into the sand or gravel and brightened (white coral sand, a black
+    /// floor); nil leaves it as built.
+    public var substrate: SIMD3<Float>? = nil
+    /// Round 4c: a tint over the rock (coralline algae on live rock: pink and mauve); nil leaves it.
+    public var rockTint: SIMD3<Float>? = nil
 
     public static let clear = AquariumWaterStyle(name: "Clear", extinction: SIMD3(1, 1, 1), haze: SIMD3(1, 1, 1), particles: 1, flow: 1, surface: 1)
     /// A planted tank a week after the water change: a faint green cast.
@@ -419,8 +468,15 @@ public struct AquariumWaterStyle: Equatable {
     /// Tannins from wood and leaves: blue and green absorbed, the water amber, the far side brown.
     public static let tea = AquariumWaterStyle(name: "Tea-Stained", extinction: SIMD3(1.4, 3.4, 7.5), haze: SIMD3(1.6, 0.95, 0.38), particles: 1.6, flow: 0.8, surface: 0.8)
     /// Just after a water change: faintly milky with fine particles.
-    public static let milky = AquariumWaterStyle(name: "Faintly Milky", extinction: SIMD3(1.7, 1.7, 1.7), haze: SIMD3(2.2, 2.3, 2.4), particles: 2.6, flow: 1.1, surface: 1.1)
+    public static let milky = AquariumWaterStyle(name: "Faintly Milky", extinction: SIMD3(2.6, 2.6, 2.5), haze: SIMD3(3.4, 3.5, 3.6), particles: 3.5, flow: 1.1, surface: 1.1)
     /// A river tank: crystal clear, the pump turned up, the surface broken.
+    /// Round 4c: reef water, very clear and blue (red light gone first).
+    public static let marine = AquariumWaterStyle(name: "Marine", extinction: SIMD3(1.5, 0.7, 0.5), haze: SIMD3(0.6, 0.95, 1.35), particles: 0.8, flow: 1.4, surface: 1.5,
+                                                  substrate: SIMD3(1.25, 1.24, 1.18),   // white coral sand
+                                                  rockTint: SIMD3(1.0, 0.80, 0.92))      // coralline on the live rock
+    /// Round 4c: the jellyfish tank: deep blue haze, few particles, a slow circular current.
+    public static let openWater = AquariumWaterStyle(name: "Open Water", extinction: SIMD3(2.2, 1.0, 0.6), haze: SIMD3(0.4, 1.0, 1.8), particles: 0.6, flow: 0.6, surface: 0.6,
+                                                     substrate: SIMD3(0.10, 0.11, 0.14))   // a bare dark floor
     public static let river = AquariumWaterStyle(name: "River", extinction: SIMD3(0.8, 0.8, 0.8), haze: SIMD3(0.8, 0.9, 1.0), particles: 1.8, flow: 2.4, surface: 2.6)
 }
 
@@ -478,6 +534,15 @@ public struct AquariumTankPreset: Equatable {
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30), .init("angelfish", 2), .init("shrimp", 8),
                                                              .init("nerite_snail", 1)]),
                            mood: .moonlight, seed: 405),
+        AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
+                           layout: .i, stone: .dragon,
+                           community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
+                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1)]),
+                           mood: .reef, water: .marine, seed: 412),
+        AquariumTankPreset(name: "Jellyfish", blurb: "Open blue water over a dark floor, jellyfish drifting in a slow circle",
+                           layout: .j, stone: .seiryu, background: .frosted,
+                           community: AquariumTankCommunity([.init("jelly", 9), .init("nerite_snail", 1)]),
+                           mood: .jelly, water: .openWater, seed: 413),
         AquariumTankPreset(name: "Bright Water", blurb: "The wood arch against a lit backdrop, the day after a water change",
                            layout: .d, stone: .seiryu, background: .frosted,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 28), .init("harlequin_rasbora", 16), .init("pearl_gourami", 2),

@@ -56,6 +56,11 @@ public final class AquariumScene {
     /// the water height) near plants, wood or rock and hangs nearly still, fins barely moving; startles still wake
     /// them (a sleeve drop). Moonlight is 0.25, dusk 0.6, daytime moods 0.8 to 1. Change it smoothly (the mood blends).
     public var fishActivity: Float = 1
+    /// Round 4c: the host anemone for the clownfish (reef layout I): crown centre (true cm) and radius; nil elsewhere.
+    public var hostAnemone: (position: SIMD3<Float>, radius: Float)?
+    /// Round 4c: the octopus den, the hardscape cave: its mouth on the sand and a point inside (true cm), width and
+    /// height; nil when the layout has no cave. Set at assembly (`AquariumStage.assemble`).
+    public var octopusDen: (mouth: SIMD3<Float>, inside: SIMD3<Float>, width: Float, height: Float)?
     public private(set) var disturbances: [AquariumDisturbance] = []
     /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
     /// each update, before the animals move.
