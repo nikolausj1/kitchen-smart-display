@@ -739,3 +739,44 @@ here; in a real tank it lives alone.
 | `--zoom rummynose3,8` | follow a fish of a community school (with `--cast`) |
 | `AQ_FISH_EYES=painted` | no built eyes on mesh fish |
 | `Quality.fishLOD` | 1 on `.appleTV`: the species' `mesh.tv` (1.4 k triangles, 512 atlas, no normal or ORM map) |
+
+### Cost (round 4)
+
+`--app-bench --layout C` (the `.appleTV` preset, 1080p, the cast at its default scale), three interleaved runs per case on a
+machine shared with six other workers: GPU figures are very noisy (best p50 shown), the fish share of the update steadier.
+
+| Case | GPU p50 (best of 3) | Update mean (range) | Fish CPU (range) |
+|---|---|---|---|
+| Painted eyes, no community (`AQ_FISH_EYES=painted`) | 7.25 ms | 8.65 to 10.76 ms | 1.51 to 1.71 ms |
+| Built moving eyes | 6.26 ms | 5.99 to 8.87 ms | 1.06 to 1.72 ms |
+| + `gentle` (harlequin 12, ram 2) | 5.92 ms | 7.64 to 11.11 ms | 1.47 to 2.34 ms |
+| + `showcase` (29 more fish, five species) | 7.95 ms | 8.65 to 9.53 ms | 1.89 to 2.03 ms |
+
+So the eyes are inside the noise (the gaze is a few multiplies per eye per step; the domes are 96 triangles each on the TV,
+one more draw per fish). A community costs about 12 microseconds of update per fish on this Mac (about 0.35 ms for 29
+fish; expect 3 to 4 times that on the A15) and four draws per fish per pass (body, fins, pectorals, eyes), drawn again by
+the shadow and the mirrors: on the TV keep the round 4 additions to two or three species and 20 to 30 fish.
+
+| Species | Triangles (Mac / TV, eyes included) | Atlas (Mac / TV) | Bundle |
+|---|---|---|---|
+| rummy-nose | 3978 / 1539 | 1024 JPEG + 512 normal + 512 fin alpha / 512 JPEG | 1.46 MB |
+| harlequin | 4072 / 1574 | same | 1.47 MB |
+| tiger barb | 4084 / 1580 | same | 1.52 MB |
+| zebra danio | 4091 / 1581 | same | 1.43 MB |
+| ram | 3999 / 1546 | same | 1.67 MB |
+| clown loach | 4095 / 1583 | same | 1.38 MB |
+| discus | 4007 / 1550 | 1024 JPEG + 512 normal + 1024 fin alpha / 512 JPEG | 3.16 MB |
+
+12.1 MB added in all (the TV level is about 0.14 MB of it per species). Spend: 8 image calls (16 candidates, medium) about
+$1, 8 Meshy tasks 240 credits about $4.80.
+
+### Known limits (round 4)
+
+- Gourami: the pale forked stub at the feeler root is still there. It is not in the fin, pectoral or feeler groups and no
+  body triangle in the front half hangs below y -0.03, so it is part of the body group at the throat; next step: find it
+  by UV in the atlas and paint it to the throat colour.
+- Angelfish streamers fading and the small teeth where its fins meet the body, and the pleco's painted eyes: not done.
+- Eyes inside a black band (tiger barb, ram, clown loach) were placed by hand from the finder's debug image.
+- Schools of different species overlap freely (each school sees only itself and the big fish); the rummy-nose school is
+  tighter than the cardinal's but loosens in the "mill" mode of the shared school brain.
+- The TV level draws its fins from the body atlas (no soft fin alpha): rims are hard at a close crop, fine from the couch.
