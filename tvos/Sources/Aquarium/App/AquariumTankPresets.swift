@@ -534,6 +534,9 @@ public struct AquariumTankPreset: Equatable {
     public var seed: UInt64
     /// Round 4 (extras): the treasure chest ornament (`AquariumTreasureChest`), on in a few tanks.
     public var treasureChest = false
+    /// Integration (lead, owner's taste): the anemones, urchins and feather dusters live in the classic planted tanks;
+    /// the tanks that are a specific natural place (blackwater creek, iwagumi, river, jungle) have none.
+    public var livingDecor: Bool { !["Blackwater Creek", "Stone Garden", "River Rock", "Jungle"].contains(name) }
 
     public init(name: String, blurb: String, layout: AquariumLayoutChoice, stone: AquariumStone? = nil, background: AquariumBackground = .black,
                 community: AquariumTankCommunity, mood: AquariumMood, water: AquariumWaterStyle = .clear, seed: UInt64,
@@ -629,6 +632,7 @@ extension AquariumStageConfig {
         mood = p.mood
         water = p.water
         treasureChest = p.treasureChest
+        if !p.livingDecor { quality.reefDensity = 0 }
     }
 }
 
