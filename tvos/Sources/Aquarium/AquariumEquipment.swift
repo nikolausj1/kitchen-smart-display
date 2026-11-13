@@ -496,7 +496,7 @@ public final class AquariumEquipment: AquariumComponent {
                 if b.kind == .mist {
                     let grow = 1 + 0.06 * max(0, b.p.y - b.y0)
                     rx = b.r * grow; ry = rx * 2.2; kind = 3
-                    fade = 0.5 * min(1, b.age * 3) * (1 - aqSmoothstep(tank.waterline - 8, tank.waterline - 1.5, b.p.y))
+                    fade = 0.32 * (0.6 + 0.4 * sin(b.phase * 3 + b.age * 2.1)) * min(1, b.age * 3) * (1 - aqSmoothstep(tank.waterline - 8, tank.waterline - 1.5, b.p.y))
                 }
                 if b.r > 0.08 && b.kind != .mist {
                     // flattening with size, wobbling; caps over about 1.5 mm
@@ -758,8 +758,7 @@ extension AquariumEquipment {
         col = float3(0.8, 0.92, 1.0) * exp(-((d - 0.86) / 0.06) * ((d - 0.86) / 0.06)) * 1.4;
     } else if (bKind > 2.5) {
         // the misty streak of unresolved fine bubbles: soft, grainy, faint
-        float g = fract(sin(dot(floor(c * float2(7.0, 15.0)), float2(12.9898, 78.233))) * 43758.5453);
-        col = float3(0.75, 0.85, 0.9) * exp(-d * d * 2.6) * (0.06 + 0.10 * g);
+        col = float3(0.75, 0.85, 0.9) * exp(-d * d * 2.6) * 0.11;
     } else {
         float2 cell = floor(c * float2(11.0, 3.0));
         float sp = fract(sin(dot(cell, float2(12.9898, 78.233)) + floor(scn_frame.time * 9.0)) * 43758.5453);
