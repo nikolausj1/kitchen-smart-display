@@ -93,6 +93,8 @@ struct Options {
     /// --haul t0,x0,z0,x1,z1,speed: a scripted grip drags the retired sleeve (the crayfish's part, for review)
     var haul: [Float]?
     var reactCheck: Double?
+    /// --solid-check s (round 4): no rendering; count the bottom crew's limb points inside the bed, stone, wood, an album or the glass
+    var solidCheck: Double?
     /// --sleeve-side cm: the physics sleeve's side for --sleeve-check (31.4 today; 41 is 1.3x, 47 is 1.5x)
     var sleeveSide: Float?
     /// --pusher t0,t1,x0,y0,z0,x1,y1,z1,radius: a synthetic plant pusher moving in a straight line (repeatable)
@@ -103,11 +105,16 @@ struct Options {
     var mockRetired: [Double] = []
     /// round 4: --mock-net-fish, a stand-in fish that acts out the net's catch plan (MockNetFish.swift)
     var mockNetFish = false
+    var mockNet: [(AquariumNetState.CatchPlan, Double, Bool)] = []
+    var feed: [Double] = []
     var forceHaul = false
     var songLength: Double?
     var songStarts: [Double] = []
     var pauses: [(Double, Double)] = []
     var crewMembers: String?
+    /// round 4 (softbody): --soft octopus,moon_jelly:12,sea_nettle:3 (AquariumSoftBodies); --zoom octopus,s | jellyN,s | nettleN,s
+    var soft: String?
+    var followSoft: String?
 }
 
 func usage() -> Never {
@@ -185,12 +192,18 @@ func parse() -> Options {
             guard p.count == 3 || p.count == 2 else { usage() }
             if p[0] == "follow" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true) }
             else if p[0] == "puffer" { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followPuffer = true }
+            else if p[0] == "octopus" || p[0].hasPrefix("jelly") || p[0].hasPrefix("nettle") || p[0].hasPrefix("nudi") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followSoft = p[0] }
             else if p[0] == "crayfish" || p[0] == "snail" || p[0] == "cory" || p[0].hasPrefix("shrimp") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followCrew = p[0] }
             else if p[0] == "pleco" || p[0].hasPrefix("gourami") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0] }
             else if p[0].hasPrefix("fish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followFish = Int(p[0].dropFirst(4)) ?? 0 }
             else if let k = ["anemone", "urchin", "worm", "starfish", "zoanthid"].first(where: { p[0].hasPrefix($0) }) {
                 // the reef: a crop centred on that creature (AQ_OFF=dof for sharp close-ups)
                 o.zoom = (0.5, 0.5, Double(p[1]) ?? 6, true); o.followReef = (k, Int(p[0].dropFirst(k.count)) ?? 0)
+            }
+            else if p[0].hasPrefix("clownfish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0] }
+            else if let id = AquariumCommunity.speciesIDs.first(where: { p[0].hasPrefix($0) }) {
+                // round 4: a community school of the cast (AQ_COMMUNITY / AQ_SPECIES): --zoom rummynose3,10
+                o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0]; _ = id
             }
             else if p[0].hasPrefix("tetra") || p[0].hasPrefix("angel") {
                 let kind = p[0].hasPrefix("tetra") ? "tetra" : "angel"
@@ -220,14 +233,23 @@ func parse() -> Options {
         case "--sleeve-check": o.sleeveCheck = Double(next())
         case "--haul": o.haul = next().split(separator: ",").compactMap { Float($0) }
         case "--react-check": o.reactCheck = Double(next())
+        case "--solid-check": o.solidCheck = Double(next())
         case "--pusher":
             let p = next().split(separator: ",").compactMap { Float($0) }
             guard p.count == 9 else { usage() }
             o.pushers.append((Double(p[0]), Double(p[1]), SIMD3(p[2], p[3], p[4]), SIMD3(p[5], p[6], p[7]), p[8]))
+        case "--soft": o.soft = next()
         case "--crew": o.crew = true
         case "--crew-members": o.crewMembers = next()
         case "--mock-retired-sleeve": o.mockRetired.append(Double(next()) ?? 5)
         case "--mock-net-fish": o.mockNetFish = true
+        case "--feed": o.feed.append(Double(next()) ?? 5)   // round 4: feeding time at t (repeatable)
+        case "--mock-net":
+            // round 4: plan,t0[,R] (plan none|nearMiss|wriggleFree|leapFromNet; R: the same path from the right), repeatable
+            let v = next().split(separator: ",")
+            let plans: [String: AquariumNetState.CatchPlan] = ["none": .none, "nearMiss": .nearMiss, "wriggleFree": .wriggleFree, "leapFromNet": .leapFromNet]
+            guard v.count >= 2, let pl = plans[String(v[0])], let t0 = Double(v[1]) else { usage() }
+            o.mockNet.append((pl, t0, v.count > 2 && v[2] == "R"))
         case "--force-haul": o.forceHaul = true
         case "--song-length": o.songLength = Double(next())
         case "--song-start": o.songStarts.append(Double(next()) ?? 0)
@@ -238,7 +260,7 @@ func parse() -> Options {
         default: usage()
         }
     }
-    if o.still == nil && o.clip == nil && o.sleeveCheck == nil && o.reactCheck == nil { usage() }
+    if o.still == nil && o.clip == nil && o.sleeveCheck == nil && o.reactCheck == nil && o.solidCheck == nil { usage() }
     if o.cast && o.fish.isEmpty { o.fish = ["cast"] }
     // the product's scene unless asked otherwise: the seeded open-sand layout, black, the default sleeve size
     if !o.layoutGiven {
@@ -272,7 +294,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 // --app-bench: the scene as the Apple TV app builds it, timed (AppBench.swift)
 if CommandLine.arguments.contains("--app-bench") { runAppBench(); exit(0) }
 // round 4 tank presets: stills per preset and mood, the filmed swap, the swap memory bench (TankBench.swift)
-if CommandLine.arguments.contains(where: { ["--preset", "--swap-clip", "--swap-bench"].contains($0) }) { runTankBench(); exit(0) }
+if CommandLine.arguments.contains(where: { ["--preset", "--swap-clip", "--swap-bench", "--preset-clip"].contains($0) }) { runTankBench(); exit(0) }
 let opt = parse()
 guard let device = MTLCreateSystemDefaultDevice() else { print("no Metal device"); exit(1) }
 var tank = AquariumTankSpec()
@@ -302,7 +324,7 @@ let fishAssetsPath = opt.fishAssets ?? URL(fileURLWithPath: #filePath).deletingL
 AquariumFishAssets.baseURL = URL(fileURLWithPath: fishAssetsPath)
 // the physics-only checks build the scene without a Metal device (no caustics, mirrors or dent texture: they
 // only cost GPU round trips there and change nothing the checks measure)
-let checkOnly = opt.sleeveCheck != nil || opt.reactCheck != nil
+let checkOnly = opt.sleeveCheck != nil || opt.reactCheck != nil || opt.solidCheck != nil
 // --cast: the product assembly (AquariumStage.assemble: the scene, the cast at --cast-scale, the sleeve
 // drop), exactly what the app builds; anything else builds the scene alone and adds what the flags ask for
 var sleevePhys = AquariumSleevePhysics(scale: opt.options.sleeveScale)
@@ -505,10 +527,30 @@ if opt.followCrew == "crayfish", let c = crew?.crayfish { followTarget = { c.pos
 if opt.followCrew == "snail", let s = crew?.snail { followTarget = { s.position } }
 if opt.followCrew == "cory", let c = crew?.corydoras { followTarget = { c.centroid } }
 if let f = opt.followCrew, f.hasPrefix("shrimp"), let s = crew?.shrimp { let n = Int(f.dropFirst(6)) ?? 0; followTarget = { s.positions.indices.contains(n) ? s.positions[n] : s.centroid } }
+// --soft: the octopus and the jellyfish (Sources/Aquarium/Creatures/AquariumSoftBodies.swift)
+let softBodies: [AquariumAnimals] = opt.soft.map { AquariumSoftBodies.install(spec: $0, in: aq) } ?? []
+for a in softBodies {
+    if let o = a as? AquariumOctopus { print("soft: octopus \(o.triangleCount) tris"); if opt.followSoft == "octopus" { followTarget = { o.position } } }
+    if let nb = a as? AquariumNudibranchs, let f = opt.followSoft, f.hasPrefix("nudi") {
+        let n = Int(f.dropFirst(4)) ?? 0
+        print("soft: nudibranchs \(nb.triangleCount) tris")
+        followTarget = { nb.positions.indices.contains(n) ? nb.positions[n] : .zero }
+    }
+    if let j = a as? AquariumJellies {
+        print("soft: \(j.kind.rawValue) x\(j.positions.count), \(j.triangleCount) tris each")
+        let pre = j.kind == .moon ? "jelly" : "nettle"
+        if let f = opt.followSoft, f.hasPrefix(pre) {
+            let n = Int(f.dropFirst(pre.count)) ?? -1
+            followTarget = { n >= 0 && n < j.positions.count ? j.positions[n] : j.centroid }
+        }
+    }
+}
 // --mock-retired-sleeve t: a dusty square lying face down from time t that implements AquariumSleeveHauling (the
 // crayfish's haul before the real sleeve side is merged)
 var mockSleeve: MockRetiredSleeve?
 if opt.mockNetFish { aq.addAnimals(MockNetFish(scene: aq)) }
+if !opt.mockNet.isEmpty { aq.addAnimals(MockNet(scene: aq, runs: opt.mockNet)) }
+if !opt.feed.isEmpty, let food = AquariumFood.current { food.forced = (food.forced + opt.feed).sorted() }
 if !opt.mockRetired.isEmpty {
     let m = MockRetiredSleeve(scene: aq, appearAt: opt.mockRetired, side: AquariumSleevePhysics.lpSide * opt.options.sleeveScale)
     aq.addAnimals(m)
@@ -621,6 +663,50 @@ if let secs = opt.sleeveCheck, let d = sleeveDrop {
     print(String(format: "checked %.0f s of drop physics in %.2f s", secs, Date().timeIntervalSince(s)))
     exit(0)
 }
+// --solid-check s (round 4): no rendering; at 30 steps a second, every limb probe of the bottom crew (crayfish feet,
+// knees, claw tips, antennae, body, tail; corydoras snout, belly, tail; shrimp; snail) tested against the bed, stone and
+// wood, the albums (sleeveObstacles) and the glass. A probe deeper than 1.5 mm counts as a penetration.
+if let secs = opt.solidCheck {
+    var t = 0.0, frames = 0
+    var byKind: [String: Int] = [:]
+    var count: [String: Int] = [:], frameHits: [String: Int] = [:], worst: [String: (Float, String, SIMD3<Float>, Double)] = [:]
+    func pen(_ p: SIMD3<Float>) -> (Float, String) {
+        var best: (Float, String) = (p.y - aq.sandHeight(x: p.x, z: p.z), "bed")
+        if let h = aq.hardscape { let d = h.distance(to: p); if d < best.0 { best = (d, "stone/wood") } }
+        for o in aq.sleeveObstacles { let d = o.distance(to: p); if d < best.0 { best = (d, "album") } }
+        let g = min(aq.tank.width / 2 - abs(p.x), -p.z, aq.tank.depth + p.z)
+        if g < best.0 { best = (g, "glass") }
+        return best
+    }
+    while t <= secs {
+        feedPushers(t); driveHaul(t); aq.update(time: t)
+        var groups: [(String, [SIMD3<Float>])] = []
+        if let c = crew?.crayfish { groups.append(("crayfish", c.limbPoints)) }
+        if let c = crew?.corydoras { groups.append(("corydoras", c.limbPoints)) }
+        if let c = crew?.shrimp { groups.append(("shrimp", c.limbPoints)) }
+        if let c = crew?.snail { groups.append(("snail", c.limbPoints)) }
+        for (name, pts) in groups {
+            var hit = false
+            for (pi, p) in pts.enumerated() where t >= 1 {
+                let (d, what) = pen(p)
+                if d < -0.15 {
+                    count[name, default: 0] += 1; hit = true
+                    byKind["\(name) probe \(pi) in \(what)", default: 0] += 1
+                    if d < (worst[name]?.0 ?? 0) { worst[name] = (d, what, p, t) }
+                }
+            }
+            if hit { frameHits[name, default: 0] += 1 }
+        }
+        frames += 1; t += 1.0 / 30
+    }
+    for name in ["crayfish", "corydoras", "shrimp", "snail"] {
+        let w = worst[name]
+        print(String(format: "solid %@: %d penetrating probes, %d of %d frames%@", name, count[name] ?? 0, frameHits[name] ?? 0, frames,
+                     w.map { String(format: ", worst %.2f cm into %@ at (%.1f %.1f %.1f) t=%.1f", $0.0, $0.1, $0.2.x, $0.2.y, $0.2.z, $0.3) } ?? ""))
+    }
+    for (k, v) in byKind.sorted(by: { $0.value > $1.value }).prefix(24) { print("  \(k): \(v)") }
+    exit(0)
+}
 // --react-check s: no rendering; once a second print how the fish stand toward the sleeve (look development
 // of the reaction) and the deepest any fish got into wood, rock or a sleeve (should never be below zero).
 if let secs = opt.reactCheck {
@@ -710,6 +796,7 @@ if let secs = opt.reactCheck {
             var pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
             if let pl = show?.cast?.pleco { pf += String(format: " | pleco (%.0f,%.0f,%.1f) %@", pl.position.x, pl.position.y, pl.position.z, pl.debugMode) }
             if let g = show?.cast?.gouramis { pf += " | gouramis " + g.positions.map { String(format: "(%.0f,%.0f,%.0f)", $0.x, $0.y, $0.z) }.joined() + " " + g.debugActs }
+            if let pop = show?.cast?.population { pf += " | in view: " + pop.summary }
             print(String(format: "t=%5.1f sleeve %@ | tetras %@ | angels %@%@", t, c == nil ? "none   " : (falling ? "falling" : "rest   "),
                          stats(school?.positions ?? [], c), stats(angels?.positions ?? [], c), pf))
             // AQ_REACT_POS=1: where the big fish are (true cm) and their acts
@@ -775,6 +862,15 @@ func applyZoom() {
     else if z.follow, let ft = followTarget { followC = ft() }
     else if z.follow, opt.followPuffer, let p = puffer { followC = p.centroid }
     else if z.follow, opt.followOther == "pleco", let p = show?.cast?.pleco { followC = p.position }
+    else if z.follow, let fo = opt.followOther, fo.hasPrefix("clownfish"), let cp = AquariumCommunity.clownfish {
+        let k = Int(fo.dropFirst("clownfish".count)) ?? 0
+        followC = cp.positions.indices.contains(k) ? cp.positions[k] : cp.centroid
+    }
+    else if z.follow, let fo = opt.followOther, let id = AquariumCommunity.speciesIDs.first(where: { fo.hasPrefix($0) }),
+            let sc = show?.cast?.community.first(where: { $0.species.id == id }) {
+        let k = Int(fo.dropFirst(id.count)) ?? 0
+        followC = sc.positions.indices.contains(k) ? sc.positions[k] : sc.centroid
+    }
     else if z.follow, let fo = opt.followOther, fo.hasPrefix("gourami"), let g = show?.cast?.gouramis {
         let k = Int(fo.dropFirst("gourami".count)) ?? 0
         followC = g.positions.indices.contains(k) ? g.positions[k] : g.centroid

@@ -59,6 +59,8 @@ public final class AquariumReef {
         var creepT1 = SIMD3<Float>.zero, creepT2 = SIMD3<Float>.zero
         var creepA: Float = 0, creepW = SIMD2<Float>.zero
         var baseOrient = simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
+        /// Round 4c: xenia pulse period (s; 0 none): the polyps half close and open again, out of phase.
+        var pulse: Float = 0
         /// More materials driven by the same uniforms (the anemone's translucent shell)
         var extraMaterials: [SCNMaterial] = []
         func set(_ v: Any, _ key: String) { material.setValue(v, forKey: key); for m in extraMaterials { m.setValue(v, forKey: key) } }
@@ -168,8 +170,8 @@ public final class AquariumReef {
             let n = simd_normalize(a.n)
             let hgt = a.p.y - sandHeight(a.p.x, a.p.z)
             // round 4c: a reef tank's rockwork is taller and deeper (seats up to 46 cm, back to z -50, out to 62)
-            let hMax: Float = comp.marine ? 46 : 32, zMin: Float = comp.marine ? -50 : -45, xMax: Float = comp.marine ? 62 : 58
-            guard n.y > 0.35, n.z > -0.3, hgt < hMax, a.p.z < -8, a.p.z > zMin, abs(a.p.x) < xMax else { continue }
+            let maxH: Float = comp.marine ? 46 : 32, minZ: Float = comp.marine ? -50 : -45, maxX: Float = comp.marine ? 62 : 58
+            guard n.y > 0.35, n.z > -0.3, hgt < maxH, a.p.z < -8, a.p.z > minZ, abs(a.p.x) < maxX else { continue }
             rej[0] += 1
             guard usable(a.p, clear: 7) else { continue }
             rej[1] += 1
@@ -195,9 +197,15 @@ public final class AquariumReef {
             let behind: Float = sc.inSleeveVolume(a.p, margin: 4) ? 5 : 0
             let score = Float(min(e, 5)) + Float(seen) * 0.5 + Float(discSeen) * 1.5 + (a.p.z + 50) * 0.12 + rng.unit() * 2 - behind
             seats.append((a.p, n, score))
-            if seats.count > 400 { break }
+            if seats.count > (comp.marine ? 1500 : 400) { break }
         }
         seats.sort { $0.score > $1.score }
+        // round 4c: the host anemone's seat is the one nearest the layout's prime spot (front, low, never behind a
+        // resting album), moved to the front of the list
+        if let at = comp.reefHostAt, let i = seats.indices.min(by: {
+            simd_distance(SIMD2(seats[$0].p.x, seats[$0].p.z), at) < simd_distance(SIMD2(seats[$1].p.x, seats[$1].p.z), at) }) {
+            let s0 = seats.remove(at: i); seats.insert(s0, at: 0)
+        }
         if ProcessInfo.processInfo.environment["AQ_REEF_LOG"] != nil { print("reef: anchors \(anchors.count), anemone seat funnel \(rej)") }
         var rej2 = [0, 0, 0, 0]
         var meshNames = ["bta_rose", "bta_green", "magnifica", "sebae"]
@@ -243,7 +251,8 @@ public final class AquariumReef {
             let hs = hidingSpots(st.p)
             // the last resort only to reach two anemones: a third that shares a sleeve with another is left out
             if pass == 3 && placed >= 2 && !comp.marine { break }   // round 4c: a reef may have them behind an album too
-            if pass < 3 {
+            let hostTurn = comp.reefHost != nil && host == nil
+            if pass < 3 && !(hostTurn && comp.reefHostAt != nil) {
                 // the crown must not reach through a resting sleeve (behind its plane, on the support stone, is fine)
                 if sc.inFrontOfSleeve(st.p + SIMD3(0, 6, 0), margin: 3) { continue }
                 if pass < 2 && !hs.isEmpty { continue }
@@ -252,10 +261,21 @@ public final class AquariumReef {
             }
             // round 4c: the host anemone first, in the best seat that holds it (a magnificent, `comp.reefHost` across)
             let hostNow = comp.reefHost != nil && host == nil
-            let name = hostNow ? "magnifica" : meshNames[placed % meshNames.count]
+            let marineMix = ["bta_rose", "toadstool", "bta_green", "gsp", "sebae", "xenia", "bta_cream", "mushroom", "magnifica",
+                             "bta_rose", "xenia", "bta_green", "gsp", "bta_cream", "mushroom", "sebae", "toadstool", "bta_rose", "xenia", "mushroom"]
+            let name = hostNow ? "magnifica" : (comp.marine ? marineMix[(placed - (comp.reefHost != nil ? 1 : 0)) % marineMix.count] : meshNames[placed % meshNames.count])
             // magnificent anemones are the big ones; bubble tips 17 to 22 cm
-            let D: Float = hostNow ? comp.reefHost! : (name == "magnifica" ? rng.range(21, 25) : rng.range(17, 22))
-            guard free(st.p, D * 0.42 + 2) else { rej2[0] += 1; continue }
+            var D: Float = hostNow ? comp.reefHost! : (comp.marine ? rng.range(14, 21) : (name == "magnifica" ? rng.range(21, 25) : rng.range(17, 22)))
+            if !hostNow && comp.marine {
+                switch name {
+                case "toadstool": D = rng.range(18, 24)
+                case "xenia": D = rng.range(10, 14)
+                case "gsp": D = rng.range(12, 17)
+                case "mushroom": D = rng.range(7, 11)
+                default: break
+                }
+            }
+            guard free(st.p, comp.marine ? D * 0.3 + 0.5 : D * 0.42 + 2) else { rej2[0] += 1; continue }   // a reef crowds them
             guard usable(st.p, clear: D * 0.4) else { rej2[1] += 1; continue }
             guard abs(st.p.x) + D * 0.5 < 70 else { rej2[2] += 1; continue }
             // the disc follows the face it is stuck to (half way to upright): a real one tilts with its stone
@@ -860,6 +880,7 @@ public final class AquariumReef {
                 c.hold = max(0, c.hold - h)
                 var target = min(1, c.memory * 1.9) + 0.02 * (1 + sin(Float(time) * 0.21 + c.phase * 6))
                 if c.hold > 0 { target = 1 }
+                if c.pulse > 0 { target = max(target, 0.42 * (0.5 + 0.5 * sin(Float(time) * 2 * .pi / c.pulse + c.phase * 6.28))) }
                 let k: Float = target > c.r ? 2.2 : c.openK
                 c.r += (target - c.r) * min(1, k * h)
             case .worm:

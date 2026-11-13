@@ -196,7 +196,8 @@ final class AquariumHost: ObservableObject {
         let pin = d.object(forKey: "debug.aquariumTier") != nil ? d.integer(forKey: "debug.aquariumTier") : nil
         // the last stable tier from an earlier launch (local to this TV; `aquarium.governorTier`)
         director.governor = AquariumFrameGovernor(targetFPS: Double(q.framesPerSecond), pinned: pin,
-                                                  startTier: d.integer(forKey: AquariumDirector.savedTierKey))
+                                                  startTier: d.object(forKey: AquariumDirector.savedTierKey) != nil
+                                                      ? d.integer(forKey: AquariumDirector.savedTierKey) : Self.firstLaunchTier())
         director.slowMs = d.double(forKey: "debug.aquariumSlowMs")
         let v = Self.makeView(q)
         // Anti-aliasing and the post pass are set per governor tier (setViewTier): round 4's TV preset is MSAA 4x
@@ -240,6 +241,15 @@ final class AquariumHost: ObservableObject {
         v.preferredFramesPerSecond = q.framesPerSecond
         // MSAA and the post pass: setViewTier (per governor tier), also for the fresh view of a tank change
         return v
+    }
+
+    /// With no saved tier (first launch): today's Apple TV 4K (A15, `AppleTV14,1`, and anything older) starts at
+    /// "MSAA down" (fewer fish, MSAA 2x) and probes up after the governor's hold; a newer box starts at the top.
+    static func firstLaunchTier() -> Int {
+        var u = utsname(); uname(&u)
+        let id = withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        guard id.hasPrefix("AppleTV"), let major = Int(id.dropFirst(7).split(separator: ",").first ?? "") else { return 0 }
+        return major <= 14 ? 5 : 0
     }
 
     /// The drawable for a governor tier (the preset's below tier 6). Main thread; SceneKit picks the new drawable
@@ -319,7 +329,7 @@ final class AquariumHost: ObservableObject {
     /// with FXAA, 2x, then the preset), so a later step finds its pipelines compiled. Then fade in.
     private func warmAntialiasing() {
         let target = director.governor.tier
-        let stages = quality.antialiasing > 1 && director.governor.pinned == nil ? [5, 4, target] : [target]
+        let stages = quality.antialiasing > 1 && director.governor.pinned == nil ? [6, 5, target] : [target]
         Task { @MainActor [weak self] in
             for tier in stages {
                 guard let self, !self.stopped else { return }
@@ -567,6 +577,8 @@ final class AquariumHost: ObservableObject {
 final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumCommandSink {
     /// The governor's tier, saved at every change and read at the next launch (round 4 integration).
     static let savedTierKey = "aquarium.governorTier"
+    private var tierChangedAt = 0.0
+    private lazy var savedTier = UserDefaults.standard.integer(forKey: Self.savedTierKey)
     struct Stats {
         var fps = 0.0, frameMs = 0.0, updateMs = 0.0, renderMs = 0.0, worstUpdateMs = 0.0
         var clock = 0.0
@@ -687,7 +699,7 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
             stage.scene.liveCommandQueue = renderer.commandQueue
             stage.scene.prepareForView = { [weak renderer] node in _ = renderer?.prepare(node, shouldAbortBlock: nil) }
         }
-        if let pt = pendingTier { stage.scene.applyPerformanceTier(min(pt, 3)); pendingTier = nil }
+        if let pt = pendingTier { stage.scene.applyPerformanceTier(min(pt, AquariumFrameGovernor.lastSceneTier)); pendingTier = nil }
         let t0 = DispatchTime.now().uptimeNanoseconds
         tankLight(stage)
         stage.scene.update(time: clock)
@@ -704,9 +716,9 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         if let lf = lastFrameTime {
             let old = governor.tier
             if let nt = governor.frame(time: time, interval: time - lf, cpuMs: upd + stats().renderMs) {
-                stage.scene.applyPerformanceTier(min(nt, 3))
+                stage.scene.applyPerformanceTier(min(nt, AquariumFrameGovernor.lastSceneTier))
                 if old >= AquariumFrameGovernor.firstViewTier || nt >= AquariumFrameGovernor.firstViewTier { onRenderScale?(nt) }
-                if governor.pinned == nil { UserDefaults.standard.set(nt, forKey: Self.savedTierKey) }
+                tierChangedAt = clock
                 let line = "aquarium governor: tier \(old) -> \(nt) (\(AquariumFrameGovernor.tierNames[nt])) at \(String(format: "%.1f", governor.fps)) fps, t=\(String(format: "%.0f", clock)) s"
                 AquariumModel.log.info("\(line, privacy: .public)")
                 print(line)
@@ -715,6 +727,12 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         lastFrameTime = time
         if clock >= nextPerfLog {
             nextPerfLog = clock + 10
+            // the tier is saved for the next launch only once it has held for a minute (one slow song change must
+            // not follow the TV into every later launch)
+            if governor.pinned == nil, clock - tierChangedAt >= 60, governor.tier != savedTier {
+                savedTier = governor.tier
+                UserDefaults.standard.set(governor.tier, forKey: Self.savedTierKey)
+            }
             let line = "aquarium perf: " + governor.summary(updateMs: stats().updateMs)
             AquariumModel.log.info("\(line, privacy: .public)")
             print(line)

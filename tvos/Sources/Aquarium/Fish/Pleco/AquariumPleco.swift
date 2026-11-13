@@ -43,6 +43,8 @@ public final class AquariumPleco: AquariumAnimals {
 
     private weak var scene: AquariumScene?
     private let body: SCNNode
+    private var eyes: PlecoEyes?
+    private var eyeTime: Double = 0
     private let material: SCNMaterial
     private let marks: Landmarks
     private var rng: AquariumRandom
@@ -87,6 +89,9 @@ public final class AquariumPleco: AquariumAnimals {
     private var seen = Set<String>()
     private var external: [AquariumDisturbance] = []
 
+    /// Round 4 (extras): the oral disc's contact point while it clings to the front glass and rasps (nil otherwise),
+    /// for the glass algae (`AquariumGlassGrazer`, adopted in AquariumGlassFilm.swift).
+    public var glassRaspPoint: SIMD3<Float>? { mode == .cling && surface.glass && rasping ? surface.point : nil }
     /// Look development: hold on the glass at this contact point (x, y), heading up.
     public var pinGlass: SIMD2<Float>?
     /// Look development: let go at these times (s).
@@ -119,6 +124,8 @@ public final class AquariumPleco: AquariumAnimals {
         body.castsShadow = true
         node.name = "fish.pleco"
         node.addChildNode(body)
+        // round 4: real eyes over the painted ones (PlecoEyes.swift)
+        eyes = PlecoEyes(parent: body, medium: scene.medium, rng: rng.fork("eyes"))
         surface = Surface(point: SIMD3(-52, 24, -0.12), normal: SIMD3(0, 0, -1), glass: true)
         startSurface = surface
         PlecoShader.setConstants(on: m, marks: lm)
@@ -350,6 +357,10 @@ public final class AquariumPleco: AquariumAnimals {
             simTime += Self.step
         }
         apply()
+        // round 4: the eyes jump on their own (quicker while it is wary)
+        if eyeTime > simTime { eyes?.reset(); eyeTime = 0 }
+        eyes?.update(dt: Float(simTime - eyeTime), alert: simTime < calmUntil ? 1 : 0)
+        eyeTime = simTime
     }
 
     private func react(to d: AquariumDisturbance) {

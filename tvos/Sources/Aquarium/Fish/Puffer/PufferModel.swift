@@ -280,6 +280,11 @@ public final class PufferTemplate {
         }
         pectorals(ps, hingeZ: pecZ, into: &b)
         mats["pecs"] = finMaterial(PufferSkin.fin(rays: 11, baseAlpha: 0.4, tipAlpha: 0.17, membrane: SIMD3(0.6, 0.6, 0.5)), c, part: .pectoral, medium: medium)
+        if ProcessInfo.processInfo.environment["AQ_PUFFER_SPINES"] != "off", let bodyIdx = b.parts.first(where: { $0.1 == "body" })?.2 {
+            // owner, round 4: "it's actual little spikes that come out" (Puffer/PufferModel.spines)
+            spines(from: bodyIdx, eye: c.eye, into: &b)
+            mats["spines"] = spineMaterial(c, medium: medium)
+        }
         eyes(SIMD3(c.eye.x, c.eye.y, c.eye.z), radius: c.eye.w, into: &b)
         let eyeTex = PufferSkin.eye()
         for n in ["eyeR", "eyeL"] { mats[n] = eyeMaterial(eyeTex, c, medium: medium, name: n) }
@@ -414,6 +419,59 @@ public final class PufferTemplate {
     }
 
     // MARK: materials
+
+    /// Owner, round 4: a few hundred short spines over the body (not the snout, the eyes or the tail), each a thin
+    /// three-sided spike whose base sits just under the skin at a body vertex. The tip carries uv.y 4 and the base uv.y
+    /// 3 (the body shader stands them up only when inflated; deflated they are collapsed and hidden under the skin),
+    /// uv.x the spine's own length (a little variation, longer on the belly and flanks).
+    static func spines(from idx: [UInt32], eye: SIMD4<Float>, into b: inout FishMeshBuilder) {
+        let verts = Array(Set(idx)).sorted()
+        var rng = AquariumRandom(seed: 4242)
+        var pos = [SIMD3<Float>](), nrm = [SIMD3<Float>](), uv = [SIMD2<Float>](), tri = [UInt32]()
+        let eyeR = SIMD3<Float>(0.5 - eye.x, eye.y, eye.z), eyeL = SIMD3<Float>(0.5 - eye.x, eye.y, -eye.z)
+        var placed = [SIMD3<Float>]()
+        for v in verts {
+            let q = b.pos[Int(v)], n = simd_normalize(b.nrm[Int(v)])
+            let s0 = 0.5 - q.x
+            guard s0 > 0.1 && s0 < 0.8, rng.unit() < 0.6 else { continue }
+            guard simd_length(q - eyeR) > eye.w * 2.2, simd_length(q - eyeL) > eye.w * 2.2 else { continue }
+            if placed.contains(where: { simd_length($0 - q) < 0.017 }) { continue }
+            placed.append(q)
+            let belly: Float = n.y < 0 ? 1 : 0.75
+            let len = (0.026 + 0.016 * rng.unit()) * belly
+            let t1 = simd_normalize(simd_cross(n, abs(n.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0)))
+            let t2 = simd_cross(n, t1)
+            let c = q - n * 0.004
+            let r: Float = 0.0016
+            let base = UInt32(pos.count)
+            for k in 0..<3 {
+                let a = Float(k) / 3 * 2 * .pi
+                pos.append(c + (t1 * cos(a) + t2 * sin(a)) * r); nrm.append(simd_normalize(t1 * cos(a) + t2 * sin(a) + n * 0.3))
+                uv.append(SIMD2(len, 3))
+            }
+            pos.append(c); nrm.append(n); uv.append(SIMD2(len, 4))
+            tri += [base, base + 1, base + 3, base + 1, base + 2, base + 3, base + 2, base, base + 3]
+        }
+        b.add(.body, "spines", positions: pos, normals: nrm, uvs: uv, indices: tri)
+    }
+
+    static func spineMaterial(_ c: PufferShaderConstants, medium: AquariumMedium) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.name = "spines"
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = AQColor.aq(0.78, 0.74, 0.58)
+        m.roughness.contents = NSNumber(value: 0.35)
+        m.isDoubleSided = true
+        medium.apply(to: m, extra: [.geometry: PufferShader.geometry(c, part: .body, tangent: false), .surface: """
+        #pragma body
+        float st = clamp(_surface.diffuseTexcoord.y - 3.0, 0.0, 1.0);
+        // darker root (the skin's olive) to a pale, translucent tip with a soft highlight
+        _surface.diffuse.rgb = mix(float3(0.42, 0.38, 0.2), float3(0.9, 0.87, 0.74), smoothstep(0.1, 0.9, st));
+        _surface.emission.rgb += float3(0.1, 0.1, 0.085) * pow(st, 4.0);
+        """])
+        m.setValue(NSNumber(value: 0), forKey: "pf_inflate")
+        return m
+    }
 
     static func skinMaterial(_ albedo: Any?, _ normal: Any?, _ c: PufferShaderConstants, medium: AquariumMedium, normalIntensity: CGFloat) -> SCNMaterial {
         let m = SCNMaterial()
