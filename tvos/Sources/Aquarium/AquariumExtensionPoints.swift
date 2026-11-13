@@ -223,3 +223,32 @@ public struct AquariumSplash {
     public var entering: Bool       // true going into the water, false coming out
     public init(x: Float, z: Float, strength: Float, entering: Bool) { self.x = x; self.z = z; self.strength = strength; self.entering = entering }
 }
+
+/// The album's hype sticker once it has peeled off (round 4, Justin: "Stickers peel off over a long song and a fish
+/// carries one away"). The sleeve code writes `AquariumScene.looseSticker` every frame while the sticker is loose
+/// (drifting, lying on the gravel, or carried) and sets it to nil when it is gone. A fish may take it: it sets
+/// `claimedBy` to its own id and writes `carriedTo` (its mouth, true cm) every frame; the sleeve code then draws the
+/// sticker held there by `grip`, trailing behind like a flag. Writing `carriedTo = nil` (with `claimedBy` still set
+/// or cleared) lets it go; the sticker is removed when its carrier takes it out through the back of the tank
+/// (`carriedTo.z` within 4 cm of the back glass).
+public struct AquariumLooseSticker {
+    public var id: Int
+    /// Centre (true cm) and orientation of the sheet: it lies in local x/y, its printed face toward local +z.
+    public var position: SIMD3<Float>
+    public var orientation: simd_quatf
+    /// Width and height (cm).
+    public var size: SIMD2<Float>
+    /// Lying still on the gravel or caught on a plant (an easy target for a curious fish).
+    public var resting: Bool
+    /// The point of the edge a fish should bite (true cm).
+    public var grip: SIMD3<Float>
+    /// Set by a fish that takes it (its own id), nil when nobody holds it.
+    public var claimedBy: Int?
+    /// Written by the carrier every frame: its mouth (true cm). nil drops it.
+    public var carriedTo: SIMD3<Float>?
+    public init(id: Int, position: SIMD3<Float>, orientation: simd_quatf, size: SIMD2<Float>, resting: Bool, grip: SIMD3<Float>,
+                claimedBy: Int? = nil, carriedTo: SIMD3<Float>? = nil) {
+        self.id = id; self.position = position; self.orientation = orientation; self.size = size; self.resting = resting
+        self.grip = grip; self.claimedBy = claimedBy; self.carriedTo = carriedTo
+    }
+}

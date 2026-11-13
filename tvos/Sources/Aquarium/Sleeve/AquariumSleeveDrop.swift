@@ -360,11 +360,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     public func update(context: AquariumContext) {
         let h0 = hitchMs != nil ? DispatchTime.now().uptimeNanoseconds : 0
         var hPhys: UInt64 = 0, hVis: UInt64 = 0
-        var hSolver: UInt64 = 0, hPost: UInt64 = 0, hPart: UInt64 = 0
+        var hSolver: UInt64 = 0, hPost: UInt64 = 0, hPart: UInt64 = 0, hPend: UInt64 = 0, hPre: UInt64 = 0
         defer {
             if let lim = hitchMs {
                 let tot = Double(DispatchTime.now().uptimeNanoseconds - h0) / 1e6
-                if tot > lim { print(String(format: "sleeve hitch t=%.2f: %.1f ms (physics %.1f: solver %.1f, post %.1f, bubbles %.1f, net %.1f; sleeve visuals %.1f incl. net %.1f, effects %.1f)", context.time, tot, Double(hPhys - h0) / 1e6, Double(hSolver) / 1e6, Double(hPost) / 1e6, Double(hPart) / 1e6, netStepMs, Double(hVis - hPhys) / 1e6, netVisMs, tot - Double(hVis - h0) / 1e6)) }
+                if tot > lim { print(String(format: "sleeve hitch t=%.2f: %.1f ms (physics %.1f: splashes+ease %.1f, pending %.1f, solver %.1f, post %.1f, bubbles %.1f, net %.1f; sleeve visuals %.1f incl. net %.1f, effects %.1f)", context.time, tot, Double(hPhys - h0) / 1e6, Double(hPre) / 1e6, Double(hPend) / 1e6, Double(hSolver) / 1e6, Double(hPost) / 1e6, Double(hPart) / 1e6, netStepMs, Double(hVis - hPhys) / 1e6, netVisMs, tot - Double(hVis - h0) / 1e6)) }
             }
         }
         let t = Float(context.time)
@@ -385,6 +385,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             dig: { [dents] x, z, d in dents.dig(x: x, z: z, depth: d) })
         if noWalls { world.walls = false }
         currentWorld = world
+        let pre0 = DispatchTime.now().uptimeNanoseconds
         consumeSplashes(world: world)
         hideChecksLeft = 1
         // the ease off a stone the baked field let the board sink into: one cheap twig test per update
@@ -392,8 +393,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             e.easeLeft -= 1
             if twigThrough(e.body.x, e.body.q) { e.body.x += e.body.normal * 0.25 } else { e.easeLeft = 0 }
         }
+        hPre = DispatchTime.now().uptimeNanoseconds - pre0
         while simTime + dt <= t + 1e-6 {
             simTime += dt
+            let pe0 = DispatchTime.now().uptimeNanoseconds
             entering: while let first = pending.first, first.time <= simTime {
                 let s = first.sleeve
                 // a quick skip: a newer song is due already, so this one never drops (one net, one album)
@@ -424,6 +427,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 pending.removeFirst()
                 if s.placeOnly { launchPlaced(s) } else { launch(s) }
             }
+            if hitchMs != nil { hPend += DispatchTime.now().uptimeNanoseconds - pe0 }
             let live = sleeves.filter { $0.state != .buried && $0.state != .netted }
             let pt0 = (prof || hitchMs != nil) ? DispatchTime.now().uptimeNanoseconds : 0
             // (a sleeve being buried moves on its own, down into the bed: no contacts for it)
@@ -1870,7 +1874,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             }
             if sp.entering {
                 particles.emitPlume(at: SIMD3(sp.x, wl - 0.8, sp.z), along: SIMD3(1, 0, 0), length: 2 + 6 * k,
-                                    velocity: SIMD3(0, -18 - 30 * k, 0), count: Int(25 + 220 * k))
+                                    velocity: SIMD3(0, -18 - 30 * k, 0), count: Int(20 + 110 * k))
             } else {
                 particles.emitPlume(at: SIMD3(sp.x, wl - 0.5, sp.z), along: SIMD3(1, 0, 0), length: 2 + 4 * k, velocity: SIMD3(0, 4, 0), count: Int(8 + 30 * k))
             }
