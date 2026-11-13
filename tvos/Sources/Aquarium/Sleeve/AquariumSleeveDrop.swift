@@ -169,6 +169,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         fx.uniforms.ambLow = SIMD4(baseAmbLow.x * amb, baseAmbLow.y * amb, baseAmbLow.z * amb, baseAmbLow.w)
         fx.uniforms.haze = SIMD4(sc.medium.haze, tank.waterline)
         net.drops.lightLevel = min(1, max(0.05, k / 1.5 * 0.7 + amb * 0.3))
+        // the cloud's sunlit side scaled by the level once more (silt.w): its caustic-lit top still read as a lamp under
+        // the moonlit and actinic moods
+        fx.uniforms.silt.w = level
         if ProcessInfo.processInfo.environment["AQ_MOOD_DEBUG"] != nil, Int(simTime) % 5 == 0, Int(simTime * 30) % 30 == 0 {
             print(String(format: "mood dbg t=%.1f key %.3f env %.3f level %.3f silt %d", simTime, k, amb, level, silt.particles.count))
         }
