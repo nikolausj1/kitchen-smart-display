@@ -98,6 +98,10 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
         let s = CrayfishSilt(random: rng.fork("silt"), medium: scene.medium)
         node.addChildNode(s.node)
         silt = s
+        // the silt's sprites exist only after a first puff: make one now for the warm-up clone, then clear it
+        s.puff(at: burrow + SIMD3(0, 0.3, 0), push: .zero, strength: 0.3, time: 0, count: 4)
+        s.rebuild()
+        scene.registerWarmup(s.node)
         reset()
     }
 
@@ -297,7 +301,11 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             root.addChildNode(n)
         }
         root.enumerateHierarchy { n, _ in n.castsShadow = false }
-        return root
+        // one draw call for the rubble and one for the mouth
+        let flat = root.flattenedClone()
+        flat.name = "mantis.burrow"
+        flat.castsShadow = false
+        return flat
     }
 
     func buildShell() {
@@ -647,8 +655,8 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             e.eye.look(local, h: h, speed: 18)
         }
         // the flash and the bubble
-        flash.isHidden = flashT > 0.13
-        if !flash.isHidden { flash.simdPosition = bubblePos; flash.simdScale = SIMD3(repeating: 0.6 + flashT * 9) }
+        flash.isHidden = flashT > 0.3
+        if !flash.isHidden { flash.simdPosition = bubblePos; flash.simdScale = SIMD3(repeating: (0.7 + flashT * 5) * (1 - max(0, flashT - 0.15) * 2.5)) }
         shellNode.simdPosition = shell + SIMD3(0, 0.5 * k, 0)
         shellNode.simdOrientation = simd_quatf(angle: shellAngle, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: 1.35, axis: SIMD3(0, 0, 1))
         bubble.isHidden = bubbleT > 2.5

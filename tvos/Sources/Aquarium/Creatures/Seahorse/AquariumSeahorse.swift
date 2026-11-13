@@ -153,7 +153,7 @@ public final class AquariumSeahorse: AquariumAnimals {
             var side = simd_cross(t, SIMD3<Float>(1, 0, 0)); if simd_length(side) < 1e-3 { side = SIMD3(0, 0, 1) }; side = simd_normalize(side)
             let up = simd_normalize(simd_cross(side, t))
             let ring = 1 + 0.14 * max(0, sin(a / 0.62 * 2 * .pi))
-            let r = (r0 * pow(max(0, 1 - u), 0.85) + 0.05) * ring
+            let r = (r0 * pow(max(0, 1 - u), 0.75) * 0.88 + 0.14) * ring   // a thicker tip: reads from the couch
             let f = a / tailSeg
             let b0 = min(NT - 1, max(0, Int(f - 0.5))), b1 = min(NT - 1, b0 + 1)
             let w1 = min(1, max(0, f - 0.5 - Float(b0)))
@@ -516,11 +516,11 @@ public final class AquariumSeahorse: AquariumAnimals {
         var th: Float = 0, dn: Float = 0
         for j in 0...wrapN {
             let f = Float(j) / Float(wrapN)
-            let tr = (0.5 * (1 - f) + 0.08) * k
-            let r = (s.mode == .link ? 0.3 * k : 0.64 * k) + tr + 0.04 * k   // snug round the blade (1.25 cm wide since the plants pass): bands across it
+            let tr = (0.45 * (1 - f) + 0.16) * k
+            let r = (s.mode == .link ? 0.35 * k : 0.64 * k) + tr + 0.3 * k   // snug round the blade (1.25 cm wide since the plants pass): bands across it
             helix.append(A + (e1 * cos(th) + e2 * sin(th)) * r - axis * (dn - 0.9 * k))
             th += seg / r
-            dn += (2.1 * tr + 0.1 * k) * (seg / r) / (2 * .pi)   // turn beside turn down the blade
+            dn += (2.6 * tr + 0.55 * k) * (seg / r) / (2 * .pi)   // an open spiral: reads from the couch   // turn beside turn down the blade
         }
         _ = rc
         let h0 = helix[0], ht = simd_normalize(helix[1] - helix[0])
