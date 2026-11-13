@@ -54,6 +54,30 @@ SUBJECTS = {
         "showing the round aperture and its smooth pale cream inner lip and shelf, the low rounded dome of the "
         "shell with bold black and golden-olive zebra zigzag stripes radiating from the apex, smooth glossy shell.",
         "1024x1024"),
+    # round 4 (critters)
+    "seahorse": (
+        "Strict orthographic LEFT side view (snout pointing left) of a yellow seahorse, Hippocampus kuda, standing "
+        "upright: a horse-like head bent forward at a right angle to the body with a long tubular snout, a small "
+        "knobbly coronet on top of the head, a round eye, a deep armoured trunk made of clear bony rings with small "
+        "rounded knobs at the ring corners, a pot belly, a small fan-shaped dorsal fin on the back, warm golden "
+        "yellow to orange-ochre colouring with faint darker speckles. The ringed tail hangs straight down below the "
+        "trunk, tapering, only the very tip curled. Body seen exactly side-on.",
+        "1024x1536"),
+    "mantis": (
+        "Three-quarter view from above and in front (about 40 degrees down, 30 degrees to the side) of a peacock "
+        "mantis shrimp, Odontodactylus scyllarus: a long flattened armoured body of overlapping segments, vivid green "
+        "shell with orange and turquoise-blue trim on the segment edges, a broad flat tail fan with orange and blue "
+        "spines, red-orange walking legs, two folded club-shaped raptorial appendages tucked under the head, two big "
+        "stalked eyes on top of the head, short antennae with flat orange-blue antennal scales. Body straight, "
+        "symmetric neutral pose, standing on its legs.",
+        "1536x1024"),
+    "axolotl": (
+        "Three-quarter view from above and in front (about 35 degrees down, 30 degrees to the side) of a pink leucistic "
+        "axolotl, Ambystoma mexicanum: a soft smooth pale pink body, a broad flat head with a wide gently smiling "
+        "mouth, small black eyes, three feathery deep pink-red external gill stalks on each side of the head spread "
+        "out, four short stubby legs with small fingers splayed out to the sides, a long flattened tail with a soft "
+        "translucent fin along its top and bottom, held straight. Symmetric neutral pose, standing on the ground.",
+        "1536x1024"),
 }
 
 

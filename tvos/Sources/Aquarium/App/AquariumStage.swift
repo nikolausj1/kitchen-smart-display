@@ -84,6 +84,9 @@ public final class AquariumStage {
     public let cast: AquariumCast?
     /// The bottom crew (crayfish, the progress snail): `Creatures/AquariumBottomCrew.swift`.
     public internal(set) var bottomCrew: AquariumBottomCrew?
+    /// Round 4 (critters): seahorses, garden eels, the mantis shrimp, the axolotl, by community key
+    /// (`Creatures/CritterKit/AquariumCritters.swift`).
+    public internal(set) var critters: AquariumCritters?
     /// The lighting mood and the tank light's level (round 4); call `mood?.update(time:)` before each scene update.
     public internal(set) var mood: AquariumMoodController?
     /// Round 4: the scene time a swapped-in stage was warmed to (`assembleForSwap`); its clock carries on from here.
@@ -141,6 +144,10 @@ public final class AquariumStage {
         let stage = AquariumStage(scene: aq, sleeve: drop, cast: cast, config: config, profile: profile,
                                   buildSeconds: Date().timeIntervalSince(t0))
         stage.bottomCrew = crew
+        if config.fish && config.castScale > 0 {
+            stage.critters = AquariumCritters.install(in: aq, scale: config.castScale, community: config.community, society: cast?.society,
+                                                      wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a })
+        }
         if let m = config.mood { stage.mood = AquariumMoodController(scene: aq, mood: m, water: config.water ?? .clear) }
         return stage
     }
