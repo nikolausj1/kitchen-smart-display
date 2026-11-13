@@ -979,12 +979,13 @@ Counts are Mac / Apple TV preset. Species keys: `tetra`, `rummynose`, `harlequin
 
 | Name | Members | Fish update, TV preset |
 |---|---|---|
-| `southamerican` (default) | cardinals 70 / 50, rummy-noses 36 / 28, discus 3, angelfish 2, rams 2, pleco | 1.82 to 1.93 ms |
-| `asian` | harlequins 64 / 44, zebra danios 20 / 14, clown loaches 3, gouramis 2, pleco | 1.22 ms |
+| `southamerican` (default) | cardinals 70 / 44, rummy-noses 36 / 24, hatchetfish 10 / 8, discus 3, angelfish 2, rams 2, pleco | 1.9 to 2.1 ms (busy machine) |
+| `asian` | harlequins 64 / 44, zebra danios 20 / 14, clown loaches 3, kuhli loaches 4, gouramis 2, pleco | 1.32 ms |
 | `barbs` | tiger barbs 16 / 12, zebra danios 20 / 14, harlequins 40 / 28, clown loaches 3, pleco | 1.15 ms |
 | `bigschool` (alias `shoal`) | cardinals 140 / 60, gouramis 2 (rarely), pleco | about 1.9 ms (2.25 at 70, 2.54 at 90) |
 | `centrepiece` | the puffer, zebra danios 16 / 12, rummy-noses 18 / 14, pleco | 0.76 ms |
-| `quiet` | harlequins 30 / 22, rams 2, gouramis 2, pleco | 0.67 ms |
+| `quiet` | harlequins 30 / 22, rams 2, gouramis 2, hatchetfish 8 / 6, a betta when built, pleco | 0.58 to 0.67 ms |
+| `reef` | the clownfish pair (host role, in its anemone), the blue tang | small |
 | `planted` | the first pass tank: cardinals 110 / 80, angelfish, puffer, gouramis, pleco | 1.74 ms |
 | `everyone` | the round 3 tank, no traffic | 1.05 to 1.16 ms |
 
@@ -1068,3 +1069,16 @@ image calls and two Meshy tasks, about $1.40 (round 4 in all about $7.20).
   fin, silver and membrane surfaces (`FishLookShader.inject`), no extra textures. Size: the species' `lengthSpread`
   (0.1 for the rummy-nose, so a few juveniles).
 - Not done: deeper or slimmer bodies, nipped fins and scars, display colours.
+
+### Feeding time (`AquariumFood.swift`)
+
+A pinch of 26 to 35 flakes and 5 to 7 pellets lands at the surface near the front (three tiny splash dimples). Flakes
+float with the surface current and soak 3 to 18 s, then flutter down at 0.7 to 2.2 cm/s, tipping and side-slipping;
+pellets go under in 1 to 2 s and sink at 4 to 5 cm/s. School fish go for the bits in their own water (never below
+their band), the bold within a second, the shy after a few; a fish takes a bit only by reaching it with its mouth,
+opens its mouth, swallows for 1.5 to 4 s before the next, and now and then spits a flake out and takes it again.
+Bottom fish (a band starting under 10 cm: rams, loaches, kuhlis) take what sinks under 14 cm or lies on the sand. The
+eyes look at the food (`FishLookField.extraPoints`). Schedule: every 25 to 40 minutes of scene time, never while the net
+is in, never within 20 s of a disturbance (a sleeve landing). `--feed t` (render tool), `AQ_FEED=t1,t2`,
+`AQ_FEED_LOG=1`. In the South American tank nothing reaches the sand yet (the rams take it on the way down).
+Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)` and `eat(_:)`.
