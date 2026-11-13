@@ -562,8 +562,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             }
             // glass, floor, surface; then wood, rock and sleeves (slide along them, never through); the depth band
             var push = avoid(me)
-            // the puffer gets room (a lot of it when it has puffed up)
-            for b in society?.puffers ?? [] {
+            // the puffer gets room (a lot of it when it has puffed up); round 4 integration: the discus too
+            for b in (society?.puffers ?? []) + (society?.schools["discus"] ?? []) {
                 let off = me.pos - b.position
                 let d = simd_length(off)
                 let R = b.radius * 1.3 + 0.9 * L + b.threat * b.radius

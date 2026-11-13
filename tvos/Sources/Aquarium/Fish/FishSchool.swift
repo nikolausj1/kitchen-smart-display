@@ -530,6 +530,13 @@ public final class AquariumFishSchool: AquariumAnimals {
                 }
             }
             desire += bigPush
+            // round 4 integration: a big school fish (the discus) keeps its screen disc off the other big fish's, like
+            // the angelfish and the puffer do (they read as one blob on the TV however far apart in depth)
+            if sp.lengthCM > 12, let soc = society {
+                for b in soc.angelfish + soc.puffers + soc.gouramis {
+                    desire += FishSociety.screenPush(me.pos, 0.5 * L, from: b.position, b.radius, margin: 6) * 3
+                }
+            }
             // round 4 integration: other schools are soft obstacles (no passing through each other) and, when calm and
             // for species that shoal loosely, some company (a little alignment with a near fish of another kind);
             // alarmed, each keeps to its own kind. The smaller fish gives way more.

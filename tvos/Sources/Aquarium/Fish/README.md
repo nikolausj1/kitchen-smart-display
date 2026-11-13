@@ -2,7 +2,7 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.6
+version: 2.7
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -868,7 +868,7 @@ Betta, kuhli loach, swordtails: not attempted (long flowing fins want procedural
 ### For the data-driven roster (`fishlife`: `AquariumCast.speciesBuilders[key]`, one `AquariumCommunity` line each)
 
 Every species builds the same way: `AquariumFishSchool(scene: aq, species: FishSpecies.<name>.scaled(by: k), methods:
-[.mesh], count: n, center: c, label: "fish.<key>")` (or `AquariumCommunity.install([(key, n)], ...)`). It publishes its
+[.mesh], count: n, center: c, label: "fish.<key>")` (built for you by `AquariumCommunity.schoolBuilders()`, registered in `AquariumCast.speciesBuilders`). It publishes its
 bodies in `FishSociety.schools[key]` (the tetras still in `tetras`). Bands are absolute tank heights in cm (not scaled).
 
 | key | `FishSpecies` | social | count | band (cm) | cruise (BL/s, life) | speed class | boldness 0...1 | bottom | notes |
@@ -881,7 +881,7 @@ bodies in `FishSociety.schools[key]` (the tetras still in `tetras`). Bands are a
 | `clownloach` | `.clownLoach` | small group (trio) | 3 | 3 to 12 | 0.95 | medium | 0.6 | yes | eel-like wave, lies on a flank |
 | `discus` | `.discus` | small group / pair | 2 to 3 | 26 to 52 | 0.35 | slowest (scull gait) | 0.3 | no | big fish (19.5 cm at 1.3x): treat like the angelfish for room and the album rule |
 
-### Communities (`AquariumCommunity.presets`)
+### Communities (species stream, superseded at integration by `AquariumCommunity.named`, see "Round 4 integration")
 
 | Name | Species (count) |
 |---|---|
@@ -944,3 +944,45 @@ $1, 8 Meshy tasks 240 credits about $4.80.
 - Schools of different species overlap freely (each school sees only itself and the big fish); the rummy-nose school is
   tighter than the cardinal's but loosens in the "mill" mode of the shared school brain.
 - The TV level draws its fins from the body atlas (no soft fin alpha): rims are hard at a close crop, fine from the couch.
+
+## Round 4 integration (fishlife as fish integrator): the species stream merged
+
+- `aq4/species` merged: seven species (`rummynose`, `harlequin`, `tigerbarb`, `zebradanio`, `ram`, `clownloach`,
+  `discus`), built eyes and the gaze (`Eyes/`, `FishLookField`), `Quality.fishLOD`, and their four touches in
+  `FishSchool.swift` (per-species dart rate and speed, `society.schools[id]`, scull uniforms and gait, `big(excluding:)`).
+  Their `AquariumCommunity` enum and preset lists are folded into the community system: each species has a builder in
+  `AquariumCast.speciesBuilders` (from `AquariumCommunity.schoolBuilders()`) and one roster line per community, so they
+  come and go through the doors, flee the net and the sleeve, and small ones (under 9 cm) can be the net's catch.
+- **Schools see each other.** Every school treats the other schools (the tetras and every community species, the
+  discus excepted: it is a big fish) as soft obstacles within 2.2 body lengths, the smaller fish giving way more; when
+  calm, a little alignment with near fish of another kind (loose mixed shoaling); alarmed, each keeps to its own kind.
+  A whole school far away is skipped by its centroid.
+- **`Quality.appleTVPreset`**: the TV preset is flagged explicitly (was inferred from the plant density). On it every
+  school is left out of the mirror passes and each member builds its `countLean`.
+- **The leap** scales with the air in view: from the camera's top edge at the fish's depth (or the tank's top rim,
+  less 1.5 cm) down to the waterline, apex 75 percent of that (2 to 20 cm). Lower the waterline and the leap shows.
+- **The album rule is soft** (Justin, 23:30: "Don't be afraid to allow fish or layout to be in front of the album").
+  Goals across the cover are allowed again; a big fish in front of it is only moved off outside its linger window
+  (`FishSociety.mayLinger`: about 70 percent of each 70 to 110 s cycle it may stay), so it can cross, pause and linger
+  but not park for most of a song. `FishSociety.artRuleStrict = true` restores the round 3 rule.
+
+### The communities (`AquariumCommunity.named`; the swipe presets use these names)
+
+Counts are Mac / Apple TV preset. Species keys: `tetra`, `rummynose`, `harlequin`, `tigerbarb`, `zebradanio`, `ram`,
+`clownloach`, `discus`, `angelfish`, `puffer`, `gourami`, `pleco` (corydoras are the bottom crew's, always there).
+
+| Name | Members | Fish update, TV preset |
+|---|---|---|
+| `southamerican` (default) | cardinals 70 / 50, rummy-noses 36 / 28, discus 3, angelfish 2, rams 2, pleco | 1.82 to 1.93 ms |
+| `asian` | harlequins 64 / 44, zebra danios 20 / 14, clown loaches 3, gouramis 2, pleco | 1.22 ms |
+| `barbs` | tiger barbs 16 / 12, zebra danios 20 / 14, harlequins 40 / 28, clown loaches 3, pleco | 1.15 ms |
+| `bigschool` (alias `shoal`) | cardinals 140 / 60, gouramis 2 (rarely), pleco | about 1.9 ms (2.25 at 70, 2.54 at 90) |
+| `centrepiece` | the puffer, zebra danios 16 / 12, rummy-noses 18 / 14, pleco | 0.76 ms |
+| `quiet` | harlequins 30 / 22, rams 2, gouramis 2, pleco | 0.67 ms |
+| `planted` | the first pass tank: cardinals 110 / 80, angelfish, puffer, gouramis, pleco | 1.74 ms |
+| `everyone` | the round 3 tank, no traffic | 1.05 to 1.16 ms |
+
+Measured with `--app-bench --layout C --quality appletv --size 1920x1080` through the slot wrapper while other workers
+were rendering (noisy). The most expensive are `southamerican` and `bigschool` (about 1.9 ms). GPU p50 on a busy machine:
+`everyone` 8.5 ms, `southamerican` 9.4 to 10 ms, `bigschool` 10.6 ms (on a quiet machine `everyone` read 6.2 ms, so
+expect about 7.7 and 8.6 ms).
