@@ -71,7 +71,15 @@ extension AquariumComposition {
             AQPlantZone(kind: .crypt, rect: SIMD4(-70, -62, -40, -30), count: 2, scale: 0.8...1.0),
             AQPlantZone(kind: .sword, rect: SIMD4(-6, 6, -54, -50), count: 1, scale: 0.9...1.0),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(64, 71.5, -54.5, -48), count: 5, scale: 1.0...1.25),
-            AQPlantZone(kind: .moss, rect: SIMD4(-30, 30, -54, -46), count: 6, scale: 0.8...1.0)
+            AQPlantZone(kind: .moss, rect: SIMD4(-30, 30, -54, -46), count: 6, scale: 0.8...1.0),
+            // plants (round 4c): a blackwater root tangle is still planted: crypt beds at the roots' feet, a sword
+            // stand and tape stands in the back corners, a few stems in the light under the roots
+            AQPlantZone(kind: .crypt, rect: SIMD4(-24, -10, -50, -40), count: 4, scale: 0.9...1.2),
+            AQPlantZone(kind: .crypt, rect: SIMD4(10, 24, -50, -40), count: 4, scale: 0.9...1.2),
+            AQPlantZone(kind: .crypt, rect: SIMD4(54, 66, -42, -32), count: 3, scale: 0.8...1.0),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -60, -54.5, -46), count: 8, scale: 0.95...1.2),
+            AQPlantZone(kind: .sword, rect: SIMD4(40, 48, -52, -48), count: 1, scale: 1.0...1.1),
+            AQPlantZone(kind: .ludwigia, rect: SIMD4(-14, 10, -54.5, -50), count: 8, scale: 0.7...0.95)
         ]
         outflow = P(60, 70.5, -46); outflowDir = P(-1, 0, 0.22); intake = P(66, 22, -51.5)
         heater = P(-66.5, 50, -51); airstone = SIMD2(-4, -51); thermometer = SIMD2(61, 62)
@@ -112,7 +120,12 @@ extension AquariumComposition {
             AQPlantZone(kind: .vallisneria, rect: SIMD4(62, 71.5, -54.5, -50), count: 6, scale: 0.7...0.95),
             AQPlantZone(kind: .moss, rect: SIMD4(-60, 60, -54, -40), count: 8, scale: 0.7...0.9),
             AQPlantZone(kind: .anubias, rect: SIMD4(-30, -20, -48, -42), count: 1, scale: 0.8...0.9),
-            AQPlantZone(kind: .anubias, rect: SIMD4(20, 30, -48, -42), count: 1, scale: 0.8...0.9)
+            AQPlantZone(kind: .anubias, rect: SIMD4(20, 30, -48, -42), count: 1, scale: 0.8...0.9),
+            // round 4c: river plants hold on in the lee of the stones: crypt clumps behind them, short tapes
+            AQPlantZone(kind: .crypt, rect: SIMD4(-50, -40, -50, -42), count: 3, scale: 0.8...1.0),
+            AQPlantZone(kind: .crypt, rect: SIMD4(8, 18, -52, -46), count: 3, scale: 0.8...1.0),
+            AQPlantZone(kind: .crypt, rect: SIMD4(40, 50, -50, -42), count: 2, scale: 0.8...1.0),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-40, -24, -54.5, -50), count: 6, scale: 0.6...0.85)
         ]
         outflow = P(60, 70.5, -46); outflowDir = P(-1, 0, 0.16); intake = P(-66, 22, -51.5)
         heater = P(-66.5, 50, -51); airstone = SIMD2(-4, -51); thermometer = SIMD2(61, 62)
