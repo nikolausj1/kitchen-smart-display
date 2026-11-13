@@ -352,7 +352,12 @@ public final class AquariumPleco: AquariumAnimals {
         while simTime + Self.step <= context.time + 1e-7 {
             external.sort { $0.time < $1.time }
             while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
-            if let t = forcedMoves.first, t <= simTime { forcedMoves.removeFirst(); letGo(to: rng.unit() < 0.5 ? pickRock(awayFrom: nil, low: false) : nil) }
+            if let t = forcedMoves.first, t <= simTime {
+                forcedMoves.removeFirst()
+                // (look development, round 4: AQ_PLECO_ROCK=1 sends a forced move to a stone, to see it side on)
+                let rock = ProcessInfo.processInfo.environment["AQ_PLECO_ROCK"] != nil || rng.unit() < 0.5
+                letGo(to: rock ? pickRock(awayFrom: nil, low: false) : nil)
+            }
             stepOnce(h, flow: context.flow.flow(at: pos, time: simTime))
             simTime += Self.step
         }

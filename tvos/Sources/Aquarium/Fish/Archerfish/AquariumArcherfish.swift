@@ -24,7 +24,7 @@ extension FishSpecies {
     }
 }
 
-public final class AquariumArcherfish: AquariumAnimals {
+public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
     public let node = SCNNode()
     public var society: FishSociety?
     public let species: FishSpecies

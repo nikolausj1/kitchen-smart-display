@@ -321,6 +321,16 @@ SPECIES = {
         ),
         "views": ["side"], "size": "1536x1024",
     },
+    "betta": {
+        "name": "male Siamese fighting fish (Betta splendens), body only",
+        "desc": (
+            "An adult male betta, Betta splendens, deep royal blue body with a metallic blue-green iridescent sheen on "
+            "the scales and a dark red-maroon head and throat, shown for a 3D body model: the long fins are "
+            "TRIMMED SHORT, only short stubs of the dorsal, anal and caudal fins at their bases (no flowing fins), "
+            "small pelvic fins, slender elongated body, upturned mouth, dark eye. Fine visible scales."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
     "glowlight": {
         "name": "glowlight tetra (Hemigrammus erythrozonus)",
         "desc": (
