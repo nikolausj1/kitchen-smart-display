@@ -645,6 +645,18 @@ Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out 
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),
 `--swap-bench N` (the memory table above). `--quality tv` (default, FXAA as the app) or `mac`.
 
+Cost (M1 Pro, `--app-bench --layout C`, p50 GPU ms, shared machine with other workers' jobs: noisy). "sand" is the
+round 3 material (`AQ_GRAVEL_OFF=1`).
+
+| Case | sand | gravel | gravel, no parallax |
+|---|---|---|---|
+| `.appleTV` 1080p, heavy effects off, no fish (2 runs) | 3.76, 3.73 | 4.04, 4.08 | 4.06, 4.01 |
+| `.appleTV` 1080p, full | 5.27, 5.35 | 5.55, 5.67 | |
+| Mac 4K, heavy effects off, no fish | 21.8, 21.2 | 23.5, 31.7 | 22.9, 28.9 |
+
+About +0.3 ms GPU on the TV preset (the texture taps, not the parallax, which the TV preset limits to the front 15 cm);
+update unchanged (0.8 ms with the heavy effects off, 5.1 to 5.3 ms full, both cases).
+
 ## Known limits
 
 - The snail on the front glass passes in front of the album's bottom edge for about a third of each song.

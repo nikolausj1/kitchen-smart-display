@@ -321,11 +321,16 @@ public final class AquariumSand {
     float gvHt = max(gvHaoA.r - gvLa, gvHaoB.r - gvLb);
     // what an old bed collects: mulm settles in the voids of the hollows and corners, a faint algae film on the
     // crowns of the stones that face the light, the colour drifting over tens of cm, shade under resting things
-    float gvMulm = gvMac.r * (0.35 + 0.65 * (1.0 - smoothstep(0.35, 0.8, gvHt)));
-    gvAlb = mix(gvAlb, float3(0.17, 0.14, 0.10), clamp(gvMulm, 0.0, 0.85));
+    // mulm: fills the voids first, then (where there is a lot) films over the stones; fluffy dark brown
+    float gvMulm = gvMac.r * (0.45 + 0.75 * (1.0 - smoothstep(0.3, 0.85, gvHt)));
+    gvAlb = mix(gvAlb, float3(0.15, 0.115, 0.075), clamp(gvMulm, 0.0, 0.9));
     float gvAlg = gvMac.g * smoothstep(0.45, 0.85, gvHt) * saturate(gvTn.z);
     gvAlb *= mix(float3(1.0), float3(0.78, 0.86, 0.55), gvAlg);
-    gvAlb *= mix(float3(0.93, 0.96, 1.02), float3(1.05, 1.0, 0.92), gvMac.a);
+    // colour drift between patches (grey-blue river stones here, rust and tan there), and the bed overall a touch
+    // darker and warmer than the dry tile (wet stone, the tank light's warmth)
+    gvAlb *= mix(float3(0.86, 0.92, 1.02), float3(1.12, 0.98, 0.80), gvMac.a) * float3(0.90, 0.85, 0.77);
+    // the strip along the front glass sits in the shadow of the tank's bottom rim and is seen almost edge-on
+    gvAlb *= mix(0.72, 1.0, smoothstep(-0.4, -2.6, gvXZ.y));
     gvAlb *= gvMac.b;
     _surface.diffuse = float4(gvAlb * _surface.diffuse.rgb, 1.0);
     _surface.normal = normalize(gvT * gvTn.x + gvBt * gvTn.y + gvN * gvTn.z);
@@ -371,7 +376,7 @@ public final class AquariumSand {
                 let blotch = AQNoise.fbm(x / 6 + 2, z / 6, octaves: 3, seed: seed &+ 23)
                 // mulm: hollows, along the back and in the corners, patchy
                 let wall = max(aqSmoothstep(tank.width / 2 - 10, tank.width / 2 - 1, abs(x)), aqSmoothstep(-tank.depth + 12, -tank.depth + 1, z))
-                var mulm = min(1, hollow * 1.4) * 0.7 + wall * 0.45 + aqSmoothstep(0.6, 0.85, blotch) * 0.25
+                var mulm = min(1, hollow * 2.4) * 0.85 + wall * 0.5 + aqSmoothstep(0.58, 0.85, blotch) * 0.3
                 // the mulm and algae fade where things have stirred the bed recently: the open foreground
                 let open = exp(-pow((x - scoop.x) / (scoop.z * 1.1), 2) - pow((z - scoop.y) / (scoop.w * 1.4), 2))
                 mulm *= 1 - 0.6 * open
@@ -387,7 +392,8 @@ public final class AquariumSand {
                 }
                 let o = (j * nx + i) * 4
                 px[o] = AQBitmap.byte(min(1, mulm)); px[o + 1] = AQBitmap.byte(min(1, algae)); px[o + 2] = AQBitmap.byte(ao)
-                px[o + 3] = AQBitmap.byte(max(0, min(1, (drift - 0.5) * 2.6 + 0.5)))
+                let patch = AQNoise.fbm(x / 5 + 11, z / 5 - 3, octaves: 2, seed: seed &+ 33)
+                px[o + 3] = AQBitmap.byte(max(0, min(1, (drift - 0.5) * 2.8 + (patch - 0.5) * 1.6 + 0.5)))
             }
         }
         macroSize = (nx, nz)
@@ -548,8 +554,19 @@ public final class AquariumSand {
         let colours: [SIMD3<Float>] = [SIMD3(0.55, 0.47, 0.37), SIMD3(0.46, 0.45, 0.43), SIMD3(0.66, 0.60, 0.50),
                                        SIMD3(0.30, 0.28, 0.27), SIMD3(0.56, 0.38, 0.27), SIMD3(0.78, 0.76, 0.72)]
         let mats = colours.enumerated().map { (i, c) in AquariumSand.pebbleMaterial(c, seed: seed &+ UInt32(i)) }
-        let ball = SCNSphere(radius: 1)
-        ball.segmentCount = 18
+        // real pebble shapes: four lumpy, flattened variants shared by all (unit size, scaled per pebble)
+        let shapes = (0..<4).map { AquariumSand.pebbleGeometry(seed: seed &+ 100 &+ UInt32($0)) }
+        func put(_ x: Float, _ z: Float, _ r: Float, sink: Float) {
+            let g = shapes[Int(rng.range(0, 3.999))].copy() as! SCNGeometry
+            g.materials = [mats[Int(rng.range(0, Float(mats.count) - 0.001))]]
+            let n = SCNNode(geometry: g)
+            let sx = r * rng.range(0.9, 1.3), sz = r * rng.range(0.7, 1.0), sy = r * rng.range(0.5, 0.75)
+            n.simdScale = SIMD3(sx, sy, sz)
+            n.simdEulerAngles = SIMD3(rng.range(-0.2, 0.2), rng.range(0, 6.28), rng.range(-0.2, 0.2))
+            n.simdPosition = SIMD3(x, baseHeight(x: x, z: z, undulation: false) - sy * sink, z)
+            n.name = "sand.pebble"
+            root.addChildNode(n)
+        }
         var placed = 0
         let cs = contacts.filter { $0.r > 2.5 && $0.z > -40 }
         var tries = 0
@@ -562,15 +579,31 @@ public final class AquariumSand {
             if z > -2.5 || z < -tank.depth + 2 || abs(x) > tank.width / 2 - 2 { continue }
             let dx = (x - scoop.x) / scoop.z, dz = (z - scoop.y) / scoop.w
             if dx * dx + dz * dz < 1.2 { continue }
-            let r = rng.range(0.45, 1.0)
-            let g = ball.copy() as! SCNSphere
-            g.materials = [mats[Int(rng.range(0, Float(mats.count) - 0.001))]]
-            let n = SCNNode(geometry: g)
-            let sx = r * rng.range(0.9, 1.3), sz = r * rng.range(0.7, 1.0), sy = r * rng.range(0.45, 0.7)
-            n.simdScale = SIMD3(sx, sy, sz)
-            n.simdEulerAngles = SIMD3(rng.range(-0.15, 0.15), rng.range(0, 6.28), rng.range(-0.15, 0.15))
-            n.simdPosition = SIMD3(x, baseHeight(x: x, z: z) - sy * 0.35, z)
-            root.addChildNode(n)
+            put(x, z, rng.range(0.45, 1.0), sink: 0.35)
+            placed += 1
+        }
+        // a few 1 to 2 cm pebbles scattered over the open bed (not in the middle of the landing scoop)
+        placed = 0; tries = 0
+        while placed < 14 && tries < 300 {
+            tries += 1
+            let x = rng.range(-tank.width / 2 + 4, tank.width / 2 - 4), z = rng.range(-tank.depth + 6, -3)
+            let dx = (x - scoop.x) / scoop.z, dz = (z - scoop.y) / scoop.w
+            if dx * dx + dz * dz < 0.5 { continue }
+            if contacts.contains(where: { ($0.x - x) * ($0.x - x) + ($0.z - z) * ($0.z - z) < $0.r * $0.r }) { continue }
+            put(x, z, rng.range(0.5, 0.95), sink: 0.4)
+            placed += 1
+        }
+        // two or three small river stones (3 to 5 cm) bedded in at the feet of the big ones
+        placed = 0; tries = 0
+        while placed < 3 && tries < 200 && !cs.isEmpty {
+            tries += 1
+            let o = cs[Int(rng.range(0, Float(cs.count) - 0.001))]
+            let a = rng.range(0, 2 * .pi)
+            let x = o.x + cos(a) * o.r * 1.05, z = o.z + sin(a) * o.r * 1.05
+            if z > -4 || z < -tank.depth + 4 || abs(x) > tank.width / 2 - 4 { continue }
+            let dx = (x - scoop.x) / scoop.z, dz = (z - scoop.y) / scoop.w
+            if dx * dx + dz * dz < 1.4 { continue }
+            put(x, z, rng.range(1.6, 2.5), sink: 0.45)
             placed += 1
         }
         // debris: leaf fragments (curled, brown, half translucent at the edges) and an empty snail shell
@@ -623,6 +656,33 @@ public final class AquariumSand {
         return root
     }
 
+    /// A unit pebble: a sphere pushed out and in by smooth low-frequency noise (flats, a dent, one end fuller),
+    /// the underside flattened.
+    static func pebbleGeometry(seed: UInt32) -> SCNGeometry {
+        let seg = 22, rings = 14
+        var pos = [SIMD3<Float>](), uv = [SIMD2<Float>](), idx = [UInt32]()
+        for r in 0...rings {
+            let v = Float(r) / Float(rings), th = v * .pi
+            for sI in 0...seg {
+                let u = Float(sI) / Float(seg), ph = u * 2 * .pi
+                var d = SIMD3<Float>(sin(th) * cos(ph), cos(th), sin(th) * sin(ph))
+                let n1 = AQNoise.fbm(d.x * 1.3 + 5, d.y * 1.3 + d.z * 0.7, octaves: 3, seed: seed)
+                let n2 = AQNoise.value(d.x * 2.6 + d.z * 1.9, d.y * 2.6, seed: seed &+ 1)
+                var rad: Float = 1 + (n1 - 0.5) * 0.45 + (n2 - 0.5) * 0.12
+                if d.y < -0.3 { rad *= 1 - 0.35 * (-0.3 - d.y) }
+                d *= rad
+                pos.append(d); uv.append(SIMD2(u, v))
+            }
+        }
+        for r in 0..<rings { for sI in 0..<seg {
+            let a = UInt32(r * (seg + 1) + sI), b = a + 1, c = a + UInt32(seg + 1), d = c + 1
+            idx += [a, c, b, b, c, d]
+        } }
+        let nrm = AQGeometry.normals(pos, idx)
+        return SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(nrm, .normal), AQGeometry.source(uv)],
+                           elements: [AQGeometry.element(idx)])
+    }
+
     static func pebbleMaterial(_ c: SIMD3<Float>, seed: UInt32) -> SCNMaterial {
         let n = 64
         var px = [UInt8](repeating: 255, count: n * n * 4)
@@ -638,7 +698,7 @@ public final class AquariumSand {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = AQBitmap.image(width: n, height: n, rgba: px)
-        m.roughness.contents = NSNumber(value: 0.62)
+        m.roughness.contents = NSNumber(value: 0.7)
         m.metalness.contents = NSNumber(value: 0.0)
         return m
     }
