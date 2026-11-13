@@ -78,7 +78,7 @@ extension AquariumScene {
     }
 
     /// Per update, before the plants: the tall stems shiver as the vibration passes them (a short alternating push
-    /// held for a fifth of a second; the plant springs ring it down).
+    /// held for a quarter second; the plant springs ring it down).
     func stepTapGlass(time: TimeInterval) {
         guard let last = tapGlassState.knocks.last, time - last.time < 1.2, time >= last.time else { return }
         if tapGlassState.shiverStems == nil {
@@ -92,10 +92,12 @@ extension AquariumScene {
             for st in tapGlassState.shiverStems ?? [] {
                 let mid = st.base + SIMD3(0, st.height * 0.6, 0)
                 let a = Float(time - k.time) - simd_length(mid - k.tap.knock) / k.tap.sweepSpeed
-                guard a >= 0, a < 0.2 else { continue }
+                guard a >= 0, a < 0.25 else { continue }
                 let flip: Float = sin(2 * .pi * 11 * a) >= 0 ? 1 : -1
-                plantPushers.append(AquariumPlantPusher(position: mid, radius: 5 + 6 * k.strength,
-                                                        velocity: k.tap.inward * (25 + 45 * k.strength) * flip))
+                // small: a tremor in the leaves, not a body pushing through them (a 7 cm pusher swung a whole sword
+                // leaf into view)
+                plantPushers.append(AquariumPlantPusher(position: mid, radius: 1.8 + 1.4 * k.strength,
+                                                        velocity: k.tap.inward * (10 + 14 * k.strength) * flip))
             }
         }
     }
