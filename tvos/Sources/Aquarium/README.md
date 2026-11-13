@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.3
+version: 2.4
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -410,7 +410,8 @@ tool's `--sleeve-scale` and `--sleeve-side` set the scene's option.
 |------|--------------|
 | `AquariumSleeveLanding.swift` | `AquariumLandingSpot` (the one spot type: radians, `AquariumLandingKind`), `AquariumSleeveLandingSpots`, `AquariumSleeveGround`, `AquariumOpenSandGround` for a bare tank |
 | `AquariumSleevePhysics.swift` | Falling-plate dynamics (Kirchhoff added mass, anisotropic drag, lift, rotational lift, centre of pressure), contacts, sleep, resting-pose solver, the scale knob |
-| `AquariumSleeveDrop.swift` | The component: arrival choice, the scored pose planner and spot scan, release planning by exact prediction, glide steering, entry, landing, knock and retirement, burial, plant pushers, events, sand dents |
+| `AquariumSleeveDrop.swift` | The component: arrival choice, the scored pose planner and spot scan, release planning by exact prediction, glide steering, entry, landing, knock, the gate that holds a new drop until the net is clear, splashes, plant pushers, events, sand dents |
+| `AquariumNet.swift` | Round 4: the green net (hoop, handle, verlet bag, weave), its choreography and variations, the album in the bag, drops in the air |
 | `AquariumSleeveModel.swift` | Mesh (rounded worn edges, warp), cover / back / rim / shrink-wrap textures, materials, wet darkening |
 | `AquariumSleeveSticker.swift` | The hype sticker: four styles, fitted title, die-cut geometry (scales with the sleeve) |
 | `AquariumSleeveParticles.swift` | Bubbles, grains, detritus (sprites) and the silt (`AquariumSilt`, particle sprites), via SCNProgram |
@@ -455,41 +456,83 @@ crosses the art, or it never settles). Round 2's 41 cm table is in `docs/designs
 (Round 3c final run, 2026-11-12: turned lean poses on every layout, flat release and pitch flutter, gentle dive and
 glide poses, the ease-off at rest. Round 3b had glide 9 on C instead.)
 
-### One album in view (round 3)
+### The net (round 4): the old album leaves in a green aquarium net
 
-At most one readable cover in the tank. When a new sleeve breaks the surface every other sleeve still standing (or still
-falling, after a quick skip) goes (`retire`): its foot slips 2.5 cm toward the side with room, and it topples over FACE
-DOWN beside its spot, away from the new sleeve's pose (`planTopple`, `stepTopple`). The final pose is solved, not hoped
-for: a low lean (6 to 15 degrees) against the hardscape at the front, turned face down (the same volume, so it rests on
-what it touches), or flat and square to the glass (turned at all, 47 cm does not fit the tank's depth lying flat);
-candidates on both sides are scored by how deep the swing would cut into wood, stone, sand or glass, how much stone lies
-under a flat one, how flat they lie, how far they travel and how much of the back the room sees, and must hide the face
-from the camera and stay clear of the new pose. (Steeper leans on a stone were allowed at first: the board's back was then
-a grey slab as big as the new album; lying low it is a sliver at this camera height.) The swing itself is a rigid turn on a gravity-like schedule (a slip, a slow start, accelerating,
-then capped as by drag), a slap of silt squeezed out from under the edges near the bed when it lands, and a damped rock
-of about a second; then it lies flat and is buried. The print dulls to dark soaked card only as the face turns away
-(`sl_dull`, no fade on a cover still in view), and from then the burial's sand creeps in from the edges (`sl_silt` with
-the edge term) while it sinks straight down, only until a stone under it stops it (then it stays, covered, until the next
-sleeve lands); `burialTime` 22 s (was 70); anything older lying flat is hurried under.
+Justin, 2026-11-12: "can we have the old album be removed via a green fish tank net". The net, every time. Round 3's
+retirement (the old sleeve toppled face down, dulled and was buried; the crayfish could haul it) is gone: `retire`,
+the topple, the burial and the haul are deleted. `AquariumSleeveHauling` stays as a stub whose `retiredSleeve` is always
+nil, and `AquariumCrayfish.haulsRetiredSleeve` is off.
 
-Measured (`--sleeve-check`, a resting sleeve and a drop, 4 layouts x 3 arrivals x 10 seeds): the old sleeve starts to
-go at the step the new one touches the water (0.03 to 0.11 s after its release), its face is turned away 1.6 s later,
-which is 0.1 to 2.6 s before the new sleeve lands in every run. Rapid skips (three drops 1.2 s apart): each earlier one
-retires at the next entry, mid-air if it is still falling. Why not the lead's slipping foot: the spots' bases are 6 to 30
-cm from the front glass with stone right behind, so a leaning board can neither slide out (the glass stops the foot) nor
-topple forward flat (47 cm needs the whole depth of the tank); and a board whose foot slips falls face up. A first try
-with the contacts doing the fall and a hand on the attitude (`AQ_TOPPLE_PHYS=1`) ended on edge or face to the glass; the
-solved, kinematic swing is the reliable version. Known faults: the swing can pass through the edge of a stone for a few
-frames, and a flat board can lie over a stone's foot (hidden at this camera height, but not physical).
+**The net** (`AquariumNet.swift`). A 25 x 19 cm rectangular hoop of plastic-coated twisted wire (the tube's section has
+two lobes that turn once a centimetre, so the coating catches a spiral of highlights), a short neck, and a twisted
+handle 150 cm long that pivots about a hand above the tank (never seen) on the net's side, so it stays steep and leaves
+the top of the frame. The bag is a verlet cloth, 24 points round x 6 rings plus an apex, hung from the hoop with a
+little slack: in the water it is nearly weightless and dragged hard (it trails the hoop and billows), in the air it hangs
+and swings. It collides with the album (it drapes over the part in the bag), a caught fish (it bulges and shakes), the
+sand, the glass, and wood and stone (the baked field, every other step). It is drawn refined twice over (a four-point
+subdivision), so folds are curves. The mesh is a knitted 2 mm weave in a 128 px tile, mipmapped and anisotropic: at couch
+size an even translucent green with no moire, close up the threads; it closes up toward grazing (folds and the outline
+read darker, as a real net does). Hoop, handle and bag are drawn twice like the sleeve crossing the surface: a copy in
+the water clipped below the waterline (apparent depth, haze) and a copy in the air clipped above it, so the handle breaks
+at the waterline. Between visits the net is parked as a speck in the sand (not hidden), so its pipelines stay compiled.
 
-**Hauling** (`AquariumSleeveHauling`, the crayfish): `retiredSleeve` is the newest face-down sleeve not held and under
-92 percent buried; `beginHaul` levels it and takes it out of the burial; `haul(id:grip:velocity:)` each update: the rim
-point nearest the first grip is held, the board trails like a towed sheet (its lever turns toward the line to the grip,
-faster when pulled harder), the held edge lifts 1.5 to 5 cm, the far edge rests on (just in) the sand, ploughs a furrow
-(dents every few steps under the far edge and corners, sand heaped beside), sheds silt sideways and grains, pushes the
-plants (the pushers follow it), and the glass stops it. `endHaul(outOfView: true)` removes it; false drops it flat where
-it is and the burial resumes where it had got to. Render tool: `--haul t0,x0,z0,x1,z1,speed` (a scripted grip in tugs,
-let go in view).
+**The visit** (a person tidying a tank). In through the surface beside the album (a splash, a few bubbles dragged
+down, rings where the handle cuts the surface while it moves); across to the album's top edge with a hand's ease, a
+small overshoot and a correction, a slow drift and a tremor; the rim hooks the top edge and pulls it off its lean to just
+past upright (as far as the glass allows); over the edge so it goes into the bag; a little work to seat it; then up.
+The album is twice the hoop's width: it hangs by the corner region in the bag, tilted (taken off centre), its face
+turning away from the room as the handle turns (about 120 degrees through the net's side), the bag draped over the
+corner. Silt puffs where it leaves the gravel (and where it falls back, in the slip variation). Through the surface:
+one splash as the top edge comes out, water streaming off the lower edges, and a bigger one as the last of it leaves;
+drips from the album and the bag once out, each drop that falls back sometimes a small ring. Then out of the top of the
+frame. Seeded per song (`AquariumNet.choose`): from the left or the right, and one of
+
+| style | share | what happens | visit to the new drop |
+|---|---|---|---|
+| `clean` | 34 percent | quick, one hook, one lift (0.82 of the timing) | about 6 to 8 s |
+| `careful` | 28 percent | slower, a wider approach, a steadier lift (1.28) | about 10 to 13 s |
+| `miss` | 20 percent | the first pull slips off the edge, the album rocks and settles back, the net backs off and hooks again | about 9 to 12 s |
+| `slip` | 18 percent | on the first lift the album slides back out of the bag onto its stone, the net settles its grip and goes again | about 11 to 13 s |
+
+**One album in view.** The new sleeve is planned when its song starts, while the old one still stands (so it goes to
+another spot), and held until the net is clear: the old one's face turned away (`clearForDrop`) and either the net out
+of the water or 50 cm to the side of where the new one comes down (a 25 s fallback). Measured, `--sleeve-check 38`, a
+resting sleeve and a drop at 3 s, 4 layouts x 3 arrivals x 10 seeds (120 runs): every new sleeve readable at rest; the
+new one breaks the surface 0.2 s before to 2.4 s after the old face turned away, and lands 1.1 s or more after it; from
+the song's start to the new entry 5.1 to 13.2 s (mean 9.6).
+
+| style | A | C | D | E |
+|---|---|---|---|---|
+| lean | 10 | 10 | 10 | 10 |
+| glide | 10 | 10 | 10 | 10 |
+| dive | 10 | 10 | 10 | 10 |
+
+(Glide is now 10 of 10 on A too; it stays excluded there until the integration run confirms it.)
+
+**Skips.** A drop due while a newer one is due too is cancelled (its art let go): never two nets, never two albums.
+A net in the tank always finishes its visit; a sleeve still falling when the next song starts is taken once it rests.
+Checked: four drops 1.2 s apart during a visit (three cancelled, the last drops once the net is clear); a skip while the
+first sleeve is still falling (taken when it rests, the third song drops after). The first song (no old album) has no net.
+
+**Fish in the net.** The net publishes `AquariumScene.net` every frame of a visit (phase, hoop pose, opening, bag depth,
+velocity, `catchPlan`, `releaseTime`; nil otherwise) and the hoop as a moving obstacle and two plant pushers. The catch
+plan is seeded per song: none 42 percent, nearMiss 32, wriggleFree 16, leapFromNet 10. `releaseTime` is under water for
+wriggleFree (1 s into the lift) and with the hoop out of the water for leapFromNet; it is kept current while a hold
+slows the visit. It reads `AquariumScene.netCaughtFish`: in the bag, the cloth bulges round the fish and shakes with its
+thrash, and a thrashing fish holds the lift (the visit runs at 0.3 speed, at most about 1.3 s in all). Splashes:
+`AquariumScene.splashes` is consumed and emptied every update (rings in the surface and the caustics, bubbles below for
+what went in, drops above, a crown for strong ones); the net appends its own for the hoop and the album. The render tool's
+`--mock-net-fish` is a stand-in fish acting out the plan, for filming the net's side alone.
+
+**Cost** (M1 Pro shared with six other render jobs, load average about 20; app bench, `.appleTV`, layout C, live, a
+visit in the window; per 30 Hz bench frame, so twice the per-frame cost at 60 Hz): net step mean 0.30 ms (p95 0.7), its
+visuals 0.18 ms (p95 0.5), worst single net frame 4.5 ms (noise: the same frames are 0.3 ms in other runs). The cloth runs
+at 60 Hz with 3 iterations; the choreography at 120 Hz.
+
+Flags: `AQ_NET_STYLE=clean|careful|miss|slip`, `AQ_NET_SIDE=1|-1`, `AQ_NET_CATCH=none|nearMiss|wriggleFree|leapFromNet`
+(override the seeded choice), `AQ_NET_TRACE=1` (the hoop and the album four times a second), `--mock-net-fish`.
+`--sleeve-check` lines of a netted sleeve add `netted=` (when the net took it) and `hidden=` (face away for good, or out).
+`AQ_SLEEVE_HITCH` now splits out the net's step and visuals.
 
 ### Round 3b: the arrival in the water (lead review, 2026-11-12)
 
