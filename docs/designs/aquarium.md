@@ -1,8 +1,8 @@
 ---
 title: "Aquarium - A Living Tank Now Playing"
 created: 2026-11-11
-modified: 2026-11-12
-version: 1.9
+modified: 2026-11-13
+version: 2.0
 author: Claude Fable 5.2 (claude-fable-5-2)
 tags: [design, apple-tv, music, now-playing, aquarium, scenekit]
 ---
@@ -552,6 +552,55 @@ whether sleeves show in the surface reflection.
 
 **Spend**: round 3 about $0.53 OpenAI and 180 Meshy credits. Running total about $10.50
 OpenAI and 390 Meshy credits (about $7.80), roughly $18 of the $25 cap.
+
+## Round 4 results (2026-11-12 to 13)
+
+The last night push, nine streams merged on `aq4/integrate` and installed on the Living Room Apple TV in rounds
+(the review page `_review/aquarium/round4/index.html` lists every install with its time and commit).
+
+**The owner's round 3 requests and what was done.**
+
+| Request | Done |
+|---|---|
+| Fish too big | 1.3x life size (was 1.5 to 1.8x) |
+| Vegetation looks fake | Rebuilt: separated backlit Vallisneria stands, lusher midground, photo leaf textures, pearls, per-plant push response |
+| Sand looks fake | Gravel bed with parallax on the front strip, scattered pebbles, leaf litter |
+| Jagged edges on plants and covers | MSAA 4x at 1080p instead of FXAA, mirror passes with MSAA and at 1440, a dither pass against banding |
+| Fish eyes should move | Built eyes with gaze (the net, a falling album, food, each other) |
+| Some stutter | The first-song mirror compile and the governor's MSAA-step freeze removed; mirrors on their own queue; the schools drawn as one geometry each (encode 12 to 23 ms down to 2 to 3 ms on the Mac) |
+| Fish and plants may cross the album (23:30) | Soft album rule, leaves may cross a corner, readability no longer a pass/fail gate |
+
+**New in round 4.** A green net lifts the old album out through a strip of air at every song change (the
+waterline is 73 cm, was 77). Twelve tanks on the remote's left and right swipe, each its own layout, light, water
+and community (planted, South American, Asian stream, big school, centrepiece puffer, quiet, Coral Reef with
+clownfish in a host anemone, octopus, seahorses, garden eels, mantis shrimp and nudibranchs, Night Reef with a
+lionfish, Mangrove with archerfish, Jellyfish), a tube-like light strike between tanks. Back-of-tank traffic: fish
+come and go through doors in the murk. Feeding time, net catches (a fish can wriggle free or leap from the net),
+a peeling sticker, a treasure chest, an airstone, slow algae, tap-the-glass from the hub. The snail climbs the side
+pane over the song.
+
+**Integration decisions.** The presets name a fish community (`AquariumTankCommunity.named`) or list a roster
+mapped through an alias table; unknown or unbuilt keys are skipped with a log line, and a tank with no built
+animals is left out of the swipe. Anemones and urchins stay in the classic planted tanks and are off in the tanks
+that are a specific natural place (Blackwater Creek, Stone Garden, River Rock, Jungle, Mangrove). The frame
+governor has nine tiers (mirrors, shafts and shadows, crew out of the mirrors, fewer fish through the back doors,
+MSAA 2x, FXAA, 900p, 720p), steps two at once when far over budget, saves its tier after a minute and, on a first
+launch on today's Apple TV, starts at "MSAA down". Determinism fixes: four places iterated a dictionary.
+
+**Numbers (M1 Pro, TV preset, 1080p).** See the per-tank table on the review page (update, GPU, encode, draw calls,
+footprint, the animals drawn). Memory is flat over many songs (QA: 914 to 969 MB over 19 songs); visiting all
+twelve tanks climbs to about 1.2 GB through the per-species asset caches and levels off.
+
+**First launch on today's Apple TV.** Quiet-machine runs with the graphics load times four (standing in for the
+A15): Cardinal Stream holds 30 fps only at "fewer fish, MSAA 2x" (tier 5: 29.3 fps, 0.4 percent of frames late; tier 0:
+15.7 fps), so that is the first-launch tier for `AppleTV14,1` and older; the governor probes up after two minutes.
+
+**Installs.** 00:55, 01:24, 01:56, 02:29, 03:19, 03:52 and the last at 04:37 (commit `7119e61`), Release, installed
+without launching.
+
+**Open.** The Debug simulator build crashes on launch (a stack overflow entering the fish's aggression code from
+`think()`; the Release build runs). Fish still graze stones and the album now and then (fewer than before). Floating
+rafts do not show edge-on at the waterline. Fins step a little at 1080p. More on the review page.
 
 ## Phases
 
