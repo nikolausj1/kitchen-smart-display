@@ -886,6 +886,9 @@ bodies in `FishSociety.schools[key]` (the tetras still in `tetras`). Bands are a
 | `kuhli` | `.kuhliLoach` | small loose group | 3 to 4 | 2 to 7 | 0.45 | slow wriggle | 0.2 | yes | anguilliform wave; often out of sight behind stones (as a real one) |
 | `bluetang` | `.blueTang` | loner (saltwater) | 1 | 18 to 62 | 1.3 | fast constant cruiser | 0.6 | no | reef presets only; long sweeping arcs, darts every 6 to 14 s |
 | `clownfish` | `.clownfish` via `AquariumClownfishPair` (own brain) | pair, hosts an anemone | 2 | around the host | 0.6 | slow waddle, short darts | 0.4 | no | reef presets only; reads `AquariumClownfishPair.hostProvider` (wire `{ $0.hostAnemone }`), else the first reef anemone |
+| `lionfish` | `AquariumLionfish` (own brain, procedural rays) | loner (saltwater) | 1 | 10 to 45 | 0.18 | slow drift, lunge | 0.9 | no | `reefbig` preset; it would eat clownfish and small fish: never with them in a real tank |
+| `mandarin` | `.mandarin` | loner or pair (saltwater) | 1 to 2 | 3 to 14 | 0.5 | hop, stop, peck | 0.4 | near bottom | 2048 atlas (1024 on the TV level) |
+| `archerfish` | `AquariumArcherfish` (own brain, the shot) | small group | 2 to 3 | at the surface | 0.6 | cruising tilted up | 0.6 | no | preset `archers`; `AQ_ARCHER_SHOT=t` forces the first shot |
 
 ### Communities (species stream, superseded at integration by `AquariumCommunity.named`, see "Round 4 integration")
 
@@ -1082,3 +1085,19 @@ eyes look at the food (`FishLookField.extraPoints`). Schedule: every 25 to 40 mi
 is in, never within 20 s of a disturbance (a sleeve landing). `--feed t` (render tool), `AQ_FEED=t1,t2`,
 `AQ_FEED_LOG=1`. In the South American tank nothing reaches the sand yet (the rams take it on the way down).
 Bottom crew hookup (not mine): `AquariumFood.current?.nearest(to:within:where:)` and `eat(_:)`.
+### More species (owner's picks after midnight)
+
+- **Lionfish** (`Lionfish/AquariumLionfish.swift`, key `lionfish`, marine): body from the generated mesh (generated with
+  its fins folded); 15 pectoral rays a side and 13 dorsal spines are separate procedural ribbons (no alpha cards), each
+  with its own irregular maroon and cream bands, a translucent root and a solid tip; their pose is built in the vertex
+  shader from one uniform (`lf_fan`: flutter phase, spread, forward swing): the fan opens like wings, the rays arc and
+  their tips curl, a slow flutter travels across the fan; the spines rake back and sway with a lag. Brain: drifts nose
+  down by the rocks; when a small fish is within 45 cm it herds it (fans spread wide and swung forward, slow approach),
+  then a lightning lunge with the mouth open past where the fish was (a miss, and a startle for the others), then a
+  long rest. 1.1 k triangles of rays.
+- **Mandarin dragonet** (`Mandarin/`, key `mandarin`, marine): the plate generated at high quality, a 2048 atlas (1024 on the
+  TV level); short hops with a fast pectoral flutter, stops dead, pecks (the school's peck errand), low over rock and sand.
+- **Archerfish** (`Archerfish/AquariumArcherfish.swift`, key `archerfish`): cruises under the surface tilted up. Every
+  70 to 160 s a small insect lands on the underside of the frame 3.5 to 5.5 cm over the water; the nearest fish lines up
+  under it, holds still nose up, spits (a chain of bright droplets along the arc, about 0.2 s, a small splash where the
+  jet leaves the water), the insect falls (gravity), splashes (`AquariumSplash`), and all of them race for it.

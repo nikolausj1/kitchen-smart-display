@@ -73,9 +73,9 @@ public enum AquariumCommunityAdapter {
 
     public static let known: Set<String> = ["cardinal_tetra", "angelfish", "puffer", "bristlenose_pleco", "pearl_gourami",
                                             "crayfish", "corydoras", "shrimp", "nerite_snail",
-                                            "octopus", "moon_jelly", "sea_nettle", "nudibranch"]   // soft bodies: AquariumSoftBodies.builders
+                                            "octopus", "moon_jelly", "sea_nettle", "nudibranch", "cuttlefish"]   // soft bodies: AquariumSoftBodies.builders
     /// Members that are not fish (built by the soft-body component, `AquariumSoftBodies.builders`).
-    public static let nonFish: Set<String> = ["octopus", "jelly", "moon_jelly", "sea_nettle", "nudibranch"]
+    public static let nonFish: Set<String> = ["octopus", "jelly", "moon_jelly", "sea_nettle", "nudibranch", "cuttlefish"]
 
     public static func plan(_ c: AquariumTankCommunity) -> Plan {
         var crew: AquariumBottomCrew.Members = [.snail]   // the snail is the progress bar: every tank has it
@@ -85,7 +85,7 @@ public enum AquariumCommunityAdapter {
         let crewKeys: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail"]
         // round 4c: only the freshwater fish today's install builds count (a reef's clownfish and tang, unknown here,
         // must not bring the angelfish pair and the puffer with them; integration maps the marine keys)
-        let anyFish = c.members.contains { $0.count > 0 && known.contains($0.species) && !crewKeys.contains($0.species) }
+        let anyFish = c.members.contains { $0.count > 0 && known.contains($0.species) && !crewKeys.contains($0.species) && !nonFish.contains($0.species) }
         return Plan(tetraCount: c.count("cardinal_tetra"), pleco: c.has("bristlenose_pleco"), gourami: c.has("pearl_gourami"),
                     angelfish: c.has("angelfish"), puffer: c.has("puffer"), crew: crew, anyFish: anyFish)
     }
@@ -557,11 +557,12 @@ public struct AquariumTankPreset: Equatable {
                            layout: .f, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30, groupSize: 30), .init("discus", 3), .init("corydoras", 6),
                                                              .init("bristlenose_pleco", 1), .init("nerite_snail", 1)]),
-                           mood: .blackwater, water: .tea, seed: 409),
+                           mood: .blackwater, water: .tea, seed: 409, treasureChest: true),
         AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
                            layout: .i, stone: .dragon,
                            community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
-                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1)], named: "reef"),
+                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1),
+                                                             .init("seahorse", 3), .init("gardeneel", 8), .init("mantis", 1)], named: "reef"),
                            mood: .reef, water: .marine, seed: 412),
         AquariumTankPreset(name: "Stone Garden", blurb: "An iwagumi: pale stones on an open carpet, bright clean light, one big school",
                            layout: .k, stone: .seiryu,
@@ -711,7 +712,8 @@ extension AquariumTankCommunity {
         "clownfish": "clownfish", "bluetang": "bluetang", "chromis": "chromis",
     ]
     /// Members built by other components (bottom crew, soft-bodied animals), not by the fish community.
-    static let notFish: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail", "octopus", "jelly", "otocinclus"]
+    static let notFish: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail", "octopus", "jelly", "otocinclus",
+                                       "seahorse", "gardeneel", "mantis", "axolotl"]   // critters: AquariumCritters builds them
     static let baseFish: Set<String> = ["tetra", "angelfish", "puffer", "gourami", "pleco"]
 
     /// The roster as an `AquariumCommunity`: each fish member takes its role, water, tempo and nerve from the same species

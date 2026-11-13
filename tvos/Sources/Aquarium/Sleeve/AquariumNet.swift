@@ -1072,7 +1072,8 @@ final class AquariumNet {
                 let d = a.withUnsafeBufferPointer { Data(buffer: $0) }
                 return SCNGeometrySource(data: d, semantic: s, vectorCount: a.count / c, usesFloatComponents: true, componentsPerVector: c, bytesPerComponent: 4, dataOffset: 0, dataStride: c * 4)
             }
-            let g = SCNGeometry(sources: [src(v, .vertex, 3), src(nn, .normal, 3), src(t, .texcoord, 2)], elements: [SCNGeometryElement(indices: [UInt32(0), 1, 2], primitiveType: .triangles)])
+            let cc: [Float] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]   // (with a colour source, as the real bag: the same pipeline)
+            let g = SCNGeometry(sources: [src(v, .vertex, 3), src(nn, .normal, 3), src(t, .texcoord, 2), src(cc, .color, 4)], elements: [SCNGeometryElement(indices: [UInt32(0), 1, 2], primitiveType: .triangles)])
             g.materials = [meshWaterMat!]
             bagPrimer = g
             let ga = g.copy() as! SCNGeometry
@@ -1179,13 +1180,25 @@ final class AquariumNet {
             let d = a.withUnsafeBufferPointer { Data(buffer: $0) }
             return SCNGeometrySource(data: d, semantic: s, vectorCount: a.count / c, usesFloatComponents: true, componentsPerVector: c, bytesPerComponent: 4, dataOffset: 0, dataStride: c * 4)
         }
-        let sources = [src(pos, .vertex, 3), src(nrm, .normal, 3), src(uv, .texcoord, 2)]
+        // the two seams down the bag's sides (and the double-stitched bottom): darker, the mesh folded over
+        if bagColors.isEmpty {
+            for i in 0..<n {
+                if i == n - 1 { bagColors += [0.6, 0.6, 0.6, 1]; continue }
+                let col = i % R2
+                let seam = col == 0 || col == R2 / 2 || col == 1 || col == R2 / 2 + 1 || col == R2 - 1 || col == R2 / 2 - 1
+                let w: Float = (col == 0 || col == R2 / 2) ? 0.5 : 0.75
+                let v: Float = seam ? w : 1
+                bagColors += [v, v, v, 1]
+            }
+        }
+        let sources = [src(pos, .vertex, 3), src(nrm, .normal, 3), src(uv, .texcoord, 2), src(bagColors, .color, 4)]
         let el = SCNGeometryElement(indices: bagTris, primitiveType: .triangles)
         if let m = meshWaterMat { let g = SCNGeometry(sources: sources, elements: [el]); g.materials = [m]; bagWater?.geometry = g }
         if let m = meshAirMat, bagAirNeeded { let g = SCNGeometry(sources: sources, elements: [el]); g.materials = [m]; bagAir?.geometry = g }
         else if bagAir?.geometry !== bagPrimerAir { bagAir?.geometry = bagPrimerAir }
     }
     private var bagTris: [UInt32] = []
+    private var bagColors: [Float] = []
 
     /// The knitted mesh, one tile of 4 x 4 cells: thin round threads, a knot at each crossing, holes clear.
     /// Mipmapped (box-filtered down to a flat veil), so at couch size it is an even translucent green with no
