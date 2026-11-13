@@ -58,7 +58,7 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
         rng = scene.random.fork("gardeneel.\(seed)")
         tv = scene.baseQuality.renderScale < 1
         total = 26 * k
-        maxOut = 17 * k
+        maxOut = 20 * k
         node.name = "gardeneels"
         guard let spots = AquariumGardenEels.colony(world: world, scene: scene, count: count, k: k, rng: &rng), !spots.isEmpty else {
             print("Aquarium: garden eels: no open sand"); return nil
@@ -102,7 +102,7 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
                 if world.sdf(p + SIMD3(0, 3, 0)) < 7 * k { continue }
                 if keep.contains(where: { simd_length(SIMD2($0.centre.x - p.x, $0.centre.z - p.z)) < $0.radius + 6 }) { continue }
                 if critterClaimed(p.x, p.z, margin: 4) { continue }
-                if pts.contains(where: { simd_length(SIMD2($0.x - p.x, $0.z - p.z)) < 7 * k }) { continue }
+                if pts.contains(where: { simd_length(SIMD2($0.x - p.x, $0.z - p.z)) < 6 * k }) { continue }
                 pts.append(p)
             }
             if pts.count >= max(4, count * 2 / 3) { return pts }
@@ -123,7 +123,7 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
         let rings = tv ? 34 : 52
         let sides = tv ? 7 : 10
         var rr = [CreatureMesh.Ring]()
-        let r0: Float = 0.5 * k
+        let r0: Float = 0.6 * k
         for q in 0...rings {
             let f = Float(q) / Float(rings)
             let y = total * f
@@ -261,9 +261,9 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
     }
 
     func duck(_ i: Int, at t: Double, reason: String) {
-        if eels[i].mode == .ducking || eels[i].mode == .hidden { eels[i].hiddenUntil = max(eels[i].hiddenUntil, t + Double(rng.range(3, 6))); return }
+        if eels[i].mode == .ducking || eels[i].mode == .hidden { eels[i].hiddenUntil = max(eels[i].hiddenUntil, t + Double(rng.range(1.5, 3))); return }
         eels[i].mode = .ducking
-        eels[i].hiddenUntil = t + Double(rng.range(3.5, 7))
+        eels[i].hiddenUntil = t + Double(rng.range(2.2, 4.5))
         if log { print(String(format: "eel %d: ducks at %.2f (%@)", i, t, reason)) }
         // the wave: neighbours follow, each a moment later by distance
         for j in eels.indices where j != i && (eels[j].mode == .up || eels[j].mode == .rising || eels[j].mode == .peek) {
@@ -302,7 +302,7 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
                 if e.out <= 0.01 { e.mode = .hidden; e.out = 0 }
             case .hidden:
                 if now >= e.hiddenUntil && !covered && th.level < 0.2 {
-                    e.mode = .peek; e.t = rng.range(1.8, 4.5)
+                    e.mode = .peek; e.t = rng.range(1.2, 2.8)
                     e.wantOut = 2.1 * k
                     if log { print(String(format: "eel %d: peeks at %.2f", i, now)) }
                 }
@@ -312,7 +312,7 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
                 if rng.unit() < h * 1.2 { e.lookWant = rng.range(-1.2, 1.2) }
                 if e.t <= 0 { e.mode = .rising; e.wantOut = maxOut * rng.range(0.6, 1) }
             case .rising:
-                e.out += min(h * 2.8 * k, (e.wantOut - e.out) * h * 0.9 + h * 0.4 * k)
+                e.out += min(h * 5 * k, (e.wantOut - e.out) * h * 1.3 + h * 0.8 * k)
                 if e.out >= e.wantOut - 0.3 * k { e.mode = .up }
             }
             e.lunge = max(0, e.lunge - h * 3)
@@ -322,8 +322,10 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
         }
         // the eels come back one at a time: hold back a hidden one while a neighbour is still peeking
         for i in eels.indices where eels[i].mode == .peek {
-            for j in eels.indices where j != i && eels[j].mode == .hidden && simd_distance(eels[i].burrow, eels[j].burrow) < 16 * k {
-                eels[j].hiddenUntil = max(eels[j].hiddenUntil, now + Double(rng.range(0.6, 1.8)))
+            // a neighbour about to come up waits a little longer, each by its own amount: they return one by one
+            for j in eels.indices where j != i && eels[j].mode == .hidden && simd_distance(eels[i].burrow, eels[j].burrow) < 16 * k
+                && eels[j].hiddenUntil < now + 0.05 {
+                eels[j].hiddenUntil = now + Double(rng.range(0.5, 2.5))
             }
         }
     }

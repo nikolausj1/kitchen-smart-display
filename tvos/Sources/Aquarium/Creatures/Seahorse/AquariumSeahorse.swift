@@ -454,7 +454,7 @@ public final class AquariumSeahorse: AquariumAnimals {
         let far = simd_distance(A, root)
         if far > reach * 0.95 { s.grip *= max(0, 1 - (far - reach * 0.95) / (reach * 0.3)) }
         if s.grip <= 0.001 { return free }
-        let rc: Float = (s.mode == .link ? 0.8 : 0.72) * k   // the blade half width (0.48) plus the tail tip
+        let rc: Float = (s.mode == .link ? 0.95 : 0.9) * k   // the blade half width (0.48) plus the tail (a loose, readable coil)
         let wrapN = 6
         let approachN = NT - wrapN
         // circle frame round the axis, starting on the side facing the tail root
@@ -463,7 +463,7 @@ public final class AquariumSeahorse: AquariumAnimals {
         e1 = simd_normalize(e1)
         let e2 = simd_cross(axis, e1)
         let dTheta = seg / rc
-        let drop = seg * 0.32
+        let drop = seg * 0.45
         var helix = [SIMD3<Float>]()
         for j in 0...wrapN {
             let th = Float(j) * dTheta
