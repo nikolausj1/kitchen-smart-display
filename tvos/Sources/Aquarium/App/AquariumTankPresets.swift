@@ -183,7 +183,7 @@ public struct AquariumMood: Equatable {
     public static let actinic = AquariumMood(name: "Actinic", keyColor: SIMD3(0.30, 0.40, 1.0), key: 0.45, keyTilt: 0, shadowRadius: 9,
                                              barColor: SIMD3(0.35, 0.35, 1.0), bar: 0.35, ambient: 0.35, ambientTint: SIMD3(0.45, 0.55, 1.3),
                                              shafts: 0.9, caustics: 1.4, haze: 0.4, hazeTint: SIMD3(0.5, 0.65, 1.5), exposure: 0.2, saturation: 0.95,
-                                             sleeveTint: 0, sleeveFloor: 0.3, fishActivity: 0.55, fluorescence: 2.4)
+                                             sleeveTint: 0, sleeveFloor: 0.3, fishActivity: 0.55, fluorescence: 3.4)
     /// Round 4c: a public aquarium's jellyfish tank: the open water lit deep blue from behind, black below.
     public static let jelly = AquariumMood(name: "Jelly", keyColor: SIMD3(0.55, 0.70, 1.0), key: 0.3, keyTilt: 0, shadowRadius: 18,
                                            barColor: SIMD3(0.5, 0.7, 1.0), bar: 0.25, ambient: 0.35, ambientTint: SIMD3(0.2, 0.45, 1.3),
