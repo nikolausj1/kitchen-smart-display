@@ -86,7 +86,11 @@ extension AquariumLeafLitter {
         float g = saturate(1.0 - length(q));
         g = g * g * g;
         float floorFade = smoothstep(0.98, 0.72, _surface.diffuseTexcoord.y);
-        _output.color = float4(float3(0.02, 0.16, 0.55) * (g * 0.55) * floorFade, 1.0);
+        // the backlight's colour drifts slowly, blue to violet to teal and back (about two minutes a cycle)
+        float ph = scn_frame.time * 0.052;
+        float3 blue = float3(0.02, 0.16, 0.55), violet = float3(0.16, 0.06, 0.50), teal = float3(0.0, 0.28, 0.42);
+        float3 col = mix(mix(blue, violet, 0.5 + 0.5 * sin(ph)), teal, 0.5 + 0.5 * sin(ph * 0.61 + 2.0));
+        _output.color = float4(col * (g * 0.55) * floorFade, 1.0);
         """]
         plane.materials = [m]
         let n = SCNNode(geometry: plane)
