@@ -333,7 +333,27 @@ public final class AquariumCrayfish: AquariumAnimals {
             s.hideUntil = simTime + Double(rng.range(32, 50))
             setMode(.flip)
         }
+        // round 4: the net coming down close is the classic startle: the tail-flip away from the hoop
+        if let n = scene?.net, n.phase == .reaching || n.phase == .scooping, s.mode != .flip, s.mode != .den, simTime > netFlipUntil {
+            let dist = simd_length(n.hoopCenter - s.pos) - max(n.hoopHalf.x, n.hoopHalf.y)
+            if dist < 14 {
+                netFlipUntil = simTime + 25
+                if case .haul = s.mode { endHaul(outOfView: false) }
+                if s.mode == .haulGrip || s.mode == .haulApproach { endHaul(outOfView: false) }
+                var away = s.pos - n.hoopCenter; away.y = 0
+                if simd_length(away) < 1e-3 { away = -forward }
+                s.flipDir = simd_normalize(away)
+                s.flipsLeft = Int(rng.range(3, 6))
+                s.flipT = -rng.range(0.04, 0.1)
+                s.flipPeriod = rng.range(0.22, 0.28)
+                s.hideUntil = simTime + Double(rng.range(25, 40))
+                s.calmSince = simTime
+                setMode(.flip)
+                say("net close: tail-flip")
+            }
+        }
     }
+    var netFlipUntil: Double = -1
 
     // MARK: Brain
 
@@ -613,8 +633,13 @@ public final class AquariumCrayfish: AquariumAnimals {
         var np = s.pos + s.vel * h
         // never into stone or wood: slide out along the surface
         if let hs = hardscape {
+            let gNow = s.pos.y - 1.9 * k
             for b in [SIMD3<Float>(5.5, 0.4, 0), SIMD3(0, 0.4, 0), SIMD3(-6.5, 0.2, 0)] {
-                let p = flatWorld(b, pos: np, yaw: s.yaw)
+                var p = flatWorld(b, pos: np, yaw: s.yaw)
+                // round 4: a low stone or a slope it can step up (the foothold under the probe within 3 cm of the
+                // one it stands on) is climbed, not pushed against: probe at body height over that foothold
+                let g = ground(p.x, p.z, from: gNow + 3 * k)
+                if g > gNow + 0.2 && g < gNow + 3 * k { p.y = max(p.y, g + 1.9 * k + b.y) }
                 let d = hs.distance(to: p)
                 let r: Float = (s.mode == .den && den.cave ? 0.7 : 1.7) * k
                 if d < r, let sc = hs as? AquariumScape {

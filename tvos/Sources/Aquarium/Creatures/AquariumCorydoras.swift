@@ -106,7 +106,7 @@ public final class AquariumCorydoras: AquariumAnimals {
             f.pos.y = sand(f.pos.x, f.pos.z) + 1.2 * kk
             f.yaw = rng.range(-3, 3)
             f.mode = .forage; f.t = rng.range(0.2, 2); f.hop = 0
-            f.nextAir = rng.range(25, 110) + Float(i) * 13
+            f.nextAir = rng.range(12, 70) + Float(i) * 9   // round 4: the air dash is seen more often (lower waterline)
             f.target = f.pos; f.fear = 0
             fish[i] = f
         }
@@ -191,7 +191,7 @@ public final class AquariumCorydoras: AquariumAnimals {
             var pitchT: Float = 0
             switch f.mode {
             case .forage:
-                if f.nextAir <= 0 && f.fear < 0.05 { f.mode = .airUp; startAir = i; f.nextAir = rng.range(60, 150); break }
+                if f.nextAir <= 0 && f.fear < 0.05 { f.mode = .airUp; startAir = i; f.nextAir = rng.range(45, 110); break }
                 if f.hop > 0 {
                     f.hop -= h
                     var to = f.target - f.pos; to.y = 0
@@ -247,7 +247,8 @@ public final class AquariumCorydoras: AquariumAnimals {
                 if f.t <= 0 {
                     f.mode = .airDown
                     f.target = patch + f.offset
-                    if let c = scene?.caustics { _ = c }   // (a surface ripple would go here: AquariumCaustics.ripples)
+                    // round 4: the gulp dimples the surface (the water worker turns splashes into rings)
+                    scene?.splashes.append(AquariumSplash(x: f.pos.x, z: f.pos.z, strength: 0.05, entering: false))
                 }
             case .airDown:
                 var to = f.target - f.pos; to.y = 0
