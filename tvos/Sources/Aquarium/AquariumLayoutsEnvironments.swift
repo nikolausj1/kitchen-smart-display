@@ -214,15 +214,15 @@ extension AquariumComposition {
             AQRockSpec(x: 14, z: -51, radii: P(12, 11, 6), yaw: 1.4, tiltZ: -0.08, sink: 0.12),
             AQRockSpec(x: -2, z: -50, radii: P(8, 8, 6), yaw: 0.5, tiltZ: 0.1, sink: 0.15),
             AQRockSpec(x: 26, z: -52, radii: P(7, 7, 5), yaw: 2.7, sink: 0.15),
-            AQRockSpec(x: -63, z: -48, radii: P(11, 13, 7), yaw: 0.4, tiltZ: 0.1, sink: 0.12),
             AQRockSpec(x: 66, z: -48, radii: P(9, 14, 6), yaw: 2.2, tiltZ: -0.1, sink: 0.12),
             // a low rock at the front left for a group of anemones large on screen
             // (round 4f: moved back to leave the front left as open sand for the garden eels and the seagrass)
             AQRockSpec(x: -58, z: -27, radii: P(10, 6, 8), yaw: 1.2, tiltZ: 0.05, sink: 0.25),
             // round 4f: two small arches at the back you can see blue water through
-            AQRockSpec(x: -4, z: -51, radii: P(4.5, 9, 4.5), yaw: 0.4, sink: 0.1),
-            AQRockSpec(x: 16, z: -52, radii: P(4.5, 10, 4.5), yaw: 1.9, sink: 0.1),
-            AQRockSpec(x: 6, z: -52, radii: P(13, 3.5, 6), yaw: 0.1, tiltZ: 0.05, y: 0),
+            // (out of the centre: behind the centre rock it crossed a gliding album's art) far left at the back
+            AQRockSpec(x: -68, z: -50, radii: P(4, 9, 4), yaw: 0.4, sink: 0.1),
+            AQRockSpec(x: -52, z: -51, radii: P(4.5, 10, 4.5), yaw: 1.9, sink: 0.1),
+            AQRockSpec(x: -60, z: -51, radii: P(12, 3.5, 6), yaw: 0.1, tiltZ: 0.05, y: 0),
             // the host anemone's low rock, front right of the sand channel, never behind an album
             AQRockSpec(x: 34, z: -15, radii: P(11, 5.5, 8.5), yaw: 0.3, tiltZ: -0.04, sink: 0.25),
             // rubble and shoulders: seats for the anemones and corals, crevices for the worms
