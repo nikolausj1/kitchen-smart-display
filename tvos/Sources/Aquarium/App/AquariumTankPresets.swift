@@ -131,16 +131,16 @@ public struct AquariumMood: Equatable {
                                               haze: 1.05, hazeTint: SIMD3(0.92, 1.0, 1.08), exposure: 0.2, saturation: 0.9,
                                               sleeveTint: 0.2, sleeveFloor: 0.9, fishActivity: 0.85)
     /// The tank light winding down at the end of the day: rose-amber, dim, the room going dark around it.
-    public static let dusk = AquariumMood(name: "Dusk", keyColor: SIMD3(1.0, 0.66, 0.50), key: 0.42, keyTilt: 0.12, shadowRadius: 12,
+    public static let dusk = AquariumMood(name: "Dusk", keyColor: SIMD3(1.0, 0.58, 0.46), key: 0.34, keyTilt: 0.12, shadowRadius: 12,
                                           barColor: SIMD3(1.0, 0.70, 0.62), bar: 0.32, ambient: 0.45, ambientTint: SIMD3(1.0, 0.82, 0.85), shafts: 0.8, caustics: 0.9,
-                                          haze: 0.5, hazeTint: SIMD3(1.15, 0.85, 0.95), exposure: 0.25, saturation: 0.95,
+                                          haze: 0.45, hazeTint: SIMD3(1.1, 0.75, 1.0), exposure: 0.1, saturation: 0.92,
                                           sleeveTint: 0.2, sleeveFloor: 0.75, fishActivity: 0.6)
     /// The blue moonlight LED: a cold glow from above, slow shimmering caustics, the fish resting low.
     public static let moonlight = AquariumMood(name: "Moonlight", keyColor: SIMD3(0.30, 0.50, 1.0), key: 0.20, keyTilt: 0, shadowRadius: 14,
                                                barColor: SIMD3(0.30, 0.48, 1.0), bar: 0.05, ambient: 0.22, ambientTint: SIMD3(0.30, 0.55, 1.25),
                                                shafts: 0.6, caustics: 1,
                                                haze: 0.25, hazeTint: SIMD3(0.35, 0.70, 1.4), exposure: 0.15, saturation: 0.72,
-                                               sleeveTint: 0.12, sleeveFloor: 0.42, fishActivity: 0.3)
+                                               sleeveTint: 0.12, sleeveFloor: 0.34, fishActivity: 0.3)
 
     public static let all: [AquariumMood] = [.midday, .afternoon, .overcast, .dusk, .moonlight]
     public static func named(_ s: String) -> AquariumMood? {
