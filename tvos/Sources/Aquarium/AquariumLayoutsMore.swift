@@ -95,8 +95,10 @@ extension AquariumComposition {
             AQLandingRequest(name: "open sand", kind: .openSand, x: 0, z: -8, yaw: 0)
         ]
         plants = [
-            AQPlantZone(kind: .rotala, rect: SIMD4(-34, -6, -54, -47), count: 28, scale: 0.85...1.1),
-            AQPlantZone(kind: .ludwigia, rect: SIMD4(8, 34, -54, -48), count: 22, scale: 0.85...1.05),
+            // round 4: the back stems taller so they read above the stones, and a sword between them
+            AQPlantZone(kind: .rotala, rect: SIMD4(-40, -6, -54, -47), count: 30, scale: 1.0...1.3),
+            AQPlantZone(kind: .ludwigia, rect: SIMD4(8, 40, -54, -48), count: 24, scale: 0.95...1.25),
+            AQPlantZone(kind: .sword, rect: SIMD4(-3, 3, -53, -50), count: 1, scale: 1.0...1.1),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -54, -54.5, -46), count: 14, scale: 0.95...1.25),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(54, 71.5, -54.5, -46), count: 14, scale: 0.9...1.2),
             AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -68, -44, -34), count: 3, scale: 0.8...1.0),

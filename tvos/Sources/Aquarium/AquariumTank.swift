@@ -48,7 +48,7 @@ final class AquariumTank {
             let m = SCNMaterial()
             m.lightingModel = .constant
             m.shaderModifiers = [.fragment: AQShaders.sideGlassFragment]
-            m.setValue(SCNMaterialProperty(contents: mr.colorTexture), forKey: "aq_mirror")
+            m.setValue(mr.materialProperty, forKey: "aq_mirror")   // round 4: shared, follows the mirror's finished texture
             m.setValue(NSValue(scnVector3: SCNVector3(SIMD3<Float>(0.80, 0.90, 0.86))), forKey: "aq_tint")
             plane.materials = [m]
             let n = SCNNode(geometry: plane)

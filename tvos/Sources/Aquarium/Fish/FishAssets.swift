@@ -103,8 +103,8 @@ public enum AquariumFishAssets {
         let key = species + "/" + file
         lock.lock(); defer { lock.unlock() }
         if let i = imageCache[key] { return i }
-        guard let u = url(species, file), let src = CGImageSourceCreateWithURL(u as CFURL, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        // round 4 (edges, memory): decoded through the shared loader, capped at the preset's texture size
+        guard let u = url(species, file), let img = AquariumAssets.decode(u) else { return nil }
         imageCache[key] = img
         return img
     }

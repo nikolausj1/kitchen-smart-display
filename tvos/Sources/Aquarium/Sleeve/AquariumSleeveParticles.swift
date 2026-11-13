@@ -11,7 +11,7 @@ final class AquariumSleeveFX {
         var haze = SIMD4<Float>(0, 0, 0, 77)
         var key = SIMD4<Float>(1.0, 0.97, 0.92, 0)
         var ambHigh = SIMD4<Float>(0.22, 0.34, 0.33, 0.75)
-        var ambLow = SIMD4<Float>(0.36, 0.32, 0.25, 2.2)
+        var ambLow = SIMD4<Float>(0.30, 0.27, 0.22, 2.2)   // round 4: gravel bounces less light than pale sand
         var causticRect = SIMD4<Float>(-85, -105, 170, 170)
         var silt = SIMD4<Float>(0.58, 0.53, 0.43, 1)
         var misc = SIMD4<Float>(1, 1, 7, 1)
@@ -412,8 +412,9 @@ final class AquariumSilt {
     private func coarse(at p: SIMD3<Float>, jet: SIMD3<Float>, k: Float) -> Particle {
         // round 3b: coarse sand is a few fine grains on short ballistic hops, gone in about a second (the many
         // big grainy sprites read as dark noise on the bottom of the cover)
-        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.18, 0.35), r0: rng.range(0.22, 0.45), r: 0, a0: rng.range(0.25, 0.45),
-                 life: rng.range(0.8, 1.6), settle: rng.range(6, 11), coarse: true, seed: rng.range(0, 64), mass: 0.6)
+        // round 4 (gravel): stones 2 to 4 mm, short heavy hops (they drop out fast)
+        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.12, 0.25), r0: rng.range(0.16, 0.32), r: 0, a0: rng.range(0.55, 0.85),
+                 life: rng.range(0.5, 1.1), settle: rng.range(10, 16), coarse: true, seed: rng.range(0, 64), mass: 0.6)
     }
 
     private func fine(at p: SIMD3<Float>, jet: SIMD3<Float>, k: Float) -> Particle {
@@ -427,7 +428,8 @@ final class AquariumSilt {
     /// out along the bed on one side (`out`) or both (`twoSided`), `k` the impact strength (about 0.5 to 1.6).
     func impact(from p0: SIMD3<Float>, to p1: SIMD3<Float>, out: SIMD3<Float>, twoSided: Bool, strength k: Float, sand: (Float, Float) -> Float) {
         let along = simd_length(p1 - p0) > 1e-3 ? simd_normalize(p1 - p0) : SIMD3<Float>(1, 0, 0)
-        let nC = Int(70 * k), nF = Int(620 * k)
+        // round 4 (gravel): gravel throws less fine silt than sand (a thinner puff) and fewer, heavier grains
+        let nC = Int(45 * k), nF = Int(380 * k)
         for i in 0..<(nC + nF) {
             let isC = i < nC
             let t = rng.unit()

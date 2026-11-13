@@ -144,7 +144,9 @@ struct RootView: View {
             // A long press on the same button is its own recognizer: on Now
             // Playing with Music Videos up it marks the video wrong.
             .background(SelectPressCatcher(onSelect: { handleSelect() },
-                                           onLongPress: { handleSelectLongPress() }))
+                                           onLongPress: { handleSelectLongPress() },
+                                           swipesEnabled: aquariumShowing,
+                                           onSwipe: { handleTankSwipe($0) }))
             // Menu exits Settings back to the prior view. Only attached while in
             // Settings, so elsewhere Menu keeps its default (exit app) behavior.
             .modifier(ExitToSettingsParent(active: router.view == .settings,
@@ -248,9 +250,36 @@ struct RootView: View {
         switch direction {
         case .up:    router.cycle(-1)
         case .down:  router.cycle(1)
-        case .left:  contextLeft()
-        case .right: contextRight()
+        case .left:  aquariumShowing ? deferredContext(-1) : contextLeft()
+        case .right: aquariumShowing ? deferredContext(1) : contextRight()
         default: break
+        }
+    }
+
+    // MARK: Aquarium tank swipes (round 4)
+    //
+    // While the Aquarium is on show, a SWIPE left or right on the remote's touch surface changes the tank;
+    // a CLICK on the left or right of the clickpad (or the ring) still skips the track, as everywhere else.
+    // The swipe comes from a UISwipeGestureRecognizer on the window (SelectPressCatcher), enabled only while
+    // the Aquarium shows. tvOS can also turn a swipe into a move command, so a left/right move here waits a
+    // moment and is dropped if a swipe was recognized around it: clicks skip about 0.3 s later than elsewhere,
+    // swipes never skip the track.
+
+    private var aquariumShowing: Bool {
+        router.view == .music && tvSettings.musicMatMode == .framed && tvSettings.framedBackdrop == .aquarium
+    }
+
+    private func handleTankSwipe(_ step: Int) {
+        guard aquariumShowing else { return }
+        SwipeClock.shared.lastSwipe = Date()
+        NotificationCenter.default.post(name: .aquariumTankStep, object: nil, userInfo: ["step": step])
+    }
+
+    private func deferredContext(_ dir: Int) {
+        let pressed = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            if let s = SwipeClock.shared.lastSwipe, abs(s.timeIntervalSince(pressed)) < 0.7 { return }
+            if dir < 0 { contextLeft() } else { contextRight() }
         }
     }
 
@@ -320,6 +349,8 @@ struct RootView: View {
         case .artDisplay: tvSettings.stepArtDisplay(1, wrap: true)
         case .artFacts:  tvSettings.artFacts.toggle()
         case .autoDim:   tvSettings.autoDim.toggle()
+        case .aquariumTank:     stepAquariumTank(1)
+        case .aquariumAutoTank: stepAquariumAutoTank(1, wrap: true)
         case .aquariumHUD:   // local only, never synced (not in TVSettings)
             UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "debug.aquariumHUD"), forKey: "debug.aquariumHUD")
         default: break
@@ -344,8 +375,22 @@ struct RootView: View {
             // Manual level only matters with Auto Dim off; the row reads
             // "Auto" otherwise and stepping is a no-op.
             if !tvSettings.autoDim { tvSettings.stepBrightness(dir) }
+        case .aquariumTank:     stepAquariumTank(dir)                        // local only
+        case .aquariumAutoTank: stepAquariumAutoTank(dir, wrap: false)       // local only
         case .aquariumHUD:   UserDefaults.standard.set(dir > 0, forKey: "debug.aquariumHUD")   // local only
         }
+    }
+
+    // The Aquarium's tank rows: UserDefaults only (this TV), never TVSettings or the hub.
+    private func stepAquariumTank(_ dir: Int) {
+        let d = UserDefaults.standard
+        let i = AquariumTankPreset.index(of: d.string(forKey: "aquarium.tank")) ?? (dir > 0 ? -1 : 0)
+        d.set(AquariumTankPreset.all[AquariumTankPreset.step(i, by: dir)].name, forKey: "aquarium.tank")
+    }
+    private func stepAquariumAutoTank(_ dir: Int, wrap: Bool) {
+        let d = UserDefaults.standard
+        let v = d.integer(forKey: "aquarium.autoTank") + dir
+        d.set(wrap ? (v + 3) % 3 : min(2, max(0, v)), forKey: "aquarium.autoTank")
     }
 
     private func contextLeft() {
@@ -372,20 +417,33 @@ struct RootView: View {
 // fires no matter how SwiftUI has arranged focus. (SwiftUI's TapGesture on
 // the focusable root never fires for select on device; see RemoteLayer.swift
 // for the history of remote-input approaches here.)
+/// When the last tank swipe was recognized (main thread only).
+final class SwipeClock {
+    static let shared = SwipeClock()
+    var lastSwipe: Date?
+}
+
 private struct SelectPressCatcher: UIViewRepresentable {
     let onSelect: () -> Void
     /// Returns true when the hold did something; the release is then ignored.
     let onLongPress: () -> Bool
+    /// Round 4: left/right swipes on the touch surface (the Aquarium's tank change), only while enabled.
+    var swipesEnabled = false
+    var onSwipe: ((Int) -> Void)? = nil
 
     func makeUIView(context: Context) -> CatcherView {
         let v = CatcherView()
         v.onSelect = onSelect
         v.onLongPress = onLongPress
+        v.onSwipe = onSwipe
+        v.swipesEnabled = swipesEnabled
         return v
     }
     func updateUIView(_ v: CatcherView, context: Context) {
         v.onSelect = onSelect
         v.onLongPress = onLongPress
+        v.onSwipe = onSwipe
+        v.swipesEnabled = swipesEnabled
     }
 
     final class CatcherView: UIView {
@@ -397,6 +455,10 @@ private struct SelectPressCatcher: UIViewRepresentable {
         // recognizer fires on release however long the button was down, so
         // without this a long press would also step the backdrop.
         private var swallowNextTap = false
+        var onSwipe: ((Int) -> Void)?
+        private var swipes: [UISwipeGestureRecognizer] = []
+        private var lastSelect = Date.distantPast
+        var swipesEnabled = false { didSet { swipes.forEach { $0.isEnabled = swipesEnabled } } }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -410,11 +472,32 @@ private struct SelectPressCatcher: UIViewRepresentable {
             hold.minimumPressDuration = 0.8
             window.addGestureRecognizer(hold)
             self.hold = hold
+            // Swipes are touches on the touch surface (both remote generations; the second's clickpad centre is
+            // touch sensitive), never presses: a click on the pad's edge or the ring is an arrow press and does
+            // not trigger these. The system recognizer's distance and speed thresholds ignore a resting thumb.
+            for dir in [UISwipeGestureRecognizer.Direction.left, .right] {
+                let sw = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+                sw.direction = dir
+                sw.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+                sw.isEnabled = swipesEnabled
+                window.addGestureRecognizer(sw)
+                swipes.append(sw)
+            }
         }
 
         @objc private func fire() {
             if swallowNextTap { swallowNextTap = false; return }
+            // a click at the end of a swipe (thumb pressing as it lands) is not a backdrop change
+            if swipesEnabled, let s = SwipeClock.shared.lastSwipe, Date().timeIntervalSince(s) < 0.4 { return }
+            lastSelect = Date()
             onSelect?()
+        }
+
+        @objc private func swiped(_ g: UISwipeGestureRecognizer) {
+            guard swipesEnabled, g.state == .ended else { return }
+            // a centre click that slid a little is a click, not a swipe
+            if Date().timeIntervalSince(lastSelect) < 0.4 { return }
+            onSwipe?(g.direction == .left ? -1 : 1)
         }
 
         @objc private func held(_ g: UILongPressGestureRecognizer) {
