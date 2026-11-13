@@ -1,0 +1,69 @@
+import Foundation
+import SceneKit
+import simd
+
+/// Round 4c: a bed of fallen leaves for the blackwater creek (layout F): a few hundred leaves lying on the bed,
+/// overlapping, curled a little, in browns from tan to almost black (catappa and oak leaves as a tannin tank has).
+/// Real polygons (a leaf outline fan with a midrib crease, no texture, so no image for SceneKit to keep), vertex
+/// coloured, one draw call, water medium applied. Built once at assembly; static.
+enum AquariumLeafLitter {
+    static func build(in scene: AquariumScene, seed: UInt64, count: Int = 320) -> SCNNode {
+        var r = AquariumRandom(seed: seed &+ 0x1EAF)
+        var pos = [SIMD3<Float>](), nrm = [SIMD3<Float>](), col = [SIMD4<Float>](), idx = [UInt32]()
+        let tank = scene.tank
+        let browns: [SIMD3<Float>] = [SIMD3(0.36, 0.22, 0.10), SIMD3(0.26, 0.15, 0.07), SIMD3(0.45, 0.30, 0.14),
+                                      SIMD3(0.18, 0.11, 0.06), SIMD3(0.52, 0.36, 0.18), SIMD3(0.30, 0.20, 0.12)]
+        var placed = 0, tries = 0
+        while placed < count && tries < count * 6 {
+            tries += 1
+            let x = r.range(-tank.width / 2 + 3, tank.width / 2 - 3)
+            // denser toward the back and the sides, thinner in the open front middle
+            let z = -tank.depth * pow(r.unit(), 0.7) + 1
+            if z > -4 { continue }
+            if abs(x) < 26 && z > -22 && r.unit() < 0.55 { continue }
+            let p0 = SIMD3<Float>(x, 0, z)
+            if let sc = scene.scape, sc.distance(to: SIMD3(x, scene.sandHeight(x: x, z: z) + 0.5, z)) < 0.6 { continue }
+            let len = r.range(5, 11), wid = len * r.range(0.38, 0.55)
+            let yaw = r.range(0, 2 * .pi)
+            let curl = r.range(0.15, 0.6)        // cm the edges lift
+            let tip = r.range(-0.3, 0.8)         // the tip lifts a little
+            let base = SIMD3<Float>(cos(yaw), 0, sin(yaw)), side = SIMD3<Float>(-sin(yaw), 0, cos(yaw))
+            let c = browns[Int(r.next() % UInt64(browns.count))] * r.range(0.8, 1.15)
+            let i0 = UInt32(pos.count)
+            // midrib points along the leaf (u = 0 ... 1), two edge points either side
+            let N = 6
+            for k in 0...N {
+                let u = Float(k) / Float(N)
+                let along = (u - 0.5) * len
+                let halfW = wid * 0.5 * sin(.pi * pow(u, 0.85))     // leaf outline: round base, pointed tip
+                let lift = tip * u * u
+                for s in [-1, 0, 1] as [Float] {
+                    let q = p0 + base * along + side * (s * halfW)
+                    let h = scene.sandHeight(x: q.x, z: q.z) + 0.12 + lift + abs(s) * curl * sin(.pi * u)
+                    pos.append(SIMD3(q.x, h, q.z))
+                    nrm.append(simd_normalize(SIMD3(0, 1, 0) - side * s * 0.25))
+                    let shade: Float = s == 0 ? 0.8 : (1.0 + r.range(-0.08, 0.08))   // a darker midrib
+                    col.append(SIMD4(c * shade, 1))
+                }
+            }
+            for k in 0..<N {
+                let a = i0 + UInt32(k * 3), b = a + 3
+                idx += [a, a + 1, b, a + 1, b + 1, b, a + 1, a + 2, b + 1, a + 2, b + 2, b + 1]
+            }
+            placed += 1
+        }
+        let g = SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(nrm, .normal), AQGeometry.colors(col)],
+                            elements: [AQGeometry.element(idx)])
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = AQColor.aq(1, 1, 1)
+        m.roughness.contents = NSNumber(value: 0.75)
+        m.isDoubleSided = true
+        scene.applyWater(to: m)
+        g.materials = [m]
+        let n = SCNNode(geometry: g)
+        n.name = "leafLitter"
+        n.castsShadow = false
+        return n
+    }
+}

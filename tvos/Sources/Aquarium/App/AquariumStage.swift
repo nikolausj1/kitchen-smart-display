@@ -136,6 +136,8 @@ public final class AquariumStage {
         }
         // live: compile every material for the mirror renderers now (off the render thread), puff and all, so
         // nothing first seen later (the puffed puffer, a grain sprite) compiles inside an update
+        // round 4c: the blackwater creek's bed of fallen leaves
+        if options.layout == .f { aq.waterRoot.addChildNode(AquariumLeafLitter.build(in: aq, seed: config.seed)) }
         if config.live { aq.prepare(aq.scene.rootNode) }
         let stage = AquariumStage(scene: aq, sleeve: drop, cast: cast, config: config, profile: profile,
                                   buildSeconds: Date().timeIntervalSince(t0))
