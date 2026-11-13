@@ -454,6 +454,9 @@ public final class AquariumSand {
             m.setValue(prop(tex.normal), forKey: "gf_nrm")
             m.setValue(prop(tex.hao), forKey: "gf_hao")
             m.setValue(NSNumber(value: 1), forKey: "gv_front")
+            // opaque: without this SceneKit blends the strip (the discard in its modifier marks it transparent) and
+            // the bed behind shows through its top as a pale haze band
+            m.blendMode = .replace
         } else {
             m = AquariumSand.material(albedo: grainAlbedo, normal: grainNormal)
             m.normal.intensity = 0.6
