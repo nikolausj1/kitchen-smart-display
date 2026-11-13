@@ -74,34 +74,59 @@ public final class AquariumTreasureChest: AquariumAnimals {
         let bub = scene.equipment?.bubbleColumn.base
         let stems = scene.stemObstacles
         let reefKeep = scene.plantBed?.reef?.keepOut ?? []
-        for z in stride(from: Float(-42), through: -22, by: 4) {
-            for ax in stride(from: Float(20), through: 58, by: 4) {
+        // hard rules (solid world): never inside a resting album's volume (any spot), never in the stones or wood, never
+        // on the bubbler; soft: not behind an album on screen, clear of plant stems and the reef, toward the back
+        let half = hs.sleeveSide / 2 + 9
+        var yr = r.fork("yaw")
+        let yawMag = yr.range(0.25, 0.6)
+        for z in stride(from: Float(-48), through: -6, by: 2) {
+            for ax in stride(from: Float(10), through: 62, by: 2) {
                 for sx in [Float(-1), 1] {
                     let x = sx * ax
                     let y = scene.sandHeight(x: x, z: z)
                     let p = SIMD3(x, y, z)
+                    // the chest's own box (turned as it will be, lid included) must be clear of stone, wood and every
+                    // resting album; it may nestle against a stone
+                    let yawT = (x > 0 ? -1 : 1) * yawMag
+                    let rot = simd_quatf(angle: yawT, axis: SIMD3(0, 1, 0))
+                    var blocked = false
+                    for bx in [Float(-8.6), 0, 8.6] { for bz in [Float(-5.6), 0, 5.6] { for by in [Float(0.5), 6, 11.5] where !blocked {
+                        let q = p + rot.act(SIMD3(bx, by - 2.4, bz))
+                        if hs.exactDistance(to: q) < 0.4 || hs.inSleeveVolume(q, margin: 0.8) { blocked = true }
+                    } } }
+                    if let b = bub, simd_length(SIMD2(b.x - x, b.z - z)) < 12 { blocked = true }
+                    if abs(x) > tank.width / 2 - 9.5 || z < -tank.depth + 6.5 { blocked = true }
+                    if let eq = scene.equipment, eq.nearPipes(x: x, z: z, within: 11) { blocked = true }
+                    if blocked { continue }
                     var score: Float = 0
-                    if hs.distance(to: p + SIMD3(0, 4, 0)) < 10.5 { score += 50 }
-                    if hs.inSleeveVolume(p + SIMD3(0, 4, 0), margin: 9) { score += 40 }
-                    if hs.inFrontOfSleeve(p + SIMD3(0, 4, 0), margin: 4) { score += 8 }
-                    if let b = bub, simd_length(SIMD2(b.x - x, b.z - z)) < 16 { score += 30 }
+                    for spot in hs.landingSpots where abs(spot.base.x - x) < half && spot.base.z > z { score += 12 }
                     for k in reefKeep where simd_length(SIMD2(k.centre.x - x, k.centre.z - z)) < k.radius + 12 { score += 25 }
-                    for s in stems {
-                        let d = simd_length(SIMD2(s.base.x - x, s.base.z - z)) - s.radius
+                    for st in stems {
+                        let d = simd_length(SIMD2(st.base.x - x, st.base.z - z)) - st.radius
                         if d < 9 { score += (9 - d) * 1.5 }
                     }
-                    score += abs(z + 32) * 0.5 + abs(ax - 40) * 0.08 + pr.unit() * 2
+                    score += abs(z + 30) * 0.4 + abs(ax - 40) * 0.08 + pr.unit() * 2
                     if score < bestScore { bestScore = score; best = p }
                 }
             }
         }
-        if ProcessInfo.processInfo.environment["AQ_CHEST_LOG"] != nil { print("chest: best \(String(describing: best)) score \(bestScore)") }
-        guard let place = best, bestScore < 60 else { return nil }
+        if ProcessInfo.processInfo.environment["AQ_CHEST_LOG"] != nil {
+            var nHS = 0, nSV = 0
+            for z in stride(from: Float(-44), through: -14, by: 3) { for x in stride(from: Float(-60), through: 60, by: 3) {
+                let p = SIMD3(x, scene.sandHeight(x: x, z: z), z)
+                if hs.exactDistance(to: p + SIMD3(0, 4, 0)) < 8.5 { nHS += 1 }
+                if hs.inSleeveVolume(p + SIMD3(0, 4, 0), margin: 1.5) { nSV += 1 }
+            } }
+            for q in [SIMD3<Float>(0, 12, -30), SIMD3<Float>(0, 30, -30), SIMD3<Float>(40, 12, -20), SIMD3<Float>(-40, 12, -20)] {
+                print("chest: probe \(q) grid \(hs.distance(to: q)) exact \(hs.exactDistance(to: q)) sand \(scene.sandHeight(x: q.x, z: q.z))")
+            }
+            print("chest: candidates blocked by hardscape \(nHS), by sleeve volumes \(nSV) of 451")
+            print("chest: best \(String(describing: best)) score \(bestScore)") }
+        guard let place = best else { return nil }
         _ = tank
         basePos = place
         // settled into the gravel at a slight tilt: turned a little to the room, leaning back or to a side
-        var yr = r.fork("yaw")
-        let yaw = (place.x > 0 ? -1 : 1) * yr.range(0.25, 0.6)
+        let yaw = (place.x > 0 ? -1 : 1) * yawMag
         var tr = r.fork("tilt")
         let roll = tr.range(-0.09, 0.09), pitch = tr.range(-0.10, -0.04)
         orient = simd_quatf(angle: yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: roll, axis: SIMD3(0, 0, 1)) * simd_quatf(angle: pitch, axis: SIMD3(1, 0, 0))
