@@ -80,8 +80,9 @@ public final class AquariumBottomCrew {
         var snail: AquariumSnail?
         if m.contains(.snail) {
             let s = AquariumSnail(scene: scene, scale: scale, seed: seed &+ 23)
+            s.society = cast?.society   // round 4: its tentacles flick back when a fish passes close
             scene.addAnimals(wrap?(s) ?? s)
-            // on the front glass: no shadow worth drawing, nothing a side pane would show; one pass instead of five
+            // on the end pane (round 4): no shadow worth drawing, kept out of the mirrors; one pass instead of five
             s.node.enumerateHierarchy { n, _ in n.categoryBitMask = 1; n.castsShadow = false }
             snail = s
         }

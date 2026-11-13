@@ -240,6 +240,10 @@ public final class AquariumScene {
         public var plantPushers = 8
         /// Fraction of the living decor (anemones, tube worms, urchins, starfish); 0 builds none.
         public var reefDensity: Float = 1
+        /// Gravel (round 4, `AquariumSand`): parallax occlusion steps (0: normal-mapped only) and how far back from the
+        /// front glass (cm) the parallax reaches before it fades out.
+        public var gravelParallaxSteps = 14
+        public var gravelParallaxReach: Float = 80
         // Hints for the host view (the scene itself does not read these): MSAA samples (1, 2, 4), the drawable
         // as a fraction of the panel's native 3840 x 2160, and the frame-rate cap.
         public var antialiasing = 4
@@ -277,6 +281,7 @@ public final class AquariumScene {
             q.fxaa = false
             q.maxTextureSize = 1024   // round 4 memory: the 2048 fish maps decode at 1024 (no visible change at 1080p)
             q.plantPushers = 4; q.reefDensity = 0.75
+            q.gravelParallaxSteps = 8; q.gravelParallaxReach = 15   // gravel: parallax on the front 15 cm only
             return q
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).
@@ -326,8 +331,9 @@ public final class AquariumScene {
             scape = hs
             comp = c
         }
+        sand.configure(parallaxSteps: quality.gravelParallaxSteps, reach: quality.gravelParallaxReach)
         sand.build()
-        for m in sand.node.childNodes.compactMap({ $0.geometry?.firstMaterial }) { medium.apply(to: m) }
+        sand.applyMedium(medium)   // round 4: the gravel's surface modifiers go in with the medium's fragment
         waterRoot.addChildNode(sand.node)
 
         var sides = [AquariumSurfaceMirror]()

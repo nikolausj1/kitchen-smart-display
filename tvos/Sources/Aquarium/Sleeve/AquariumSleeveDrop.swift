@@ -2404,7 +2404,8 @@ final class AquariumSandDents {
         guard let bed = sand.node.childNode(withName: "sand.bed", recursively: false), let m = bed.geometry?.firstMaterial, let t = texture else { return }
         var mods = m.shaderModifiers ?? [:]
         mods[.geometry] = AQSleeveShaders.sandGeometry
-        mods[.surface] = AQSleeveShaders.sandSurface
+        // round 4 (gravel): merged after the gravel's own surface modifier instead of replacing it
+        if !(mods[.surface] ?? "").contains("sl_dents2") { mods[.surface] = AquariumSand.mergeSurface(mods[.surface], AQSleeveShaders.sandSurface) }
         m.shaderModifiers = mods
         let prop = SCNMaterialProperty(contents: t)
         let rect = SCNVector4(SIMD4<Float>(x0 - step / 2, z0 - step / 2, 1 / (Float(W) * step), 1 / (Float(H) * step)))
