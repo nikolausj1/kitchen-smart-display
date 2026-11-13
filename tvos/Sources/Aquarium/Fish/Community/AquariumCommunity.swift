@@ -23,7 +23,11 @@ public enum AquariumCommunity {
         // The gentle planted community: small schools, a pair of rams on the sand, the angelfish over them
         "gentle": [("tetra", 20), ("harlequin", 12), ("ram", 2), ("hatchet", 7), ("angelfish", 2), ("pleco", 1), ("cory", 6)],
         // Saltwater (the reef layouts only): the hosting clownfish pair and the blue tang sweeping past
-        "reef": [("clownfish", 2), ("bluetang", 1)],
+        "reef": [("clownfish", 2), ("bluetang", 1), ("mandarin", 1)],
+        // a bigger reef: the lionfish (it would eat clownfish), the tang and a mandarin pair on the rock
+        "reefbig": [("lionfish", 1), ("bluetang", 1), ("mandarin", 2)],
+        // Brackish-feeling surface show: the archerfish shooting at bugs over the water, hatchetfish beside them
+        "archers": [("archerfish", 3), ("hatchet", 7), ("tetra", 18), ("pleco", 1), ("cory", 6)],
         // Everything peaceful at once (the show reel; busier than a real tank of this size would be)
         "showcase": [("tetra", 18), ("rummynose", 12), ("harlequin", 10), ("ram", 2), ("clownloach", 3), ("discus", 2),
                      ("gourami", 2), ("pleco", 1)],
@@ -31,8 +35,10 @@ public enum AquariumCommunity {
 
     /// The clownfish pair of the last install (look development framing).
     public static var clownfish: AquariumClownfishPair?
+    public static var lionfish: AquariumLionfish?
+    public static var archerfish: AquariumArcherfish?
     /// The round 4 species ids this installer builds.
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang"]
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "mandarin"]
 
     /// The list asked for by the environment (AQ_SPECIES wins over AQ_COMMUNITY), else nil.
     public static func fromEnvironment() -> [(String, Int)]? {
@@ -63,6 +69,18 @@ public enum AquariumCommunity {
                                salt: String = "", wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> [AquariumFishSchool] {
         var out: [AquariumFishSchool] = []
         var k = 0
+        if list.contains(where: { $0.0 == "lionfish" && $0.1 > 0 }), let lf = AquariumLionfish(scene: scene, scale: scale, label: "fish.lionfish" + salt) {
+            lf.society = society
+            scene.addAnimals(wrap?(lf) ?? lf)
+            lionfish = lf
+        }
+        if let n = list.first(where: { $0.0 == "archerfish" })?.1, n > 0,
+           let af = AquariumArcherfish(scene: scene, scale: scale, count: n, label: "fish.archerfish" + salt) {
+            if let t = ProcessInfo.processInfo.environment["AQ_ARCHER_SHOT"].flatMap({ Float($0) }) { af.forcedShot = t }
+            af.society = society
+            scene.addAnimals(wrap?(af) ?? af)
+            archerfish = af
+        }
         // the clownfish are a hosting pair with their own brain (Clownfish/AquariumClownfishPair.swift)
         if list.contains(where: { $0.0 == "clownfish" && $0.1 > 0 }), let cp = AquariumClownfishPair(scene: scene, species: FishSpecies.clownfish.scaled(by: scale),
                                                                                               label: "fish.clownfish" + salt) {
