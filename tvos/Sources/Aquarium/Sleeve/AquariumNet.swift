@@ -1083,6 +1083,16 @@ final class AquariumNet {
         airNode.enumerateHierarchy { n, _ in n.categoryBitMask = 1 }
     }
 
+    /// Nodes for `AquariumScene.registerWarmup`: the wire and binding (water and air variants), the bag primers
+    /// with both mesh materials, the drops primer.
+    func warmupNodes() -> [SCNNode] {
+        var out: [SCNNode] = []
+        for w in [wireWater, wireAir].compactMap({ $0 }) { let c = w.clone(); c.simdScale = SIMD3(repeating: 1); out.append(c) }
+        for g in [bagPrimer, bagPrimerAir].compactMap({ $0 }) { out.append(SCNNode(geometry: g)) }
+        if let d = drops.primerGeometry { out.append(SCNNode(geometry: d)) }
+        return out
+    }
+
     /// Per-frame visuals: the hoop's transform, the bag's mesh, the drops.
     func updateVisuals(camera: SIMD3<Float>) {
         guard buildVisuals else { return }
@@ -1275,6 +1285,7 @@ final class AquariumAirDrops {
         g.materials = [m]
         return g
     }()
+    var primerGeometry: SCNGeometry? { primer }
     let maxDrops = 900
     var count: Int { drops.count }
 

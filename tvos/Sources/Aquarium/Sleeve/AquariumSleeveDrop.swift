@@ -229,6 +229,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var prep = Prep.none
         var planRequested = false
         var placeOnly = false
+        /// Round 4 (owner: "not perfect every time"): about one landing in three is not the textbook lean: a shallow
+        /// or a steep lean, turned well off the glass, set deep among the plants or behind a stone's edge, part of the
+        /// art crossed by leaves or rock (most of it still seen). Seeded per song; AQ_SLEEVE_IMPERFECT=1|0 forces it.
+        var imperfect = false
         init(id: Int, track: Track, model: AquariumSleeveModel?, body: AquariumSleeveBody, samples: Int) {
             self.id = id; self.track = track; self.model = model; self.body = body
             hitCooldown = [Float](repeating: 0, count: samples)
@@ -274,7 +278,6 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         _ = ground
         _ = spots
         if ProcessInfo.processInfo.environment["AQ_SLEEVE_FLATSCAN"] != nil { flatScan() }
-        installNet(scene: scene)
         if asynchronous && buildVisuals {
             let m = AquariumSleeveModel(cover: nil, title: "Aquarium", artist: "", physics: physics, seed: 1, scene: scene)
             m.node.simdPosition = SIMD3(0, scene.sandHeight(x: 0, z: -30) - 2, -30)
@@ -283,6 +286,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             scene.markSleeve(m.node)
             primerModel = m
         }
+        installNet(scene: scene)
     }
 
     // MARK: public API
@@ -778,13 +782,19 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // room sees it in perspective, the edge and spine catch light), leaning back 15 to 24 degrees from
             // upright, and set back from the glass where the support allows (fish pass in front of it)
             let toward: Float = sp.base.x > 2 ? -1 : (sp.base.x < -2 ? 1 : (ctx.rng.unit() < 0.5 ? 1 : -1))
-            let lo3 = max(lo - 0.06, 64 * Float.pi / 180), hi3 = min(hi, 76 * Float.pi / 180)
+            var lo3 = max(lo - 0.06, 64 * Float.pi / 180), hi3 = min(hi, 76 * Float.pi / 180)
+            var loG = lo, hiG = hi
+            if s.imperfect {
+                // shallow (52 to 62 degrees, it slid out a little) or steep (80 to 86, nearly upright against the stone)
+                if ctx.rng.unit() < 0.55 { lo3 = 52 * .pi / 180; hi3 = 62 * .pi / 180 } else { lo3 = 80 * .pi / 180; hi3 = 86 * .pi / 180 }
+                loG = lo3; hiG = hi3
+            }
             for attempt in 0..<16 {
                 let wide: Float = attempt < 8 ? 1 : 0.5
                 // (the last few tries are round 3a's gentle pose, so a spot that cannot take the turned, set-back
                 // one still has a pose)
                 let gentle = relaxed > 0 || s.arrival == .dive || s.arrival == .glide || attempt >= 12
-                let lean = gentle ? ctx.rng.range(lo, hi) : ctx.rng.range(lo3, max(lo3 + 0.02, hi3))
+                let lean = gentle ? ctx.rng.range(loG, hiG) : ctx.rng.range(lo3, max(lo3 + 0.02, hi3))
                 // (a dive lands hard and a glide comes in wide: they end on a gentler turn, nearer the support's front)
                 let brisk = gentle
                 // (the penalties that keep a lean turned, set back and off-centre still score the gentle fallback
@@ -795,9 +805,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // (round 3c: turned either way; toward the middle on even tries, away on odd: a stone at the end of
                 // the tank (D's feet, E's spire) often only takes a board turned away from the middle)
                 let side: Float = attempt % 2 == 0 ? toward : -toward
-                let turn = brisk ? ctx.rng.range(-0.10, 0.10) * wide : side * ctx.rng.range(0.18, 0.36) * (attempt < 8 ? 1 : 0.7)
+                var turn = brisk ? ctx.rng.range(-0.10, 0.10) * wide : side * ctx.rng.range(0.18, 0.36) * (attempt < 8 ? 1 : 0.7)
+                if s.imperfect { turn = side * ctx.rng.range(0.2, 0.62) }
                 let yaw = sp.yaw + turn
-                let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -(brisk ? 0 : ctx.rng.range(2, 10)) * wide
+                let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -(s.imperfect ? ctx.rng.range(4, 16) : (brisk ? 0 : ctx.rng.range(2, 10)) * wide)
                 let base = sp.base + right * ctx.rng.range(-5, 5) * wide + back
                 guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: max(sp.reach, brisk ? 16 : 22), physics: physics,
                                                            sand: { [baseSand] x, z in baseSand.height(x, z) },
@@ -805,7 +816,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                                                            exact: { [weak self] p in self?.exactGroundDistance(p) ?? 1e3 }) else { continue }
                 if !insideTank(r.center, r.q) { continue }
                 // (set back, but never slid deep in behind the stone, where plants and wood cross the art)
-                if !gentle && (r.base.z < sp.base.z - 12 || r.center.z < -33) { continue }
+                if !gentle && !s.imperfect && (r.base.z < sp.base.z - 12 || r.center.z < -33) { continue }
+                if s.imperfect && (r.base.z < sp.base.z - 22 || r.center.z < -40) { continue }
                 if others.contains(where: { platesOverlap(r.center, r.q, $0) }) { continue }
                 // round 4 (owner: "Looks more real if its not perfect every time"): a stone, branch or leaves may
                 // cross part of the art (up to about a third of it, a small cost, so it happens now and then); a
@@ -824,7 +836,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // composed off-centre like a photograph (a third of the way in, not dead centre)
                 score += scoreGentle ? 0 : max(0, 22 - abs(r.center.x)) * 0.12
                 if corridor < 1.5 { score += 6 + (1.5 - corridor) * 2 }
-                if !readable { score += mostlySeen ? partlyHiddenCost : 50 }
+                if !readable { score += mostlySeen ? (s.imperfect ? -1.5 : partlyHiddenCost) : 50 }
+                if s.imperfect && !scoreGentle {
+                    // (none of the composition penalties: it lies as it fell)
+                    score -= max(0, r.base.z + 11) * 0.35 + max(0, 0.15 - ry) * 25 + max(0, 22 - abs(r.center.x)) * 0.12
+                }
                 if best == nil || score < best!.score { best = (score, i, r.center, r.q, readable) }
             }
         }
@@ -1032,6 +1048,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if s.spot != -2 { s.arrival = chooseArrival(ctx: ctx, s) }
         s.spot = -1
         let asked = s.arrival
+        do {
+            let env = ProcessInfo.processInfo.environment["AQ_SLEEVE_IMPERFECT"]
+            s.imperfect = env.map { $0 == "1" } ?? (AquariumSleeveSticker.hash(s.track.key + "#imperfect") % 1000 < 340)
+        }
         var chosen: (pick: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float, clearance: Float, att: Float), tgt: (center: SIMD3<Float>, q: simd_quatf), st: FallStyle, spot: Int, arrival: Arrival, fallback: Bool, sway: SIMD3<Float>, roll: Float)?
         // plan, then check the predicted way down against the hardscape: a release whose path still comes within
         // a centimetre of wood or stone (a branch over the spot, a stone top it would skid over) bans that spot
@@ -1726,6 +1746,16 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         net.disturb = { [unowned self, weak scene] p, k in scene?.disturb(AquariumDisturbance(position: p, strength: k, time: TimeInterval(simTime))) }
         net.splash = { [weak scene] sp in scene?.splashes.append(sp) }
         if asynchronous && buildVisuals { scene.prepare(net.waterNode); scene.prepare(net.airNode) }
+        // round 4: every variant this component draws later goes in the scene's warm-up registry (drawn for the
+        // first seconds under the bed, by the view and the mirrors): the net (wire, binding, bag in and above the
+        // water, drops), a sleeve and its air copy (no medium), the particles and the silt
+        if buildVisuals {
+            net.warmupNodes().forEach { scene.registerWarmup($0) }
+            let m = primerModel ?? AquariumSleeveModel(cover: nil, title: "Aquarium", artist: "", physics: physics, seed: 2, scene: scene)
+            let body = m.node.clone(); scene.markSleeve(body); scene.registerWarmup(body)
+            let air = m.makeAirCopy().clone(); AquariumSleeveDrop.markAir(air); scene.registerWarmup(air)
+            scene.registerWarmup(particles.node); scene.registerWarmup(silt.node)
+        }
     }
 
     /// A pending drop superseded by a newer song before it was let go: never drops; its art is let go.
@@ -1838,7 +1868,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             return String(format: "sleeve %d %@ state=%@ entry=%.2f land=%.2f fall=%.2fs settled=%.2f lean=%.1f normalZ=%.2f up=(%.2f,%.2f,%.2f) pos=(%.1f,%.1f,%.1f) readable=%@ spot='%@'%@",
                           s.id, s.arrival.rawValue, "\(s.state)", s.entryTime, s.landTime, s.landTime - s.entryTime, s.settledTime,
                           leanDegrees(b), b.normal.z, b.up.x, b.up.y, b.up.z, b.x.x, b.x.y, b.x.z,
-                          readable(s) ? "yes" : "NO", spotName, s.fallback ? " FALLBACK" : "") + ((s.state == .resting && coverHidden(center: b.x, q: b.q)) ? " partly-hidden" : "") +
+                          readable(s) ? "yes" : "NO", spotName, s.fallback ? " FALLBACK" : "") + (s.imperfect ? " imperfect" : "") + ((s.state == .resting && coverHidden(center: b.x, q: b.q)) ? " partly-hidden" : "") +
                 (s.retireStart >= 0 ? String(format: " netted=%.2f hidden=%.2f", s.retireStart, s.hiddenTime) : "")
         }
     }
@@ -1848,7 +1878,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     func readable(_ s: Sleeve) -> Bool {
         let b = s.body
         guard s.state == .resting || s.state == .propped else { return s.state == .buried || s.state == .netted }
-        let minLean: Float = s.state == .propped ? 18 : 60
+        let minLean: Float = s.state == .propped ? 18 : (s.imperfect ? 45 : 60)
         return leanDegrees(b) >= minLean && b.normal.z > 0.35 && coverHiddenReason(center: b.x, q: b.q, allow: partlyHiddenAllow) == 0
     }
 }
