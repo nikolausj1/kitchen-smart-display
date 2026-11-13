@@ -928,7 +928,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let phase = r.unit()
         var g = SIMD3<Float>(0.26, 0.40, 0.12) * r.range(0.85, 1.12)
         g *= SIMD3(r.range(0.85, 1.2), r.range(0.92, 1.08), r.range(0.7, 1.1))
-        let yellowTips = r.unit() < 0.25
+        let yellowTips = r.unit() < 0.35   // more straw tips: real hairgrass is never one green
         for _ in 0..<n {
             let a = r.range(0, 6.28)
             let lean = r.range(0.05, 0.45)
