@@ -4,7 +4,7 @@
 // one tap on the glass, then a swap to the next tank in the swipe order.
 //
 //   aquarium-render --qa-run "Cardinal Stream" [--seconds 180] [--song-every 25] [--size 1280x720]
-//                   [--render-every 3] [--out dir/] [--feed-at 40] [--tap-at 70] (seconds into the run) [--frame-every 10]
+//                   [--render-every 3] [--out dir/] [--feed-at 40] [--tap-at 70] (seconds into the run) [--frame-every 10] [--seed N]
 //
 // Prints one `qa-issue` line per problem it sees (NaN, out of the tank, above the water, in a stone, in the album,
 // two albums resting, a net that never leaves, an empty tank) and a `qa-summary` line. Writes a frame every 10 s to
@@ -20,6 +20,7 @@ func runQA() {
     var a = Array(CommandLine.arguments.dropFirst())
     var name = "", seconds = 180.0, songEvery = 25.0, w = 1280, h = 720, renderEvery = 3, out = "qa"
     var feedOffset = 40.0, tapOffset = 70.0, frameEvery = 10.0
+    var seed: UInt64?
     func next() -> String { a.isEmpty ? "" : a.removeFirst() }
     while !a.isEmpty {
         switch a.removeFirst() {
@@ -31,6 +32,7 @@ func runQA() {
         case "--out": out = next()
         case "--feed-at": feedOffset = Double(next()) ?? feedOffset
         case "--tap-at": tapOffset = Double(next()) ?? tapOffset
+        case "--seed": seed = UInt64(next())
         case "--frame-every": frameEvery = max(1.0 / 30, Double(next()) ?? frameEvery)
         default: break
         }
@@ -54,7 +56,8 @@ func runQA() {
     var base = AquariumStageConfig()
     base.quality = .appleTV
     base.live = true
-    base.seed = AquariumStageConfig.daySeed()
+    base.seed = seed ?? AquariumStageConfig.daySeed()   // the app's day seed unless --seed pins it (reproducible repros)
+    print("qa: seed \(base.seed)")
     let m0 = footprintMB()
     let tb = Date()
     let st = AquariumStage.assembleForSwap(device: device, config: base, preset: preset,
