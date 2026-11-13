@@ -166,3 +166,58 @@ public final class AquariumConstantFlow: AquariumFlowField {
         return SIMD3<Float>(1.2 * k, 0, 0)
     }
 }
+
+// MARK: - Round 4 contracts (the net, fish caught in it, splashes)
+
+/// The green aquarium net that lifts the old album out (round 4). The net's owner (the sleeve code) writes
+/// `AquariumScene.net` every frame while a net is in the tank and sets it to nil when it is gone. Fish read it:
+/// they treat the hoop and bag as a moving obstacle, flee its path, and (see `catchPlan`) one may be scooped.
+public struct AquariumNetState {
+    public enum Phase: Int { case entering, reaching, scooping, lifting, leaving }
+    /// What should happen to a fish this time (decided by the net, seeded per song).
+    public enum CatchPlan: Int {
+        case none            // every fish gets out of the way
+        case nearMiss        // one fish is brushed by the hoop and bolts
+        case wriggleFree     // one fish is scooped, thrashes in the bag and escapes over the rim under water
+        case leapFromNet     // one fish is lifted out with the album, flips out of the bag in the air and dives back in
+    }
+    public var phase: Phase
+    public var phaseTime: Float                 // seconds since this phase began
+    public var hoopCenter: SIMD3<Float>         // centre of the hoop (cm, tank space)
+    public var hoopOrientation: simd_quatf      // the hoop lies in local x/y, the bag hangs along local -z
+    public var hoopHalf: SIMD2<Float>           // half width, half height of the hoop opening
+    public var bagDepth: Float                  // how far the bag hangs behind the hoop
+    public var velocity: SIMD3<Float>
+    public var catchPlan: CatchPlan
+    /// Scene time at which a caught fish must be out of the bag (wriggleFree: still under water; leapFromNet:
+    /// the hoop is above the waterline by then).
+    public var releaseTime: Double
+    public init(phase: Phase, phaseTime: Float, hoopCenter: SIMD3<Float>, hoopOrientation: simd_quatf, hoopHalf: SIMD2<Float>,
+                bagDepth: Float, velocity: SIMD3<Float>, catchPlan: CatchPlan, releaseTime: Double) {
+        self.phase = phase; self.phaseTime = phaseTime; self.hoopCenter = hoopCenter; self.hoopOrientation = hoopOrientation
+        self.hoopHalf = hoopHalf; self.bagDepth = bagDepth; self.velocity = velocity; self.catchPlan = catchPlan; self.releaseTime = releaseTime
+    }
+}
+
+/// Written by the fish code while one of its fish is in the bag or in the air after it, so the net can bulge
+/// and shake the bag and the splash can be placed. nil when no fish is caught.
+public struct AquariumNetCaughtFish {
+    public var position: SIMD3<Float>
+    public var length: Float        // body length, cm
+    public var thrash: Float        // 0 calm ... 1 thrashing
+    public var inBag: Bool          // false once it is out (in the water or in the air)
+    public init(position: SIMD3<Float>, length: Float, thrash: Float, inBag: Bool) {
+        self.position = position; self.length = length; self.thrash = thrash; self.inBag = inBag
+    }
+}
+
+/// Something broke the surface at (x, z): the net's hoop, the album leaving, a fish leaping out or diving back.
+/// Anyone appends to `AquariumScene.splashes`; the sleeve effects consume the list each frame (surface ripple,
+/// bubbles below, drops above) and empty it.
+public struct AquariumSplash {
+    public var x: Float
+    public var z: Float
+    public var strength: Float      // 0.2 a small fish ... 1 the album
+    public var entering: Bool       // true going into the water, false coming out
+    public init(x: Float, z: Float, strength: Float, entering: Bool) { self.x = x; self.z = z; self.strength = strength; self.entering = entering }
+}

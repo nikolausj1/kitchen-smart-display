@@ -46,6 +46,10 @@ public final class AquariumScene {
     /// The sleeve component's hauling face (the crayfish drags the retired sleeve away), if it has one.
     /// Set by whoever installs the sleeve (`AquariumStage`); a wrapped sleeve cannot be found by a cast.
     public weak var sleeveHauling: AquariumSleeveHauling?
+    /// Round 4 contracts (see AquariumExtensionPoints): the net in the tank, the fish it has caught, splashes.
+    public var net: AquariumNetState?
+    public var netCaughtFish: AquariumNetCaughtFish?
+    public var splashes: [AquariumSplash] = []
     public private(set) var disturbances: [AquariumDisturbance] = []
     /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
     /// each update, before the animals move.
