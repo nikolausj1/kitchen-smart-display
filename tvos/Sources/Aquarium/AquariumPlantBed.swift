@@ -937,7 +937,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 let s = Float(i) / 3
                 let c = b0 + d * (s * H) + SIMD3(cos(a), 0, sin(a)) * (s * s * H * 0.25 * lean)
                 let ww = w * (1 - s * 0.85)
-                var cg = g * (0.5 + 0.6 * s) * SIMD3(1, 1, 1 - 0.3 * s)
+                var cg = g * (0.68 + 0.5 * s) * SIMD3(1.05, 1.05, 1 - 0.3 * s)   // lighter at the foot: read as grass on the fine gravel (round 4c)
                 if yellowTips { cg = simd_mix(cg, SIMD3(0.42, 0.40, 0.16), SIMD3(repeating: s * s * 0.6)) }
                 let col = SIMD4(cg, 1)
                 let nn = simd_normalize(simd_cross(side, d))
