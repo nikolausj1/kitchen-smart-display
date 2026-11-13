@@ -89,6 +89,7 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
         let keep = scene.plantBed?.reef?.keepOut ?? []
         var centres: [SIMD2<Float>] = [SIMD2(18, -15), SIMD2(-14, -16), SIMD2(22, -11), SIMD2(-20, -12), SIMD2(5, -18)]
         for x in stride(from: Float(-45), through: 45, by: 6) { for z in stride(from: Float(-22), through: -9, by: 3) { centres.append(SIMD2(x, z)) } }
+        var best: [SIMD3<Float>]?
         for c in centres {
             var pts = [SIMD3<Float>]()
             var tries = 0
@@ -99,15 +100,16 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
                 let y = world.sand(p2.x, p2.y)
                 let p = SIMD3(p2.x, y, p2.y)
                 if p.z > -6 || p.z < -40 { continue }
-                if world.sdf(p + SIMD3(0, 3, 0)) < 7 * k { continue }
+                if world.sdf(p + SIMD3(0, 3, 0)) < 5 * k || world.sdf(p + SIMD3(0, 14, 0)) < 5 * k { continue }
                 if keep.contains(where: { simd_length(SIMD2($0.centre.x - p.x, $0.centre.z - p.z)) < $0.radius + 6 }) { continue }
                 if critterClaimed(p.x, p.z, margin: 4) { continue }
                 if pts.contains(where: { simd_length(SIMD2($0.x - p.x, $0.z - p.z)) < 6 * k }) { continue }
                 pts.append(p)
             }
-            if pts.count >= max(4, count * 2 / 3) { return pts }
+            if pts.count >= count { return pts }
+            if pts.count > (best?.count ?? 0) { best = pts }
         }
-        return nil
+        return (best?.count ?? 0) >= 4 ? best : nil
     }
 
     func buildEel(index: Int, material: SCNMaterial) -> (SCNNode, [SCNNode], Int) {

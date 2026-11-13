@@ -367,6 +367,15 @@ def pack_seahorse(P, T, N, F, a, rig):
     ta = arc[np.argmin(d, 1)]
     blab, bwt = _bands(ta, piv_s[1:], 2, 0.35)
     lab[tv] = blab; wt[tv] = bwt
+    # the generated tail ends in a blocky hook: keep it to 45 percent of its length; the app lofts the rest (ringed,
+    # tapering to a fine tip) so it can coil round a blade
+    cut_s = 0.45 * L
+    near = tail.copy(); near[tv] = np.abs(ta - cut_s) < 0.3
+    cut_r = float(np.median(np.linalg.norm((P[near] - np.array([np.interp(cut_s, arc, cl[:, k]) for k in range(3)]))[:, [0, 2]], axis=1)))
+    vcut = np.zeros(len(P), bool); vcut[tv] = ta > cut_s
+    keepf = ~vcut[F].any(1)
+    rig["tailCut"] = float(cut_s); rig["tailCutRadius"] = cut_r
+    print(f"seahorse: tail cut at {cut_s:.2f} of {L:.2f} cm, radius {cut_r:.2f}")
     # the tail root blends into the trunk
     rootish = tail & (Y > root_y - 0.4)
     f = np.clip((Y[rootish] - (root_y - 0.4)) / 1.0, 0, 1)
@@ -393,7 +402,8 @@ def pack_seahorse(P, T, N, F, a, rig):
                         "backX": float(np.percentile(X[(np.abs(Y + 0.5) < 2) & (Y > root_y)], 2)),
                         "depth": float(-fin_pts[:, 0].min() + np.percentile(X[(np.abs(Y + 0.5) < 2) & (Y > root_y)], 2)) if len(fin_pts) else 1.5},
                 "yRange": [float(Y.min()), float(Y.max())]})
-    return P, T, N, F, lab, wt
+    P, T, N, F, used = _keep_faces(P, T, N, F, keepf)
+    return P, T, N, F, lab[used], wt[used]
 
 
 def pack_mantis(P, T, N, F, a, rig):
