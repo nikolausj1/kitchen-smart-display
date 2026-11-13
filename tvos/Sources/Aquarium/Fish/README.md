@@ -779,8 +779,10 @@ Single runs are chaotic (one landing went to 54 s, another to 0 s). Cost, `--app
   straight back first (tail-on), dims to a quarter, shrinks to 58 percent into the haze (reads as distance), and only
   the last fifth thins out, when it is small, dark and in front of black.
 - **Catches.** The caught fish sags to the lowest part of the bag as the net turns and lifts (its weight), wobbling
-  with its thrash. The leap starts as soon as the bag is out of the water (0.12 s), a 12 to 20 cm arc with two or three
-  tumbles. The puffer can be the catch (about half the visits that plan one, when it is within 75 cm of the hoop as the
+  with its thrash. The leap starts as soon as the bag is out of the water (0.12 s), with two or three tumbles. The arc is
+  kept to 6 to 10 cm: from this camera everything more than about 2 cm above the waterline is behind the tank's top
+  frame and light bar, so a 15 to 20 cm arc was invisible; what reads is the fish thrashing at the surface in the bag,
+  gone for a quarter second, and re-entering nose first with the splash. The puffer can be the catch (about half the visits that plan one, when it is within 75 cm of the hoop as the
   net comes in; `FishSociety.netClaim` decides between the components): it is drawn into the bag, puffs up there, and
   either bumbles out over the rim (wriggleFree) or is tipped out once the bag is up and falls in as a ball, with a
   splash, and bobs at the surface, rolling, until the puff lets go. `--mock-net plan,t0,R` runs the mock net's path
