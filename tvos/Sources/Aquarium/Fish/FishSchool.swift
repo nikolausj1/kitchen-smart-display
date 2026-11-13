@@ -494,7 +494,8 @@ public final class AquariumFishSchool: AquariumAnimals {
             // round 4: each sub-group heads for its own side of the goal; the offsets swell and shrink over minutes
             // (the shoal splits into two or three and rejoins), and each fish keeps its own height in the school
             let gGoal = goal + groupOffset(fish[i].group, t) * calm
-            desire += simd_normalize(gGoal - me.pos + SIMD3(0, 0.001, 0)) * goalK * calm
+            // (round 4: a big, slow school fish (the discus) follows the goal more, or the group sits in one corner)
+            desire += simd_normalize(gGoal - me.pos + SIMD3(0, 0.001, 0)) * goalK * calm * (sp.lengthCM > 12 ? 2.5 : 1)
             desire.y += max(-0.6, min(0.6, (gGoal.y + fish[i].depthBias - me.pos.y) / 18)) * calm * 0.5
             // a frightened fish holds back toward the refuge; once over it, it goes to look (scouts first)
             var scoutBoost: Float = 1

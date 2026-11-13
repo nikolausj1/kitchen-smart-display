@@ -325,8 +325,11 @@ public struct FishVisit {
         state = .leaving; self.door = door; clock = 0
     }
     public mutating func arrive(door: SIMD3<Float>, toward: SIMD3<Float>) {
-        state = .arriving; self.door = door; self.toward = toward; clock = 0; murk = 1
+        state = .arriving; self.door = door; self.toward = toward; clock = 0; murk = Self.arrivalMurk
     }
+    /// How dark an arriving fish starts (1: out of the murk at a black door; lower: it comes out from behind a plant,
+    /// already hidden by it, so it needs little fading). Set by the population manager before each arrival.
+    public static var arrivalMurk: Float = 1
     public mutating func goAway() { state = .away; murk = 1 }
 }
 
@@ -524,8 +527,13 @@ public final class AquariumPopulation: AquariumAnimals {
         let g = best, m = groups[g].member, f = groups[g].fish
         let n = m.whole ? abs(wantNow(g) - inView(g))
                         : min(abs(wantNow(g) - inView(g)), m.groupSize.lowerBound + Int(rng.unit() * Float(m.groupSize.count)))
-        let door = pickDoor(for: m)
+        var door = pickDoor(for: m)
         if wantNow(g) > inView(g) {
+            // round 4: arrivals come out from behind a plant at the back when there is one in their water (it hides
+            // them, so they barely need the murk); otherwise out of the murk at a black door
+            FishVisit.arrivalMurk = 1
+            if let c = coverDoor(for: m) { door = c; FishVisit.arrivalMurk = 0.3 }
+            defer { FishVisit.arrivalMurk = 1 }
             let away = (0..<f.visitorCount).filter { f.visitState($0) == .away }
             let toward = pickToward(from: door, member: m)
             for (k, i) in away.prefix(n).enumerated() {
@@ -566,6 +574,18 @@ public final class AquariumPopulation: AquariumAnimals {
             if s > bestS { bestS = s; best = p }
         }
         return best
+    }
+
+    /// Behind a plant clump at the back, in the member's water (nil when the layout has none there).
+    private func coverDoor(for m: AquariumCommunity.Member) -> SIMD3<Float>? {
+        guard let scene, let cps = scene.plants?.coverPoints else { return nil }
+        let t = scene.tank
+        let band = Self.inWater(m.band, t.waterline)
+        let c = cps.filter { $0.position.z < -t.depth * 0.55 && $0.radius >= 4 && $0.position.y + $0.radius > band.lowerBound && $0.position.y - $0.radius < band.upperBound }
+        guard !c.isEmpty else { return nil }
+        let p = c[Int(rng.unit() * Float(c.count)) % c.count]
+        let y = max(band.lowerBound, min(band.upperBound, p.position.y))
+        return SIMD3(p.position.x, y, max(-t.depth + 3, p.position.z - p.radius * 0.6))
     }
 
     /// A member's band moved down under the waterline when it reaches above it (the bands are written for a 77 cm
