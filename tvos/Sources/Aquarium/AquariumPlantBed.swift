@@ -1006,7 +1006,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
     public var floaterCount = 12
 
     private func buildFloaters(medium: AquariumMedium, geo: String) {
-        let count = floaterCount
+        let count = Int((Float(floaterCount) * (density < 1 ? 0.6 : 1)).rounded())   // each raft is a draw call: fewer on the TV
         let span = comp.floaterSpan
         for i in 0..<count {
             var m = AQMesh(); m.withSway = true
