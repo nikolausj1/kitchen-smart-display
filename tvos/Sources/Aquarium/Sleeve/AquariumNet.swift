@@ -1347,6 +1347,8 @@ final class AquariumAirDrops {
     var primerGeometry: SCNGeometry? { primer }
     let maxDrops = 900
     var count: Int { drops.count }
+    /// The tank's light (the mood): drops are self-lit sprites, dimmed with it (QA D8).
+    var lightLevel: Float = 1
 
     init(tank: AquariumTankSpec, device: MTLDevice?, visuals: Bool) {
         self.tank = tank
@@ -1405,7 +1407,7 @@ final class AquariumAirDrops {
             for (q, uu, vv) in [(c0 - side * w, Float(0), Float(0)), (c0 + side * w, 1, 0), (c1 - side * w, 0, 1), (c1 + side * w, 1, 1)] {
                 pos += [q.x, q.y, q.z]; uv += [uu, vv]
             }
-            let a = min(1, d.age * 30) * (0.55 + 0.45 * min(1, d.r / 0.2))
+            let a = min(1, d.age * 30) * (0.55 + 0.45 * min(1, d.r / 0.2)) * lightLevel
             for _ in 0..<4 { col += [1, 1, 1, a] }
             let b = UInt32(i * 4)
             idx += [b, b + 1, b + 2, b + 1, b + 3, b + 2]
