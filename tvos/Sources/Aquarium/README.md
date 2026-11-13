@@ -469,7 +469,9 @@ handle 150 cm long that pivots about a hand above the tank (never seen) on the n
 the top of the frame. The bag is a verlet cloth, 24 points round x 6 rings plus an apex, hung from the hoop with a
 little slack: in the water it is nearly weightless and dragged hard (it trails the hoop and billows), in the air it hangs
 and swings. It collides with the album (it drapes over the part in the bag), a caught fish (it bulges and shakes), the
-sand, the glass, and wood and stone (the baked field, every other step). It is drawn refined twice over (a four-point
+sand, the glass, and wood and stone (the baked field, every other step). In the water the knit keeps loosely to its
+shape behind the hoop (a soft pull toward the rest shape, weaker toward the bottom and while it holds the album), so the
+bag is where the contract's frame says it is. It is drawn refined twice over (a four-point
 subdivision), so folds are curves. The mesh is a knitted 2 mm weave in a 128 px tile, mipmapped and anisotropic: at couch
 size an even translucent green with no moire, close up the threads; it closes up toward grazing (folds and the outline
 read darker, as a real net does). Hoop, handle and bag are drawn twice like the sleeve crossing the surface: a copy in
@@ -495,11 +497,12 @@ frame. Seeded per song (`AquariumNet.choose`): from the left or the right, and o
 | `slip` | 18 percent | on the first lift the album slides back out of the bag onto its stone, the net settles its grip and goes again | about 11 to 13 s |
 
 **One album in view.** The new sleeve is planned when its song starts, while the old one still stands (so it goes to
-another spot), and held until the net is clear: the old one's face turned away (`clearForDrop`) and either the net out
-of the water or 50 cm to the side of where the new one comes down (a 25 s fallback). Measured, `--sleeve-check 38`, a
+another spot), and held until the net is clear: the old one's face turned away (`clearForDrop`) and either the album out
+of the water (its lowest corner within 6 cm of the surface, the hoop clear) or the album 55 cm and the hoop 50 cm to the
+side of where the new one comes down (a 25 s fallback). Measured, `--sleeve-check 38`, a
 resting sleeve and a drop at 3 s, 4 layouts x 3 arrivals x 10 seeds (120 runs): every new sleeve readable at rest; the
-new one breaks the surface 0.2 s before to 2.4 s after the old face turned away, and lands 1.1 s or more after it; from
-the song's start to the new entry 5.1 to 13.2 s (mean 9.6).
+new one breaks the surface 0.2 s before to 4.1 s after the old face turned away, and lands 1.1 s or more after it; from
+the song's start to the new entry 5.1 to 15.3 s (mean 10.0). (Rerun after the leap pause and the album-based gate.)
 
 | style | A | C | D | E |
 |---|---|---|---|---|
@@ -517,9 +520,11 @@ first sleeve is still falling (taken when it rests, the third song drops after).
 **Fish in the net.** The net publishes `AquariumScene.net` every frame of a visit (phase, hoop pose, opening, bag depth,
 velocity, `catchPlan`, `releaseTime`; nil otherwise) and the hoop as a moving obstacle and two plant pushers. The catch
 plan is seeded per song: none 42 percent, nearMiss 32, wriggleFree 16, leapFromNet 10. `releaseTime` is under water for
-wriggleFree (1 s into the lift) and with the hoop out of the water for leapFromNet; it is kept current while a hold
-slows the visit. It reads `AquariumScene.netCaughtFish`: in the bag, the cloth bulges round the fish and shakes with its
-thrash, and a thrashing fish holds the lift (the visit runs at 0.3 speed, at most about 1.3 s in all). Splashes:
+wriggleFree (1 s into the lift); for leapFromNet the lift pauses about a second with the hoop just above the surface, in
+frame (a person pausing when a fish starts flapping), and `releaseTime` is 0.25 s into that pause; it is kept current while a hold
+slows the visit. It reads `AquariumScene.netCaughtFish`: in the bag, the cloth bulges round the fish (radius 0.32 of its `length`), sags
+under its weight (more out of the water) and jerks at each flap (a kick every 0.08 to 0.2 s, sized by `thrash` and
+`length`, so a gourami or a puffed puffer moves the bag more), and a thrashing fish holds the lift (the visit runs at 0.3 speed, at most about 1.3 s in all). Splashes:
 `AquariumScene.splashes` is consumed and emptied every update (rings in the surface and the caustics, bubbles below for
 what went in, drops above, a crown for strong ones); the net appends its own for the hoop and the album. The render tool's
 `--mock-net-fish` is a stand-in fish acting out the plan, for filming the net's side alone.

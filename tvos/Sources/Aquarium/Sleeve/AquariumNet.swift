@@ -305,18 +305,32 @@ final class AquariumNet {
         key(tLift + 1.3 * k * liftK, SIMD3(x1, catchC.y + 12, zl), nTake + nh * 0.2)
         key(tLift + 2.5 * k * liftK, SIMD3(x1 + s * 3, wl - 4, zl - 1), nTake)
         // through the surface: slower, water pouring off it, then away up and out of the frame
-        key(tLift + 3.8 * k * liftK, SIMD3(x1 + s * 5, wl + 22, zl - 2), nTake + Y * 0.3)
-        key(tLift + 5.0 * k * liftK, SIMD3(x1 + s * 9, wl + 85, zl - 3), nTake + Y * 0.3, stop: true)
-        tEnd = tLift + 5.2 * k * liftK
+        // leapFromNet: a fish starts flapping as the hoop clears the water, and a person pauses: the hoop holds just
+        // above the surface, in frame, about a second (the fish leaps out in that beat), then carries on up
+        var pause: Float = 0
+        if catchPlan == .leapFromNet {
+            pause = 1.0
+            let hold = SIMD3<Float>(x1 + s * 4, wl + hoopHalf.y * 0.45, zl - 1.5)
+            key(tLift + 3.0 * k * liftK, hold, nTake + Y * 0.2, stop: true)
+            key(tLift + 3.0 * k * liftK + pause * 0.55, hold + SIMD3(-s * 0.8, 0.6, 0.3), nTake + Y * 0.25)
+            key(tLift + 3.0 * k * liftK + pause, hold + SIMD3(-s * 0.4, 1.2, 0), nTake + Y * 0.3, stop: true)
+            pauseStart = tLift + 3.0 * k * liftK
+        }
+        key(tLift + 3.8 * k * liftK + pause, SIMD3(x1 + s * 5, wl + 22, zl - 2), nTake + Y * 0.3)
+        key(tLift + 5.0 * k * liftK + pause, SIMD3(x1 + s * 9, wl + 85, zl - 3), nTake + Y * 0.3, stop: true)
+        tEnd = tLift + 5.2 * k * liftK + pause
         yawSpan = (tLift - 0.2 * k, tLift + 2.3 * k * liftK)
         keys = K
         tPhaseLift = tLift
         tPhaseLeave = tLift + 2.9 * k * liftK
-        tRelease = catchPlan == .leapFromNet ? tPhaseLeave + 0.5 * k : tLift + 1.0 * k
+        tRelease = catchPlan == .leapFromNet ? pauseStart + 0.25 : tLift + 1.0 * k
     }
 
     private var nh = SIMD3<Float>(0, 0, 1), rh = SIMD3<Float>(1, 0, 0)
     private var yawTarget: Float = 2
+    private var pauseStart: Float = 0
+    private var jerkClock: Float = 0
+    private var jerk = SIMD3<Float>(repeating: 0)
     private var yawSpan: (Float, Float) = (0, 1)
     private var tips: [(Float, Float)] = []
     private var catchC = SIMD3<Float>(repeating: 0)
@@ -725,7 +739,29 @@ final class AquariumNet {
         }
         // a caught fish: the bag bulges round it and shakes as it thrashes
         var fishP: SIMD3<Float>?, fishR: Float = 0, thrash: Float = 0
-        if let f = caught, f.inBag { fishP = f.position; fishR = max(1.2, f.length * 0.3); thrash = f.thrash }
+        var fishL: Float = 0
+        if let f = caught, f.inBag { fishP = f.position; fishR = max(1.2, f.length * 0.32); thrash = f.thrash; fishL = f.length }
+        if let fp = fishP {
+            // its weight sags the bag where it lies; each flap jerks the mesh round it (a new kick every 0.08 to
+            // 0.2 s, stronger and wider for a bigger fish: a gourami, a puffed puffer)
+            jerkClock -= dt
+            if jerkClock <= 0 {
+                jerkClock = rng.range(0.08, 0.2) * (1.2 - 0.5 * thrash)
+                jerk = simd_normalize(SIMD3(rng.gauss(), rng.gauss() * 0.7 + 0.3, rng.gauss()) + SIMD3(1e-3, 0, 0)) * thrash * (0.25 + fishL * 0.06)
+            }
+            let reach = fishR * 3
+            let inAir = fp.y > tank.waterline
+            for i in R..<P.count {
+                let d = simd_length(P[i] - fp)
+                guard d < reach else { continue }
+                let w = 1 - d / reach
+                // sag: heavier out of the water
+                P[i].y -= w * fishL * (inAir ? 0.012 : 0.003)
+                // a flap: a displacement that the verlet carries on as velocity (it ripples out through the mesh)
+                P[i] += jerk * w * w
+            }
+            jerk *= 0.6
+        }
         let albumB = (album != nil && !albumOut) ? album!.body : nil
         let hh = thick / 2 + 0.35
         for it in 0..<3 {
@@ -758,8 +794,8 @@ final class AquariumNet {
                     let d = p - fp
                     let L = simd_length(d)
                     if L < fishR { p = fp + (L > 1e-4 ? d / L : SIMD3(0, -1, 0)) * fishR }
-                    if L < fishR * 2.8 && thrash > 0 {
-                        p += SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * (0.06 * thrash)
+                    if L < fishR * 2.2 && thrash > 0 {
+                        p += SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * (0.02 * thrash)
                     }
                 }
                 let s = sand(p.x, p.z) + 0.15
@@ -814,8 +850,12 @@ final class AquariumNet {
         guard active else { return true }
         if sceneTime - startTime > 25 { return true }
         guard albumHiddenTime >= 0, clock > tPhaseLift else { return false }
-        if hoopC.y - hoopHalf.y > tank.waterline - 2 { return true }
-        if let x = targetX, abs(x - hoopC.x) > 50 { return true }
+        // (the album, not the hoop: it hangs well below the hoop, and the hoop pauses at the surface for a leaping fish)
+        guard let b = album?.body, !albumOut else { return hoopC.y - hoopHalf.y > tank.waterline - 2 }
+        var low: Float = 1e3
+        for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] { low = min(low, b.world(SIMD3(u * half, v * half, 0)).y) }
+        if low > tank.waterline - 6 && hoopC.y - hoopHalf.y > tank.waterline - 2 { return true }
+        if let x = targetX, abs(x - b.x.x) > 55 && abs(x - hoopC.x) > 50 { return true }
         return false
     }
 
