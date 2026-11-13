@@ -579,19 +579,22 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         for _ in 0..<n {
             let q = p + SIMD2(r.gauss() * 1.1, r.gauss() * 1.1)
             let root = SIMD3<Float>(q.x, sandHeight(q.x, q.y) - 0.3, q.y)
-            let H = min(tank.waterline - root.y - 2, (ludwigia ? r.range(24, 42) : r.range(26, 48)) * scale)
+            let H = min(tank.waterline - root.y - 2, (ludwigia ? r.range(20, 44) : r.range(20, 50)) * scale)   // wider spread: a ragged top, not a hedge
             let phase = r.unit()
             // muted tips: Rotala goes pink-bronze toward the light, Ludwigia copper-red (real ones are far from
             // the saturated reds of a render)
             let style = StemStyle(ludwigia: ludwigia, redness: ludwigia ? r.range(0.3, 0.8) : r.range(0.1, 0.8), healthy: r.range(0.8, 1.08),
                                   tipC: ludwigia ? SIMD3<Float>(0.27, 0.09, 0.06) * r.range(0.8, 1.1) : SIMD3<Float>(0.44, 0.24, 0.17) * r.range(0.85, 1.1),
-                                  root: root, height: H, phase: phase)
-            let dir = simd_normalize(SIMD3<Float>(r.gauss() * 0.16, 1, r.gauss() * 0.16 + 0.05))
+                                  root: root, height: H, phase: phase,
+                                  // round 4c: each stem its own leaf size and tone, so stems separate from the couch
+                                  leafK: r.range(0.78, 1.25),
+                                  tone: SIMD3(r.range(0.82, 1.15), r.range(0.8, 1.12), r.range(0.8, 1.1)) * r.range(0.75, 1.15))
+            let dir = simd_normalize(SIMD3<Float>(r.gauss() * 0.22, 1, r.gauss() * 0.2 + 0.05))
             growStem(&m, from: root, dir: dir, length: H, style: style, depth: 0)
         }
     }
 
-    private struct StemStyle { var ludwigia: Bool; var redness: Float; var healthy: Float; var tipC: SIMD3<Float>; var root: SIMD3<Float>; var height: Float; var phase: Float }
+    private struct StemStyle { var ludwigia: Bool; var redness: Float; var healthy: Float; var tipC: SIMD3<Float>; var root: SIMD3<Float>; var height: Float; var phase: Float; var leafK: Float = 1; var tone = SIMD3<Float>(1, 1, 1) }
 
     private func growStem(_ m: inout AQMesh, from start: SIMD3<Float>, dir d0: SIMD3<Float>, length: Float, style st: StemStyle, depth: Int) {
         let lud = st.ludwigia
@@ -623,7 +626,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             // leaf to leaf: a little tone wander, the odd yellowing or browning leaf low on the stem
             c *= SIMD3(r.range(0.88, 1.12), r.range(0.9, 1.1), r.range(0.85, 1.1))
             if s < 0.5 && r.unit() < 0.12 { c = simd_mix(c, SIMD3(0.34, 0.29, 0.11), SIMD3(repeating: r.range(0.5, 0.9))) }
-            let L = (lud ? 2.7 : 1.6) * (1 - 0.45 * topness * topness) * r.range(0.75, 1.2)
+            c *= st.tone
+            let L = (lud ? 2.7 : 1.6) * (1 - 0.45 * topness * topness) * r.range(0.8, 1.15) * st.leafK
             let W = lud ? L * r.range(0.5, 0.62) : L * r.range(0.22, 0.3)
             // low leaves held out and drooping, the top ones turned up toward the light (rotala tops close up)
             let up = (lud ? 0.0 : 0.25) + (lud ? 0.8 : 1.4) * topness * topness
@@ -926,7 +930,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         // fewer, fuller tufts (a real clump is 10 to 20 blades from one runner node)
         let n = Int(r.range(10, 19))
         let phase = r.unit()
-        var g = SIMD3<Float>(0.26, 0.40, 0.12) * r.range(0.85, 1.12)
+        var g = SIMD3<Float>(0.30, 0.44, 0.14) * r.range(0.85, 1.12)   // lighter on the gravel (round 4c)
         g *= SIMD3(r.range(0.85, 1.2), r.range(0.92, 1.08), r.range(0.7, 1.1))
         let yellowTips = r.unit() < 0.35   // more straw tips: real hairgrass is never one green
         for _ in 0..<n {
