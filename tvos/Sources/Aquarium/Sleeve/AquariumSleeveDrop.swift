@@ -150,6 +150,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private let fx: AquariumSleeveFX
     private let particles: AquariumSleeveParticles
     private let silt: AquariumSilt
+    private lazy var flowCache = AquariumFlowCache(tank: tank)
+    private var siltTick = 0
     /// Round 4: the net that lifts the old album out (AquariumNet.swift).
     let net: AquariumNet
     /// The net's share of the last update (ms): its step, its visuals (AQ_SLEEVE_HITCH prints them).
@@ -301,6 +303,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             primerModel = m
         }
         installNet(scene: scene)
+        // the flow cache filled at build (not in the first update)
+        flowCache.refresh(time: 0, budget: 0) { [weak scene] p, tt in scene?.flowField.flow(at: p, time: TimeInterval(tt)) ?? .zero }
     }
 
     // MARK: public API
@@ -365,11 +369,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     public func update(context: AquariumContext) {
         let h0 = hitchMs != nil ? DispatchTime.now().uptimeNanoseconds : 0
         var hPhys: UInt64 = 0, hVis: UInt64 = 0
-        var hSolver: UInt64 = 0, hPost: UInt64 = 0, hPart: UInt64 = 0, hPend: UInt64 = 0, hPre: UInt64 = 0
+        var hSolver: UInt64 = 0, hPost: UInt64 = 0, hPart: UInt64 = 0, hPend: UInt64 = 0, hPre: UInt64 = 0, hSilt: UInt64 = 0
         defer {
             if let lim = hitchMs {
                 let tot = Double(DispatchTime.now().uptimeNanoseconds - h0) / 1e6
-                if tot > lim { print(String(format: "sleeve hitch t=%.2f: %.1f ms (physics %.1f: splashes+ease %.1f, pending %.1f, solver %.1f, post %.1f, bubbles %.1f, net %.1f; sleeve visuals %.1f incl. net %.1f, effects %.1f)", context.time, tot, Double(hPhys - h0) / 1e6, Double(hPre) / 1e6, Double(hPend) / 1e6, Double(hSolver) / 1e6, Double(hPost) / 1e6, Double(hPart) / 1e6, netStepMs, Double(hVis - hPhys) / 1e6, netVisMs, tot - Double(hVis - h0) / 1e6)) }
+                if tot > lim { print(String(format: "sleeve hitch t=%.2f: %.1f ms (physics %.1f: splashes+ease %.1f, pending %.1f, solver %.1f, post %.1f, bubbles %.1f, silt %.1f, net %.1f; sleeve visuals %.1f incl. net %.1f, effects %.1f)", context.time, tot, Double(hPhys - h0) / 1e6, Double(hPre) / 1e6, Double(hPend) / 1e6, Double(hSolver) / 1e6, Double(hPost) / 1e6, Double(hPart) / 1e6, Double(hSilt) / 1e6, netStepMs, Double(hVis - hPhys) / 1e6, netVisMs, tot - Double(hVis - h0) / 1e6)) }
             }
         }
         let t = Float(context.time)
@@ -390,6 +394,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             dig: { [dents] x, z, d in dents.dig(x: x, z: z, depth: d) })
         if noWalls { world.walls = false }
         currentWorld = world
+        // the particles, the silt and the loose sticker read the flow from a coarse cache refreshed a little each
+        // update (round 4, the stutter: on F and H a flow sample is costly, and the silt step alone took up to 22 ms)
+        flowCache.refresh(time: t, budget: 24) { p, tt in flowField.flow(at: p, time: TimeInterval(tt)) }
+        let cachedFlow: (SIMD3<Float>) -> SIMD3<Float> = { [flowCache] p in flowCache.sample(p) }
         let pre0 = DispatchTime.now().uptimeNanoseconds
         consumeSplashes(world: world)
         hideChecksLeft = 1
@@ -453,12 +461,17 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 particleClock -= pdt
                 let hosts: [AquariumSleeveBody?] = sleeves.map { $0.state == .buried ? nil : $0.body }
                 let p1 = DispatchTime.now().uptimeNanoseconds
-                particles.step(dt: pdt, flow: world.flow, sand: world.sand, hosts: hosts, half: physics.half, halfThick: physics.thickness / 2)
+                particles.step(dt: pdt, flow: cachedFlow, sand: world.sand, hosts: hosts, half: physics.half, halfThick: physics.thickness / 2)
                 let p2 = prof ? DispatchTime.now().uptimeNanoseconds : 0
                 let ps1 = DispatchTime.now().uptimeNanoseconds
                 if hitchMs != nil { hPart += ps1 - p1 }
-                silt.step(dt: pdt, time: simTime, flow: world.flow, sand: world.sand) { [dents] x, z, m, r in dents.deposit(x: x, z: z, amount: m * 0.05, radius: r) }
-                let p3 = prof ? DispatchTime.now().uptimeNanoseconds : 0
+                // (the silt at 30 Hz: slow, soft clouds; it was the largest share of the frames after a landing)
+                siltTick += 1
+                if siltTick % 2 == 0 {
+                    silt.step(dt: pdt * 2, time: simTime, flow: cachedFlow, sand: world.sand) { [dents] x, z, m, r in dents.deposit(x: x, z: z, amount: m * 0.05, radius: r) }
+                }
+                let p3 = DispatchTime.now().uptimeNanoseconds
+                if hitchMs != nil { hSilt += p3 - ps1 }
                 depositOnSleeves(dt: pdt)
                 if prof {
                     let p4 = DispatchTime.now().uptimeNanoseconds
@@ -1834,7 +1847,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var k = 0
         while peelClock + h <= t && k < 30 {
             peelClock += h; k += 1
-            p.step(dt: h, time: peelClock, flow: world.flow, sand: world.sand, held: held)
+            p.step(dt: h, time: peelClock, flow: { [flowCache] q in flowCache.sample(q) }, sand: world.sand, held: held)
         }
         if peelClock < t - 0.5 { peelClock = t }
         // out through the back in a fish's mouth: gone
@@ -2207,5 +2220,45 @@ final class AquariumSandDents {
         px.withUnsafeBytes { t.replace(region: MTLRegionMake2D(box.i0, box.j0, bw, bh), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: bw * 8) }
         dirty = false; depositDirty = false
         box = (Int.max, -1, Int.max, -1)
+    }
+}
+
+
+/// The flow field sampled on a coarse grid (8 cm cells), refreshed a few cells per update (the whole grid every two
+/// seconds or so at 60 fps), read trilinearly: for the particles, the silt and the loose sticker, which sample the flow
+/// thousands of times a second and need only its broad currents (round 4, the stutter on the dense layouts).
+final class AquariumFlowCache {
+    let cell: Float = 8
+    let nx: Int, ny: Int, nz: Int
+    let origin: SIMD3<Float>
+    private var v: [SIMD3<Float>]
+    private var next = 0
+    private var filled = false
+    init(tank: AquariumTankSpec) {
+        nx = Int((tank.width / cell).rounded(.up)) + 1
+        ny = Int((tank.height / cell).rounded(.up)) + 1
+        nz = Int((tank.depth / cell).rounded(.up)) + 1
+        origin = SIMD3(-tank.width / 2, 0, -tank.depth)
+        v = [SIMD3<Float>](repeating: .zero, count: nx * ny * nz)
+    }
+    func refresh(time: Float, budget: Int, flow: (SIMD3<Float>, Float) -> SIMD3<Float>) {
+        let n = v.count
+        let count = filled ? budget : n
+        for _ in 0..<count {
+            let i = next % nx, j = (next / nx) % ny, k = next / (nx * ny)
+            v[next] = flow(origin + SIMD3(Float(i), Float(j), Float(k)) * cell, time)
+            next = (next + 1) % n
+        }
+        filled = true
+    }
+    func sample(_ p: SIMD3<Float>) -> SIMD3<Float> {
+        let f = (p - origin) / cell
+        let fx = max(0, min(Float(nx - 1) - 1e-3, f.x)), fy = max(0, min(Float(ny - 1) - 1e-3, f.y)), fz = max(0, min(Float(nz - 1) - 1e-3, f.z))
+        let i = Int(fx), j = Int(fy), k = Int(fz)
+        let u = fx - Float(i), w = fy - Float(j), t = fz - Float(k)
+        func at(_ a: Int, _ b: Int, _ c: Int) -> SIMD3<Float> { v[(c * ny + b) * nx + a] }
+        let c00 = at(i, j, k) * (1 - u) + at(i + 1, j, k) * u, c10 = at(i, j + 1, k) * (1 - u) + at(i + 1, j + 1, k) * u
+        let c01 = at(i, j, k + 1) * (1 - u) + at(i + 1, j, k + 1) * u, c11 = at(i, j + 1, k + 1) * (1 - u) + at(i + 1, j + 1, k + 1) * u
+        return (c00 * (1 - w) + c10 * w) * (1 - t) + (c01 * (1 - w) + c11 * w) * t
     }
 }
