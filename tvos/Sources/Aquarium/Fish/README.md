@@ -1195,3 +1195,9 @@ Deep blue membranes with red bases and a red band near the edge, translucent at 
 either side. Brain: slow patrols in the upper water, a flare (fins and gill covers out, a shimmy) at its reflection in a
 side glass or at a resting album, rests near the plant tops. Honest verdict: it reads as a betta from the couch and in a
 close-up; the caudal is still more fan than veil.
+### After the school batching (species worker, two draws per school)
+
+With the batch merged, the Apple TV counts are 80 percent of the Mac's again (`leanFraction`, no per-member
+`countLean`). `--app-bench --layout C --quality appletv`, busy machine: `southamerican` GPU p50 8.1 to 8.3 ms, fish
+update 1.5 ms; `bigschool` 9.5 ms, 1.75 ms; `asian` 7.6 ms, 1.24 ms; `everyone` (the round 3 tank) 8.6 ms, 1.0 ms. The
+schools now cost about what the round 3 tank did in draw time.
