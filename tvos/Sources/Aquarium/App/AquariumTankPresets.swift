@@ -500,11 +500,14 @@ public struct AquariumTankPreset: Equatable {
     public var mood: AquariumMood
     public var water: AquariumWaterStyle
     public var seed: UInt64
+    /// Round 4 (extras): the treasure chest ornament (`AquariumTreasureChest`), on in a few tanks.
+    public var treasureChest = false
 
     public init(name: String, blurb: String, layout: AquariumLayoutChoice, stone: AquariumStone? = nil, background: AquariumBackground = .black,
-                community: AquariumTankCommunity, mood: AquariumMood, water: AquariumWaterStyle = .clear, seed: UInt64) {
+                community: AquariumTankCommunity, mood: AquariumMood, water: AquariumWaterStyle = .clear, seed: UInt64,
+                treasureChest: Bool = false) {
         self.name = name; self.blurb = blurb; self.layout = layout; self.stone = stone; self.background = background
-        self.community = community; self.mood = mood; self.water = water; self.seed = seed
+        self.community = community; self.mood = mood; self.water = water; self.seed = seed; self.treasureChest = treasureChest
     }
 
     /// The tanks the swipe offers (right goes forward, wrapping): the catalog without the tanks whose animals are not
@@ -550,7 +553,7 @@ public struct AquariumTankPreset: Equatable {
                            layout: .e, stone: .dragon,
                            community: AquariumTankCommunity([.init("puffer", 1), .init("cardinal_tetra", 14), .init("bristlenose_pleco", 1),
                                                              .init("crayfish", 1), .init("corydoras", 5), .init("nerite_snail", 1)], named: "centrepiece"),
-                           mood: .dusk, seed: 404),
+                           mood: .dusk, seed: 404, treasureChest: true),
         AquariumTankPreset(name: "Moon Pool", blurb: "Three dark stones in blue moonlight, the fish resting low",
                            layout: .c, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30), .init("angelfish", 2), .init("shrimp", 8),
@@ -560,7 +563,7 @@ public struct AquariumTankPreset: Equatable {
                            layout: .d, stone: .seiryu, background: .frosted,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 28), .init("harlequin_rasbora", 16), .init("pearl_gourami", 2),
                                                              .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: "barbs"),
-                           mood: .midday, water: .milky, seed: 406),
+                           mood: .midday, water: .milky, seed: 406, treasureChest: true),
     ]
 
     public static func named(_ s: String) -> AquariumTankPreset? {
@@ -592,6 +595,7 @@ extension AquariumStageConfig {
         tankCommunity = p.community
         mood = p.mood
         water = p.water
+        treasureChest = p.treasureChest
     }
 }
 

@@ -77,6 +77,13 @@ public struct AquariumOptions {
     /// Sleeve size relative to a real 31.4 cm LP jacket. The scape resolves its landing spots and keeps the
     /// plants and the reef clear for this size; `AquariumSleeveDrop` (default physics) builds sleeves at it.
     public var sleeveScale: Float = AquariumSleevePhysics.defaultScale
+    /// Round 4 (extras): how far the camera pulls back from the front glass, as the frame's height at the glass over
+    /// the tank's height. 1 is the round 1 to 3 framing (the front glass edge to edge); the default shows the tank as
+    /// an object: the cut edges of the glass, the silicone, the bottom pane and a sliver of the cabinet. Same lens
+    /// position, a wider field of view, so the perspective (and the side panes' angle) is unchanged.
+    /// `AQ_FRAMING` overrides it.
+    public var framing: Float = AquariumOptions.defaultFraming
+    public static let defaultFraming: Float = 1.07
     public init() {}
 }
 
