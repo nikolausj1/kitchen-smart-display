@@ -87,6 +87,10 @@ public final class AquariumCritters {
             for n in m.warmupNodes { scene.registerWarmup(n) }
             critterClaims.append((SIMD2(m.burrow.x, m.burrow.z), 12))
             return m
+        case "axolotl":
+            guard let a = AquariumAxolotl(scene: scene, scale: scale, seed: seed &+ 113, world: world) else { return nil }
+            scene.registerWarmup(a.node)
+            return a
         default:
             return nil
         }

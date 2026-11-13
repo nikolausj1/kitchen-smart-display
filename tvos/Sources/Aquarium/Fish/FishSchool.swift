@@ -24,6 +24,9 @@ import simd
 // Deterministic: fixed 1/120 s steps from t = 0 (a seek backwards re-simulates).
 
 public final class AquariumFishSchool: AquariumAnimals {
+    /// Integration: the one-line switch for the batched schools (`FishBatch`: two draws per school). false: a node per
+    /// fish, the old way (`AQ_FISH_BATCH=0` does the same for one run).
+    public static var batchByDefault = true
     public let node = SCNNode()
     public let species: FishSpecies
     /// Optional signed distance to the hardscape (cm, positive outside), for avoidance.
@@ -109,6 +112,8 @@ public final class AquariumFishSchool: AquariumAnimals {
     }
 
     private let templates: [FishTemplate]
+    /// Draw calls (species stream): the whole school in one geometry, two draws (FishBatch.swift). nil: a node per fish.
+    private var batch: FishBatch?
     private let tank: AquariumTankSpec
     private weak var scene: AquariumScene?
     private let baseRandom: AquariumRandom
@@ -174,6 +179,10 @@ public final class AquariumFishSchool: AquariumAnimals {
         var t = [FishTemplate]()
         for m in methods { guard let tp = FishTemplate.make(species, method: m, scene: scene) else { return nil }; t.append(tp) }
         templates = t
+        // (AQ_FISH_BATCH=0: a node per fish, the old way; a line-up keeps its nodes)
+        if t.count == 1, AquariumFishSchool.batchByDefault, ProcessInfo.processInfo.environment["AQ_FISH_BATCH"] != "0", let b = FishBatch(template: t[0], count: count) {
+            batch = b
+        }
         field = FishObstacleField(scene: scene)
         if let hs = scene.hardscape { obstacle = { hs.distance(to: $0) } }
         node.name = label
@@ -205,7 +214,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             var yaw0 = heading + rng.gauss() * 0.35
             if let lu = lineup, i < lu.count { p = lu[i]; yaw0 = lineupYaw }
             let (n, g) = tp.instance(lengthCM: L)
-            node.addChildNode(n)
+            if batch == nil || lineup != nil { node.addChildNode(n) }   // (batched: the node stays out of the scene)
             let m = FishMotor(species: species, length: L, position: p, yaw: yaw0, rng: rng.fork("fish\(i)"))
             var f = Fish(motor: m, node: n, geometry: g, masks: tp.uniformMasks, id: i, personal: 0.85 + 0.3 * rng.unit())
             f.dartWait = rng.range(2, 14)
@@ -227,6 +236,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         // categories: the parent was marked reflected when attached; keep new children in step
         let mask = node.categoryBitMask
         for f in fish { f.node.categoryBitMask = mask }
+        batch?.node.categoryBitMask = mask
         mirrorDirty = true
     }
 
@@ -354,17 +364,28 @@ public final class AquariumFishSchool: AquariumAnimals {
         defer { FishProfiler.add(.tetraApply, since: ta) }
         if mirrorDirty && !mirrored {
             mirrorDirty = false
-            for f in fish {
-                if mirrored { f.node.categoryBitMask |= AquariumScene.reflectedCategory }
-                else { f.node.categoryBitMask &= ~AquariumScene.reflectedCategory }
+            for n in fish.map({ $0.node }) + (batch.map { [$0.node] } ?? []) {
+                if mirrored { n.categoryBitMask |= AquariumScene.reflectedCategory }
+                else { n.categoryBitMask &= ~AquariumScene.reflectedCategory }
             }
         }
         var c = SIMD3<Float>.zero
         var bodies: [FishBody] = []
         bodies.reserveCapacity(fish.count)
         var present = 0
-        for f in fish {
-            f.shade?.set(f.visit.murk)
+        let batched = batch != nil && lineup == nil
+        if let b = batch, b.node.parent == nil, lineup == nil { node.addChildNode(b.node) }
+        for (fi, f) in fish.enumerated() {
+            if batched {
+                // draw calls: the fish's state goes to the school's batch, not to a node of its own
+                let m = f.motor
+                let q = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
+                    * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
+                // (a fish in the net is drawn by its own node: netPublish puts it in the scene)
+                let caught = netCatch.map { $0.fish == fi && $0.stage != .marked } ?? false
+                batch?.set(fi, uniforms: m.uniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway || caught)
+            }
+            if !batched { f.shade?.set(f.visit.murk) }
             if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
             if f.visit.isAway { continue }
             let m = f.motor
@@ -373,7 +394,9 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.node.simdPosition = m.pos
             f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
-            if species.scull != nil {
+            if batched && f.node.parent == nil {
+                // (the batch already has its state)
+            } else if species.scull != nil {
                 // round 4 (species): a sculling species swum as a school (the discus): its fins' springs and ripple too
                 let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
                 m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
@@ -383,6 +406,12 @@ public final class AquariumFishSchool: AquariumAnimals {
             if f.visit.murk < 0.6 { bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0)) }
             // leaves part as it passes
             if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * 0.55, velocity: m.vel) }
+        }
+        if batched {
+            batch?.commit()
+            // a fish the net has let go of goes back to the batch: its node leaves the scene again
+            let held = netCatch.flatMap { $0.stage != .marked ? $0.fish : nil }
+            for (fi, f) in fish.enumerated() where f.node.parent != nil && fi != held { f.node.removeFromParentNode() }
         }
         // round 4 (species): a community species publishes under its own id (FishSociety.schools), the tetras as before
         if species.id == "tetra" { society?.tetras = bodies } else { society?.schools[species.id] = bodies }
@@ -1120,6 +1149,11 @@ extension AquariumFishSchool {
             let net = nv!.net
             if c.plan == .wriggleFree && simTime >= net.releaseTime - 0.8 {
                 c.stage = .squirt; c.t = 0; c.from = c.pos
+            } else if c.plan == .leapFromNet && c.pos.y <= waterline && simTime >= net.releaseTime {
+                // QA (round 4): the release time came with the bag still under water. A leap from there never reached
+                // the surface, so nothing caught it and the fish fell through the bed (seen at y -170 to -630, and out
+                // through the front glass). Out over the rim under water instead, like wriggleFree.
+                c.stage = .squirt; c.t = 0; c.from = c.pos
             } else if c.plan == .leapFromNet && ((c.pos.y > waterline + 0.5 && netAirTime > 0.12) || simTime >= net.releaseTime) {
                 // as soon as the bag clears the water it flips out, off toward open water, turning over two or three
                 // times on the way. The arc is kept low (6 to 10 cm): from this camera everything more than about 2 cm
@@ -1153,7 +1187,13 @@ extension AquariumFishSchool {
             c.vel.y -= 981 * h
             c.pos += c.vel * h
             c.thrash = max(0, 1 - c.t * 2)
-            if c.pos.y < waterline && wasAbove {
+            // QA (round 4): inside the glass on every side, whatever the arc (it flew out through the front pane)
+            netKeepInside(&c.pos, &c.vel, L)
+            if c.pos.y < waterline && !wasAbove && c.vel.y < 0 {
+                // under water and sinking without ever having cleared the surface: just swim on (no splash)
+                c.stage = .dive; c.t = 0
+                c.vel *= 0.45
+            } else if c.pos.y < waterline && wasAbove {
                 scene?.splashes.append(AquariumSplash(x: c.pos.x, z: c.pos.z, strength: 0.3, entering: true))
                 c.stage = .dive; c.t = 0
                 c.vel *= 0.45
@@ -1161,9 +1201,13 @@ extension AquariumFishSchool {
         case .dive:
             c.vel *= exp(-h / 0.25)
             c.pos += c.vel * h
+            netKeepInside(&c.pos, &c.vel, L)
+            if let sh = sandHeight { c.pos.y = max(c.pos.y, sh(c.pos.x, c.pos.z) + L * 0.3) }
             c.thrash = 0.3
             if c.t > 0.45 { c.stage = .done }
         }
+        // QA (round 4): never in front of the glass, in any stage (the squirt over the rim aimed at the camera once)
+        if c.stage != .marked { netKeepInside(&c.pos, &c.vel, L) }
         // the fish's own splash as it is lifted out in the bag
         if c.stage == .inBag && !c.exitSplashed && c.pos.y > waterline && !wasAbove {
             c.exitSplashed = true
@@ -1199,6 +1243,13 @@ extension AquariumFishSchool {
         } else {
             netCatch = c
         }
+    }
+
+    /// QA (round 4): keep the caught fish inside the glass (x and z), turning its velocity back off a pane.
+    private func netKeepInside(_ p: inout SIMD3<Float>, _ v: inout SIMD3<Float>, _ L: Float) {
+        let mx = tank.width / 2 - L * 0.4, zFront = -L * 0.4, zBack = -tank.depth + L * 0.4
+        if p.x > mx { p.x = mx; v.x = -abs(v.x) * 0.3 } else if p.x < -mx { p.x = -mx; v.x = abs(v.x) * 0.3 }
+        if p.z > zFront { p.z = zFront; v.z = -abs(v.z) * 0.3 } else if p.z < zBack { p.z = zBack; v.z = abs(v.z) * 0.3 }
     }
 
     /// Back to its own brain: away from the net with a C-start, frightened for a long while (it hides, breathing
@@ -1239,6 +1290,9 @@ extension AquariumFishSchool {
             let above = c.pos.y > waterline
             let parent = above ? scene.airRoot : node
             if f.node.parent !== parent {
+                if ProcessInfo.processInfo.environment["AQ_NET_DEBUG"] != nil {
+                    print(String(format: "net: %@ fish %d caught, drawn by its own node under %@ (batched %d) y %.1f", species.id, c.fish, above ? "air" : "water", batch != nil ? 1 : 0, c.pos.y))
+                }
                 parent.addChildNode(f.node)
                 f.node.categoryBitMask = above ? (AquariumScene.sleeveCategory | 1) : node.categoryBitMask
             }

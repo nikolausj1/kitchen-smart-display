@@ -26,6 +26,7 @@ public enum AquariumSoftBodies {
         "moon_jelly": { scene, n, seed in
             let j = AquariumJellies(scene: scene, count: n, kind: .moon, seed: 71 &+ seed)
             scene.addAnimals(j)
+            j.excludeFromLights()
             return j
         },
         "cuttlefish": { scene, _, seed in
@@ -41,6 +42,7 @@ public enum AquariumSoftBodies {
         "sea_nettle": { scene, n, seed in
             let j = AquariumJellies(scene: scene, count: n, kind: .nettle, seed: 83 &+ seed)
             scene.addAnimals(j)
+            j.excludeFromLights()
             return j
         },
     ]

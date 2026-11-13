@@ -504,6 +504,12 @@ def pack_axolotl(P, T, N, F, a, rig):
     lab, wt = _bands(va, piv_s[1:], 0, 0.5)
     ground = float(np.percentile(Y, 0.5))
     P[:, 1] -= ground; pivots[:, 1] -= ground
+    zmid = float(np.median(P[(P[:, 0] > -2) & (P[:, 0] < 3), 2]))
+    P[:, 2] -= zmid; pivots[:, 2] -= zmid; cl[:, 2] -= zmid
+    if len(gills):
+        gills[:, 2] -= zmid
+    if len(legs):
+        legs[:, 2] -= zmid
     if len(gills):
         gills[:, 1] -= ground
     if len(legs):
@@ -527,6 +533,15 @@ def pack_axolotl(P, T, N, F, a, rig):
                 m = ((legs[:, 0] > 0) == (fx > 0)) & (legs[:, 2] * sg > 0)
                 if m.any():
                     hips.append([float(np.median(legs[m, 0])), float(np.percentile(legs[m, 1], 70)), float(np.percentile(np.abs(legs[m, 2]), 10)) * sg])
+    sections = []
+    for x0 in np.linspace(1.0, P[:, 0].max() - 1.2, 14):
+        m = np.abs(P[:, 0] - x0) < 0.3
+        if m.sum() < 6:
+            continue
+        cy = (np.percentile(P[m, 1], 97) + np.percentile(P[m, 1], 3)) / 2; cz = (np.percentile(P[m, 2], 97) + np.percentile(P[m, 2], 3)) / 2
+        sections.append([float(x0), float(cy), float(cz), float((np.percentile(P[m, 2], 97) - np.percentile(P[m, 2], 3)) / 2),
+                         float((np.percentile(P[m, 1], 97) - np.percentile(P[m, 1], 3)) / 2), int(m.sum())])
+    rig["sections"] = sections
     rig.update({"spine": pivots.tolist(), "length": float(arc[-1]), **eyes, **gb, "hips": hips,
                 "mouth": [float(P[:, 0].max()), float(np.percentile(P[head, 1], 25)), 0.0],
                 "halfWidth": float(np.median(hw[(xs > -4) & (xs < 3)])) if False else float(np.percentile(np.abs(P[(P[:, 0] > -3) & (P[:, 0] < 3), 2]), 90))})
