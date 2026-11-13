@@ -2005,6 +2005,7 @@ final class AquariumSandDents {
 
     /// Hook the bed's material: geometry follows the dents, surface darkens turned sand and shows the film.
     func install(on sand: AquariumSand) {
+        if ProcessInfo.processInfo.environment["AQ_NO_DENTS"] != nil { return }   // integration diagnosis
         guard let bed = sand.node.childNode(withName: "sand.bed", recursively: false), let m = bed.geometry?.firstMaterial, let t = texture else { return }
         var mods = m.shaderModifiers ?? [:]
         mods[.geometry] = AQSleeveShaders.sandGeometry
