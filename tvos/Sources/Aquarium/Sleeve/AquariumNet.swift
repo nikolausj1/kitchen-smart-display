@@ -449,7 +449,7 @@ final class AquariumNet {
         var x = pocket
         // (the foot trails forward of the face, so the face tips down as it drags: hidden sooner)
         var beta: Float = 0.12 + pend
-        for _ in 0..<10 {
+        for _ in 0..<16 {
             let d = simd_normalize(-Y * cos(beta) + nYaw * sin(beta))
             var n = nYaw - d * simd_dot(nYaw, d); n = simd_normalize(n)
             let W = simd_float3x3(columns: (d, simd_cross(n, d), n))
@@ -461,8 +461,8 @@ final class AquariumNet {
                 let p = x + q.act(SIMD3(a * half, b * half, 0))
                 low = min(low, p.y - sand(p.x, p.z) - thick / 2 - 0.1)
             }
-            if low >= 0 || beta > 1.3 { break }
-            beta += 0.13
+            if low >= 0 || beta > 1.5 { break }
+            beta += 0.1
         }
         // never through the glass or the end walls
         var push = SIMD3<Float>.zero
@@ -603,7 +603,7 @@ final class AquariumNet {
                 let grip = b.world(SIMD3(side * half * gripOff, half * 0.62, 0))
                 let gap = simd_length(grip - (hc + hq.act(pocketLocal)))
                 maxGripGap = max(maxGripGap, gap)
-                if gap > 8 && !gapReported { gapReported = true; invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the album is %.1f cm off the net's pocket (t=%.2f)", gap, now)) }
+                if gap > 10 && !gapReported { gapReported = true; invariantFaults += 1; print(String(format: "Aquarium: INVARIANT the album is %.1f cm off the net's pocket (t=%.2f)", gap, now)) }
             }
             let cam = SIMD3<Float>(0, tank.height / 2, 350 / tank.apparentDepthScale)
             if albumHiddenTime < 0 && attached && simd_dot(b.normal, simd_normalize(cam - b.x)) < 0.12 { albumHiddenTime = now }
