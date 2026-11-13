@@ -387,6 +387,8 @@ public final class AquariumCorydoras: AquariumAnimals {
     /// Nothing of the fish inside anything: snout, middle and tail pushed out of stone, wood, albums and glass
     /// (the whole fish moves), and the pitch limited so the snout and tail stay on the gravel, never in it.
     func solidify(_ f: inout Cory) {
+        // resting or hiding on the bottom it lies level (a nose-up cory belongs to the air dash only)
+        if f.mode == .rest || f.mode == .hide || f.mode == .forage { f.pitch = max(-0.45, min(0.22, f.pitch)) }
         bedClamp(&f)
         let margin: Float = 0.17 * L
         for _ in 0..<4 {
