@@ -94,8 +94,10 @@ public struct AquariumMood: Equatable {
     /// The light bar's area light: colour and strength (x 900).
     public var barColor: SIMD3<Float>
     public var bar: Float
-    /// The underwater surround (lighting environment intensity, x 2.4).
+    /// The underwater surround (lighting environment intensity, x 2.4) and its tint (per channel; the tinted
+    /// surround is a cached image, switched at the end of a blend, never per frame).
     public var ambient: Float
+    public var ambientTint: SIMD3<Float> = SIMD3(1, 1, 1)
     /// The light shafts (x their gain) and the caustic contrast on the bed (the gobo's intensity, 1 full).
     public var shafts: Float
     public var caustics: Float
@@ -120,23 +122,24 @@ public struct AquariumMood: Equatable {
                                             sleeveTint: 0.35, sleeveFloor: 1, fishActivity: 1)
     /// Warm, low sun through a window: amber key from the left, long shafts, deeper shadows, a little less fill.
     public static let afternoon = AquariumMood(name: "Late Afternoon", keyColor: SIMD3(1.0, 0.80, 0.58), key: 1.05, keyTilt: 0.30, shadowRadius: 7,
-                                               barColor: SIMD3(1.0, 0.86, 0.70), bar: 0.55, ambient: 0.78, shafts: 1.9, caustics: 1,
+                                               barColor: SIMD3(1.0, 0.86, 0.70), bar: 0.55, ambient: 0.78, ambientTint: SIMD3(1.08, 0.98, 0.85), shafts: 1.9, caustics: 1,
                                                haze: 0.95, hazeTint: SIMD3(1.25, 1.0, 0.72), exposure: 0.05, saturation: 1.04,
                                                sleeveTint: 0.25, sleeveFloor: 0.95, fishActivity: 0.95)
     /// Flat, cool daylight: no hard sun, faint caustics, soft shadows, more fill.
     public static let overcast = AquariumMood(name: "Overcast", keyColor: SIMD3(0.88, 0.94, 1.0), key: 0.55, keyTilt: -0.05, shadowRadius: 22,
-                                              barColor: SIMD3(0.92, 0.97, 1.0), bar: 1.25, ambient: 1.35, shafts: 0.3, caustics: 0.35,
+                                              barColor: SIMD3(0.92, 0.97, 1.0), bar: 1.25, ambient: 1.35, ambientTint: SIMD3(0.95, 1.0, 1.06), shafts: 0.3, caustics: 0.35,
                                               haze: 1.05, hazeTint: SIMD3(0.92, 1.0, 1.08), exposure: 0.2, saturation: 0.9,
                                               sleeveTint: 0.2, sleeveFloor: 0.9, fishActivity: 0.85)
     /// The tank light winding down at the end of the day: rose-amber, dim, the room going dark around it.
     public static let dusk = AquariumMood(name: "Dusk", keyColor: SIMD3(1.0, 0.66, 0.50), key: 0.42, keyTilt: 0.12, shadowRadius: 12,
-                                          barColor: SIMD3(1.0, 0.70, 0.62), bar: 0.32, ambient: 0.45, shafts: 0.8, caustics: 0.9,
+                                          barColor: SIMD3(1.0, 0.70, 0.62), bar: 0.32, ambient: 0.45, ambientTint: SIMD3(1.0, 0.82, 0.85), shafts: 0.8, caustics: 0.9,
                                           haze: 0.5, hazeTint: SIMD3(1.15, 0.85, 0.95), exposure: 0.25, saturation: 0.95,
                                           sleeveTint: 0.2, sleeveFloor: 0.75, fishActivity: 0.6)
     /// The blue moonlight LED: a cold glow from above, slow shimmering caustics, the fish resting low.
-    public static let moonlight = AquariumMood(name: "Moonlight", keyColor: SIMD3(0.42, 0.60, 1.0), key: 0.16, keyTilt: 0, shadowRadius: 14,
-                                               barColor: SIMD3(0.35, 0.52, 1.0), bar: 0.06, ambient: 0.16, shafts: 0.55, caustics: 1,
-                                               haze: 0.22, hazeTint: SIMD3(0.45, 0.75, 1.3), exposure: 0.55, saturation: 0.82,
+    public static let moonlight = AquariumMood(name: "Moonlight", keyColor: SIMD3(0.30, 0.50, 1.0), key: 0.20, keyTilt: 0, shadowRadius: 14,
+                                               barColor: SIMD3(0.30, 0.48, 1.0), bar: 0.05, ambient: 0.22, ambientTint: SIMD3(0.30, 0.55, 1.25),
+                                               shafts: 0.6, caustics: 1,
+                                               haze: 0.25, hazeTint: SIMD3(0.35, 0.70, 1.4), exposure: 0.15, saturation: 0.72,
                                                sleeveTint: 0.12, sleeveFloor: 0.42, fishActivity: 0.3)
 
     public static let all: [AquariumMood] = [.midday, .afternoon, .overcast, .dusk, .moonlight]
@@ -152,7 +155,7 @@ public struct AquariumMood: Equatable {
         func v(_ x: SIMD3<Float>, _ y: SIMD3<Float>) -> SIMD3<Float> { x + (y - x) * t }
         return AquariumMood(name: t < 0.5 ? a.name : b.name, keyColor: v(a.keyColor, b.keyColor), key: m(a.key, b.key), keyTilt: m(a.keyTilt, b.keyTilt),
                             shadowRadius: m(a.shadowRadius, b.shadowRadius), barColor: v(a.barColor, b.barColor), bar: m(a.bar, b.bar),
-                            ambient: m(a.ambient, b.ambient), shafts: m(a.shafts, b.shafts), caustics: m(a.caustics, b.caustics),
+                            ambient: m(a.ambient, b.ambient), ambientTint: t < 1 ? a.ambientTint : b.ambientTint, shafts: m(a.shafts, b.shafts), caustics: m(a.caustics, b.caustics),
                             haze: m(a.haze, b.haze), hazeTint: v(a.hazeTint, b.hazeTint), exposure: m(a.exposure, b.exposure),
                             saturation: m(a.saturation, b.saturation), sleeveTint: m(a.sleeveTint, b.sleeveTint),
                             sleeveFloor: m(a.sleeveFloor, b.sleeveFloor), fishActivity: m(a.fishActivity, b.fishActivity))
@@ -174,10 +177,14 @@ public final class AquariumMoodController {
     private enum LevelKind { case dim(Double, Float), lightUp(Double) }
     private var dirty = true
     private var hazeMaterials: [SCNMaterial] = []
+    private var transMaterials: [(SCNMaterial, SIMD3<Float>)] = []
+    private var glowMaterials: [(SCNMaterial, Float)] = []
+    private var emissionMaterials: [(SCNMaterial, CGFloat)] = []
     private var baseHaze = SIMD3<Float>(0.06, 0.10, 0.12)
     private var baseExposure: CGFloat = 0.55
     private var baseSaturation: CGFloat = 1
     private var keyEuler = SIMD3<Float>(-Float.pi / 2, 0, 0)
+    private var envTint = SIMD3<Float>(1, 1, 1)
     private var lastApplied: (mood: AquariumMood, level: Float)?
     /// The clock the animations run on (the caller's scene time).
     private var now: Double = 0
@@ -205,6 +212,20 @@ public final class AquariumMoodController {
             }
         }
         hazeMaterials = list
+        // light-independent terms that must follow the tank light: the plants' and the reef's backlit glow
+        // (aq_trans), the reef's fluorescence (aq_glow), emission (the sand's lift)
+        var tr: [(SCNMaterial, SIMD3<Float>)] = [], gl: [(SCNMaterial, Float)] = [], em: [(SCNMaterial, CGFloat)] = []
+        seen.removeAll()
+        scene.scene.rootNode.enumerateHierarchy { n, _ in
+            for m in n.geometry?.materials ?? [] where !seen.contains(ObjectIdentifier(m)) {
+                seen.insert(ObjectIdentifier(m))
+                let src = m.shaderModifiers?.values.joined() ?? ""
+                if src.contains("aq_trans"), let v = m.value(forKey: "aq_trans") as? NSValue { let c = v.scnVector3Value; tr.append((m, SIMD3(Float(c.x), Float(c.y), Float(c.z)))) }
+                if src.contains("aq_glow"), let v = m.value(forKey: "aq_glow") as? NSNumber { gl.append((m, v.floatValue)) }
+                if m.emission.contents != nil, m.emission.intensity > 0, !(m.emission.contents is AQColor) { em.append((m, m.emission.intensity)) }
+            }
+        }
+        transMaterials = tr; glowMaterials = gl; emissionMaterials = em
         dirty = true
     }
 
@@ -293,6 +314,10 @@ public final class AquariumMoodController {
         lit.bar.color = AQColor.aq(CGFloat(m.barColor.x), CGFloat(m.barColor.y), CGFloat(m.barColor.z))
         lit.bar.intensity = CGFloat(900 * m.bar * L)
         scene.scene.lightingEnvironment.intensity = CGFloat(2.4 * m.ambient * (0.08 + 0.92 * L))
+        if m.ambientTint != envTint {
+            envTint = m.ambientTint
+            scene.scene.lightingEnvironment.contents = AquariumLighting.environment(background: scene.options.background, tint: m.ambientTint)
+        }
         // shafts: the gain thinShafts set (doubled on the governor's thin tier) times the mood and level
         let sheets = scene.water.node.childNodes.filter { ($0.name ?? "").hasPrefix("water.shaft") }
         let thin = sheets.enumerated().contains { $0.offset % 2 == 1 && $0.element.isHidden }
@@ -303,6 +328,12 @@ public final class AquariumMoodController {
         scene.medium.haze = h
         let hv = NSValue(scnVector3: SCNVector3(h))
         for mat in hazeMaterials { mat.setValue(hv, forKey: "aq_haze") }
+        // the glow through thin leaves is the key and the surround shining through them; fluorescence needs
+        // the light to excite it but holds up better under the blue moonlight than white light falls
+        let f = L * (0.4 * m.key + 0.6 * m.ambient)
+        for (mat, b) in transMaterials { mat.setValue(NSValue(scnVector3: SCNVector3(b * f)), forKey: "aq_trans") }
+        for (mat, b) in glowMaterials { mat.setValue(NSNumber(value: b * L * min(1, 0.35 + 0.65 * f + (m.keyColor.z - m.keyColor.x) * 0.5)), forKey: "aq_glow") }
+        for (mat, b) in emissionMaterials { mat.emission.intensity = b * CGFloat(0.06 + 0.94 * f) }
         if let cam = scene.cameraNode.camera {
             cam.exposureOffset = baseExposure + CGFloat(m.exposure) - CGFloat(1 - L) * 2.2
             cam.saturation = baseSaturation * CGFloat(m.saturation)
@@ -417,5 +448,47 @@ extension AquariumSnail {
         clean = (xMin, x)
         old = nil
         speed = 0
+    }
+}
+
+extension AquariumStage {
+    /// What the new tank needs to know about the song on show, so it arrives as if it had always been there.
+    public struct Arrival {
+        public var track: AquariumSleeveDrop.Track?
+        public var progress: Float?
+        public var playing: Bool
+        public var rate: Float
+        public var song: Int
+        public var airPump: Bool
+        public init(track: AquariumSleeveDrop.Track?, progress: Float?, playing: Bool, rate: Float, song: Int, airPump: Bool) {
+            self.track = track; self.progress = progress; self.playing = playing; self.rate = rate; self.song = song; self.airPump = airPump
+        }
+    }
+
+    /// Build a whole tank for a swap, OFF the render thread, while the current one keeps running: the stage,
+    /// the current song's sleeve already at rest on its spot (not dropped again), the snail at the song's
+    /// progress, the first update done (pipelines compiled), and the tank light OFF, ready for `mood.lightUp()`.
+    public static func assembleForSwap(device: MTLDevice?, tank: AquariumTankSpec = AquariumTankSpec(), config base: AquariumStageConfig,
+                                       preset: AquariumTankPreset, arrival: Arrival?) -> AquariumStage {
+        var cfg = base
+        cfg.apply(preset)
+        let stage = assemble(device: device, tank: tank, config: cfg)
+        if let a = arrival {
+            if let tr = a.track {
+                // synchronously on this (background) thread: planned and put at rest now, art and all
+                let wasAsync = stage.sleeve.asynchronous
+                stage.sleeve.asynchronous = false
+                stage.sleeve.place(tr)
+                stage.sleeve.asynchronous = wasAsync
+                if cfg.live { stage.scene.prepare(stage.sleeve.node) }
+            }
+            stage.bottomCrew?.snail?.settle(progress: a.progress, playing: a.playing, rate: a.rate, song: a.song)
+            stage.airPumpOn = a.airPump
+        }
+        if stage.mood == nil { stage.mood = AquariumMoodController(scene: stage.scene, mood: .midday) }
+        stage.mood?.setLevel(0)
+        stage.mood?.update(time: 0)
+        stage.scene.update(time: 1.0 / 30)
+        return stage
     }
 }
