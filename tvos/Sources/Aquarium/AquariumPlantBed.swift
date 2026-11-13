@@ -337,14 +337,15 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         // pinholes, or a torn / melting tip
         let cls = r.unit()
         let young = cls < 0.14, old = cls >= 0.66 && cls < 0.84, algae = cls >= 0.84 && cls < 0.93, torn = cls >= 0.93
-        let L = r.range(26, 100) * scale * (young ? r.range(0.3, 0.55) : 1)
+        // not a curtain: about a third stop well short of the surface, the rest reach it and trail
+        let L = (r.unit() < 0.35 ? r.range(18, 55) : r.range(55, 110)) * scale * (young ? r.range(0.3, 0.55) : 1)
         let W = r.range(0.55, 1.25) * (young ? 0.7 : 1) * (0.8 + 0.3 * inner)
         let age = young ? r.range(0, 0.1) : r.range(0.15, 1)
         let fanSide = (Float(li) / Float(max(1, n - 1)) - 0.5) * 2
         let lean = simd_normalize(SIMD2<Float>(cos(fanA), sin(fanA)) * fanSide + SIMD2(r.gauss(), r.gauss()) * 0.35 + SIMD2(0, 0.15))
-        let leanAmt = r.range(0.04, 0.16) + 0.22 * abs(fanSide) * (1 - inner)
+        let leanAmt = r.range(0.05, 0.24) + 0.3 * abs(fanSide) * (1 - inner)
         let twist = r.gauss() * 1.1 + (r.unit() < 0.35 ? r.range(1.5, 3.2) : 0)   // some spiral (V. spiralis habit)
-        let wave = r.range(0.3, 1.2), wf = r.range(1.0, 2.4)
+        let wave = r.range(0.4, 1.8), wf = r.range(0.8, 2.4)
         let phase = r.unit()
         let seg = max(14, min(44, Int(L / 2.2)))
         // olive greens: young light yellow-green, mature deeper, old yellowing to straw then brown at the tip
