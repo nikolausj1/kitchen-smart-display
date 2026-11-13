@@ -153,6 +153,7 @@ public final class AquariumEquipment: AquariumComponent {
         var age: Float = 0
         var timer: Float = 0     // trapped / surface / popping clock
         var hold: Float = 0      // how long it stays trapped or on the surface
+        var drift = SIMD2<Float>(0, 0)   // its own sideways slip (cm/s): the column widens into a cone
         var y0: Float
     }
 
@@ -278,8 +279,10 @@ public final class AquariumEquipment: AquariumComponent {
 
     private func spawn(kind: Kind, at p: SIMD3<Float>, r0: Float) {
         guard bubbles.count < bubbleBudget else { return }
-        bubbles.append(Bubble(p: p, v: SIMD3(0, kind == .micro ? 1 : 2, 0), r0: r0, r: r0, phase: rng.range(0, 6.28),
-                              wobF: rng.range(3.5, 7.5), kind: kind, y0: p.y))
+        var b = Bubble(p: p, v: SIMD3(0, kind == .micro ? 1 : 2, 0), r0: r0, r: r0, phase: rng.range(0, 6.28),
+                       wobF: rng.range(3.5, 7.5), kind: kind, y0: p.y)
+        if kind != .micro { b.drift = SIMD2(rng.gauss(), rng.gauss()) * (kind == .fine ? 1.6 : 1.1) }
+        bubbles.append(b)
     }
 
     /// Terminal rise speed in still water (cm/s) for a bubble of radius r (cm): small ones slow (nearly Stokes),
@@ -295,7 +298,7 @@ public final class AquariumEquipment: AquariumComponent {
         let budgetK = min(1, Float(bubbleBudget) / 700)
         // the stone: about 45 bubbles a second at full stream on the Mac (fewer on the TV budget), in pulses
         let burst = 0.7 + 0.45 * sin(Float(time) * 6.1) * sin(Float(time) * 2.3) + 0.15 * sin(Float(time) * 17)
-        emitAcc += dt * 85 * budgetK * pumpLevel * burst * streamScale
+        emitAcc += dt * 150 * budgetK * pumpLevel * burst * streamScale
         while emitAcc >= 1 {
             emitAcc -= 1
             let ang = rng.range(0, 6.28), off = sqrt(rng.unit()) * stoneRadius * 0.85
@@ -355,7 +358,7 @@ public final class AquariumEquipment: AquariumComponent {
                 let vt = AquariumEquipment.terminal(b.r)
                 // velocity relaxes to the water's plus the slip; small bubbles follow the water closely
                 let tau = 0.04 + 1.2 * b.r
-                var goal = SIMD3<Float>(f.x, f.y + vt, f.z)
+                var goal = SIMD3<Float>(f.x + b.drift.x, f.y + vt, f.z + b.drift.y)
                 if b.r > 0.06 && b.kind == .stream {
                     // zigzag in a slowly turning plane, a spiral for the bigger ones, caps rock
                     let w = b.phase + b.age * b.wobF * 6.283

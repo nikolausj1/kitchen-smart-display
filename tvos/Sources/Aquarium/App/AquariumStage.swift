@@ -33,13 +33,19 @@ public struct AquariumStageConfig {
     /// Sleeve size relative to a real 31.4 cm jacket (ignored when `options` is given: its `sleeveScale` wins).
     public var sleeveScale: Float = AquariumSleevePhysics.defaultScale
     public var fish = true
-    public var tetraCount = 25
-    /// Round 4 tank presets (`AquariumTankPresets.swift`): who lives in the tank (nil: the default cast with
-    /// `tetraCount`) and the lighting mood (nil: midday, no mood controller).
-    public var community: AquariumTankCommunity?
+    /// Tetras built (nil: the cast's community decides; round 4).
+    public var tetraCount: Int? = nil
+    /// Round 4: the fish community (back-of-tank traffic); the swipe presets can set their own.
+    public var community: AquariumCommunity? = AquariumCast.defaultCommunity
+    /// Round 4 tank presets (`AquariumTankPresets.swift`): the preset's roster (fish, bottom crew, soft-bodied animals).
+    /// When set it decides the fish community (`AquariumTankCommunity.fishCommunity`) and the bottom crew.
+    public var tankCommunity: AquariumTankCommunity?
+    /// The lighting mood (nil: midday, no mood controller).
     public var mood: AquariumMood?
     /// Round 4 (extras): put the treasure chest in this tank (a preset field). `AQ_CHEST=1|0` overrides it.
     public var treasureChest = false
+    /// Round 4b: the tank's water (tint, haze, particles, flow, surface); nil: clear.
+    public var water: AquariumWaterStyle?
     /// The sleeve drop's own seed (nil: `seed`), physics overrides (look development; its scale is replaced by
     /// the scene's sleeve size) and whether it builds visuals (off for the physics-only checks).
     public var sleeveSeed: UInt64?
@@ -112,14 +118,19 @@ public final class AquariumStage {
         let options = config.resolvedOptions
         AquariumAssets.maxTextureSize = config.quality.maxTextureSize   // round 4: before anything loads
         let aq = AquariumScene(device: device, seed: config.seed, tank: tank, quality: config.quality, options: options)
+        // round 4c: what the clownfish and the octopus look for
+        aq.hostAnemone = aq.plantBed?.reef?.host
+        // integration: the clownfish home on the reef's host anemone
+        AquariumClownfishPair.hostProvider = { $0.hostAnemone }
+        if let c = aq.scape?.cave, c.width > 0 { aq.octopusDen = c }
         aq.live = config.live
         let profile = config.profile ? AquariumUpdateProfile() : nil
         var cast: AquariumCast?
-        // round 4: a preset's community, through the adapter (today's install calls)
-        let plan = config.community.map { AquariumCommunityAdapter.plan($0) }
-        if config.fish && config.castScale > 0 {
-            cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: plan?.tetraCount ?? config.tetraCount,
-                                        pleco: plan?.pleco, gourami: plan?.gourami,
+        // round 4 integration: a preset's roster decides the fish community and the bottom crew
+        let plan = config.tankCommunity.map { AquariumCommunityAdapter.plan($0) }
+        let fishCommunity = config.tankCommunity.map { $0.fishCommunity(name: "preset") } ?? config.community
+        if config.fish && config.castScale > 0 && (plan?.anyFish ?? true) {
+            cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: config.tetraCount, community: fishCommunity,
                                         wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a })
         }
         let crew = config.fish && config.castScale > 0 ? AquariumBottomCrew.install(in: aq, scale: config.castScale, cast: cast, members: plan?.crew,
@@ -142,7 +153,7 @@ public final class AquariumStage {
         let stage = AquariumStage(scene: aq, sleeve: drop, cast: cast, config: config, profile: profile,
                                   buildSeconds: Date().timeIntervalSince(t0))
         stage.bottomCrew = crew
-        if let m = config.mood { stage.mood = AquariumMoodController(scene: aq, mood: m) }
+        if let m = config.mood { stage.mood = AquariumMoodController(scene: aq, mood: m, water: config.water ?? .clear) }
         return stage
     }
 }

@@ -53,9 +53,20 @@ public final class AquariumScene {
     public var net: AquariumNetState?
     public var netCaughtFish: AquariumNetCaughtFish?
     public var splashes: [AquariumSplash] = []
-    /// How lively the fish should be, 1 by day ... about 0.3 at night (round 4: set by the tank's lighting mood,
-    /// `AquariumMoodController`; the fish components read it once their integration lands).
+    /// How lively the fish should be (round 4, set by the tank's lighting mood, `AquariumMoodController`; the fish
+    /// components read it). The contract: 1 is the daytime behaviour. Below about 0.5 it is night: cruise speed and
+    /// turn rate scale with it, darting and chasing stop, schools loosen, and each fish settles low (under a third of
+    /// the water height) near plants, wood or rock and hangs nearly still, fins barely moving; startles still wake
+    /// them (a sleeve drop). Moonlight is 0.25, dusk 0.6, daytime moods 0.8 to 1. Change it smoothly (the mood blends).
     public var fishActivity: Float = 1
+    /// The frame governor's "fewer fish" tier (integration): the fish population keeps the schools' in-view numbers
+    /// at this fraction of their range (1 normal, 0.5 when the device cannot hold its frame rate).
+    public var populationBudget: Float = 1
+    /// Round 4c: the host anemone for the clownfish (reef layout I): crown centre (true cm) and radius; nil elsewhere.
+    public var hostAnemone: (position: SIMD3<Float>, radius: Float)?
+    /// Round 4c: the octopus den, the hardscape cave: its mouth on the sand and a point inside (true cm), width and
+    /// height; nil when the layout has no cave. Set at assembly (`AquariumStage.assemble`).
+    public var octopusDen: (mouth: SIMD3<Float>, inside: SIMD3<Float>, width: Float, height: Float)?
     public private(set) var disturbances: [AquariumDisturbance] = []
     /// Moving obstacles the fish avoid (the sleeves, resting or falling), refreshed by the sleeve component
     /// each update, before the animals move.
@@ -257,6 +268,12 @@ public final class AquariumScene {
         /// front glass (cm) the parallax reaches before it fades out.
         public var gravelParallaxSteps = 14
         public var gravelParallaxReach: Float = 80
+        /// Round 4 (species stream): the fish's level of detail. 0 the full generated meshes; 1 the cheaper meshes and
+        /// atlases shipped for the A15 (`fish.json` `mesh.tv`), where a species has one.
+        public var fishLOD = 0
+        /// Round 4 (fishlife, integration): this is the Apple TV preset (the fish community builds its lean counts and
+        /// keeps the big school out of the mirror passes). Explicit, not inferred from the plant density.
+        public var appleTVPreset = false
         // Hints for the host view (the scene itself does not read these): MSAA samples (1, 2, 4), the drawable
         // as a fraction of the panel's native 3840 x 2160, and the frame-rate cap.
         public var antialiasing = 4
@@ -297,7 +314,9 @@ public final class AquariumScene {
             q.maxTextureSize = 1024   // round 4 memory: the 2048 fish maps decode at 1024 (no visible change at 1080p)
             q.plantPushers = 4; q.reefDensity = 0.75
             q.gravelParallaxSteps = 8; q.gravelParallaxReach = 15   // gravel: parallax on the front 15 cm only
-            q.bubbleBudget = 380
+            q.fishLOD = 1
+            q.appleTVPreset = true
+            q.bubbleBudget = 480   // a faster Apple TV arrives soon: kept generous
             return q
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).

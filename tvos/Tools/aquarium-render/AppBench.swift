@@ -80,6 +80,7 @@ func runAppBench() {
     // resamples each frame to the panel (bilinear, as the TV's compositor does: 1080p and 1440p drawables both end
     // up on a 3840 x 2160 panel); --crop x,y,w,h (in presented pixels) and --zoomk K enlarge a crop with
     // nearest-neighbour pixels so edge crawl is visible; --arrival picks the drop's arrival
+    var presetName: String?
     var clip: String?, present: (Int, Int)?, crop: [Int] = [], zoomK = 1, arrival: AquariumSleeveDrop.Arrival = .lean
     func next() -> String { a.isEmpty ? "" : a.removeFirst() }
     func size(_ s: String) -> (Int, Int) { let p = s.split(separator: "x").compactMap { Int($0) }; return p.count == 2 ? (p[0], p[1]) : (1920, 1080) }
@@ -101,6 +102,7 @@ func runAppBench() {
         case "--crop": crop = next().split(separator: ",").compactMap { Int($0) }
         case "--zoomk": zoomK = max(1, Int(next()) ?? 1)
         case "--arrival": arrival = AquariumSleeveDrop.Arrival(rawValue: next()) ?? .lean
+        case "--preset": presetName = next()   // integration: bench a swipe tank (AquariumTankPreset name)
         default: print("app-bench: unknown argument"); exit(2)
         }
     }
@@ -118,6 +120,10 @@ func runAppBench() {
     cfg.fish = fish
     cfg.profile = true
     if let l = layout { var o = cfg.resolvedOptions; o.layout = l; cfg.options = o; print("layout: \(l.rawValue)") }
+    if let pn = presetName {
+        guard let p = AquariumTankPreset.named(pn) ?? AquariumTankPreset.catalog.first(where: { $0.name.lowercased().hasPrefix(pn.lowercased()) }) else { print("unknown preset \(pn)"); exit(2) }
+        cfg.apply(p); print("preset: \(p.name)")
+    }
     // live like the app (the sleeve prepares and plans off this thread, GPU work queued without waits);
     // AQ_LIVE=0 runs it the offline way (everything inside update, as the render tool does)
     cfg.live = ProcessInfo.processInfo.environment["AQ_LIVE"] != "0"
@@ -524,7 +530,7 @@ func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommand
     // tank is still hidden. AQ_NO_AA_WARM=1 skips it (to see the stall).
     if env["AQ_NO_AA_WARM"] == nil {
         let w0 = DispatchTime.now().uptimeNanoseconds
-        for tier in [5, 4, 0] {
+        for tier in [6, 5, 0] {
             let a = AquariumFrameGovernor.antialiasing(tier: tier, preset: msaa, presetFXAA: presetFX)
             renderer.technique = a.fxaa ? fxTech : basePost
             for _ in 0..<2 {
@@ -586,7 +592,7 @@ func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommand
             if interval * 1000 > worstInterval.0 { worstInterval = (interval * 1000, elapsed) }
         }
         if let nt = gov.frame(time: elapsed, interval: interval, cpuMs: upd + enc) {
-            if nt <= 3 || gov.tier >= 3 { aq.applyPerformanceTier(min(nt, 3)) }
+            if nt <= AquariumFrameGovernor.lastSceneTier || gov.tier >= AquariumFrameGovernor.lastSceneTier { aq.applyPerformanceTier(min(nt, AquariumFrameGovernor.lastSceneTier)) }
             print(String(format: "governor: t=%5.1f s -> tier %d (%@) at %.1f fps", elapsed, nt, AquariumFrameGovernor.tierNames[nt], gov.fps))
         }
         if elapsed >= nextLog { nextLog += 10; print(String(format: "governor: t=%5.1f s ", elapsed) + gov.summary(updateMs: updEMA) + String(format: ", drawable %dx%d, MSAA %d, FXAA %@", pw, ph, aaT.msaa, aaT.fxaa ? "on" : "off")) }

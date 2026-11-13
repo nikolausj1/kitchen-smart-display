@@ -1,0 +1,360 @@
+{
+ "species": "clownloach",
+ "version": 1,
+ "bodyFrac": 0.7444,
+ "convention": "model space: nose +X, total length 1, x in [-0.5, 0.5]; s = 0.5 - x (0 nose, 1 tail tip); outline heights in total-length units above/below the nose to tail-base axis; plate pixels in the shipped images",
+ "outline": [
+  {
+   "s": 0.0,
+   "upper": 0.00035,
+   "lower": 0.00035,
+   "half": 0.0313
+  },
+  {
+   "s": 0.01584,
+   "upper": 0.01623,
+   "lower": 0.00643,
+   "half": 0.03641
+  },
+  {
+   "s": 0.03168,
+   "upper": 0.03024,
+   "lower": 0.01147,
+   "half": 0.04055
+  },
+  {
+   "s": 0.04751,
+   "upper": 0.04224,
+   "lower": 0.01538,
+   "half": 0.04364
+  },
+  {
+   "s": 0.06335,
+   "upper": 0.05128,
+   "lower": 0.01795,
+   "half": 0.04545
+  },
+  {
+   "s": 0.07919,
+   "upper": 0.05975,
+   "lower": 0.02053,
+   "half": 0.04744
+  },
+  {
+   "s": 0.09503,
+   "upper": 0.06764,
+   "lower": 0.02317,
+   "half": 0.04972
+  },
+  {
+   "s": 0.11087,
+   "upper": 0.07472,
+   "lower": 0.02613,
+   "half": 0.05281
+  },
+  {
+   "s": 0.12671,
+   "upper": 0.08133,
+   "lower": 0.02915,
+   "half": 0.05581
+  },
+  {
+   "s": 0.14254,
+   "upper": 0.08739,
+   "lower": 0.0322,
+   "half": 0.05859
+  },
+  {
+   "s": 0.15838,
+   "upper": 0.09259,
+   "lower": 0.03504,
+   "half": 0.06039
+  },
+  {
+   "s": 0.17422,
+   "upper": 0.09741,
+   "lower": 0.03803,
+   "half": 0.0621
+  },
+  {
+   "s": 0.19006,
+   "upper": 0.10174,
+   "lower": 0.0413,
+   "half": 0.06381
+  },
+  {
+   "s": 0.2059,
+   "upper": 0.10544,
+   "lower": 0.04631,
+   "half": 0.06708
+  },
+  {
+   "s": 0.22174,
+   "upper": 0.10875,
+   "lower": 0.05192,
+   "half": 0.07209
+  },
+  {
+   "s": 0.23757,
+   "upper": 0.11153,
+   "lower": 0.05814,
+   "half": 0.07984
+  },
+  {
+   "s": 0.25341,
+   "upper": 0.11372,
+   "lower": 0.0624,
+   "half": 0.09186
+  },
+  {
+   "s": 0.26925,
+   "upper": 0.1156,
+   "lower": 0.06533,
+   "half": 0.10493
+  },
+  {
+   "s": 0.28509,
+   "upper": 0.11707,
+   "lower": 0.0663,
+   "half": 0.11846
+  },
+  {
+   "s": 0.30093,
+   "upper": 0.11807,
+   "lower": 0.0665,
+   "half": 0.12824
+  },
+  {
+   "s": 0.31677,
+   "upper": 0.11883,
+   "lower": 0.06651,
+   "half": 0.13466
+  },
+  {
+   "s": 0.3326,
+   "upper": 0.11926,
+   "lower": 0.06651,
+   "half": 0.13505
+  },
+  {
+   "s": 0.34844,
+   "upper": 0.11985,
+   "lower": 0.06651,
+   "half": 0.12607
+  },
+  {
+   "s": 0.36428,
+   "upper": 0.12104,
+   "lower": 0.06651,
+   "half": 0.11254
+  },
+  {
+   "s": 0.38012,
+   "upper": 0.12386,
+   "lower": 0.06651,
+   "half": 0.09372
+  },
+  {
+   "s": 0.39596,
+   "upper": 0.13046,
+   "lower": 0.06668,
+   "half": 0.07931
+  },
+  {
+   "s": 0.41179,
+   "upper": 0.13944,
+   "lower": 0.06706,
+   "half": 0.06854
+  },
+  {
+   "s": 0.42763,
+   "upper": 0.15207,
+   "lower": 0.06797,
+   "half": 0.06503
+  },
+  {
+   "s": 0.44347,
+   "upper": 0.16381,
+   "lower": 0.0692,
+   "half": 0.06394
+  },
+  {
+   "s": 0.45931,
+   "upper": 0.17389,
+   "lower": 0.07048,
+   "half": 0.06385
+  },
+  {
+   "s": 0.47515,
+   "upper": 0.17863,
+   "lower": 0.07139,
+   "half": 0.06385
+  },
+  {
+   "s": 0.49099,
+   "upper": 0.17664,
+   "lower": 0.07183,
+   "half": 0.06385
+  },
+  {
+   "s": 0.50682,
+   "upper": 0.1693,
+   "lower": 0.07203,
+   "half": 0.06383
+  },
+  {
+   "s": 0.52266,
+   "upper": 0.15097,
+   "lower": 0.07203,
+   "half": 0.06368
+  },
+  {
+   "s": 0.5385,
+   "upper": 0.12828,
+   "lower": 0.07203,
+   "half": 0.06284
+  },
+  {
+   "s": 0.55434,
+   "upper": 0.10418,
+   "lower": 0.07208,
+   "half": 0.06132
+  },
+  {
+   "s": 0.57018,
+   "upper": 0.08665,
+   "lower": 0.07252,
+   "half": 0.05772
+  },
+  {
+   "s": 0.58602,
+   "upper": 0.0756,
+   "lower": 0.07413,
+   "half": 0.0529
+  },
+  {
+   "s": 0.60185,
+   "upper": 0.06899,
+   "lower": 0.07673,
+   "half": 0.0473
+  },
+  {
+   "s": 0.61769,
+   "upper": 0.06577,
+   "lower": 0.08177,
+   "half": 0.04169
+  },
+  {
+   "s": 0.63353,
+   "upper": 0.06265,
+   "lower": 0.08698,
+   "half": 0.0367
+  },
+  {
+   "s": 0.64937,
+   "upper": 0.05961,
+   "lower": 0.0921,
+   "half": 0.03223
+  },
+  {
+   "s": 0.66521,
+   "upper": 0.05665,
+   "lower": 0.09387,
+   "half": 0.02854
+  },
+  {
+   "s": 0.68104,
+   "upper": 0.05383,
+   "lower": 0.09199,
+   "half": 0.02503
+  },
+  {
+   "s": 0.69688,
+   "upper": 0.05113,
+   "lower": 0.0869,
+   "half": 0.02167
+  },
+  {
+   "s": 0.71272,
+   "upper": 0.04847,
+   "lower": 0.07457,
+   "half": 0.01813
+  },
+  {
+   "s": 0.72856,
+   "upper": 0.04566,
+   "lower": 0.05978,
+   "half": 0.01448
+  },
+  {
+   "s": 0.7444,
+   "upper": 0.04271,
+   "lower": 0.04271,
+   "half": 0.01072
+  }
+ ],
+ "side": {
+  "image": "side.png",
+  "width": 1505,
+  "height": 598,
+  "noseX": 59.0,
+  "noseY": 401.5,
+  "tailBaseX": 1122.0,
+  "tailBaseY": 322.0,
+  "tipX": 1487.0
+ },
+ "top": {
+  "image": "side.png",
+  "width": 1505,
+  "height": 598,
+  "noseX": 59.0,
+  "noseY": 401.5,
+  "tailBaseX": 1122.0,
+  "tailBaseY": 322.0,
+  "tipX": 1487.0
+ },
+ "mesh": {
+  "hinge": null,
+  "pecRestAngle": 0.0,
+  "groups": [
+   2558,
+   1153,
+   0
+  ],
+  "finAlbedo": "mesh_fin_albedo.png",
+  "file": "mesh.bin",
+  "albedo": "mesh_albedo.jpg",
+  "normal": "mesh_normal.jpg",
+  "orm": "mesh_orm.jpg",
+  "vertices": 3734,
+  "dorsalStreakTexelsFixed": 0,
+  "triangles": 3711,
+  "source": "fish_lod.obj",
+  "tv": {
+   "file": "mesh_tv.bin",
+   "albedo": "mesh_tv_albedo.jpg",
+   "finAlbedo": "mesh_tv_fin.png",
+   "groups": [
+    938,
+    453,
+    0
+   ],
+   "hinge": null,
+   "pecRestAngle": 0.0,
+   "triangles": 1391,
+   "eye": [
+    0.1425,
+    0.058,
+    0.06456,
+    0.017
+   ]
+  },
+  "eye": [
+   0.1425,
+   0.058,
+   0.0646,
+   0.017
+  ],
+  "eyeSource": "hand-read from measure_mesh_eye.py --debug (the eye sits in a black band; the ring test fails)"
+ }
+}

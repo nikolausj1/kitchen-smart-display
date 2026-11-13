@@ -1,8 +1,8 @@
 ---
 title: Aquarium fish asset scripts
 created: 2026-11-11
-modified: 2026-11-11
-version: 1.3
+modified: 2026-11-12
+version: 1.4
 author: Claude (for Justin Nikolaus)
 tags: [aquarium, tvos, scenekit, assets, openai-images, meshy, blender]
 ---
@@ -107,3 +107,26 @@ $B -b --factory-startup --python scripts/aquarium/decimate_reef_mesh.py -- art-s
 $B -b --factory-startup --python scripts/aquarium/decimate_reef_mesh.py -- art-src/aquarium/reef/starfish/mesh 5000 1024
 python3 scripts/aquarium/pack_reef_assets.py
 ```
+
+## Community species and moving eyes (round 4)
+
+Seven species, one generated side plate each (`gen_fish_assets.py gen <id> side --n 2 --quality medium`, ids
+`rummynose harlequin tigerbarb zebradanio discus ram clownloach glowlight`), Meshy image-to-3D from that plate
+(`mesh <id> --views side`), then:
+
+```sh
+B=/Applications/Blender.app/Contents/MacOS/Blender
+$B -b --factory-startup --python scripts/aquarium/convert_fish_mesh.py -- art-src/aquarium/fish/<id>/mesh/meshy/model.glb art-src/aquarium/fish/<id>/mesh
+$B -b --factory-startup --python scripts/aquarium/decimate_fish_mesh.py -- art-src/aquarium/fish/<id>/mesh/obj 0.12 1024            # 3.6 k tris
+$B -b --factory-startup --python scripts/aquarium/decimate_fish_mesh.py -- art-src/aquarium/fish/<id>/mesh/obj 0.045 512 fish_tv    # 1.4 k, the TV level
+python3 scripts/aquarium/pack_fish_assets.py <id>
+python3 scripts/aquarium/measure_mesh_eye.py <id>[:s0,s1[,h0,h1]] [--tv] [--debug]
+```
+
+| Script | Round 4 change |
+|--------|----------------|
+| `decimate_fish_mesh.py` | optional 4th argument: output prefix (`fish_tv` for the cheaper level) |
+| `pack_fish_assets.py` | `MESH_ONLY` species: no top plate (half widths from the mesh), no plates shipped, median fins split by the mesh's own thickness, soft-edged fin alpha (512), JPEG albedo (q85) and normal (512), 256 ORM, and `mesh.tv` (`mesh_tv.bin`, a 512 JPEG atlas). A re-pack keeps the measured eye |
+| `measure_mesh_eye.py` | new: rasterises the head's right side and finds the pupil (a dark disc inside a bright ring all the way round); writes `mesh.eye` = [s, h, z of skin, eye radius]. A search window (`id:s0,s1,h0,h1`) helps; eyes inside a black band (tiger barb, ram, clown loach) fail the ring test and were read off the `--debug` image by hand |
+
+Spend (round 4): 16 OpenAI images (medium, 1536 x 1024 or 1536 square) and 8 Meshy tasks at 30 credits.

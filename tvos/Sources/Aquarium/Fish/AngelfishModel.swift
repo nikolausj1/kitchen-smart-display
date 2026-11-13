@@ -20,7 +20,9 @@ extension FishTemplate {
     private static var scullCache: [String: FishTemplate] = [:]
 
     static func makeScull(_ sp: FishSpecies, method: FishMethod, scene: AquariumScene) -> FishTemplate? {
-        let key = "\(sp.id).\(method.rawValue).\(ObjectIdentifier(scene).hashValue)"
+        // round 4: the .appleTV preset takes the species' cheaper mesh where it ships one (the discus)
+        let tv = scene.baseQuality.fishLOD >= 1 ? AquariumFishAssets.info(sp.id)?.mesh?.tv : nil
+        let key = "\(sp.id).\(method.rawValue).\(ObjectIdentifier(scene).hashValue)" + (tv != nil ? ".tv" : "")
         if let t = scullCache[key] { return t }
         guard let sc = sp.scull, let info = AquariumFishAssets.info(sp.id) else {
             print("FishTemplate: no assets for \(sp.id)")
@@ -75,9 +77,9 @@ extension FishTemplate {
             mats["vents"] = finMat(AngelfishPainter.filament(), c, part: .ventral, medium: medium, backlit: 0.35)
             mats["eyes"] = eyeMat(c, medium: medium)
         case .mesh, .meshPhoto:
-            guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id) else { return nil }
-            if let h = mi.hinge { c.pecHinge = SIMD3(0.5 - h[0], h[1], abs(h[2])) }
-            c.pecRest = mi.pecRestAngle
+            guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id, file: tv?.file) else { return nil }
+            if let h = tv?.hinge ?? mi.hinge { c.pecHinge = SIMD3(0.5 - h[0], h[1], abs(h[2])) }
+            c.pecRest = tv?.pecRestAngle ?? mi.pecRestAngle
             c.pecScale = sp.meshPecScale
             c.tailFlatten = sp.meshTailFlatten
             let names = ["body", "fins", "pecs", "vents"]
@@ -99,6 +101,26 @@ extension FishTemplate {
                     }
                     idx = keep
                 }
+                if gi < 2, let st = sc.meshStubCut {
+                    // round 4 (the gourami's pale stub at the feeler root): thin triangles hanging below the belly
+                    // line between st.x and st.y of the length (the generated pelvic spine), where the belly line is the
+                    // lowest flank vertex well off the midline in that stretch
+                    var line: Float = 1
+                    for v in Set(idx) {
+                        let q = b.pos[Int(v)], sv = 0.5 - q.x
+                        if sv > st.x && sv < st.y && abs(q.z) > 0.02 { line = min(line, q.y) }
+                    }
+                    var keep = [UInt32](); keep.reserveCapacity(idx.count)
+                    var k = 0
+                    while k + 2 < idx.count {
+                        let t3 = [idx[k], idx[k + 1], idx[k + 2]]
+                        let cen = (b.pos[Int(t3[0])] + b.pos[Int(t3[1])] + b.pos[Int(t3[2])]) / 3
+                        let sv = 0.5 - cen.x
+                        if !(sv > st.x && sv < st.y && cen.y < line - 0.008 && abs(cen.z) < 0.02) { keep += t3 }
+                        k += 3
+                    }
+                    idx = keep
+                }
                 if env["AQ_SCULL_DBG"] != nil {
                     var mn: Float = 1, cnt = 0
                     for v in Set(idx) { let q = b.pos[Int(v)]; if 0.5 - q.x < 0.3 { mn = min(mn, q.y); if q.y < -0.05 { cnt += 1 } } }
@@ -111,22 +133,24 @@ extension FishTemplate {
                 vs.ventralRoot = sc.meshVentralRoot; vs.ventralTip = sc.meshVentralTip
                 AngelfishGeometry.ventrals(vs, into: &b, name: "vents")
             }
-            let alb = AquariumFishAssets.image(sp.id, mi.albedo), nrm = AquariumFishAssets.image(sp.id, mi.normal)
-            let orm = AquariumFishAssets.image(sp.id, mi.orm)
+            let alb = AquariumFishAssets.image(sp.id, tv?.albedo ?? mi.albedo)
+            let nrm = tv == nil ? AquariumFishAssets.image(sp.id, mi.normal) : nil
+            let orm = tv == nil ? AquariumFishAssets.image(sp.id, mi.orm) : nil
+            let finTex = tv == nil ? mi.finAlbedo : tv?.finAlbedo
             let body = silverSkin(alb, nrm, c, medium: medium, sheen: 0.9, mirror: 0.8)
-            body.roughness.contents = orm; body.roughness.textureComponents = .green
+            body.roughness.contents = orm ?? NSNumber(value: 0.45); body.roughness.textureComponents = .green
             body.normal.intensity = CGFloat(sc.meshNormalIntensity)
             mats["body"] = body
-            if !sc.meshFinSkin, let fa = mi.finAlbedo, let ft = AquariumFishAssets.image(sp.id, fa) {
+            if !sc.meshFinSkin, let fa = finTex, let ft = AquariumFishAssets.image(sp.id, fa) {
                 // round 3 (the angelfish): the translucent membranes with soft edges from the texture alpha (the
                 // generated rims were saw-toothed at 1.8x)
                 mats["fins"] = meshFin(ft, c, part: .medianFin, medium: medium, opacity: sc.meshFinOpacity, backlit: 0.42)
-            } else if let fa = mi.finAlbedo, let ft = AquariumFishAssets.image(sp.id, fa) {
+            } else if let fa = finTex, let ft = AquariumFishAssets.image(sp.id, fa) {
                 // round 3 (the gourami): the fins in the body's own silvery skin (no seam where the fin was split
                 // from the flank), with soft edges from the texture alpha
                 let fm = silverSkin(ft, nrm, c, medium: medium, sheen: 0.9, mirror: 0.8, part: .medianFin)
                 fm.normal.intensity = CGFloat(sc.meshNormalIntensity)
-                fm.roughness.contents = orm; fm.roughness.textureComponents = .green
+                fm.roughness.contents = orm ?? NSNumber(value: 0.45); fm.roughness.textureComponents = .green
                 fm.blendMode = .alpha
                 fm.transparencyMode = .aOne
                 fm.isDoubleSided = true
@@ -143,13 +167,20 @@ extension FishTemplate {
             } else {
                 mats["vents"] = meshFin(alb, c, part: .ventral, medium: medium, opacity: 0.75, backlit: 0.35)
             }
-            if env["AQ_ANGEL_MESH_EYES"] != "painted" && sc.meshBuiltEyes {
+            if env["AQ_ANGEL_MESH_EYES"] != "painted" && env["AQ_FISH_EYES"] != "painted" && (sc.meshBuiltEyes || mi.eye != nil) {
                 // built eyes over the painted ones: a wet, glinting eye that turns (the bake's eyes read dead)
+                // (round 4: placed on the eye measured on the mesh where fish.json has one, measure_mesh_eye.py; the
+                // gourami's hand-placed one had sat off the head)
                 var e = sc.meshEye
                 e.z += 0.004
+                if let me = tv?.eye ?? mi.eye, me.count >= 4 { e = FishTemplate.meshEyeCentre(me, scale: sp.eyeScale, bulge: sp.eyeBulge) }
                 FishGeometry.eyes(e, into: &b, name: "eyes")
                 var ce = c; ce.eye = e
-                mats["eyes"] = eyeMat(ce, medium: medium)
+                let em = eyeMat(ce, medium: medium)
+                if let look = sc.meshEyeLook {
+                    em.diffuse.contents = FishEyePainter.eye(mi.eye != nil ? FishTemplate.meshEyeLook(look, bulge: sp.eyeBulge) : look)
+                }
+                mats["eyes"] = em
             }
         }
         if let hide = env["AQ_FISH_HIDE"] {
@@ -234,7 +265,7 @@ enum AngelfishGeometry {
                 let dq = 2 * (1 - t) * (C - R) + 2 * t * (tip - C)
                 let tg = simd_normalize(dq)
                 let nrm = SIMD2<Float>(-tg.y, tg.x)
-                let w = sc.ventralWidth * (0.12 + 0.88 * pow(1 - min(1, t / 0.32), 1.6)) * (1 - 0.5 * t)
+                let w = sc.ventralWidth * (0.12 + sc.ventralRootFlare * pow(1 - min(1, t / 0.32), 1.6)) * (1 - 0.5 * t)
                 let z = side * (sc.ventralZ0 + 0.022 * t)
                 for j in 0...2 {
                     let v = Float(j) / 2

@@ -1,0 +1,359 @@
+{
+ "species": "zebradanio",
+ "version": 1,
+ "bodyFrac": 0.76681,
+ "convention": "model space: nose +X, total length 1, x in [-0.5, 0.5]; s = 0.5 - x (0 nose, 1 tail tip); outline heights in total-length units above/below the nose to tail-base axis; plate pixels in the shipped images",
+ "outline": [
+  {
+   "s": 0.0,
+   "upper": 0.00175,
+   "lower": 0.00175,
+   "half": 0.02595
+  },
+  {
+   "s": 0.01632,
+   "upper": 0.0157,
+   "lower": 0.01294,
+   "half": 0.03164
+  },
+  {
+   "s": 0.03263,
+   "upper": 0.02724,
+   "lower": 0.02261,
+   "half": 0.03628
+  },
+  {
+   "s": 0.04895,
+   "upper": 0.03618,
+   "lower": 0.03064,
+   "half": 0.03979
+  },
+  {
+   "s": 0.06526,
+   "upper": 0.04128,
+   "lower": 0.03615,
+   "half": 0.04135
+  },
+  {
+   "s": 0.08158,
+   "upper": 0.04581,
+   "lower": 0.04111,
+   "half": 0.04255
+  },
+  {
+   "s": 0.09789,
+   "upper": 0.04978,
+   "lower": 0.0455,
+   "half": 0.0434
+  },
+  {
+   "s": 0.11421,
+   "upper": 0.05345,
+   "lower": 0.04919,
+   "half": 0.04414
+  },
+  {
+   "s": 0.13052,
+   "upper": 0.05689,
+   "lower": 0.05268,
+   "half": 0.04495
+  },
+  {
+   "s": 0.14684,
+   "upper": 0.06006,
+   "lower": 0.05593,
+   "half": 0.04586
+  },
+  {
+   "s": 0.16315,
+   "upper": 0.0628,
+   "lower": 0.05928,
+   "half": 0.04814
+  },
+  {
+   "s": 0.17947,
+   "upper": 0.06534,
+   "lower": 0.06254,
+   "half": 0.05134
+  },
+  {
+   "s": 0.19578,
+   "upper": 0.06763,
+   "lower": 0.06567,
+   "half": 0.05575
+  },
+  {
+   "s": 0.2121,
+   "upper": 0.06958,
+   "lower": 0.06786,
+   "half": 0.0601
+  },
+  {
+   "s": 0.22841,
+   "upper": 0.07135,
+   "lower": 0.06954,
+   "half": 0.06374
+  },
+  {
+   "s": 0.24473,
+   "upper": 0.07289,
+   "lower": 0.07051,
+   "half": 0.06608
+  },
+  {
+   "s": 0.26104,
+   "upper": 0.07422,
+   "lower": 0.071,
+   "half": 0.06628
+  },
+  {
+   "s": 0.27736,
+   "upper": 0.07542,
+   "lower": 0.07129,
+   "half": 0.06497
+  },
+  {
+   "s": 0.29367,
+   "upper": 0.07645,
+   "lower": 0.07139,
+   "half": 0.06135
+  },
+  {
+   "s": 0.30999,
+   "upper": 0.07721,
+   "lower": 0.0714,
+   "half": 0.0559
+  },
+  {
+   "s": 0.3263,
+   "upper": 0.07783,
+   "lower": 0.0714,
+   "half": 0.0504
+  },
+  {
+   "s": 0.34262,
+   "upper": 0.07824,
+   "lower": 0.0714,
+   "half": 0.0459
+  },
+  {
+   "s": 0.35893,
+   "upper": 0.07848,
+   "lower": 0.0714,
+   "half": 0.04335
+  },
+  {
+   "s": 0.37525,
+   "upper": 0.07864,
+   "lower": 0.0714,
+   "half": 0.04151
+  },
+  {
+   "s": 0.39156,
+   "upper": 0.07867,
+   "lower": 0.0714,
+   "half": 0.0401
+  },
+  {
+   "s": 0.40788,
+   "upper": 0.07857,
+   "lower": 0.0714,
+   "half": 0.03855
+  },
+  {
+   "s": 0.42419,
+   "upper": 0.0784,
+   "lower": 0.0714,
+   "half": 0.03704
+  },
+  {
+   "s": 0.44051,
+   "upper": 0.07813,
+   "lower": 0.0714,
+   "half": 0.03582
+  },
+  {
+   "s": 0.45682,
+   "upper": 0.07785,
+   "lower": 0.0714,
+   "half": 0.03487
+  },
+  {
+   "s": 0.47314,
+   "upper": 0.07753,
+   "lower": 0.07158,
+   "half": 0.03394
+  },
+  {
+   "s": 0.48945,
+   "upper": 0.07705,
+   "lower": 0.0725,
+   "half": 0.03268
+  },
+  {
+   "s": 0.50577,
+   "upper": 0.0759,
+   "lower": 0.07596,
+   "half": 0.03074
+  },
+  {
+   "s": 0.52208,
+   "upper": 0.07412,
+   "lower": 0.08141,
+   "half": 0.02835
+  },
+  {
+   "s": 0.5384,
+   "upper": 0.07078,
+   "lower": 0.09089,
+   "half": 0.02528
+  },
+  {
+   "s": 0.55471,
+   "upper": 0.06644,
+   "lower": 0.10049,
+   "half": 0.0223
+  },
+  {
+   "s": 0.57103,
+   "upper": 0.06153,
+   "lower": 0.10952,
+   "half": 0.01954
+  },
+  {
+   "s": 0.58734,
+   "upper": 0.0565,
+   "lower": 0.11437,
+   "half": 0.01791
+  },
+  {
+   "s": 0.60366,
+   "upper": 0.05205,
+   "lower": 0.11463,
+   "half": 0.01704
+  },
+  {
+   "s": 0.61997,
+   "upper": 0.04808,
+   "lower": 0.1109,
+   "half": 0.01669
+  },
+  {
+   "s": 0.63629,
+   "upper": 0.04518,
+   "lower": 0.09667,
+   "half": 0.01669
+  },
+  {
+   "s": 0.6526,
+   "upper": 0.04273,
+   "lower": 0.07829,
+   "half": 0.01669
+  },
+  {
+   "s": 0.66892,
+   "upper": 0.04063,
+   "lower": 0.05734,
+   "half": 0.01669
+  },
+  {
+   "s": 0.68523,
+   "upper": 0.03881,
+   "lower": 0.04269,
+   "half": 0.01669
+  },
+  {
+   "s": 0.70155,
+   "upper": 0.03709,
+   "lower": 0.03392,
+   "half": 0.01667
+  },
+  {
+   "s": 0.71786,
+   "upper": 0.03544,
+   "lower": 0.03008,
+   "half": 0.01664
+  },
+  {
+   "s": 0.73418,
+   "upper": 0.03377,
+   "lower": 0.02996,
+   "half": 0.01648
+  },
+  {
+   "s": 0.75049,
+   "upper": 0.03199,
+   "lower": 0.02989,
+   "half": 0.01624
+  },
+  {
+   "s": 0.76681,
+   "upper": 0.03011,
+   "lower": 0.02989,
+   "half": 0.01593
+  }
+ ],
+ "side": {
+  "image": "side.png",
+  "width": 1480,
+  "height": 423,
+  "noseX": 34.0,
+  "noseY": 200.0,
+  "tailBaseX": 1129.0,
+  "tailBaseY": 184.5,
+  "tipX": 1462.0
+ },
+ "top": {
+  "image": "side.png",
+  "width": 1480,
+  "height": 423,
+  "noseX": 34.0,
+  "noseY": 200.0,
+  "tailBaseX": 1129.0,
+  "tailBaseY": 184.5,
+  "tipX": 1462.0
+ },
+ "mesh": {
+  "hinge": null,
+  "pecRestAngle": 0.0,
+  "groups": [
+   2901,
+   806,
+   0
+  ],
+  "finAlbedo": "mesh_fin_albedo.png",
+  "file": "mesh.bin",
+  "albedo": "mesh_albedo.jpg",
+  "normal": "mesh_normal.jpg",
+  "orm": "mesh_orm.jpg",
+  "vertices": 2920,
+  "dorsalStreakTexelsFixed": 0,
+  "triangles": 3707,
+  "source": "fish_lod.obj",
+  "tv": {
+   "file": "mesh_tv.bin",
+   "albedo": "mesh_tv_albedo.jpg",
+   "finAlbedo": "mesh_tv_fin.png",
+   "groups": [
+    1139,
+    250,
+    0
+   ],
+   "hinge": null,
+   "pecRestAngle": 0.0,
+   "triangles": 1389,
+   "eye": [
+    0.075,
+    0.00328,
+    0.05232,
+    0.024
+   ]
+  },
+  "eye": [
+   0.075,
+   0.00288,
+   0.05197,
+   0.0168
+  ]
+ }
+}

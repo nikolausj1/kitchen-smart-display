@@ -99,6 +99,8 @@ struct Options {
     var mockRetired: [Double] = []
     /// round 4: --mock-net-fish, a stand-in fish that acts out the net's catch plan (MockNetFish.swift)
     var mockNetFish = false
+    var mockNet: [(AquariumNetState.CatchPlan, Double, Bool)] = []
+    var feed: [Double] = []
     var forceHaul = false
     var songLength: Double?
     var songStarts: [Double] = []
@@ -188,6 +190,11 @@ func parse() -> Options {
                 // the reef: a crop centred on that creature (AQ_OFF=dof for sharp close-ups)
                 o.zoom = (0.5, 0.5, Double(p[1]) ?? 6, true); o.followReef = (k, Int(p[0].dropFirst(k.count)) ?? 0)
             }
+            else if p[0].hasPrefix("clownfish") { o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0] }
+            else if let id = AquariumCommunity.speciesIDs.first(where: { p[0].hasPrefix($0) }) {
+                // round 4: a community school of the cast (AQ_COMMUNITY / AQ_SPECIES): --zoom rummynose3,10
+                o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0]; _ = id
+            }
             else if p[0].hasPrefix("tetra") || p[0].hasPrefix("angel") {
                 let kind = p[0].hasPrefix("tetra") ? "tetra" : "angel"
                 o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followKind = kind
@@ -220,6 +227,13 @@ func parse() -> Options {
         case "--crew-members": o.crewMembers = next()
         case "--mock-retired-sleeve": o.mockRetired.append(Double(next()) ?? 5)
         case "--mock-net-fish": o.mockNetFish = true
+        case "--feed": o.feed.append(Double(next()) ?? 5)   // round 4: feeding time at t (repeatable)
+        case "--mock-net":
+            // round 4: plan,t0[,R] (plan none|nearMiss|wriggleFree|leapFromNet; R: the same path from the right), repeatable
+            let v = next().split(separator: ",")
+            let plans: [String: AquariumNetState.CatchPlan] = ["none": .none, "nearMiss": .nearMiss, "wriggleFree": .wriggleFree, "leapFromNet": .leapFromNet]
+            guard v.count >= 2, let pl = plans[String(v[0])], let t0 = Double(v[1]) else { usage() }
+            o.mockNet.append((pl, t0, v.count > 2 && v[2] == "R"))
         case "--force-haul": o.forceHaul = true
         case "--song-length": o.songLength = Double(next())
         case "--song-start": o.songStarts.append(Double(next()) ?? 0)
@@ -501,6 +515,8 @@ if let f = opt.followCrew, f.hasPrefix("shrimp"), let s = crew?.shrimp { let n =
 // crayfish's haul before the real sleeve side is merged)
 var mockSleeve: MockRetiredSleeve?
 if opt.mockNetFish { aq.addAnimals(MockNetFish(scene: aq)) }
+if !opt.mockNet.isEmpty { aq.addAnimals(MockNet(scene: aq, runs: opt.mockNet)) }
+if !opt.feed.isEmpty, let food = AquariumFood.current { food.forced = (food.forced + opt.feed).sorted() }
 if !opt.mockRetired.isEmpty {
     let m = MockRetiredSleeve(scene: aq, appearAt: opt.mockRetired, side: AquariumSleevePhysics.lpSide * opt.options.sleeveScale)
     aq.addAnimals(m)
@@ -681,6 +697,7 @@ if let secs = opt.reactCheck {
             var pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
             if let pl = show?.cast?.pleco { pf += String(format: " | pleco (%.0f,%.0f,%.1f) %@", pl.position.x, pl.position.y, pl.position.z, pl.debugMode) }
             if let g = show?.cast?.gouramis { pf += " | gouramis " + g.positions.map { String(format: "(%.0f,%.0f,%.0f)", $0.x, $0.y, $0.z) }.joined() + " " + g.debugActs }
+            if let pop = show?.cast?.population { pf += " | in view: " + pop.summary }
             print(String(format: "t=%5.1f sleeve %@ | tetras %@ | angels %@%@", t, c == nil ? "none   " : (falling ? "falling" : "rest   "),
                          stats(school?.positions ?? [], c), stats(angels?.positions ?? [], c), pf))
             // AQ_REACT_POS=1: where the big fish are (true cm) and their acts
@@ -746,6 +763,15 @@ func applyZoom() {
     else if z.follow, let ft = followTarget { followC = ft() }
     else if z.follow, opt.followPuffer, let p = puffer { followC = p.centroid }
     else if z.follow, opt.followOther == "pleco", let p = show?.cast?.pleco { followC = p.position }
+    else if z.follow, let fo = opt.followOther, fo.hasPrefix("clownfish"), let cp = AquariumCommunity.clownfish {
+        let k = Int(fo.dropFirst("clownfish".count)) ?? 0
+        followC = cp.positions.indices.contains(k) ? cp.positions[k] : cp.centroid
+    }
+    else if z.follow, let fo = opt.followOther, let id = AquariumCommunity.speciesIDs.first(where: { fo.hasPrefix($0) }),
+            let sc = show?.cast?.community.first(where: { $0.species.id == id }) {
+        let k = Int(fo.dropFirst(id.count)) ?? 0
+        followC = sc.positions.indices.contains(k) ? sc.positions[k] : sc.centroid
+    }
     else if z.follow, let fo = opt.followOther, fo.hasPrefix("gourami"), let g = show?.cast?.gouramis {
         let k = Int(fo.dropFirst("gourami".count)) ?? 0
         followC = g.positions.indices.contains(k) ? g.positions[k] : g.centroid
