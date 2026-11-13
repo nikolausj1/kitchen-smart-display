@@ -17,6 +17,8 @@
 //     --zoom follow,scale  the crop follows the school (the product camera never moves: this is a crop)
 //     --zoom fishN,scale   the crop follows fish N
 //     --disturb t,x,y,z,strength   raise a startle at time t (true cm), repeatable
+//     --tap t,side,strength   knock on the glass at time t (side left|right|front|unknown, strength 0...1; repeatable;
+//                             AquariumScene.tapGlass, docs/designs/aquarium-tap-the-glass.md)
 //   sleeve:  --drop cover.png@2.0 (repeat)  --title "Golden Hour" --artist "Wandering Lights" (repeat, in order)
 //            --arrival lean|stack|knock|dive|glide|tumble|fork (repeat, in order)  --resting cover.png (already in the tank, repeat)
 //            --sleeve-seed N  --sleeve-log  --sleeve-check <seconds> (physics only, prints the outcome)
@@ -77,6 +79,8 @@ struct Options {
     var followReef: (kind: String, index: Int)?
     var followFish: Int?
     var disturb: [(Double, Float, Float, Float, Float)] = []
+    /// --tap t,side,strength: a knock on the glass (repeatable)
+    var taps: [(Double, AquariumGlassSide, Float)] = []
     var drops: [(String, Double)] = []
     var titles: [String] = []
     var artists: [String] = []
@@ -112,7 +116,7 @@ func usage() -> Never {
            [--fps 30] [--size 3840x2160|1920x1080] [--seed N] [--waterline cm] [--quality mac|tv]
            [--aa 1|4] [--crf 20] [--keep-frames dir]
            [--layout A|B|C|D|E|random:N] [--background black|frosted] [--stone dragon|seiryu] [--bare]
-           [--fish species:methods ...] [--fish-count N] [--cast-scale 1.5] [--lineup] [--zoom ...] [--disturb t,x,y,z,s]
+           [--fish species:methods ...] [--fish-count N] [--cast-scale 1.5] [--lineup] [--zoom ...] [--disturb t,x,y,z,s] [--tap t,side,s]
            [--drop cover.png@t ...] [--title T ...] [--artist A ...] [--arrival lean|stack|knock|dive|glide|tumble|fork ...]
            [--resting cover.png ...] [--sleeve-seed N] [--sleeve-scale 1.3] [--sleeve-log] [--sleeve-check seconds]
     """)
@@ -198,6 +202,10 @@ func parse() -> Options {
             let p = next().split(separator: ",").compactMap { Double($0) }
             guard p.count == 5 else { usage() }
             o.disturb.append((p[0], Float(p[1]), Float(p[2]), Float(p[3]), Float(p[4])))
+        case "--tap":
+            let p = next().split(separator: ",").map(String.init)
+            guard p.count == 3, let t = Double(p[0]), let side = AquariumGlassSide(rawValue: p[1].lowercased()), let k = Float(p[2]) else { usage() }
+            o.taps.append((t, side, k))
         case "--drop":
             let v = next()
             guard let at = v.lastIndex(of: "@"), let t = Double(v[v.index(after: at)...]) else { usage() }
@@ -528,6 +536,15 @@ if let kind = opt.followKind {
 let fishLog: FileHandle? = ProcessInfo.processInfo.environment["AQ_FISH_LOG"].flatMap { p in
     FileManager.default.createFile(atPath: p, contents: nil); return FileHandle(forWritingAtPath: p) }
 var pendingDisturb = opt.disturb.sorted { $0.0 < $1.0 }
+var pendingTaps = opt.taps.sorted { $0.0 < $1.0 }
+/// --tap: knocks on the glass due by t, at their own times.
+func feedTaps(_ t: Double) {
+    while let k = pendingTaps.first, k.0 <= t {
+        pendingTaps.removeFirst()
+        let felt = aq.tapGlass(side: k.1, strength: k.2, at: k.0)
+        print(String(format: "tap t=%.2f side %@ strength %.2f, felt %.2f", k.0, k.1.rawValue, k.2, felt))
+    }
+}
 
 // The sleeve drop (Sleeve/AquariumSleeveDrop.swift)
 func loadImage(_ path: String) -> CGImage? {
@@ -632,6 +649,7 @@ if let secs = opt.reactCheck {
             pendingDisturb.removeFirst()
             aq.disturb(AquariumDisturbance(position: SIMD3(d.1, d.2, d.3), strength: d.4, time: d.0))
         }
+        feedTaps(t)
         aq.update(time: t)
         FishProfiler.frame()
         let all = (school?.positions ?? []) + (angels?.positions ?? []) + (puffer?.positions ?? [])
@@ -674,6 +692,17 @@ if let secs = opt.reactCheck {
         if let pf = puffer?.positions.first, let o = aq.sleeveObstacles.last, !o.falling, o.velocity == .zero {
             if lastRestCenter == nil || simd_length(lastRestCenter! - o.center) > 3 { lastRestCenter = o.center; if nearLongest > 0 { nearLongestAll.append(Double(nearLongest) / 30) }; nearRun = 0; nearLongest = 0 }
             if o.distance(to: pf) < 20 { nearRun += 1; nearLongest = max(nearLongest, nearRun) } else { nearRun = 0 }
+        }
+        if t >= next - 1e-6, !opt.taps.isEmpty {
+            // tap the glass: where the fish stand (mean x, mean depth, mean height) and how many are in cover-ish
+            // spots (low or at the back), once a second
+            let ps = all + (show?.cast?.gouramis?.positions ?? [])
+            if !ps.isEmpty {
+                let n = Float(ps.count)
+                let mx = ps.map(\.x).reduce(0, +) / n, mz = ps.map(\.z).reduce(0, +) / n, my = ps.map(\.y).reduce(0, +) / n
+                let hid = ps.filter { $0.y < 22 || $0.z < -40 }.count
+                print(String(format: "tap-check t=%5.1f fish %d  mean x %6.1f  z %6.1f  y %5.1f  hiding %d", t, ps.count, mx, mz, my, hid))
+            }
         }
         if t >= next - 1e-6 {
             let c = aq.sleeveObstacles.last.map { $0.center }
@@ -791,6 +820,7 @@ func render(at t: Double) -> NSImage {
         pendingDisturb.removeFirst()
         aq.disturb(AquariumDisturbance(position: SIMD3(d.1, d.2, d.3), strength: d.4, time: d.0))
     }
+    feedTaps(t)
     let s0 = Date()
     aq.update(time: t)
     FishProfiler.frame()

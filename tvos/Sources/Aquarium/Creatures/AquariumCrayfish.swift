@@ -308,6 +308,8 @@ public final class AquariumCrayfish: AquariumAnimals {
     func reactToDisturbances(_ ctx: AquariumContext) {
         for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
             s.lastDisturb = d.time
+            let knock = d.glassTap != nil
+            let d = d.felt(at: s.pos)   // tap the glass (AquariumTapGlass.swift): a soft knock only freezes it
             let dist = simd_length(d.position - s.pos)
             // the wave reaches it (2 m/s) after the event; stronger and nearer is scarier
             let fear = d.strength * max(0, 1 - dist / 95)
@@ -316,7 +318,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             if s.mode == .den { s.hideUntil = max(s.hideUntil, simTime + Double(rng.range(28, 44))); continue }
             if case .haul = s.mode { endHaul(outOfView: false) }
             if s.mode == .haulGrip || s.mode == .haulApproach { endHaul(outOfView: false) }
-            if fear < 0.3 && dist > 30 {
+            if fear < 0.3 && (dist > 30 || knock) {
                 // far off: freeze with claws up for a moment, then go home
                 s.faceTarget = d.position; s.clawRaiseT = 0.8; s.clawSpreadT = 0.7
                 s.hideUntil = simTime + Double(rng.range(20, 30))

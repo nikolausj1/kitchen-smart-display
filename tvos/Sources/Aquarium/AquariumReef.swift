@@ -828,6 +828,7 @@ public final class AquariumReef {
             var stim: Float = 0
             var dirSum = SIMD3<Float>.zero
             for d in disturbances {
+                let d = d.felt(at: c.centre)   // tap the glass (AquariumTapGlass.swift): every creature flinches
                 let dist = simd_distance(d.position, c.centre)
                 let arrive = d.time + Double(dist / 200 + c.latency)
                 if time >= arrive && time < arrive + Double(h) * 1.5 {

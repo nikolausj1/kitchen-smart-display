@@ -353,6 +353,7 @@ public final class AquariumPleco: AquariumAnimals {
     }
 
     private func react(to d: AquariumDisturbance) {
+        let d = d.felt(at: pos)   // tap the glass (AquariumTapGlass.swift)
         let r = simd_length(d.position - pos)
         let reach = (35 + 50 * d.strength) * sqrt(lengthCM / 12)
         guard r < reach, mode == .cling || mode == .settle else { return }

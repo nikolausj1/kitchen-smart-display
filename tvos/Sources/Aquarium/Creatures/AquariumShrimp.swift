@@ -168,6 +168,7 @@ public final class AquariumShrimp: AquariumAnimals {
             // a startle in reach: the backward flick
             for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
                 s.lastDisturb = d.time
+                let d = d.felt(at: s.pos)   // tap the glass (AquariumTapGlass.swift)
                 let dist = simd_length(d.position - s.pos)
                 if d.strength * max(0, 1 - dist / 70) > 0.15 && s.mode != .flick {
                     let back = SIMD3<Float>(-cos(s.yaw), 0, sin(s.yaw))

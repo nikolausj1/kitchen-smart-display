@@ -501,6 +501,11 @@ public final class AquariumScene {
     /// Raise a startle (sleeve splash, landing). Kept for 90 s.
     public func disturb(_ d: AquariumDisturbance) { disturbances.append(d) }
 
+    /// Round 4, tap the glass (AquariumTapGlass.swift): recent knocks (habituation) and the plant shiver in flight.
+    var tapGlassState = AquariumTapGlassState()
+    /// The time of the last update (nil before the first).
+    var lastUpdateTime: TimeInterval? { lastTime }
+
     /// Advance every animation to `time` (seconds). Deterministic: the same seed and time give the same
     /// frame. Call once per rendered frame.
     public func update(time: TimeInterval) {
@@ -518,6 +523,7 @@ public final class AquariumScene {
         let ctx = AquariumContext(time: time, dt: dt, tank: tank, flow: flowField, disturbances: disturbances,
                                   sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         hardscape?.update(context: ctx)
+        stepTapGlass(time: time)
         (plants as? AquariumPlantInteraction)?.setPushers(plantPushers)
         plantPushers.removeAll(keepingCapacity: true)
         plants?.update(context: ctx)
