@@ -199,15 +199,15 @@ extension AquariumComposition {
             AQRockSpec(x: x, z: z, radii: P(rx, ry, rz), yaw: yaw, tiltX: tx, tiltZ: tz, y: 0, detail: detail)
         }
         rocks = [
-            // the left arch over the octopus cave (the first capped pair makes the cave), then the left stack
+            // the left arch over the octopus cave (round 4f: 12 cm further left, out from behind the album) (the first capped pair makes the cave), then the left stack
             // climbing from it toward the back corner
-            AQRockSpec(x: -37, z: -42, radii: P(8.5, 13, 8), yaw: 0.3, sink: 0.12),
-            AQRockSpec(x: -13, z: -43, radii: P(8.5, 14, 8), yaw: -0.4, sink: 0.12),
-            on(-25, -43, 21, 6, 12, yaw: 0.08, tx: 0.05, tz: -0.06, detail: 6),
-            on(-31, -46, 13, 8, 9, yaw: 0.9, tz: 0.15),
-            on(-27, -48, 11, 9, 8, yaw: 2.0, tz: -0.2),
-            on(-34, -49, 9, 10, 7, yaw: 0.4, tz: 0.25),
-            on(-30, -50, 7, 8, 6, yaw: 1.4, tz: -0.1),
+            AQRockSpec(x: -49.0, z: -42, radii: P(8.5, 13, 8), yaw: 0.3, sink: 0.12),
+            AQRockSpec(x: -25.0, z: -43, radii: P(8.5, 14, 8), yaw: -0.4, sink: 0.12),
+            on(-37.0, -43, 21, 6, 12, yaw: 0.08, tx: 0.05, tz: -0.06, detail: 6),
+            on(-43.0, -46, 13, 8, 9, yaw: 0.9, tz: 0.15),
+            on(-39.0, -48, 11, 9, 8, yaw: 2.0, tz: -0.2),
+            on(-46.0, -49, 9, 10, 7, yaw: 0.4, tz: 0.25),
+            on(-42.0, -50, 7, 8, 6, yaw: 1.4, tz: -0.1),
         ]
         // the two proven lean stones (left foot, centre), live rock
         rocks += [
@@ -228,15 +228,15 @@ extension AquariumComposition {
             AQRockSpec(x: 14, z: -51, radii: P(12, 11, 6), yaw: 1.4, tiltZ: -0.08, sink: 0.12),
             AQRockSpec(x: -2, z: -50, radii: P(8, 8, 6), yaw: 0.5, tiltZ: 0.1, sink: 0.15),
             AQRockSpec(x: 26, z: -52, radii: P(7, 7, 5), yaw: 2.7, sink: 0.15),
-            AQRockSpec(x: -63, z: -48, radii: P(11, 13, 7), yaw: 0.4, tiltZ: 0.1, sink: 0.12),
             AQRockSpec(x: 66, z: -48, radii: P(9, 14, 6), yaw: 2.2, tiltZ: -0.1, sink: 0.12),
             // a low rock at the front left for a group of anemones large on screen
             // (round 4f: moved back to leave the front left as open sand for the garden eels and the seagrass)
             AQRockSpec(x: -58, z: -27, radii: P(10, 6, 8), yaw: 1.2, tiltZ: 0.05, sink: 0.25),
             // round 4f: two small arches at the back you can see blue water through
-            AQRockSpec(x: -4, z: -51, radii: P(4.5, 9, 4.5), yaw: 0.4, sink: 0.1),
-            AQRockSpec(x: 16, z: -52, radii: P(4.5, 10, 4.5), yaw: 1.9, sink: 0.1),
-            AQRockSpec(x: 6, z: -52, radii: P(13, 3.5, 6), yaw: 0.1, tiltZ: 0.05, y: 0),
+            // a small arch at the right back you can see blue water through
+            AQRockSpec(x: 58, z: -53, radii: P(3.5, 8, 3.5), yaw: 0.4, sink: 0.1),
+            AQRockSpec(x: 70, z: -53, radii: P(3.5, 9, 3.5), yaw: 1.9, sink: 0.1),
+            AQRockSpec(x: 64, z: -53, radii: P(9, 3, 4.5), yaw: 0.1, tiltZ: 0.05, y: 0),
             // the host anemone's low rock, front right of the sand channel, never behind an album
             AQRockSpec(x: 34, z: -15, radii: P(11, 5.5, 8.5), yaw: 0.3, tiltZ: -0.04, sink: 0.25),
             // rubble and shoulders: seats for the anemones and corals, crevices for the worms
