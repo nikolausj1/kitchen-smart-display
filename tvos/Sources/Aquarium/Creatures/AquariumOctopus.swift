@@ -298,7 +298,7 @@ public final class AquariumOctopus: AquariumAnimals {
         simTime = 0
         started = true
         for i in props.indices { props[i].pos = propStart[i]; props[i].held = false; props[i].atMidden = false }
-        if s.mode == .den { setArmTasksForMode() }
+        setArmTasksForMode()   // every start mode (look development starts straight in crawl or sit)
     }
 
     // MARK: - Body frame
@@ -346,6 +346,7 @@ public final class AquariumOctopus: AquariumAnimals {
 
     func step(_ ctx: AquariumContext, brain: Bool) {
         s.stepN &+= 1
+        if log && s.stepN % 120 == 0 { say(String(format: "%@ crown (%.1f %.1f %.1f) goal (%.1f %.1f %.1f) planted %d", s.mode.rawValue, s.crown.x, s.crown.y, s.crown.z, s.goal.x, s.goal.y, s.goal.z, s.arms.filter { $0.task == .planted }.count)) }
         s.modeT += h
         s.calm += h
         s.breath += h * s.breathRate * 2 * .pi
@@ -1095,14 +1096,14 @@ public final class AquariumOctopus: AquariumAnimals {
         arm.x[0] = root
         if let an = arm.anchor {
             let j = arm.anchorIdx
-            for _ in 0..<2 {
+            for _ in 0..<4 {
                 arm.x[j] = an
                 for i in stride(from: j - 1, through: 0, by: -1) { arm.x[i] = arm.x[i + 1] + norm(arm.x[i] - arm.x[i + 1]) * arm.segLen(i + 1) }
                 arm.x[0] = root
                 for i in 1...j { arm.x[i] = arm.x[i - 1] + norm(arm.x[i] - arm.x[i - 1]) * arm.segLen(i) }
             }
             for i in (j + 1)..<N { arm.x[i] = arm.x[i - 1] + norm(arm.x[i] - arm.x[i - 1]) * arm.segLen(i) }
-            if simd_length(arm.x[j] - an) > 0.8 { arm.anchor = nil; arm.task = .reach; arm.taskT = 0 }
+            if simd_length(arm.x[j] - an) > 1.5 { arm.anchor = nil; arm.task = .reach; arm.taskT = 0; say("arm let go (out of reach)") }
         } else {
             for i in 1..<N { arm.x[i] = arm.x[i - 1] + norm(arm.x[i] - arm.x[i - 1]) * arm.segLen(i) }
         }
