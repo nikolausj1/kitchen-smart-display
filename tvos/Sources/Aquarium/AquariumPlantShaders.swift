@@ -45,7 +45,7 @@ enum AQPlantShaders {
                 float3 B2 = B - pv * 0.25;
                 float3 d2 = float3(rootW.x, rootW.y + clamp(B2.y - rootW.y, 0.0, Ltot), rootW.z) - B2;
                 d2.y = 0.0;
-                float knock = 0.25 * axisM * (1.0 - smoothstep(R * 0.8, R * 1.6, length(d2)));
+                float knock = 0.18 * axisM * (1.0 - smoothstep(R * 0.7, R * 1.3, length(d2)));
                 fall = max(fall, knock);
                 // part sideways and up/down more than in depth (what the viewer sees), a little downward bias;
                 // a stem is pushed level, away from the body (never a zero vector: no undefined pixels)
