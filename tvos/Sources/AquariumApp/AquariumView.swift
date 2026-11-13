@@ -45,7 +45,9 @@ struct AquariumView: View {
         ZStack(alignment: .topLeading) {
             Color.black
             AquariumSceneView(host: host)
-                .opacity(host.ready ? 1 : 0)
+                // 0.001, not 0, while hidden: the view must keep drawing for the anti-aliasing warm-up (an opacity of 0
+                // may let the compositor skip it); one thousandth of the tank on black is invisible
+                .opacity(host.ready ? 1 : 0.001)
                 .animation(.easeInOut(duration: 1.6), value: host.ready)
             if showHUD { AquariumHUD(host: host) }
         }
@@ -216,7 +218,7 @@ final class AquariumHost: ObservableObject {
                 self.setViewTier(tier)
                 let f0 = self.director.stats().frames
                 let t0 = Date()
-                while self.director.stats().frames < f0 + 3 && Date().timeIntervalSince(t0) < 4 {
+                while self.director.stats().frames < f0 + 3 && Date().timeIntervalSince(t0) < 2.5 {
                     try? await Task.sleep(nanoseconds: 30_000_000)
                 }
             }
