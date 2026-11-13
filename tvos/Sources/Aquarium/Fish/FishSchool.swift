@@ -99,6 +99,11 @@ public final class AquariumFishSchool: AquariumAnimals {
         var chaseTarget = SIMD3<Float>.zero
         var home: SIMD3<Float>?
         var lock: Float = 0
+        /// Round 4: wedged-fish rescue (where it was, how long it has not moved, a slip out in progress).
+        var anchor = SIMD3<Float>.zero
+        var pinT: Float = 0
+        var ghost: Float = 0
+        var ghostDir = SIMD3<Float>(0, 1, 0)
         var hang: Float = 0
         var hangWait: Float = 20
     }
@@ -313,8 +318,28 @@ public final class AquariumFishSchool: AquariumAnimals {
                 field.resolve(position: &mp, velocity: &mv, radius: fish[i].motor.L * 0.28)
                 society?.resolveSolids(&mp, &mv, radius: fish[i].motor.L * 0.25)
                 if let nv = netNow { netResolve(nv, i, &mp, &mv) }
+                bodyResolve(&mp, &mv, forward: fish[i].motor.forward, L: fish[i].motor.L)
+                // round 4: wedged (under a ledge, pressed between a stone and the sand, still trying to swim): after 2.5 s
+                // it slips out along the roomiest way for a second without collisions, as the angelfish and the puffer do
+                let Lf = fish[i].motor.L
+                if fish[i].ghost > 0 {
+                    fish[i].ghost -= h
+                    mp = fish[i].motor.pos + fish[i].ghostDir * (0.6 * Lf * h)
+                    mp.y = max(mp.y, (sandHeight?(mp.x, mp.z) ?? 3) + 0.3 * Lf)
+                } else if simd_length(mp - fish[i].anchor) > 0.5 || fish[i].intent.speed < 0.3 * Lf {
+                    fish[i].anchor = mp; fish[i].pinT = 0
+                } else {
+                    fish[i].pinT += h
+                    if fish[i].pinT > 2.5 {
+                        var dir = field.escapeDirection(from: mp, reach: Lf)
+                        if dir.y < 0.2 { dir.y += 0.5 }
+                        fish[i].ghostDir = simd_normalize(dir)
+                        fish[i].ghost = 1.2; fish[i].pinT = 0
+                    }
+                }
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
             }
+            if species.lengthCM > 12 { separateBig() }
             FishProfiler.add(.tetraMotor, since: tm)
             simTime += Self.step
             stepIndex += 1
@@ -1296,5 +1321,69 @@ extension AquariumFishSchool {
             fish[i].chaseTarget = t
         }
         return nil
+    }
+}
+
+
+// MARK: - Round 4: a solid world (owner: "we have to make sure that these animals can't pass through each other or the
+// environment"). The centre was kept out of wood, rock, sleeves and the glass; the nose and the tail were not, so a
+// fish facing a stone or the glass put its head in it. Now both ends are checked every step, and big school fish (the
+// discus) are kept from swimming into each other. `aquarium-render --solid-check s` counts what is left.
+
+extension AquariumFishSchool {
+    fileprivate func bodyResolve(_ p: inout SIMD3<Float>, _ v: inout SIMD3<Float>, forward f: SIMD3<Float>, L: Float) {
+        let half = tank.width / 2
+        // the centre itself deep in a stone (spawned or pushed there): out along the field, whatever it takes
+        if let ob = obstacle {
+            for _ in 0..<4 {
+                let d = ob(p)
+                guard d < 0.2 * L else { break }
+                let e: Float = 0.4
+                var g = SIMD3(ob(p + SIMD3(e, 0, 0)) - d, ob(p + SIMD3(0, e, 0)) - d, ob(p + SIMD3(0, 0, e)) - d)
+                if simd_length(g) < 1e-5 { g = SIMD3(0, 1, 0) }
+                p += simd_normalize(g) * (0.2 * L - d)
+            }
+        }
+        if let sh = sandHeight, p.y < sh(p.x, p.z) + 0.3 * L { p.y = sh(p.x, p.z) + 0.3 * L; v.y = max(v.y, 0) }
+        for s in [Float(0.47), -0.47] {
+            let q = p + f * (s * L)
+            // the glass: front, back and the side panes
+            if q.z > -0.4 { p.z -= q.z + 0.4; v.z = min(v.z, 0) }
+            if q.z < -tank.depth + 0.4 { p.z += -tank.depth + 0.4 - q.z; v.z = max(v.z, 0) }
+            if q.x > half - 0.4 { p.x -= q.x - (half - 0.4); v.x = min(v.x, 0) }
+            if q.x < -half + 0.4 { p.x += -half + 0.4 - q.x; v.x = max(v.x, 0) }
+            // wood and rock: step the end out along the field's gradient
+            if let ob = obstacle {
+                let d = ob(q)
+                if d < 0.15 {
+                    let e: Float = 0.4
+                    var g = SIMD3(ob(q + SIMD3(e, 0, 0)) - d, ob(q + SIMD3(0, e, 0)) - d, ob(q + SIMD3(0, 0, e)) - d)
+                    if simd_length(g) > 1e-5 {
+                        g = simd_normalize(g)
+                        p += g * (0.15 - d)
+                        let vn = simd_dot(v, g)
+                        if vn < 0 { v -= g * vn }
+                    }
+                }
+            }
+            if let sh = sandHeight, q.y < sh(q.x, q.z) + 0.2 { p.y += sh(q.x, q.z) + 0.2 - q.y; v.y = max(v.y, 0) }
+        }
+    }
+
+    /// Big school fish (the discus) never overlap: a tall disc swimming into another read as one fish passing through.
+    fileprivate func separateBig() {
+        guard fish.count > 1 else { return }
+        for a in fish.indices where !fish[a].visit.isAway {
+            for b in fish.indices where b > a && !fish[b].visit.isAway {
+                let d = fish[a].motor.pos - fish[b].motor.pos
+                let l = simd_length(d)
+                let need = 0.75 * (fish[a].motor.L + fish[b].motor.L) * 0.5
+                guard l < need else { continue }
+                let n = l > 1e-3 ? d / l : SIMD3<Float>(1, 0, 0)
+                let push = (need - l) * 0.5
+                fish[a].motor.pos += n * push
+                fish[b].motor.pos -= n * push
+            }
+        }
     }
 }

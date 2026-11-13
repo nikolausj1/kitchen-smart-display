@@ -266,6 +266,20 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 field.resolve(position: &mp, velocity: &mv, radius: L * 0.42)
                 society?.resolveSolids(&mp, &mv, radius: L * 0.3)
+                // round 4: the two discs never pass through each other
+                if fish.count > 1 {
+                    let j = (i + 1) % fish.count
+                    let d = mp - fish[j].motor.pos
+                    let l = simd_length(d), need = 0.7 * L
+                    if l < need { mp += (l > 1e-3 ? d / l : SIMD3(1, 0, 0)) * (need - l) * 0.5 }
+                }
+                // and the tall disc's top, bottom, nose and tail stay out of the glass
+                let f = fish[i].motor.forward
+                for q in [mp + f * 0.45 * L, mp - f * 0.45 * L] {
+                    if q.z > -0.4 { mp.z -= q.z + 0.4 }
+                    if q.z < -tank.depth + 0.4 { mp.z += -tank.depth + 0.4 - q.z }
+                    if abs(q.x) > tank.width / 2 - 0.4 { mp.x -= (abs(q.x) - (tank.width / 2 - 0.4)) * (q.x > 0 ? 1 : -1) }
+                }
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
                 let wants = fish[i].intent.speed > 0.2 * L && fish[i].act != .hide
                 if simd_length(mp - fish[i].anchor) > 0.6 || !wants {

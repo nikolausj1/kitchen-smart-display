@@ -95,8 +95,8 @@ public struct AquariumCommunity {
         var whole: Bool { groupSize.lowerBound >= count || count == 1 }
         /// The member as built on a lean device (the Apple TV preset): its own count, the in-view range scaled.
         func lean(_ on: Bool) -> Member {
-            // round 4 (owner: a faster Apple TV arrives next week): 80 percent of the Mac counts unless a member says
-            // otherwise; the frame governor thins further through `AquariumPopulation.shed`
+            // the member's own TV count (kept at today's budget until the schools are batched into one draw call each;
+            // a member without one gets `leanFraction` of its Mac count); the governor thins further with `shed`
             guard on, role == .schooler else { return self }
             let c = countLean ?? max(1, Int((Float(count) * AquariumCommunity.leanFraction).rounded()))
             guard c != count else { return self }
@@ -138,19 +138,19 @@ public struct AquariumCommunity {
     /// South American soft water (the default): cardinals and rummy-noses schooling at two heights, the discus and the
     /// angelfish gliding above, a pair of rams on the sand.
     public static let southAmerican = AquariumCommunity(name: "southamerican", members: [
-        Member(species: "tetra", role: .schooler, count: 70, inView: 40...64, groupSize: 6...14, boldness: 0.6),
-        Member(species: "rummynose", role: .schooler, count: 36, inView: 20...34, groupSize: 6...12, weight: 1.1, band: 12...30, boldness: 0.4),
+        Member(species: "tetra", role: .schooler, count: 70, countLean: 44, inView: 40...64, groupSize: 6...14, boldness: 0.6),
+        Member(species: "rummynose", role: .schooler, count: 36, countLean: 24, inView: 20...34, groupSize: 6...12, weight: 1.1, band: 12...30, boldness: 0.4),
         Member(species: "discus", role: .pair, count: 3, weight: 8, presence: 0.7, band: 28...52, boldness: 0.3, netCatchable: 0),
         Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.6, band: 42...60, boldness: 0.4, netCatchable: 0),
         Member(species: "ram", role: .pair, count: 2, weight: 2, presence: 0.8, band: 7...18, boldness: 0.5, netCatchable: 0),
-        Member(species: "hatchet", role: .schooler, count: 10, inView: 5...10, groupSize: 3...5, band: 70...76, boldness: 0.5),
+        Member(species: "hatchet", role: .schooler, count: 10, countLean: 8, inView: 5...10, groupSize: 3...5, band: 70...76, boldness: 0.5),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 150, minWeight: 50)
     /// South-east Asian stream: a big copper harlequin shoal mid water, danios racing under the surface, clown loaches
     /// on the sand, the gouramis in the plants.
     public static let asian = AquariumCommunity(name: "asian", members: [
-        Member(species: "harlequin", role: .schooler, count: 64, inView: 36...60, groupSize: 6...14, band: 22...46, boldness: 0.5),
-        Member(species: "zebradanio", role: .schooler, count: 20, inView: 10...18, groupSize: 3...6, band: 56...72, boldness: 0.8),
+        Member(species: "harlequin", role: .schooler, count: 64, countLean: 44, inView: 36...60, groupSize: 6...14, band: 22...46, boldness: 0.5),
+        Member(species: "zebradanio", role: .schooler, count: 20, countLean: 14, inView: 10...18, groupSize: 3...6, band: 56...72, boldness: 0.8),
         Member(species: "clownloach", role: .bottom, count: 3, inView: 1...3, groupSize: 1...3, weight: 3, band: 3...12, boldness: 0.6),
         Member(species: "kuhli", role: .bottom, count: 4, inView: 1...4, groupSize: 1...2, weight: 1, band: 2...7, boldness: 0.2),
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.7, band: 50...66, boldness: 0.3, netCatchable: 0.6),
@@ -158,15 +158,15 @@ public struct AquariumCommunity {
     ], maxWeight: 120, minWeight: 40)
     /// A lively barb tank: tiger barbs darting, danios at the top, harlequins, loaches; nothing long-finned (barbs nip).
     public static let barbs = AquariumCommunity(name: "barbs", members: [
-        Member(species: "tigerbarb", role: .schooler, count: 16, inView: 8...14, groupSize: 3...6, weight: 1.3, band: 14...44, boldness: 0.9),
-        Member(species: "zebradanio", role: .schooler, count: 20, inView: 10...18, groupSize: 3...6, band: 56...72, boldness: 0.8),
-        Member(species: "harlequin", role: .schooler, count: 40, inView: 24...38, groupSize: 5...10, band: 22...46),
+        Member(species: "tigerbarb", role: .schooler, count: 16, countLean: 12, inView: 8...14, groupSize: 3...6, weight: 1.3, band: 14...44, boldness: 0.9),
+        Member(species: "zebradanio", role: .schooler, count: 20, countLean: 14, inView: 10...18, groupSize: 3...6, band: 56...72, boldness: 0.8),
+        Member(species: "harlequin", role: .schooler, count: 40, countLean: 28, inView: 24...38, groupSize: 5...10, band: 22...46),
         Member(species: "clownloach", role: .bottom, count: 3, inView: 1...3, groupSize: 1...3, weight: 3, band: 3...12, boldness: 0.6),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 100, minWeight: 35)
     /// One huge cardinal school and little else (the school is the show).
     public static let bigSchool = AquariumCommunity(name: "bigschool", members: [
-        Member(species: "tetra", role: .schooler, count: 140, inView: 100...136, groupSize: 10...24, boldness: 0.7),
+        Member(species: "tetra", role: .schooler, count: 140, countLean: 60, inView: 100...136, groupSize: 10...24, boldness: 0.7),
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.3, band: 52...66, boldness: 0.3),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 160, minWeight: 70)
@@ -174,23 +174,23 @@ public struct AquariumCommunity {
     /// their distance; nothing slow enough to be eaten.
     public static let centrepiece = AquariumCommunity(name: "centrepiece", members: [
         Member(species: "puffer", role: .loner, count: 1, weight: 8, presence: 0.95, band: 14...36, boldness: 0.9, netCatchable: 0.9),
-        Member(species: "zebradanio", role: .schooler, count: 16, inView: 10...16, groupSize: 3...5, band: 54...72, boldness: 0.8),
-        Member(species: "rummynose", role: .schooler, count: 18, inView: 10...18, groupSize: 4...8, weight: 1.1, band: 24...46, boldness: 0.5),
+        Member(species: "zebradanio", role: .schooler, count: 16, countLean: 12, inView: 10...16, groupSize: 3...5, band: 54...72, boldness: 0.8),
+        Member(species: "rummynose", role: .schooler, count: 18, countLean: 14, inView: 10...18, groupSize: 4...8, weight: 1.1, band: 24...46, boldness: 0.5),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 60, minWeight: 20)
     /// A quiet tank for the evening: a small harlequin shoal, the rams, the gouramis, long visits.
     public static let quiet = AquariumCommunity(name: "quiet", members: [
-        Member(species: "harlequin", role: .schooler, count: 30, inView: 16...28, dwell: 120...300, groupSize: 4...8, band: 24...46, boldness: 0.4),
+        Member(species: "harlequin", role: .schooler, count: 30, countLean: 22, inView: 16...28, dwell: 120...300, groupSize: 4...8, band: 24...46, boldness: 0.4),
         Member(species: "ram", role: .pair, count: 2, dwell: 120...300, weight: 2, presence: 0.9, band: 7...18),
         Member(species: "gourami", role: .pair, count: 2, dwell: 120...300, weight: 4, presence: 0.8, band: 50...66),
-        Member(species: "hatchet", role: .schooler, count: 8, inView: 4...8, dwell: 120...300, groupSize: 2...4, band: 70...76, boldness: 0.4),
+        Member(species: "hatchet", role: .schooler, count: 8, countLean: 6, inView: 4...8, dwell: 120...300, groupSize: 2...4, band: 70...76, boldness: 0.4),
         // a single betta when the species stream has built it (a loner; skipped until `FishSpecies.named("betta")` exists)
         Member(species: "betta", role: .loner, count: 1, weight: 2, presence: 0.8, band: 40...66, boldness: 0.6, netCatchable: 0),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 60, minWeight: 20)
     /// Round 4 first pass: the cardinal school and the round 3 big fish coming and going (kept for the presets).
     public static let planted = AquariumCommunity(name: "planted", members: [
-        Member(species: "tetra", role: .schooler, count: 110, inView: 64...96, groupSize: 8...18, boldness: 0.6),
+        Member(species: "tetra", role: .schooler, count: 110, countLean: 80, inView: 64...96, groupSize: 8...18, boldness: 0.6),
         Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.75, band: 42...60, boldness: 0.4, netCatchable: 0.2),
         Member(species: "puffer", role: .loner, count: 1, weight: 8, presence: 0.7, band: 14...34, boldness: 0.8, netCatchable: 0.8),
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.6, band: 50...66, boldness: 0.3, netCatchable: 0.6),
@@ -214,7 +214,7 @@ public struct AquariumCommunity {
     public static let archers = AquariumCommunity(name: "archers", members: [
         Member(species: "archerfish", role: .resident, count: 3, weight: 5),
         Member(species: "hatchet", role: .schooler, count: 10, inView: 5...10, groupSize: 3...5, band: 70...76, boldness: 0.5),
-        Member(species: "tetra", role: .schooler, count: 40, inView: 24...38, groupSize: 5...10, boldness: 0.6),
+        Member(species: "tetra", role: .schooler, count: 40, countLean: 30, inView: 24...38, groupSize: 5...10, boldness: 0.6),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 90, minWeight: 25)
     /// The default (the most impressive that fits the TV budget).
@@ -600,7 +600,8 @@ public final class AquariumPopulation: AquariumAnimals {
         let stems = scene.stemObstacles.filter { $0.base.z < -t.depth * 0.4 }
         for _ in 0..<24 {
             let x = rng.range(-t.width / 2 + 10, t.width / 2 - 10)
-            let p = SIMD3<Float>(x, rng.range(band.lowerBound, band.upperBound), -t.depth + rng.range(4, 7))
+            var p = SIMD3<Float>(x, rng.range(band.lowerBound, band.upperBound), -t.depth + rng.range(4, 7))
+            p.y = max(p.y, scene.sandHeight(x: p.x, z: p.z) + 5)     // (the sand rises at the back: never a door under it)
             var s: Float = 0
             if let h = scene.hardscape { s += min(12, h.distance(to: p)) }
             for st in stems where st.base.y + st.height > p.y - 4 {
@@ -620,8 +621,9 @@ public final class AquariumPopulation: AquariumAnimals {
         let c = cps.filter { $0.position.z < -t.depth * 0.55 && $0.radius >= 4 && $0.position.y + $0.radius > band.lowerBound && $0.position.y - $0.radius < band.upperBound }
         guard !c.isEmpty else { return nil }
         let p = c[Int(rng.unit() * Float(c.count)) % c.count]
-        let y = max(band.lowerBound, min(band.upperBound, p.position.y))
-        return SIMD3(p.position.x, y, max(-t.depth + 3, p.position.z - p.radius * 0.6))
+        let z = max(-t.depth + 3, p.position.z - p.radius * 0.6)
+        let y = max(max(band.lowerBound, min(band.upperBound, p.position.y)), scene.sandHeight(x: p.position.x, z: z) + 5)
+        return SIMD3(p.position.x, y, z)
     }
 
     /// A member's band moved down under the waterline when it reaches above it (the bands are written for a 77 cm
