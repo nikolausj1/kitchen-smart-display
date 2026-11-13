@@ -75,7 +75,7 @@ public final class AquariumCritters {
         case "seahorse":
             let spots = seagrassSpots(world: world, scene: scene)
             guard !spots.isEmpty else { print("Aquarium: seahorse: no room for seagrass"); return nil }
-            let grass = AquariumSeagrass(world: world, spots: spots, count: 6, random: scene.random.fork("seagrass.\(seed)"), scale: k)
+            let grass = AquariumSeagrass(world: world, spots: spots, count: 6, random: scene.random.fork("seagrass.\(seed)"), scale: k, medium: scene.medium)   // medium: plants worker, round 4c
             guard let s = AquariumSeahorse(scene: scene, scale: scale, count: max(1, min(4, count)), seed: seed &+ 71, grass: grass, world: world) else { return nil }
             s.node.addChildNode(grass.node)
             for p in spots { critterClaims.append((SIMD2(p.x, p.z), 7)) }
