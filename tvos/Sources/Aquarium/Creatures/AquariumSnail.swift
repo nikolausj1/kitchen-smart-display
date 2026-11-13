@@ -255,10 +255,11 @@ public final class AquariumSnail: AquariumAnimals {
             let sg: Float = i == 0 ? 1 : -1
             // feeling ahead: slow sweeps, the tips curling on their own rhythm; out from the glass
             let wave = 0.22 * sin(t * (0.9 + Float(i) * 0.3) + Float(i) * 2) + 0.1 * sin(t * 2.3 + Float(i))
-            let lift = 0.55 + 0.18 * sin(t * 0.7 + Float(i) * 1.4) + 0.5 * alarm
+            let lift = 0.5 + 0.22 * sin(t * 0.7 + Float(i) * 1.4) + Float(i) * 0.25 + 0.5 * alarm
             tn.simdEulerAngles = SIMD3(0, lift, sg * (0.35 + wave))
             tn.simdScale = SIMD3(repeating: max(0.12, 1 - 1.05 * retract))
-            tn.childNodes.first?.childNodes.last?.simdEulerAngles = SIMD3(0, 0.25 * sin(t * 1.3 + Float(i)), sg * 0.45 * sin(t * 1.9 + Float(i) * 1.7))
+            // the outer half droops back toward the glass and curls on its own rhythm (a real feeler is never straight)
+            tn.childNodes.first?.childNodes.last?.simdEulerAngles = SIMD3(0, -0.35 + 0.25 * sin(t * 1.3 + Float(i)), sg * 0.45 * sin(t * 1.9 + Float(i) * 1.7))
         }
     }
 

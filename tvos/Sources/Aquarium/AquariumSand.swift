@@ -249,7 +249,7 @@ public final class AquariumSand {
 
     #pragma body
     constexpr sampler gvS(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
-    constexpr sampler gvH(filter::linear, mip_filter::linear, address::repeat);
+    constexpr sampler gvHs(filter::linear, mip_filter::linear, address::repeat);
     constexpr sampler gvC(filter::linear, address::clamp_to_edge);
     float2 gvXZ = _surface.diffuseTexcoord * 8.0;
     float4 gvMac = gv_macro.sample(gvC, (gvXZ - gv_macroRect.xy) * gv_macroRect.zw);
@@ -291,8 +291,8 @@ public final class AquariumSand {
         float2 gvPrevUv = gvUv;
         float gvH = 1.0;
         for (int gvI = 0; gvI < 24; gvI++) {
-            float gvHa = gv_hao.sample(gvH, gvUv, level(gvLod)).r - gvLa;
-            float gvHb = gv_hao.sample(gvH, gvR * gvUv * gvBs + gvBo, level(max(0.0, gvLod + 0.3))).r - gvLb;
+            float gvHa = gv_hao.sample(gvHs, gvUv, level(gvLod)).r - gvLa;
+            float gvHb = gv_hao.sample(gvHs, gvR * gvUv * gvBs + gvBo, level(max(0.0, gvLod + 0.3))).r - gvLb;
             gvH = max(gvHa, gvHb);
             if (gvDepth >= 1.0 - gvH || float(gvI) >= gvN_) { break; }
             gvPrevUv = gvUv; gvPrevH = gvH; gvPrevDepth = gvDepth;
@@ -342,7 +342,8 @@ public final class AquariumSand {
             return (head, "", body)
         }
         let x = split(a), y = split(b)
-        return x.pre + "\n" + y.pre + "\n#pragma arguments\n" + x.args + "\n" + y.args + "\n#pragma body\n" + x.body + "\n" + y.body + "\n"
+        let merged = x.pre + "\n" + y.pre + "\n#pragma arguments\n" + x.args + "\n" + y.args + "\n#pragma body\n" + x.body + "\n" + y.body + "\n"
+        return merged
     }
 
     // MARK: - Macro texture: mulm, algae, contact shade, colour drift
