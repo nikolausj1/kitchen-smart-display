@@ -380,7 +380,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var plan = planLean(ctx: ctx, for: s, preferFree: true)
         if plan == nil, let sp = ctx.visible.filter({ $0.state == .resting && $0.spot >= 0 }).map(\.spot).first,
            let pose = planStack(ctx: ctx, for: s, spot: sp) { plan = (sp, pose) }
-        guard let (spot, pose) = plan else { return false }
+        // QA (round 4, D21): Night Reef's arrival album found no free lean and had nothing to stack on, so place()
+        // returned false and the tank showed no album until the next song. The same fallbacks as a drop: any lean
+        // spot (taken or not), then lying nearly flat on the gravel.
+        if plan == nil { plan = planLean(ctx: ctx, for: s, preferFree: false) }
+        if plan == nil, let pose = planFlat(ctx: ctx, for: s, ignore: []) { plan = (-1, pose) }
+        guard let (spot, pose) = plan else { if log { print("  place: no pose at all") }; return false }
         s.spot = spot
         s.target = pose
         return true
