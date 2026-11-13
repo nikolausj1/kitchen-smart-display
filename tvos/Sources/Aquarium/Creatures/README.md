@@ -248,11 +248,11 @@ to slide out sideways from under a lying album (D was 237 / 233, F 184 / 178).
 | crayfish (one skinned mesh, shell + limbs materials) | 2 | 2 | 2 | 15.4 k |
 | corydoras (5 fish, one skinned mesh each) | 5 | 5 | 5 | 25 k |
 | shrimp (5, shell texture + procedural limbs each) | 10 | 0 | 10 | 27.7 k |
-| snail (foot, skirt, shell, snout, 4 feeler segments, 2 eyes; the mouth is now hidden) | 14 | 0 | 0 | 11.4 k |
+| snail (foot, skirt, shell, snout, two feelers each one mesh with its eye; mouth hidden) | 6 (was 15) | 0 | 0 | 9.3 k |
 
   Not merged yet: the five corydoras could share one skinned mesh (one skinner over 5 x the bones) and the shrimp's two
   materials could become one (the limbs' vertex colours over a white patch of the shell texture), 4 + 5 draws fewer
-  per pass; the snail's static parts could be flattened (about 6 fewer). Each is an hour's careful work.
+  per pass. Resting and foraging corydoras now lie level (pitch clamped to -0.45..0.22; nose-up only in the air dash).
 
 ## Render tool flags
 
