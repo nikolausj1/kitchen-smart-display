@@ -44,6 +44,8 @@ public struct AquariumStageConfig {
     public var mood: AquariumMood?
     /// Round 4b: the tank's water (tint, haze, particles, flow, surface); nil: clear.
     public var water: AquariumWaterStyle?
+    /// Round 4f: the mangrove's roots through the surface and overhanging leaves (Mangrove preset).
+    public var canopy = false
     /// Round 4 (extras): put the treasure chest in this tank (a preset field). `AQ_CHEST=1|0` overrides it.
     public var treasureChest = false
     /// The sleeve drop's own seed (nil: `seed`), physics overrides (look development; its scale is replaced by
@@ -123,6 +125,7 @@ public final class AquariumStage {
         let aq = AquariumScene(device: device, seed: config.seed, tank: tank, quality: config.quality, options: options)
         // round 4c: what the clownfish and the octopus look for
         aq.hostAnemone = aq.plantBed?.reef?.host
+        if let o = aq.scape?.comp.openSandPatch { aq.openSandPatch = (SIMD3(o.x, aq.sandHeight(x: o.x, z: o.y), o.y), o.z) }
         // integration: the clownfish home on the reef's host anemone
         AquariumClownfishPair.hostProvider = { $0.hostAnemone }
         if let c = aq.scape?.cave, c.width > 0 { aq.octopusDen = c }
@@ -169,6 +172,8 @@ public final class AquariumStage {
             aq.scene.rootNode.childNode(withName: "sand.frontSection", recursively: true)?.isHidden = true
             aq.waterRoot.addChildNode(AquariumLeafLitter.jellyGlow(in: aq))
         }
+        // round 4f: the mangrove canopy (in the air strip and over the water: the airRoot, unscaled)
+        if config.canopy { aq.airRoot.addChildNode(AquariumLeafLitter.mangroveCanopy(in: aq, seed: config.seed)) }
         // round 4c: the blackwater creek's bed of fallen leaves
         if options.layout == .f { aq.waterRoot.addChildNode(AquariumLeafLitter.build(in: aq, seed: config.seed)) }
         if config.live { aq.prepare(aq.scene.rootNode) }

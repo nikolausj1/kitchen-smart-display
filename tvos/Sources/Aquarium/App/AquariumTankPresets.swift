@@ -195,7 +195,17 @@ public struct AquariumMood: Equatable {
                                            shafts: 0.5, caustics: 0.5, haze: 0.45, hazeTint: SIMD3(0.08, 0.35, 1.35), exposure: -0.1, saturation: 1.05,
                                            sleeveTint: 0, sleeveFloor: 0.45, fishActivity: 0.6, fluorescence: 1)
 
-    public static let all: [AquariumMood] = [.midday, .afternoon, .overcast, .dusk, .moonlight, .blackwater, .bright, .reef, .actinic, .jelly]
+    /// Round 4f: a low sun from one side: deep amber key slanting in, long shafts, the room dark around it.
+    public static let lowSun = AquariumMood(name: "Low Sun", keyColor: SIMD3(1.0, 0.62, 0.30), key: 0.95, keyTilt: 0.5, shadowRadius: 5,
+                                            barColor: SIMD3(1.0, 0.70, 0.45), bar: 0.25, ambient: 0.5, ambientTint: SIMD3(1.1, 0.85, 0.6),
+                                            shafts: 2.6, caustics: 1.2, haze: 0.9, hazeTint: SIMD3(1.4, 0.9, 0.5), exposure: 0.1, saturation: 1.1,
+                                            sleeveTint: 0.2, sleeveFloor: 0.9, fishActivity: 0.8)
+    /// Round 4f: under a dense canopy: dim green-gold light, deep shade, a few bright flecks.
+    public static let canopy = AquariumMood(name: "Canopy", keyColor: SIMD3(0.95, 0.92, 0.65), key: 0.6, keyTilt: 0.18, shadowRadius: 4,
+                                            barColor: SIMD3(0.85, 0.95, 0.70), bar: 0.35, ambient: 0.5, ambientTint: SIMD3(0.85, 1.05, 0.75),
+                                            shafts: 1.6, caustics: 1.5, haze: 0.9, hazeTint: SIMD3(0.85, 1.15, 0.7), exposure: 0.1, saturation: 1.05,
+                                            sleeveTint: 0.15, sleeveFloor: 0.9, fishActivity: 0.85)
+    public static let all: [AquariumMood] = [.lowSun, .canopy, .midday, .afternoon, .overcast, .dusk, .moonlight, .blackwater, .bright, .reef, .actinic, .jelly]
     public static func named(_ s: String) -> AquariumMood? {
         let k = s.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "-", with: "")
         return all.first { $0.name.lowercased().replacingOccurrences(of: " ", with: "") == k }
@@ -257,7 +267,7 @@ public final class AquariumMoodController {
         float b2 = sin(cwp.x * 0.93 + cwp.z * 0.21) * sin(cwp.y * 1.07 - cwp.x * 0.17) * sin(cwp.z * 0.89 + cwp.y * 0.23);
         float b3 = sin(cwp.x * 2.3 + cwp.y * 0.7) * sin(cwp.y * 2.1 + cwp.z * 0.9) * sin(cwp.z * 2.7 + cwp.x * 0.4);
         float blot = b1 * 0.6 + b2 * 0.3 + b3 * 0.15;
-        float3 bare = mix(float3(0.86, 0.78, 0.62), float3(0.70, 0.68, 0.62), saturate(b2 * 2.0 + 0.5)) * (0.75 + lum * 0.6);
+        float3 bare = mix(float3(0.95, 0.80, 0.56), float3(0.80, 0.70, 0.55), saturate(b2 * 2.0 + 0.5)) * (0.78 + lum * 0.6);   // warm: the blue water cools it
         float3 c = bare;
         c = mix(c, float3(0.92, 0.40, 0.62) * (0.55 + lum * 0.7), smoothstep(0.16, 0.30, blot) * 0.9);
         c = mix(c, float3(0.50, 0.22, 0.62) * (0.55 + lum * 0.7), smoothstep(0.30, 0.42, b2 * 0.7 + b1 * 0.5) * 0.85);
@@ -276,6 +286,8 @@ public final class AquariumMoodController {
 
     /// The tank's water (the preset's style), applied once at init.
     public let water: AquariumWaterStyle
+    /// Round 4f: the live rock's materials (reef): darkened under actinic light so the glowing animals carry the tank.
+    private var rockMaterials: [SCNMaterial] = []
 
     public init(scene: AquariumScene, mood: AquariumMood, water: AquariumWaterStyle = .clear) {
         self.scene = scene
@@ -290,6 +302,7 @@ public final class AquariumMoodController {
         if let t = water.rockTint, let rocks = scene.scene.rootNode.childNode(withName: "hardscape.rocks", recursively: true) {
             rocks.enumerateHierarchy { n, _ in
                 for mat in n.geometry?.materials ?? [] {
+                    rockMaterials.append(mat)
                     mat.multiply.contents = AQColor.aq(CGFloat(t.x), CGFloat(t.y), CGFloat(t.z))
                     // round 4d: coralline in patches (pink, mauve, maroon) with pale bare spots, from world position
                     if var mods = mat.shaderModifiers, let surf = mods[.surface], !surf.contains("aq_coralline") {
@@ -478,6 +491,10 @@ public final class AquariumMoodController {
             cam.saturation = baseSaturation * CGFloat(m.saturation)
         }
         scene.fishActivity = m.fishActivity
+        if let t = water.rockTint, !rockMaterials.isEmpty {
+            let k = CGFloat(m.fluorescence > 2 ? 0.38 : 1)
+            for mat in rockMaterials { mat.multiply.contents = AQColor.aq(CGFloat(t.x) * k, CGFloat(t.y) * k, CGFloat(t.z) * k) }
+        }
         lastApplied = (m, L)
     }
 
@@ -568,7 +585,7 @@ public struct AquariumTankPreset: Equatable {
     /// Every tank, in swipe order.
     public static let catalog: [AquariumTankPreset] = [
         AquariumTankPreset(name: "Cardinal Stream", blurb: "Spiderwood and a dragon-stone cave, the full community, bright midday",
-                           layout: .a, community: AquariumTankCommunity(AquariumTankCommunity.classic.members, named: "planted"), mood: .midday, seed: 401),
+                           layout: .a, community: AquariumTankCommunity(AquariumTankCommunity.classic.members, named: "southamerican"), mood: .midday, seed: 401),
         AquariumTankPreset(name: "Blackwater Creek", blurb: "Roots and fallen branches in tea-stained water, dappled amber light",
                            layout: .f, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30, groupSize: 30), .init("discus", 3), .init("corydoras", 6),
@@ -585,11 +602,11 @@ public struct AquariumTankPreset: Equatable {
                            community: AquariumTankCommunity([.init("cardinal_tetra", 45, groupSize: 45), .init("rummynose_tetra", 20), .init("otocinclus", 4),
                                                              .init("shrimp", 8), .init("nerite_snail", 1)], named: "bigschool"),
                            mood: .bright, seed: 402),
-        AquariumTankPreset(name: "Jungle", blurb: "Tall plants packed on every side, a clearing for the album, a green cast",
+        AquariumTankPreset(name: "Jungle", blurb: "Under a dense canopy: tall plants on every side, shade and flecks of sun",
                            layout: .h,
                            community: AquariumTankCommunity([.init("angelfish", 2), .init("pearl_gourami", 2), .init("cardinal_tetra", 20),
                                                              .init("crayfish", 1), .init("shrimp", 8), .init("nerite_snail", 1)], named: "asian"),
-                           mood: .afternoon, water: .green, seed: 410),
+                           mood: .canopy, water: .green, seed: 410),
         AquariumTankPreset(name: "Night Reef", blurb: "A darker reef of caves under actinic blue: lionfish, tangs and mandarins",
                            layout: .i, stone: .dragon,
                            community: AquariumTankCommunity([.init("octopus", 1), .init("nerite_snail", 1)], named: "reefbig"),
@@ -600,17 +617,17 @@ public struct AquariumTankPreset: Equatable {
                            mood: .afternoon, water: .green, seed: 415),
         AquariumTankPreset(name: "Jellyfish", blurb: "Open blue water over a dark floor, jellyfish drifting in a slow circle",
                            layout: .j, stone: .seiryu,
-                           community: AquariumTankCommunity([.init("jelly", 9), .init("nerite_snail", 1)]),
+                           community: AquariumTankCommunity([.init("jelly", 14), .init("nerite_snail", 1)]),
                            mood: .jelly, water: .openWater, seed: 413),
         AquariumTankPreset(name: "River Rock", blurb: "Water-worn cobbles in a strong current, bright ripples, almost no plants",
                            layout: .g, stone: .seiryu,
                            community: AquariumTankCommunity([.init("zebradanio", 22, groupSize: 6), .init("clownloach", 4), .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: nil),
                            mood: .midday, water: .river, seed: 411),
-        AquariumTankPreset(name: "Twilight Ledge", blurb: "The ledge and its cave as the tank light winds down",
+        AquariumTankPreset(name: "Twilight Ledge", blurb: "The ledge and its cave in a low amber sun, long shafts from one side",
                            layout: .e, stone: .dragon,
                            community: AquariumTankCommunity([.init("puffer", 1), .init("cardinal_tetra", 14), .init("bristlenose_pleco", 1),
                                                              .init("crayfish", 1), .init("corydoras", 5), .init("nerite_snail", 1)], named: "centrepiece"),
-                           mood: .dusk, seed: 404, treasureChest: true),
+                           mood: .lowSun, seed: 404, treasureChest: true),
         AquariumTankPreset(name: "Moon Pool", blurb: "Three dark stones in blue moonlight, the fish resting low",
                            layout: .c, stone: .dragon,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30), .init("angelfish", 2), .init("shrimp", 8),
@@ -652,6 +669,7 @@ extension AquariumStageConfig {
         tankCommunity = p.community
         mood = p.mood
         water = p.water
+        canopy = p.name == "Mangrove"
         treasureChest = p.treasureChest
     }
 }
