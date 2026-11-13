@@ -18,7 +18,9 @@ public struct AquariumTankSpec {
     public var height: Float = 81
     public var depth: Float = 55
     /// Height of the water surface above the tank floor (cm).
-    public var waterline: Float = 77
+    /// Round 4 (lead): 73, was 77. About 6 cm of air shows under the top frame, where the net's handle, the
+    /// drips, the album leaving and a fish leaping out of the net happen (77 left about 2 cm in view).
+    public var waterline: Float = 73
     /// Apparent depth from refraction at the front glass, for a paraxial viewer: things at true depth z look
     /// as if they were at z / n (n = 1.333). Applied as a z scale on `waterRoot`. 1 disables it.
     public var apparentDepthScale: Float = 0.75
