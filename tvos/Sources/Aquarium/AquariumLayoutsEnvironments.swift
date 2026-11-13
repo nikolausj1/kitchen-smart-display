@@ -153,14 +153,15 @@ extension AquariumComposition {
         mounds = [SIMD4(-50, -44, 26, 3.0), SIMD4(50, -44, 26, 3.0), SIMD4(0, -50, 20, 2.0)]
         plants = [
             // the back wall: stems and ribbons to the surface
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -40, -54.5, -46), count: 34, scale: 1.05...1.35),
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(40, 71.5, -54.5, -46), count: 34, scale: 1.05...1.35),
+            // (round 4d: fewer, so the stands separate with dark water between them instead of a wall of tapes)
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -40, -54.5, -46), count: 22, scale: 1.05...1.35),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(40, 71.5, -54.5, -46), count: 22, scale: 1.05...1.35),
             AQPlantZone(kind: .rotala, rect: SIMD4(-40, -14, -54, -46), count: 34, scale: 0.95...1.2),
             AQPlantZone(kind: .ludwigia, rect: SIMD4(14, 40, -54, -46), count: 30, scale: 0.95...1.15),
             AQPlantZone(kind: .rotala, rect: SIMD4(-14, 14, -54.5, -50), count: 14, scale: 0.8...1.0),
             // the sides, forward to the glass (the clearing in the middle stays open)
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -60, -44, -4), count: 22, scale: 0.95...1.25),
-            AQPlantZone(kind: .vallisneria, rect: SIMD4(60, 71.5, -44, -4), count: 22, scale: 0.95...1.25),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(-71.5, -60, -44, -4), count: 12, scale: 0.95...1.25),
+            AQPlantZone(kind: .vallisneria, rect: SIMD4(60, 71.5, -44, -4), count: 12, scale: 0.95...1.25),
             AQPlantZone(kind: .sword, rect: SIMD4(-62, -54, -40, -32), count: 2, scale: 1.0...1.2),
             AQPlantZone(kind: .sword, rect: SIMD4(54, 62, -40, -32), count: 2, scale: 1.0...1.2),
             AQPlantZone(kind: .ludwigia, rect: SIMD4(-60, -36, -44, -36), count: 14, scale: 0.8...1.0),
