@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.4
+version: 2.5
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -418,6 +418,17 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   gpt-image-1.5, edge padded; source in `art-src/aquarium/plants-gen/`), 9 to 15 leaves, up to three on stones
   and three on the wood. The generated sword leaf looked illustrated and lost to the round 2 scan. Hairgrass
   fewer, 1.5x longer, lighter.
+- **Round 4c.** Motion: a Vallisneria tape is no longer a rigid swing. A wave about 24 cm long runs up each
+  tape and along its trailing part at about 8 cm/s, neighbours out of phase, and the tape rolls slowly about its
+  midrib (vertex shader, `amp > 2`). Tapes are darker and algae-dusted low, blotchy along the length, glow less
+  lime. Thin leaves (stems, val, grass) use a lighting modifier (`AQPlantShaders.lighting`) that compresses the
+  key light's caustic hot spots before they light the leaf (`aq_causticCap` 1.9; `AQ_PL_CAP=0` switches it off),
+  so stem leaves stay green in a hot spot; it divides only by values of at least 1, so no undefined pixels.
+  Layout C has a midground (low stem groups, crypts, side val). The owner (23:30) asked that plants may stand in
+  front of a cover's corners and edges: `AquariumPlantBed.coverKeep` (-9 cm) keeps only the middle of a resting
+  cover clear, ribbons are no longer dropped for crossing a cover (only for leaning within 14 cm of the front
+  glass), grass grows round a cover's foot. On the TV preset scanned leaves are built 4 across from every other
+  outline row. Hairgrass checked on the `aq4/gravel` branch (throwaway merge): lighter at the foot.
 - **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
   green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
   detail and the round 2 scans were judged enough).
