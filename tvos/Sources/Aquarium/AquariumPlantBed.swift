@@ -269,6 +269,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         for i in 0..<pusherSlots {
             m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_pu\(i)")
             m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_pv\(i)")
+            m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "aq_pw\(i)")
         }
         m.setValue(NSValue(scnVector3: SCNVector3(trans)), forKey: "aq_trans")
         // saturation kept, shaded-side blue, depth darkening (AQPlantShaders.fragment)

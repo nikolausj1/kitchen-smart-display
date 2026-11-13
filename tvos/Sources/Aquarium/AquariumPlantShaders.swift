@@ -21,24 +21,38 @@ enum AQPlantShaders {
         var pushArgs = ""
         var pushBody = ""
         for i in 0..<max(0, min(maxSlots, slots)) {
-            pushArgs += "float4 aq_pu\(i);\nfloat4 aq_pv\(i);\n"
+            pushArgs += "float4 aq_pu\(i);\nfloat4 aq_pv\(i);\nfloat4 aq_pw\(i);\n"
             pushBody += """
             if (aq_pu\(i).w > 0.0) {
                 // round 4c (owner: "warping the visual"): a stem, a rosette or a tuft is measured as ONE object, at
                 // the point of its own axis level with the body, so every vertex of it gets the same push and it
-                // bends as a rod; only a long tape (axisM 0) is measured per vertex, since a ribbon does bend locally
-                float3 Q = mix(Pw, float3(rootW.x, rootW.y + clamp(aq_pu\(i).y - rootW.y, 0.0, Ltot), rootW.z), axisM);
-                float3 d = Q - aq_pu\(i).xyz;
+                // bends as a rod; only a long tape (axisM 0) is measured per vertex, since a ribbon does bend locally.
+                // Each stem reacts to where the body was a moment ago (its own delay, 0.05 to 0.35 s, from the body's
+                // velocity), so neighbours part one after another, and a stem next to a pushed one is knocked a
+                // little later still (a weak second contact, wider and 0.25 s later).
+                float R = aq_pu\(i).w;
+                float3 pv = aq_pw\(i).xyz;
+                float dly = (0.05 + 0.3 * fract(fb * 7.31)) * axisM;
+                float3 B = aq_pu\(i).xyz - pv * dly;
+                float3 Q = mix(Pw, float3(rootW.x, rootW.y + clamp(B.y - rootW.y, 0.0, Ltot), rootW.z), axisM);
+                float3 d = Q - B;
                 d.y *= 0.45;
                 float dist = max(length(d), 0.001);
-                float R = aq_pu\(i).w;
                 // a stem is touched only when the body is about at it: two or three stems part, not the bush
                 float fall = 1.0 - smoothstep(R * mix(0.45, 0.3, axisM), R * mix(2.0, 0.95, axisM), dist);
+                float3 B2 = B - pv * 0.25;
+                float3 d2 = float3(rootW.x, rootW.y + clamp(B2.y - rootW.y, 0.0, Ltot), rootW.z) - B2;
+                d2.y = 0.0;
+                float knock = 0.25 * axisM * (1.0 - smoothstep(R * 0.8, R * 1.6, length(d2)));
+                fall = max(fall, knock);
                 // part sideways and up/down more than in depth (what the viewer sees), a little downward bias;
                 // a stem is pushed level, away from the body (never a zero vector: no undefined pixels)
                 float3 dir = normalize(float3(d.x + 0.001, d.y * 0.8 * (1.0 - axisM), d.z * 0.55 + 0.0007) + float3(0.0, -0.08 * (1.0 - axisM), 0.0));
-                // (the spring overshoots when it lets go: never more than a little past rest, never past held)
-                push += (dir * max(0.0, R * 1.3 - dist * 0.5) * clamp(aq_pv\(i).w, -0.35, 1.05) + aq_pv\(i).xyz) * fall;
+                // (the spring overshoots when it lets go: never more than a little past rest, never past held);
+                // while the shared spring is between held and rest, each stem also rings at its own frequency
+                float am = clamp(aq_pv\(i).w, -0.35, 1.05);
+                float ring = axisM * clamp(am * (1.0 - am), 0.0, 0.25) * sin(aq_flowD.w * (7.0 + 6.0 * fb) + fb * 40.0) * 1.6;
+                push += (dir * max(0.0, R * 1.3 - dist * 0.5) * (am + ring) + aq_pv\(i).xyz) * fall;
             }
 
             """
