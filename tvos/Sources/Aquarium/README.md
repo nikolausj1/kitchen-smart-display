@@ -406,7 +406,7 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   edges and mips never fringe dark) and the alpha cut is 0.1 (was 0.4): the mesh already follows each leaf's
   outline, so the cut only drops empty corners and the scan's soft rim stays. Ribbons and stem leaves are
   outline geometry with no cutout at all, so with the scene's multisampling their edges are antialiased.
-- **Pearling.** `AquariumPlantPearls`: 70 pearls (`pearlCount`, scaled by density) tied to stem tops and
+- **Pearling.** `AquariumPlantPearls`: 50 pearls (`pearlCount`, scaled by density) tied to stem tops and
   mid-ribbons, each on its own 7 to 22 s cycle in the vertex shader, drifting with the shared flow. One draw call.
 
 Motion is unchanged in kind (length-tuned sway with phase lag up the leaf, travelling gusts, the pushers with

@@ -48,7 +48,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
     private var pearlSites: [SIMD3<Float>] = []
     private var pearls: AquariumPlantPearls?
     /// Pearls at full density (scaled by `density`; 0 switches pearling off). Set before `build`.
-    public var pearlCount = 70
+    public var pearlCount = 50
 
     init(composition: AquariumComposition, tank: AquariumTankSpec, flow: AquariumFilterFlow, scape: AquariumScape,
          random: AquariumRandom, sandHeight: @escaping (Float, Float) -> Float) {
@@ -197,7 +197,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         }
         buildFloaters(medium: medium, geo: geoShader)
         var pr = r.fork("pearls")
-        if let pl = AquariumPlantPearls(sites: pearlSites, count: Int(Float(pearlCount) * density), tank: tank, flow: flow, medium: medium, random: &pr) {
+        if let pl = AquariumPlantPearls(sites: pearlSites, count: ProcessInfo.processInfo.environment["AQ_PEARLS"] == "0" ? 0 : Int(Float(pearlCount) * density), tank: tank, flow: flow, medium: medium, random: &pr) {
             node.addChildNode(pl.node)
             pearls = pl
             triangleCount += pl.triangleCount

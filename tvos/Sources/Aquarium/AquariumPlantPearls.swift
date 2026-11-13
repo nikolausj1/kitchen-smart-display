@@ -23,7 +23,7 @@ final class AquariumPlantPearls {
             let period = random.range(7, 22)          // a site lets a pearl go every 7 to 22 s
             let radius = random.range(0.03, 0.07)     // 0.6 to 1.4 mm across
             let speed = random.range(4, 7) * (radius / 0.05)   // small bubbles rise slowly (cm/s)
-            let fade = random.range(0.55, 0.9)
+            let fade = random.range(0.25, 0.5)   // dim: out of focus, an additive pearl blooms into a green "firefly"
             let b = UInt32(pos.count)
             for (cx, cy) in [(Float(0), Float(0)), (1, 0), (0, 1), (1, 1)] {
                 pos.append(site)
