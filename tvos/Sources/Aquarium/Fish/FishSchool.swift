@@ -339,7 +339,9 @@ public final class AquariumFishSchool: AquariumAnimals {
                 let m = f.motor
                 let q = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                     * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
-                batch?.set(fi, uniforms: m.uniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway)
+                // (a fish in the net is drawn by its own node: netPublish puts it in the scene)
+                let caught = netCatch.map { $0.fish == fi && $0.stage != .marked } ?? false
+                batch?.set(fi, uniforms: m.uniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway || caught)
             }
             if !batched { f.shade?.set(f.visit.murk) }
             if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
@@ -350,7 +352,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.node.simdPosition = m.pos
             f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
-            if batched {
+            if batched && f.node.parent == nil {
                 // (the batch already has its state)
             } else if species.scull != nil {
                 // round 4 (species): a sculling species swum as a school (the discus): its fins' springs and ripple too
@@ -363,7 +365,12 @@ public final class AquariumFishSchool: AquariumAnimals {
             // leaves part as it passes
             if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * 0.55, velocity: m.vel) }
         }
-        if batched { batch?.commit() }
+        if batched {
+            batch?.commit()
+            // a fish the net has let go of goes back to the batch: its node leaves the scene again
+            let held = netCatch.flatMap { $0.stage != .marked ? $0.fish : nil }
+            for (fi, f) in fish.enumerated() where f.node.parent != nil && fi != held { f.node.removeFromParentNode() }
+        }
         // round 4 (species): a community species publishes under its own id (FishSociety.schools), the tetras as before
         if species.id == "tetra" { society?.tetras = bodies } else { society?.schools[species.id] = bodies }
         if present > 0 { centroid = c / Float(present) }
@@ -1153,6 +1160,9 @@ extension AquariumFishSchool {
             let above = c.pos.y > waterline
             let parent = above ? scene.airRoot : node
             if f.node.parent !== parent {
+                if ProcessInfo.processInfo.environment["AQ_NET_DEBUG"] != nil {
+                    print(String(format: "net: %@ fish %d caught, drawn by its own node under %@ (batched %d) y %.1f", species.id, c.fish, above ? "air" : "water", batch != nil ? 1 : 0, c.pos.y))
+                }
                 parent.addChildNode(f.node)
                 f.node.categoryBitMask = above ? (AquariumScene.sleeveCategory | 1) : node.categoryBitMask
             }
