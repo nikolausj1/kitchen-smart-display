@@ -582,7 +582,7 @@ public struct AquariumTankPreset: Equatable {
     }
     /// Integration (lead, owner's taste): the anemones, urchins and feather dusters live in the classic planted tanks;
     /// the tanks that are a specific natural place (blackwater creek, iwagumi, river, jungle) have none.
-    public var livingDecor: Bool { !["Blackwater Creek", "Stone Garden", "River Rock", "Jungle"].contains(name) }
+    public var livingDecor: Bool { !["Blackwater Creek", "Stone Garden", "River Rock", "Jungle", "Mangrove"].contains(name) }
 
     public init(name: String, blurb: String, layout: AquariumLayoutChoice, stone: AquariumStone? = nil, background: AquariumBackground = .black,
                 community: AquariumTankCommunity, mood: AquariumMood, water: AquariumWaterStyle = .clear, seed: UInt64,
