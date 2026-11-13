@@ -412,12 +412,12 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
 Motion is unchanged in kind (length-tuned sway with phase lag up the leaf, travelling gusts, the pushers with
 their caps and the spring overshoot); the new geometry uses it as before.
 
-| Layout | Plant triangles before (mac / tv) | after (mac / tv) | Draw calls before / after |
-|---|---|---|---|
-| A | 1.58 M / 0.71 M | 1.04 M / 0.45 M | 32 / 31 |
-| C | 1.13 M / 0.51 M | 0.84 M / 0.36 M | 27 / 29 |
-| D | 1.05 M / 0.51 M | 0.74 M / 0.42 M | 30 / 29 |
-| E | 0.93 M / 0.44 M | 0.76 M / 0.27 M | 29 / 31 |
+| Layout | Plant triangles before (mac / tv) | after (mac / tv) | Draw calls before (mac / tv) | after (mac / tv) |
+|---|---|---|---|---|
+| A | 1.58 M / 0.71 M | 1.04 M / 0.40 M | 32 / 25 | 31 / 24 |
+| C | 1.13 M / 0.51 M | 0.79 M / 0.35 M | 27 / 21 | 29 / 25 |
+| D | 1.05 M / 0.51 M | 0.89 M / 0.38 M | 30 / 23 | 29 / 25 |
+| E | 0.93 M / 0.44 M | 0.53 M / 0.27 M | 29 / 24 | 29 / 25 |
 
 (Plant counts include the reef, which is built by the plant bed.) App bench, TV preset 1080p, layout C, quietest
 of several runs on a shared machine: GPU 6.8 ms before, 6.3 ms after; update 5.0 ms before, 5.6 after (noise; the
