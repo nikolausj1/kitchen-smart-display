@@ -39,6 +39,10 @@ public final class AquariumFishSchool: AquariumAnimals {
     public var lineupGait: FishGait = .steady
     /// Look development: the heading of the line-up (0 = facing right, side on).
     public var lineupYaw: Float = 0 { didSet { reset() } }
+    /// Round 4: drawn in the mirror passes (the surface underside, the side panes). Off on the lean preset so a big
+    /// school fits the GPU budget (each tetra was drawn four more times: shadow and three mirrors).
+    public var mirrored = true { didSet { mirrorDirty = true } }
+    private var mirrorDirty = true
     /// Triangles in one fish of each template.
     public var triangleCounts: [Int] { templates.map { $0.triangleCount } }
 
@@ -198,6 +202,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         // categories: the parent was marked reflected when attached; keep new children in step
         let mask = node.categoryBitMask
         for f in fish { f.node.categoryBitMask = mask }
+        mirrorDirty = true
     }
 
     // MARK: disturbances
@@ -301,6 +306,13 @@ public final class AquariumFishSchool: AquariumAnimals {
         }
         let ta = FishProfiler.now()
         defer { FishProfiler.add(.tetraApply, since: ta) }
+        if mirrorDirty && !mirrored {
+            mirrorDirty = false
+            for f in fish {
+                if mirrored { f.node.categoryBitMask |= AquariumScene.reflectedCategory }
+                else { f.node.categoryBitMask &= ~AquariumScene.reflectedCategory }
+            }
+        }
         var c = SIMD3<Float>.zero
         var bodies: [FishBody] = []
         bodies.reserveCapacity(fish.count)

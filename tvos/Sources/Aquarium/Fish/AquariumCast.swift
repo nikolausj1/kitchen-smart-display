@@ -89,6 +89,7 @@ public final class AquariumCast {
             : nil
         if tetra == nil && angels == nil && puff == nil { return nil }
         tetra?.society = society
+        if lean { tetra?.mirrored = false }   // round 4: the big school stays out of the mirror passes on the lean preset
         angels?.society = society
         puff?.society = society
         // the big fish first, so the tetras see where they are this frame

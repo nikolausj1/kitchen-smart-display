@@ -2,7 +2,7 @@
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.4
+version: 2.5
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -762,3 +762,46 @@ Single runs are chaotic (one landing went to 54 s, another to 0 s). Cost, `--app
 - The caught fish is kinematic in the bag (a wobble around a spot, yaw twists, a hard tail beat); it does not push
   the bag (the net worker reads `netCaughtFish.thrash` for that).
 - Only tetras are caught. The pair and the gouramis come and go as pairs; a member with a partner cannot be split.
+
+### Second pass (lead review: the tank read empty, the exit read as a ghost)
+
+- **A full school.** `planted` builds 110 cardinals (64 to 96 in view) on the Mac preset and 60 (35 to 52 in view) on
+  the Apple TV preset (`Member.countLean`; the lean preset is detected by its plant density). Structure: a loose shoal
+  when calm (separation 1.25 body lengths, down to 0.7 alarmed), polarized and tight when alarmed; three sub-groups that
+  head for their own side of the school's goal, 15 to 30 cm apart, the offsets swelling and shrinking over minutes (the
+  shoal splits and rejoins; alarmed, it schools as one); each fish keeps its own height in the school (7 cm x size
+  spread), so the school has volume.
+- **Communities as data with roles** (see "How integration adds a species" above): `schooler`, `pair`, `loner`,
+  `bottom`, `resident` bring the defaults; `band`, `boldness`, `netCatchable`, `weight`, `countLean` per member. Four
+  ready-made communities.
+- **The murk exit.** Doors are chosen with the black film behind them: candidates at the back glass are scored
+  against the stems, grass blades and clumps standing behind or beside them at that height. A leaving fish heads
+  straight back first (tail-on), dims to a quarter, shrinks to 58 percent into the haze (reads as distance), and only
+  the last fifth thins out, when it is small, dark and in front of black.
+- **Catches.** The caught fish sags to the lowest part of the bag as the net turns and lifts (its weight), wobbling
+  with its thrash. The leap starts as soon as the bag is out of the water (0.12 s), a 12 to 20 cm arc with two or three
+  tumbles. The puffer can be the catch (about half the visits that plan one, when it is within 75 cm of the hoop as the
+  net comes in; `FishSociety.netClaim` decides between the components): it is drawn into the bag, puffs up there, and
+  either bumbles out over the rim (wriggleFree) or is tipped out once the bag is up and falls in as a ball, with a
+  splash, and bobs at the surface, rolling, until the puff lets go. `--mock-net plan,t0,R` runs the mock net's path
+  from the right (where the puffer usually is).
+- **The puffer tours.** Territories are off at 1.3x (`AquariumPuffer.territories`; give-way and the album rule stay),
+  and every 25 to 45 s it sets off for a goal at least 45 cm across the tank.
+
+Measured, second pass (same 8 runs as above, 16 landings; the "1.3x" column of the table above is the first pass):
+
+| | Round 3 base (1.8x) | First pass | Second pass |
+|---|---|---|---|
+| First 2 tetras back near the sleeve (mean) | 2.7 s | 4.6 s | 3.1 s |
+| 9 tetras back (median) | 12.5 s | 13 s | 8 s |
+
+Cost (`--app-bench --layout C --quality appletv --size 1920x1080`, through the slot wrapper, shared machine, noisy):
+
+| Case | GPU p50 | Update mean | Fish update |
+|---|---|---|---|
+| `AQ_COMMUNITY=everyone` (30 tetras, the round 3 tank) | 6.2 ms | 5.6 ms | 1.05 ms |
+| `planted`, Apple TV count 80 (tried) | 8.0 ms | 7.0 ms | 1.80 ms |
+| `planted`, Apple TV count 60 (shipped) | 7.6 ms | 5.8 ms | 1.35 ms |
+
+Each extra tetra in view costs about 0.065 ms GPU (drawn again by the shadow and three mirror passes). If the TV
+needs room, lower `countLean`, or leave the tetras out of the mirror passes.
