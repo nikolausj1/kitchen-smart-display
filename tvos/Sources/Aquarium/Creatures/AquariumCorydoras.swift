@@ -147,6 +147,7 @@ public final class AquariumCorydoras: AquariumAnimals {
         for d in ctx.disturbances where d.time > lastDisturb && d.time <= now {
             lastDisturb = d.time
             for i in fish.indices {
+                let d = d.felt(at: fish[i].pos)   // tap the glass (AquariumTapGlass.swift)
                 let dist = simd_length(fish[i].pos - d.position)
                 let fear = d.strength * max(0, 1 - dist / 80)
                 if fear > 0.12 && fish[i].mode != .airUp && fish[i].mode != .airGulp {

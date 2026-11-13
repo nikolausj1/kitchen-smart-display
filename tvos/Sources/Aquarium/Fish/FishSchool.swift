@@ -221,6 +221,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         for i in fish.indices {
             if fish[i].visit.isAway { continue }
             let m = fish[i].motor
+            let d = d.felt(at: m.pos)   // tap the glass (AquariumTapGlass.swift): the whole tank flinches
             let r = simd_length(m.pos - d.position)
             if r > reach { continue }
             any = true

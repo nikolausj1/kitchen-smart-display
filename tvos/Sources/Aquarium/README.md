@@ -84,7 +84,7 @@ Set these on `AquariumScene` before the first update; each lives in its own file
 | `flowField` | `AquariumFlowField` | `flow(at:time:)` in cm/s; must be cheap. Default `AquariumConstantFlow` |
 | `addAnimals(_:)` | `AquariumAnimals` | One component per species or group |
 | `sleeve` | `AquariumSleeve` | Raises startles with `disturb(_:)` |
-| `disturbances` | `AquariumDisturbance` | Position, strength, time; kept 90 s |
+| `disturbances` | `AquariumDisturbance` | Position, strength, time; kept 90 s. Round 4: `glassTap` is set for a knock on the glass (`tapGlass(side:strength:)`, `AquariumTapGlass.swift`); readers call `let d = d.felt(at: animalPosition)` in their per-animal loop so the whole tank flinches away from the struck pane |
 
 With `options.scape` on (the default) the scene installs the aquascape itself: `scene.scape`
 (`AquariumScape`, also `hardscape`), `scene.plantBed` (also `plants`), `scene.flowField`

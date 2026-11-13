@@ -62,6 +62,14 @@
 //   POST /api/ha/action               {actionId, screen, data?}: run a whitelisted action
 //   GET  /api/ha/entities?q=          live HA entity search, for the dashboard's Add box
 //   GET  /api/ha/actions/log?limit=N  the newest logged action attempts
+//   POST /api/aquarium/tap            {side?, strength?}: a knock on the living room
+//                                     TV (Home Assistant, from a vibration sensor)
+//                                     scares the Aquarium's fish (lib/aquariumTap.mjs)
+//   GET  /api/aquarium/tap            the last tap and its age
+//   GET  /api/aquarium/tap/next?since=N&timeout=S
+//                                     long-poll: answers the moment a tap newer than
+//                                     seq N arrives (the TV holds it while the
+//                                     Aquarium is on screen)
 //   GET  /healthz                     liveness + a glance at everything
 //
 // Secrets and keys come from the environment or the service root's .env
@@ -126,6 +134,7 @@ import { createTmdb } from './lib/tmdb.mjs'
 import { createVideoResolver } from './lib/videoResolver.mjs'
 import { createHomeAssistant } from './lib/homeAssistant.mjs'
 import { createSonosWatchdog } from './lib/sonosWatchdog.mjs'
+import { createAquariumTap, waitMs as aquariumTapWaitMs } from './lib/aquariumTap.mjs'
 import {
   DEFAULT_SCHOOL_SLUG,
   getCachedSchoolCal,
@@ -542,6 +551,8 @@ function patchShared(partial) {
 
 // --- Home Assistant (lib/homeAssistant.mjs): a whitelisted read/action layer ---
 const ha = createHomeAssistant({ dir: ROOT, getShared, patchShared, log: (m) => console.log(m) })
+// Tap the glass (docs/designs/aquarium-tap-the-glass.md): in memory only.
+const aquariumTap = createAquariumTap()
 
 // state.json holds ONLY { countdown } - the user's decisions. Everything else
 // in /api/state is derived or owned elsewhere (registry, calendar, forecast).
@@ -578,6 +589,9 @@ function currentState(now = new Date()) {
   // Home Assistant indicator states (garage, locks, modes, ...) folded into
   // house state so a screen polling here never needs a second poll for them.
   state.ha = ha.compact()
+  // The last knock on the living room TV (or null): the Apple TV gets it at
+  // once through /api/aquarium/tap/next; this copy is for anything that polls.
+  state.aquariumTap = aquariumTap.stateEntry()
   return state
 }
 
@@ -981,6 +995,7 @@ async function handle(req, res) {
       plex: { ...plex.health(), tmdb: tmdb.configured() },
       video: video.health(),
       ha: ha.brief(),
+      aquariumTap: aquariumTap.brief(),
     })
   }
 
@@ -1149,6 +1164,37 @@ async function handle(req, res) {
     return started
       ? json(res, 200, { ok: true, started: true })
       : json(res, 409, { ok: false, running: true })
+  }
+
+  // --- tap the glass (lib/aquariumTap.mjs) ---
+  // Home Assistant POSTs here when the TV's vibration sensor fires; the Apple
+  // TV holds /next open while the Aquarium shows, so the knock reaches the
+  // fish in one LAN round trip. Latency is the point: no disk, no logging per
+  // tap.
+  if (path === '/api/aquarium/tap') {
+    if (req.method === 'GET') return json(res, 200, aquariumTap.current())
+    if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'GET or POST' })
+    let body
+    try {
+      body = await readBody(req)
+    } catch (e) {
+      return json(res, 400, { ok: false, error: String(e.message || e) })
+    }
+    const r = aquariumTap.record(body)
+    return json(res, r.status, r.body)
+  }
+
+  if (path === '/api/aquarium/tap/next') {
+    if (req.method !== 'GET') return json(res, 405, { error: 'GET only' })
+    const w = aquariumTap.next({
+      since: url.searchParams.get('since') ?? undefined,
+      timeoutMs: aquariumTapWaitMs(url.searchParams.get('timeout')),
+    })
+    // the TV went away (the Aquarium closed, the app backgrounded): drop it
+    res.on('close', w.cancel)
+    const body = await w.promise
+    if (res.writableEnded || res.destroyed) return
+    return json(res, 200, body)
   }
 
   // --- house state ---

@@ -354,6 +354,10 @@ struct RootView: View {
         case .aquariumDayCycle: UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "aquarium.followClock"), forKey: "aquarium.followClock")
         case .aquariumHUD:   // local only, never synced (not in TVSettings)
             UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "debug.aquariumHUD"), forKey: "debug.aquariumHUD")
+        case .aquariumTapTest:
+            // back to Music; the Aquarium knocks once two seconds after it is on show (AquariumHost.knockIfTestPending)
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: AquariumHost.testTapKey)
+            router.view = .music
         default: break
         }
     }
@@ -380,6 +384,9 @@ struct RootView: View {
         case .aquariumAutoTank: stepAquariumAutoTank(dir, wrap: false)       // local only
         case .aquariumDayCycle: UserDefaults.standard.set(dir > 0, forKey: "aquarium.followClock")   // local only
         case .aquariumHUD:   UserDefaults.standard.set(dir > 0, forKey: "debug.aquariumHUD")   // local only
+        case .aquariumTapTest:   // local only: Soft, Firm, Hard
+            let d = UserDefaults.standard
+            d.set(min(2, max(0, (d.object(forKey: AquariumHost.testTapStrengthKey) as? Int ?? 1) + dir)), forKey: AquariumHost.testTapStrengthKey)
         }
     }
 

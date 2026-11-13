@@ -24,6 +24,13 @@ import os
 //   debug.aquariumDither   NO       no dither post pass (banding check)
 //   debug.aquariumTier     0...7    pin the frame governor's tier (AquariumFrameGovernor); unset: it adapts
 //   debug.aquariumSlowMs   ms       sleep this long in every update (to watch the governor step down)
+//   debug.aquariumTapEvery s        a synthetic knock on the glass every s seconds (>= 5; side cycles left, front,
+//                                   right; strength debug.aquariumTapStrength, default 0.8)
+//
+// Tap the glass (round 4, docs/designs/aquarium-tap-the-glass.md): while the tank is on show, AquariumTapListener
+// holds the hub's long-poll /api/aquarium/tap/next open; a knock (a vibration sensor on the TV through Home
+// Assistant) arrives within one LAN round trip and the director calls AquariumScene.tapGlass on the render thread.
+// Settings' "Tap the Glass" row leaves Settings and knocks once two seconds after the tank is back on screen.
 //
 // Tanks (round 4, AquariumTankPresets.swift): a left or right swipe on the Siri Remote's touch surface (RootView,
 // only while the Aquarium is on show) posts `.aquariumTankStep`; the host builds the next tank off the main and
@@ -67,6 +74,19 @@ struct AquariumView: View {
             host.step((note.userInfo?["step"] as? Int) ?? 1)
         }
         .onChange(of: model.shown?.key) { _, _ in host.songChanged() }
+        .onChange(of: host.ready) { _, ready in if ready { host.knockIfTestPending() } }
+        .task {
+            // debug.aquariumTapEvery s: a synthetic knock every s seconds (no sensor, no remote needed)
+            let every = UserDefaults.standard.double(forKey: "debug.aquariumTapEvery")
+            guard every >= 5 else { return }
+            let k = UserDefaults.standard.object(forKey: "debug.aquariumTapStrength") as? Double ?? 0.8
+            var i = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(every * 1e9))
+                host.knock([AquariumGlassSide.left, .front, .right][i % 3], strength: Float(k))
+                i += 1
+            }
+        }
         .task {
             let every = UserDefaults.standard.double(forKey: "debug.aquariumTankCycle")
             guard every >= 5 else { return }
@@ -130,6 +150,8 @@ final class AquariumHost: ObservableObject {
     /// A new tank is being built or the light is changing over: one change at a time; swipes in the meantime
     /// move `wantedIndex` and the latest wins when this one is done.
     private var swapping = false
+    /// Tap the glass (round 4): the hub's long-poll, held only between start() and stop().
+    private let tapListener = AquariumTapListener()
     /// The name card (the tank's name, fading out two seconds after its light is up).
     @Published private(set) var card: AquariumTankPreset?
     @Published private(set) var cardVisible = false
@@ -245,6 +267,9 @@ final class AquariumHost: ObservableObject {
 
     func start() {
         stopped = false
+        // tap the glass: hold the hub's long-poll while the tank is on show (AquariumTapListener)
+        tapListener.onTap = { [weak self] side, strength in self?.knock(side, strength: strength) }
+        tapListener.start()
         if let s = stage { attach(s); return }
         guard !building else { return }
         building = true
@@ -507,8 +532,35 @@ final class AquariumHost: ObservableObject {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) { withExtendedLifetime(old) {} }
     }
 
+    // MARK: Tap the glass (round 4)
+
+    /// A knock on the glass, from the hub (the vibration sensor) or the Settings test row. Only while the tank is on
+    /// show: a knock that comes in while it builds or changes is dropped, never queued to land late.
+    func knock(_ side: AquariumGlassSide, strength: Float) {
+        guard ready, !stopped, !swapping else { return }
+        director.send(.tap(side, strength))
+    }
+
+    /// Settings' "Tap the Glass" row stores when it was pressed; knock once, two seconds after the tank is on show.
+    static let testTapKey = "aquarium.testTap"
+    static let testTapStrengthKey = "aquarium.testTapStrength"
+    static let testTapStrengths: [(name: String, value: Float)] = [("Soft", 0.3), ("Firm", 0.65), ("Hard", 1.0)]
+    func knockIfTestPending() {
+        let d = UserDefaults.standard
+        let at = d.double(forKey: Self.testTapKey)
+        guard at > 0, Date().timeIntervalSince1970 - at < 120 else { return }
+        d.removeObject(forKey: Self.testTapKey)
+        let k = Self.testTapStrengths[min(2, max(0, d.object(forKey: Self.testTapStrengthKey) as? Int ?? 1))].value
+        let side = [AquariumGlassSide.left, .front, .right][Int(at) % 3]
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            self?.knock(side, strength: k)
+        }
+    }
+
     func stop() {
         hourly?.invalidate(); hourly = nil
+        tapListener.stop()
         stopped = true
         view.isPlaying = false
         view.delegate = nil
@@ -720,16 +772,18 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
     /// queued up while the scene was still building (the first frame after attach) never drop: the latest
     /// track is placed already resting, as on a first appearance.
     private func coalesce(_ cmds: [AquariumCommand], firstFrame: Bool) -> [AquariumCommand] {
-        var pump: AquariumCommand?, sleeve: AquariumCommand?, playback: AquariumCommand?
+        var pump: AquariumCommand?, sleeve: AquariumCommand?, playback: AquariumCommand?, tap: AquariumCommand?
         for c in cmds {
             switch c {
             case .pump: pump = c
             case .place, .drop: sleeve = c
             case .playback: playback = c
+            case .tap: tap = c   // two knocks in one frame are one knock (the scene's habituation would damp the second)
             }
         }
         if firstFrame, case .drop(let song, let img)? = sleeve { sleeve = .place(song, img) }
-        return [pump, sleeve, playback].compactMap { $0 }
+        if firstFrame { tap = nil }   // queued while the scene was building: too late to be the knock it was
+        return [pump, sleeve, playback, tap].compactMap { $0 }
     }
 
     private func apply(_ c: AquariumCommand, _ stage: AquariumStage) {
@@ -741,6 +795,10 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
             return
         case .playback(let p, let playing, let rate, let serial):
             stage.bottomCrew?.snail?.setPlayback(progress: p, playing: playing, rate: rate, song: serial, at: clock)
+            return
+        case .tap(let side, let strength):
+            let felt = stage.scene.tapGlass(side: side, strength: strength, at: clock)
+            AquariumModel.log.info("aquarium tap: \(side.rawValue, privacy: .public) \(strength, privacy: .public) (felt \(felt, privacy: .public)) at t=\(String(format: "%.1f", self.clock), privacy: .public)")
             return
         case .place(let song, let img):
             stage.sleeve.place(AquariumSleeveDrop.Track(cover: img, title: song.title, artist: song.artist))
