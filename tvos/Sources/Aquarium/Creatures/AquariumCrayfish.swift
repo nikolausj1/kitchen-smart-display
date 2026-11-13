@@ -537,9 +537,15 @@ public final class AquariumCrayfish: AquariumAnimals {
         switch s.mode {
         case .forage:
             // round 4 (fishlife, feeding time): food on the sand within reach of its nose is the goal
-            if let food = AquariumFood.current, let b = food.nearest(to: s.pos, within: 50 * k, where: { $0.state == .bottom }) { s.goal = b.pos }
-            walkToward(s.goal, speed: 3.6 * k.squareRoot(), arrive: 2.5) {
-                if self.rng.unit() < 0.6 { self.startPick() } else { self.setMode(.pause); self.s.modeT = -self.rng.range(1, 4) }
+            var foodGoal = false
+            if let food = AquariumFood.current, let b = food.nearest(to: s.pos, within: 110 * k, where: { $0.state == .bottom }) {   // a crayfish smells food across the tank
+                // round 4: walk up until the morsel lies under the mouth parts, not under the belly
+                var back = s.pos - b.pos; back.y = 0
+                s.goal = b.pos + (simd_length(back) > 1e-3 ? simd_normalize(back) : -forward) * 7.4 * k
+                foodGoal = true
+            }
+            walkToward(s.goal, speed: (foodGoal ? 4.4 : 3.6) * k.squareRoot(), arrive: foodGoal ? 1.2 : 2.5) {
+                if foodGoal || self.rng.unit() < 0.6 { self.startPick() } else { self.setMode(.pause); self.s.modeT = -self.rng.range(1, 4) }
             }
             if s.modeT > 25 { s.goal = forageGoal() ; s.modeT = 0 }
         case .pause:
@@ -548,7 +554,19 @@ public final class AquariumCrayfish: AquariumAnimals {
         case .pick:
             s.vf = 0; s.yawRate = 0
             // round 4 (fishlife): the claws take any food bit in front of it
-            if let food = AquariumFood.current, let b = food.nearest(to: s.pos, within: 6 * k, where: { $0.state == .bottom }) { food.eat(b.id) }
+            // round 4: the picking leg takes the morsel when it reaches the gravel and carries it to the mouth: it is
+            // eaten as the leg arrives there (pickT 0.6), so the bit vanishes at the mouth, not on the ground
+            if let food = AquariumFood.current, s.pickT >= 0 {
+                let sg: Float = s.pickSide == 0 ? -1 : 1
+                let reach = toWorld(SIMD3<Float>(7.4, 0, sg * 1.6))
+                if let b = food.nearest(to: reach, within: 3.5 * k, where: { $0.state == .bottom }) {
+                    if s.pickT >= 0.6 { _ = food.eat(b.id); s.picksLeft = max(s.picksLeft, 1) }
+                } else if s.pickT < 0.05, let b = food.nearest(to: s.pos, within: 11 * k, where: { $0.state == .bottom }) {
+                    // the morsel is on the other side: pick with that leg
+                    let rgt = simd_dot(b.pos - s.pos, right) > 0
+                    s.pickSide = rgt ? 1 : 0
+                }
+            }
             if s.pickT < 0 {
                 if s.picksLeft > 0 { s.picksLeft -= 1; s.pickT = 0; s.pickSide = 1 - s.pickSide }
                 else { s.goal = forageGoal(); setMode(rng.unit() < 0.3 ? .pause : .forage) }

@@ -232,8 +232,11 @@ public final class AquariumSnail: AquariumAnimals {
             progress = v.progress; playing = v.playing; rate = v.rate; stamp = time
         }
         // a sleeve landing (or any strong startle): clamp down for a few seconds
-        for d in context.disturbances where d.time > lastDisturb && d.time <= time {
-            lastDisturb = d.time
+        for d0 in context.disturbances where d0.time > lastDisturb && d0.time <= time {
+            lastDisturb = d0.time
+            // a knock on the glass is felt through the glass it clings to (AquariumTapGlass.swift)
+            var d = d0.felt(at: position)
+            if d0.glassTap != nil && simd_length(d0.position - position) < 30 { d.strength = max(d.strength, 0.45) }
             if d.strength > 0.3 { clampUntil = max(clampUntil, d.time + 0.4 + Double(d.strength) * 4.5) }
             else if d.strength > 0.05 { alarm = 1 }
         }
