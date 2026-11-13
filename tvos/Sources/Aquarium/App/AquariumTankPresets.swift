@@ -179,9 +179,10 @@ public struct AquariumMood: Equatable {
                                             sleeveTint: 0.2, sleeveFloor: 1, fishActivity: 1)
 
     /// Round 4c: reef light, crisp blue-white LEDs (about 14000 K), strong shimmer.
-    public static let reef = AquariumMood(name: "Reef", keyColor: SIMD3(0.86, 0.93, 1.0), key: 1.15, keyTilt: 0, shadowRadius: 6,
-                                          barColor: SIMD3(0.80, 0.90, 1.0), bar: 1.0, ambient: 1.0, ambientTint: SIMD3(0.85, 0.97, 1.15),
-                                          shafts: 1.3, caustics: 1.45, haze: 0.8, hazeTint: SIMD3(0.8, 1.0, 1.2), exposure: 0, saturation: 1.08,
+    // round 4e: brighter (reef tanks are bright), crisp shadows, strong shimmer
+    public static let reef = AquariumMood(name: "Reef", keyColor: SIMD3(0.90, 0.95, 1.0), key: 1.6, keyTilt: 0.04, shadowRadius: 3.5,
+                                          barColor: SIMD3(0.85, 0.92, 1.0), bar: 1.2, ambient: 1.15, ambientTint: SIMD3(0.88, 0.98, 1.12),
+                                          shafts: 1.5, caustics: 1.8, haze: 0.7, hazeTint: SIMD3(0.8, 1.0, 1.2), exposure: 0.3, saturation: 1.15,
                                           sleeveTint: 0.15, sleeveFloor: 1, fishActivity: 1, fluorescence: 1.2)
     /// Round 4c: the actinic dusk of a reef tank: only the blue channels on, the anemones and corals fluorescing.
     public static let actinic = AquariumMood(name: "Actinic", keyColor: SIMD3(0.30, 0.40, 1.0), key: 0.45, keyTilt: 0, shadowRadius: 9,
@@ -245,19 +246,31 @@ public final class AquariumMoodController {
 
     /// Appended to the rock's surface modifier on a reef (`rockTint`): coralline algae patches.
     static let corallineSurface = """
-    {   // aq_coralline
+    {   // aq_coralline (round 4e: live rock): bare rock cream, tan and grey, rough and pitted with holes, coralline in
+        // crusty blotches (pink, purple, maroon), crevices dark
         float3 cwp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
-        float cn = sin(cwp.x * 0.23 + sin(cwp.y * 0.19) * 2.1) * sin(cwp.z * 0.27 + cwp.y * 0.21)
-                 + 0.55 * sin(cwp.x * 0.61 + cwp.z * 0.53 + cwp.y * 0.67) + 0.3 * sin(cwp.y * 1.3 + cwp.x * 1.1);
-        float pinkK = smoothstep(0.1, 0.6, cn);
-        float maroonK = smoothstep(0.45, 0.95, -cn);
-        float paleK = smoothstep(0.62, 0.9, sin(cwp.x * 1.7 + cwp.y * 1.3) * sin(cwp.z * 1.9 - cwp.y * 0.9));
+        float3 cwn = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
         float3 base = _surface.diffuse.rgb;
         float lum = dot(base, float3(0.3, 0.5, 0.2));
-        float3 c = mix(base, float3(0.95, 0.45, 0.68) * (0.55 + lum), pinkK * 0.85);
-        c = mix(c, float3(0.40, 0.12, 0.24) * (0.6 + lum), maroonK * 0.7);
-        c = mix(c, float3(0.86, 0.82, 0.76) * (0.6 + lum), paleK * 0.5);
+        // value noise from sines at unrelated frequencies on all three axes (blotches, not bands)
+        float b1 = sin(cwp.x * 0.37 + 1.3) * sin(cwp.y * 0.41 + 2.1) * sin(cwp.z * 0.39 + 0.7);
+        float b2 = sin(cwp.x * 0.93 + cwp.z * 0.21) * sin(cwp.y * 1.07 - cwp.x * 0.17) * sin(cwp.z * 0.89 + cwp.y * 0.23);
+        float b3 = sin(cwp.x * 2.3 + cwp.y * 0.7) * sin(cwp.y * 2.1 + cwp.z * 0.9) * sin(cwp.z * 2.7 + cwp.x * 0.4);
+        float blot = b1 * 0.6 + b2 * 0.3 + b3 * 0.15;
+        float3 bare = mix(float3(0.62, 0.57, 0.48), float3(0.50, 0.50, 0.48), saturate(b2 * 2.0 + 0.5)) * (0.55 + lum * 0.9);
+        float3 c = bare;
+        c = mix(c, float3(0.92, 0.40, 0.62) * (0.55 + lum * 0.7), smoothstep(0.16, 0.30, blot) * 0.9);
+        c = mix(c, float3(0.50, 0.22, 0.62) * (0.55 + lum * 0.7), smoothstep(0.30, 0.42, b2 * 0.7 + b1 * 0.5) * 0.85);
+        c = mix(c, float3(0.38, 0.10, 0.18) * (0.6 + lum * 0.6), smoothstep(0.28, 0.40, -blot) * 0.8);
+        // pits and small holes: high-frequency cells darkened, deep ones nearly black
+        float pit = sin(cwp.x * 4.1 + cwp.y * 1.3) * sin(cwp.y * 3.7 + cwp.z * 1.9) * sin(cwp.z * 4.3 + cwp.x * 0.8);
+        float holes = smoothstep(0.5, 0.72, pit) * smoothstep(-0.2, 0.3, b3);
+        c *= 1.0 - holes * 0.65;
+        // crevices and undersides dark (no SSAO on the TV): faces turned down and away from the light
+        c *= mix(0.35, 1.0, saturate(cwn.y * 0.6 + 0.65));
         _surface.diffuse.rgb = c;
+        _surface.roughness = saturate(_surface.roughness + holes * 0.1);
+        _surface.normal = normalize(_surface.normal + float3(b3, pit, b2) * 0.18);
     }
     """
 
@@ -296,7 +309,7 @@ public final class AquariumMoodController {
                     if var mods = mat.shaderModifiers, let surf = mods[.surface], !surf.contains("aq_substrate") {
                         // round 4d: the gravel bed computes its albedo in its shader; recolour it there (desaturate and
                         // scale: white coral sand, a black floor)
-                        mods[.surface] = surf + "\n" + String(format: "{ // aq_substrate\n float sl = dot(_surface.diffuse.rgb, float3(0.3, 0.5, 0.2));\n _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(sl), 0.8) * float3(%.3f, %.3f, %.3f) * 1.9;\n}", t.x, t.y, t.z)
+                        mods[.surface] = surf + "\n" + String(format: "{ // aq_substrate\n float sl = dot(_surface.diffuse.rgb, float3(0.3, 0.5, 0.2));\n _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(sl), 0.8) * float3(%.3f, %.3f, %.3f) * 1.9;\n _surface.emission.rgb = mix(_surface.emission.rgb, float3(dot(_surface.emission.rgb, float3(0.3, 0.5, 0.2))), 0.8) * float3(%.3f, %.3f, %.3f) * 1.9;\n}", t.x, t.y, t.z, t.x, t.y, t.z)
                         mat.shaderModifiers = mods
                     } else {
                         mat.multiply.contents = AQColor.aq(CGFloat(tint.x), CGFloat(tint.y), CGFloat(tint.z))
@@ -515,7 +528,7 @@ public struct AquariumWaterStyle: Equatable {
                                                   rockTint: SIMD3(1.0, 0.92, 0.97))      // coralline on the live rock (patches in the shader)
     /// Round 4c: the jellyfish tank: deep blue haze, few particles, a slow circular current.
     public static let openWater = AquariumWaterStyle(name: "Open Water", extinction: SIMD3(3.0, 1.3, 0.6), haze: SIMD3(0.3, 0.9, 1.7), particles: 0.6, flow: 0.6, surface: 0.6,
-                                                     substrate: SIMD3(0.10, 0.11, 0.14))   // a bare dark floor
+                                                     substrate: SIMD3(0.012, 0.012, 0.016))   // a black floor
     public static let river = AquariumWaterStyle(name: "River", extinction: SIMD3(0.8, 0.8, 0.8), haze: SIMD3(0.8, 0.9, 1.0), particles: 1.8, flow: 2.4, surface: 2.6)
 }
 
@@ -574,6 +587,14 @@ public struct AquariumTankPreset: Equatable {
                            community: AquariumTankCommunity([.init("angelfish", 2), .init("pearl_gourami", 2), .init("cardinal_tetra", 20),
                                                              .init("crayfish", 1), .init("shrimp", 8), .init("nerite_snail", 1)], named: "asian"),
                            mood: .afternoon, water: .green, seed: 410),
+        AquariumTankPreset(name: "Night Reef", blurb: "A darker reef of caves under actinic blue: lionfish, tangs and mandarins",
+                           layout: .i, stone: .dragon,
+                           community: AquariumTankCommunity([.init("octopus", 1), .init("nerite_snail", 1)], named: "reefbig"),
+                           mood: .actinic, water: .marine, seed: 414),
+        AquariumTankPreset(name: "Mangrove", blurb: "Roots reaching down into brackish water, archerfish watching the air above",
+                           layout: .f, stone: .dragon,
+                           community: AquariumTankCommunity([.init("nerite_snail", 1)], named: "archers"),
+                           mood: .afternoon, water: .green, seed: 415),
         AquariumTankPreset(name: "Jellyfish", blurb: "Open blue water over a dark floor, jellyfish drifting in a slow circle",
                            layout: .j, stone: .seiryu,
                            community: AquariumTankCommunity([.init("jelly", 9), .init("nerite_snail", 1)]),
