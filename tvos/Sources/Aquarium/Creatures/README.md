@@ -450,6 +450,11 @@ Behaviour in brief:
 - **Mantis.** In the burrow only the eye stalks show. Out: forage, tidy the doorway (claw sweeps, silt puffs), strike
   at its shell or the glass (cock, strike, flash, a bubble, a small disturbance), flee home from big threats. `AQ_MANTIS_LOG`.
 
+Placement: when the reef publishes `scene.openSandPatch` (the reef worker's front-left patch, 12 cm), the eel colony
+fills it (6 eels there) and one seagrass clump goes beside it; it is read by reflection (`critterOpenSandPatch`), so the
+critters build without it and fall back to their own open-sand search. `AquariumCritters.sandClaims` lists what they
+took, for the sleeve planner.
+
 Render tool: `--tank "Coral Reef"` builds the whole preset stage; `--critters key:n,...`; `--zoom seahorseN,s |
 eelN,s | mantis0,s | axolotl0,s`.
 

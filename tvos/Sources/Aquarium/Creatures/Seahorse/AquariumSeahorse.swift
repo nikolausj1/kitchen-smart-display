@@ -517,7 +517,7 @@ public final class AquariumSeahorse: AquariumAnimals {
         for j in 0...wrapN {
             let f = Float(j) / Float(wrapN)
             let tr = (0.5 * (1 - f) + 0.08) * k
-            let r = (s.mode == .link ? 0.3 * k : 0.5 * k) + tr + 0.04 * k   // snug round the blade: bands across it
+            let r = (s.mode == .link ? 0.3 * k : 0.64 * k) + tr + 0.04 * k   // snug round the blade (1.25 cm wide since the plants pass): bands across it
             helix.append(A + (e1 * cos(th) + e2 * sin(th)) * r - axis * (dn - 0.9 * k))
             th += seg / r
             dn += (2.1 * tr + 0.1 * k) * (seg / r) / (2 * .pi)   // turn beside turn down the blade
