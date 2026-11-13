@@ -334,6 +334,7 @@ public final class AquariumOctopus: AquariumAnimals {
         var from = SIMD3<Float>.zero
         for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
             s.lastDisturb = d.time
+            let d = d.felt(at: s.crown)   // tap the glass (AquariumTapGlass.swift)
             let dist = simd_length(d.position - s.crown)
             let f = d.strength * max(0, 1 - dist / 90)
             if f > fear { fear = f; from = d.position }
