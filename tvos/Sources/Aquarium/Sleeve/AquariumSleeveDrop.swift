@@ -928,7 +928,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                     top = max(top, h - q.act(l).y)
                     if groundDistance(SIMD3(p.x, h + 1.2, p.z)) < 2.0 { hard += 1 }
                 } }
-                if hard > 2 { continue }   // (a corner over a stone's foot is allowed: it rests tipped on it)
+                if hard > 0 { continue }   // (only on clear gravel: over a stone's foot it ended up lying on the stones' tops)
                 c.y = top + physics.thickness / 2 + 0.25
                 if !insideTank(c, q) || others.contains(where: { platesOverlap(c, q, $0) }) || crushesAnemone(c, q) { continue }
                 let score = ctx.rng.unit() * 4 + abs(abs(x) - 30) * 0.03
