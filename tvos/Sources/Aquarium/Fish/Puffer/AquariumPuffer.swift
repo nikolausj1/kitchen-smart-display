@@ -1216,7 +1216,7 @@ extension AquariumPuffer {
         case .bob:
             // puffed, it bobs back up and floats at the surface, rolling helplessly, until the puff lets go
             let r = L * (0.3 + 0.25 * m.inflate)
-            let target = wl - r * 0.7 + 0.5 * sin(c.t * 2.6)
+            let target = wl - r * 0.3 + 0.5 * sin(c.t * 2.6)   // a puffed ball floats with its back at the surface
             c.vel.y += (target - c.pos.y) * 30 * h - c.vel.y * 4 * h
             c.vel.x *= exp(-h / 0.8); c.vel.z *= exp(-h / 0.8)
             c.pos += c.vel * h

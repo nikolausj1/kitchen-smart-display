@@ -920,12 +920,13 @@ extension AquariumFishSchool {
             if c.plan == .wriggleFree && simTime >= net.releaseTime - 0.8 {
                 c.stage = .squirt; c.t = 0; c.from = c.pos
             } else if c.plan == .leapFromNet && ((c.pos.y > waterline + 0.5 && netAirTime > 0.12) || simTime >= net.releaseTime) {
-                // as soon as the bag clears the water it flips out, high enough to read (a 12 to 20 cm arc), off
-                // toward open water, turning over two or three times on the way
+                // as soon as the bag clears the water it flips out, off toward open water, turning over two or three
+                // times on the way. The arc is kept low (6 to 10 cm): from this camera everything more than about 2 cm
+                // above the waterline is behind the tank's top frame and light bar (a 15 to 20 cm arc was invisible)
                 c.stage = .air; c.t = 0
                 var out = SIMD3<Float>(net.hoopCenter.x > 0 ? -1 : 1, 0, 0.35)
                 out = simd_normalize(out)
-                let apex = rng.range(12, 20)
+                let apex = rng.range(6, 10)
                 c.vel = out * rng.range(40, 55) + SIMD3(0, (2 * 981 * apex).squareRoot(), 0)
                 c.flips = Float(2 + Int(rng.unit() * 2))
             }
