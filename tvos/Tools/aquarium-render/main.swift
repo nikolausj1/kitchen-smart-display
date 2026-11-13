@@ -550,7 +550,7 @@ if opt.followCrew == "snail", let s = crew?.snail { followTarget = { s.position 
 if opt.followCrew == "cory", let c = crew?.corydoras { followTarget = { c.centroid } }
 if let (k, n) = opt.followCritter, let cr = show?.critters {
     switch k {
-    case "seahorse": if let s = cr.seahorses { followTarget = { s.positions.indices.contains(n) ? s.positions[n] + SIMD3(0, 2, 0) : s.positions[0] } }
+    case "seahorse": if let s = cr.seahorses { followTarget = { (s.positions.indices.contains(n) ? s.positions[n] : s.positions[0]) - SIMD3(0, 3.5, 0) } }
     default:
         let key = ["eel": "gardeneel"][k] ?? k
         if let a = cr.animals[key] as? AquariumCritterFollow { followTarget = { a.followPoint(n) } }

@@ -118,9 +118,9 @@ final class CritterWorld {
                 offer(1 - d / fishReach, f.position)
             }
         }
-        for d in disturbances where now - d.time < 1.5 && d.time <= now {
+        for d in disturbances where now - d.time < 0.8 && d.time <= now {
             let dist = simd_distance(d.position, p)
-            offer(d.strength * (1 - dist / (reach * 2.5)) * Float(1 - (now - d.time) / 1.5), d.position)
+            offer(d.strength * (1 - dist / (reach * 2.5)) * Float(1 - (now - d.time) / 0.8), d.position)
         }
         return (max(0, best.0), best.1)
     }
