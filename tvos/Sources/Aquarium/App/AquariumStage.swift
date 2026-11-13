@@ -46,6 +46,8 @@ public struct AquariumStageConfig {
     public var water: AquariumWaterStyle?
     /// Round 4f: the mangrove's roots through the surface and overhanging leaves (Mangrove preset).
     public var canopy = false
+    /// Round 4g: the moon's glow seen through the top left of the tank (Moon Pool).
+    public var moonDisc = false
     /// Round 4 (extras): put the treasure chest in this tank (a preset field). `AQ_CHEST=1|0` overrides it.
     public var treasureChest = false
     /// The sleeve drop's own seed (nil: `seed`), physics overrides (look development; its scale is replaced by
@@ -174,6 +176,7 @@ public final class AquariumStage {
         }
         // round 4f: the mangrove canopy (in the air strip and over the water: the airRoot, unscaled)
         if config.canopy { aq.airRoot.addChildNode(AquariumLeafLitter.mangroveCanopy(in: aq, seed: config.seed)) }
+        if config.moonDisc { aq.airRoot.addChildNode(AquariumLeafLitter.moonGlow(in: aq)) }
         // round 4c: the blackwater creek's bed of fallen leaves
         if options.layout == .f { aq.waterRoot.addChildNode(AquariumLeafLitter.build(in: aq, seed: config.seed)) }
         if config.live { aq.prepare(aq.scene.rootNode) }

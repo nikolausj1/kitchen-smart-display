@@ -231,7 +231,7 @@ extension AquariumComposition {
             AQRockSpec(x: 66, z: -48, radii: P(9, 14, 6), yaw: 2.2, tiltZ: -0.1, sink: 0.12),
             // a low rock at the front left for a group of anemones large on screen
             // (round 4f: moved back to leave the front left as open sand for the garden eels and the seagrass)
-            AQRockSpec(x: -58, z: -27, radii: P(10, 6, 8), yaw: 1.2, tiltZ: 0.05, sink: 0.25),
+            AQRockSpec(x: -62, z: -35, radii: P(10, 6, 8), yaw: 1.2, tiltZ: 0.05, sink: 0.25),
             // round 4f: two small arches at the back you can see blue water through
             // a small arch at the right back you can see blue water through
             AQRockSpec(x: 58, z: -53, radii: P(3.5, 8, 3.5), yaw: 0.4, sink: 0.1),
@@ -259,7 +259,7 @@ extension AquariumComposition {
         ]
         plants = []
         reefAnemones = 20
-        openSandPatch = SIMD3(-42, -10, 12)   // round 4f: the eels' and seagrass's open sand, front left
+        openSandPatch = SIMD3(-44, -12, 18)   // round 4f/g: the eels' and seagrass's open sand, front left (18 cm for eight eels)
         reefHost = 30
         reefHostAt = SIMD2(34, -15)
         marine = true

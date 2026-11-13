@@ -186,3 +186,32 @@ extension AquariumLeafLitter {
         return root
     }
 }
+
+extension AquariumLeafLitter {
+    /// Round 4g: Moon Pool's moon: a soft cool disc with a wide halo seen through the top left of the tank, behind the
+    /// water line (a shader gradient on a plane, no image), where the slanting moonlight comes from.
+    static func moonGlow(in scene: AquariumScene) -> SCNNode {
+        let t = scene.tank
+        let plane = SCNPlane(width: 46, height: 46)
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = whiteImage
+        m.blendMode = .add
+        m.writesToDepthBuffer = false
+        m.shaderModifiers = [.fragment: """
+        float2 q = _surface.diffuseTexcoord - float2(0.5, 0.5);
+        float d = length(q) * 2.0;
+        float disc = smoothstep(0.20, 0.17, d);
+        float halo = pow(saturate(1.0 - d), 3.0) * 0.35;
+        float3 c = float3(0.75, 0.85, 1.0) * disc * 0.9 + float3(0.35, 0.5, 0.9) * halo;
+        _output.color = float4(c, 1.0);
+        """]
+        plane.materials = [m]
+        let n = SCNNode(geometry: plane)
+        n.name = "moon.glow"
+        n.renderingOrder = 30
+        // just inside the back glass near the surface (behind the back film it was hidden), additive like a glow
+        n.simdPosition = SIMD3(-46, t.waterline - 12, -t.depth * t.apparentDepthScale + 1.5)
+        return n
+    }
+}
