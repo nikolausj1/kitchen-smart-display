@@ -22,6 +22,9 @@ import simd
 //   later than the fish; and, some songs, haul the retired sleeve out of view (AquariumSleeveHauling).
 
 public final class AquariumCrayfish: AquariumAnimals {
+    /// Round 4: off. The old album leaves in the net, so there is never a retired sleeve to haul (the haul code is
+    /// kept for now; the integration worker may delete it).
+    public static var haulsRetiredSleeve = false
     public let node = SCNNode()
     let skeleton: SCNNode
     let bones: [SCNNode]
@@ -410,7 +413,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             setMode(.pause)
         }
         // the haul: a retired sleeve lies loose, things have been calm long enough, and the dice say yes
-        if let hl = scene?.sleeveHauling, let rs = hl.retiredSleeve, rs.buried < 0.6 {
+        // (round 4: the old album leaves in the net, so the haul is inert: `haulsRetiredSleeve` is off)
+        if AquariumCrayfish.haulsRetiredSleeve, let hl = scene?.sleeveHauling, let rs = hl.retiredSleeve, rs.buried < 0.6 {
             var decided = false
             if let d = s.haulDecided[rs.id] { decided = d } else {
                 var r = AquariumRandom(seed: seed &+ UInt64(truncatingIfNeeded: rs.id) &* 0x9E37)
