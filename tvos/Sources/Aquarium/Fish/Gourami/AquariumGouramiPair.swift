@@ -20,7 +20,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
     public let node = SCNNode()
     public let species: FishSpecies
     public var society: FishSociety?
-    public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
+    public var positions: [SIMD3<Float>] { fish.filter { !$0.visit.isAway }.map { $0.motor.pos } }
     public private(set) var centroid = SIMD3<Float>(0, 60, -30)
 
     enum Act: Int { case hover, glide, touch, gulp, flee, hide, creep }
@@ -45,6 +45,9 @@ public final class AquariumGouramiPair: AquariumAnimals {
         var pendingFlee: (time: Double, cover: SIMD3<Float>, strength: Float)?
         var feelerSeed: UInt32 = 0
         var intent = FishIntent()
+        /// Round 4: its visit (AquariumPopulation) and its shade in the murk.
+        var visit = FishVisit()
+        var shade: FishShade? = nil
     }
 
     private let templates: [FishTemplate]
@@ -107,6 +110,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
             f.actLeft = rng.range(2, 6)
             f.gulpWait = rng.range(25, 70) + Float(i) * 30
             f.feelerSeed = UInt32(211 + i * 31)
+            f.shade = FishShade(node: n)
             fish.append(f)
         }
         let mask = node.categoryBitMask
@@ -118,6 +122,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
     private func react(to d: AquariumDisturbance) {
         let reach = (45 + 60 * d.strength) * sqrt(species.sizeScale)
         for i in fish.indices {
+            if fish[i].visit.isAway { continue }
             let m = fish[i].motor
             let r = simd_length(m.pos - d.position)
             if r > reach { continue }
@@ -170,6 +175,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
                     it.speed = 2.6 * fish[i].motor.L; it.urgency = 1; it.gait = .scull
                     fish[i].intent = it
                 }
+                if fish[i].visit.isAway { continue }   // round 4: out at the back, not simulated
                 fish[i].motor.scull.faceYaw = fish[i].faceYaw
                 fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
                 constrain(&fish[i].motor, gulping: fish[i].act == .gulp)
@@ -183,7 +189,12 @@ public final class AquariumGouramiPair: AquariumAnimals {
         }
         var c = SIMD3<Float>.zero
         var bodies: [FishBody] = []
+        var present = 0
         for f in fish {
+            f.shade?.set(f.visit.murk)
+            if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
+            if f.visit.isAway { continue }
+            present += 1
             let m = f.motor
             c += m.pos
             f.node.simdPosition = m.pos
@@ -191,11 +202,11 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
             let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
             m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
-            bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0))
+            if f.visit.murk < 0.6 { bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0)) }
             scene?.pushPlants(at: m.pos, radius: m.L * 0.42, velocity: m.vel)
         }
         society?.gouramis = bodies
-        centroid = c / Float(max(1, fish.count))
+        if present > 0 { centroid = c / Float(present) }
     }
 
     private func constrain(_ m: inout FishMotor, gulping: Bool) {
@@ -429,6 +440,16 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 if me.pos.y > species.depthBand.upperBound { it.direction.y -= 0.3 }
             }
             if f.motor.scull.dart > 0 { it.urgency = max(it.urgency, 0.6) }
+            // round 4: on its way out into the murk at the back, or in from it (AquariumPopulation)
+            if let vs = f.visit.steer(position: me.pos, dt: dt, backZ: -tank.depth, cruiseBL: 0.6) {
+                let w = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: vs.dir, length: L,
+                                    radius: L * 0.3, range: 0.8 * L, side: i % 2 == 0 ? 1 : -1)
+                it.direction = simd_normalize(vs.dir * 0.6 + simd_normalize(w + SIMD3(0, 1e-5, 0)) * 0.4)
+                it.speed = vs.speedBL * L
+                f.faceYaw = nil; f.touchPoint = nil
+                if f.act == .touch || f.act == .gulp { f.act = .glide; f.actLeft = 3; f.gulpStage = 0 }
+                f.target = me.pos + it.direction * 10
+            }
             if simd_length(it.direction) < 1e-4 { it.direction = me.forward }
             it.direction = simd_normalize(it.direction)
             f.intent = it
@@ -450,4 +471,32 @@ public final class AquariumGouramiPair: AquariumAnimals {
 
     /// Look development: each fish's act.
     public var debugActs: String { fish.map { String(describing: $0.act) }.joined(separator: ",") }
+}
+
+
+// MARK: - Round 4: visits (AquariumPopulation). The pair comes and goes together.
+
+extension AquariumGouramiPair: AquariumVisitorGroup {
+    public var visitorCount: Int { fish.count }
+    public func visitState(_ i: Int) -> FishVisitState { fish[i].visit.state }
+    public func beginLeaving(_ i: Int, door: SIMD3<Float>) { fish[i].visit.leave(door: door + SIMD3(Float(i) * 7 - 3, 0, 0)) }
+    public func beginArriving(_ i: Int, door: SIMD3<Float>, toward: SIMD3<Float>) {
+        let dd = door + SIMD3(Float(i) * 8 - 4, Float(i) * 2, Float(i) * 2)
+        fish[i].visit.arrive(door: dd, toward: toward + SIMD3(Float(i) * 10 - 5, 0, 0))
+        var m = fish[i].motor
+        m.pos = dd
+        let d = toward - dd
+        m.yaw = atan2(-d.z, d.x)
+        m.vel = m.forward * 0.4 * m.L
+        m.pitch = 0; m.roll = 0
+        fish[i].motor = m
+        fish[i].act = .glide; fish[i].actLeft = 6; fish[i].target = toward; fish[i].home = toward
+        fish[i].fear = 0; fish[i].pendingFlee = nil; fish[i].faceYaw = nil; fish[i].gulpStage = 0
+        fish[i].shade?.set(1)
+    }
+    public func setAway(_ i: Int) {
+        fish[i].visit.goAway()
+        fish[i].node.isHidden = true
+        fish[i].shade?.set(1)
+    }
 }

@@ -76,6 +76,13 @@ public final class AquariumFishSchool: AquariumAnimals {
         var scratchWait: Float = 120
         /// Seconds a big fish has been pressing it (a chase): a C-start when it gets too close.
         var pressed: Float = 0
+        /// Round 4: its visit (leaving into the murk at the back, away, coming back out of it) and its shade.
+        var visit = FishVisit()
+        var shade: FishShade? = nil
+        /// Round 4 liveliness: a slow personal tempo (some fish drift, some are busy) and a hang in the flow.
+        var tempo: Float = 1
+        var hang: Float = 0
+        var hangWait: Float = 20
     }
 
     private let templates: [FishTemplate]
@@ -166,6 +173,9 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.peckWait = rng.range(6, 40)
             f.yawnWait = rng.range(40, 220)
             f.scratchWait = rng.range(50, 240)
+            f.shade = FishShade(node: n)
+            f.tempo = 0.8 + 0.4 * rng.unit()
+            f.hangWait = rng.range(8, 40)
             fish.append(f)
         }
         // categories: the parent was marked reflected when attached; keep new children in step
@@ -181,6 +191,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         let reach = (25 + 60 * d.strength) * sqrt(K)
         var any = false
         for i in fish.indices {
+            if fish[i].visit.isAway { continue }
             let m = fish[i].motor
             let r = simd_length(m.pos - d.position)
             if r > reach { continue }
@@ -249,6 +260,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                     fish[i].motor.pos = lu[i]
                     continue
                 }
+                if fish[i].visit.isAway { continue }   // round 4: out at the back, not simulated
                 // (the flow is sampled when the fish thinks, 30 times a second: it changes slowly)
                 fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
                 constrain(&fish[i].motor)
@@ -266,19 +278,24 @@ public final class AquariumFishSchool: AquariumAnimals {
         var c = SIMD3<Float>.zero
         var bodies: [FishBody] = []
         bodies.reserveCapacity(fish.count)
+        var present = 0
         for f in fish {
+            f.shade?.set(f.visit.murk)
+            if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
+            if f.visit.isAway { continue }
             let m = f.motor
             c += m.pos
+            present += 1
             f.node.simdPosition = m.pos
             f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
             m.uniforms.apply(to: f.geometry, masks: f.masks)
-            bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0))
+            if f.visit.murk < 0.6 { bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0)) }
             // leaves part as it passes
             if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * 0.55, velocity: m.vel) }
         }
         society?.tetras = bodies
-        centroid = c / Float(max(1, fish.count))
+        if present > 0 { centroid = c / Float(present) }
     }
 
     /// Look development: one fish's motion state (speed cm/s, drive, tail amplitude, beat Hz, yaw rate, bend, x, y, z, fear).
@@ -289,7 +306,7 @@ public final class AquariumFishSchool: AquariumAnimals {
     }
 
     /// Positions of the fish (true cm), for look development framing.
-    public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
+    public var positions: [SIMD3<Float>] { fish.filter { !$0.visit.isAway }.map { $0.motor.pos } }
     /// Each fish's fear (0...1), for look development of the return.
     public var fears: [Float] { fish.map { $0.fear } }
 
@@ -318,8 +335,9 @@ public final class AquariumFishSchool: AquariumAnimals {
         modeLeft -= dt
         goalAge += dt
         var cen = SIMD3<Float>.zero
-        for f in fish { cen += f.motor.pos }
-        cen /= Float(max(1, n))
+        var nIn = 0
+        for f in fish where !f.visit.isAway { cen += f.motor.pos; nIn += 1 }
+        cen /= Float(max(1, nIn))
         if modeLeft <= 0 {
             let r = rng.unit()
             mode = r < 0.38 ? .travel : (r < 0.74 ? .mill : .pause)
@@ -347,14 +365,16 @@ public final class AquariumFishSchool: AquariumAnimals {
         let kMax = sp.topologicalNeighbours
         var nd = [Float](repeating: 0, count: kMax + 1), nj = [Int](repeating: 0, count: kMax + 1)
         for i in 0..<n {
+            if fish[i].visit.isAway { continue }
             let me = fish[i].motor
             let L = me.L
+            let visitSteer = fish[i].visit.steer(position: me.pos, dt: dt, backZ: -tank.depth, cruiseBL: sp.cruiseBL * 1.1)
             if let ff = flowField { fish[i].flow = ff.flow(at: me.pos, time: simTime) }
             let R = sp.schoolRadiusBL * L * (1 + 0.4 * alarm)
             let R2 = R * R
             // nearest k neighbours within R (no allocation: insertion into a short sorted list)
             var cnt = 0
-            for j in 0..<n where j != i {
+            for j in 0..<n where j != i && !fish[j].visit.isAway {
                 let dv = fish[j].motor.pos - me.pos
                 let d2 = simd_dot(dv, dv)
                 if d2 >= R2 || (cnt == kMax && d2 >= nd[cnt - 1]) { continue }
@@ -371,7 +391,9 @@ public final class AquariumFishSchool: AquariumAnimals {
                 let j = nj[q], d = sqrt(nd[q])
                 let o = fish[j].motor
                 // a fish schools mostly with fish about as frightened as itself: the calm ones break away first
-                let w = max(0.15, 1 - 1.6 * abs(fear - fish[j].fear))
+                var w = max(0.15, 1 - 1.6 * abs(fear - fish[j].fear))
+                // round 4: fish on their way in or out school with each other, hardly with the residents
+                if fish[j].visit.state != fish[i].visit.state { w *= 0.2 }
                 align += o.forward * w
                 coh += o.pos * w
                 wSum += w
@@ -447,7 +469,11 @@ public final class AquariumFishSchool: AquariumAnimals {
                 }
                 fish[i].pressed = -2
             }
-            desire += avoid(me)
+            if let vs = visitSteer {
+                // round 4: on the way out to the back (or in from it): the door wins over the school
+                desire = desire * 0.35 + vs.dir * 2.6
+            }
+            desire += avoid(me) * (visitSteer != nil && fish[i].visit.state == .leaving ? 0.4 : 1)
             desire = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: desire, length: L,
                                  radius: L * 0.3, range: 7 * K, side: fish[i].side)
             // depth preference
@@ -502,7 +528,13 @@ public final class AquariumFishSchool: AquariumAnimals {
                 intent.urgency = max(intent.urgency, 0.5)
                 intent.gait = sp.gait
             }
-            errands(i, &intent, relaxed: relaxed && mode != .travel, dt: dt)
+            if let vs = visitSteer {
+                intent.speed = max(intent.speed, vs.speedBL * L * fish[i].personal)
+                intent.gait = sp.gait
+                fish[i].errand = .none; fish[i].dartLeft = 0
+            } else {
+                errands(i, &intent, relaxed: relaxed && mode != .travel, dt: dt)
+            }
             fish[i].intent = intent
         }
     }
@@ -622,5 +654,31 @@ public final class AquariumFishSchool: AquariumAnimals {
         let top = tank.waterline - 5 * K
         if ahead.y > top { push.y -= pow((ahead.y - top) / (5 * K), 2) * 3 }
         return push
+    }
+}
+
+
+// MARK: - Round 4: visits (AquariumPopulation)
+
+extension AquariumFishSchool: AquariumVisitorGroup {
+    public var visitorCount: Int { fish.count }
+    public func visitState(_ i: Int) -> FishVisitState { fish[i].visit.state }
+    public func beginLeaving(_ i: Int, door: SIMD3<Float>) { fish[i].visit.leave(door: door) }
+    public func beginArriving(_ i: Int, door: SIMD3<Float>, toward: SIMD3<Float>) {
+        fish[i].visit.arrive(door: door, toward: toward)
+        var m = fish[i].motor
+        m.pos = door
+        let d = toward - door
+        m.yaw = atan2(-d.z, d.x)
+        m.vel = m.forward * species.cruiseBL * m.L
+        m.pitch = 0; m.roll = 0
+        fish[i].motor = m
+        fish[i].fear = 0; fish[i].errand = .none; fish[i].pendingStartle = nil
+        fish[i].shade?.set(1)
+    }
+    public func setAway(_ i: Int) {
+        fish[i].visit.goAway()
+        fish[i].node.isHidden = true
+        fish[i].shade?.set(1)
     }
 }

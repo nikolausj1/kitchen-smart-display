@@ -675,6 +675,7 @@ if let secs = opt.reactCheck {
             var pf = puffer.map { p in String(format: " | puffer %@ %@ inflate %.2f", stats(p.positions, c), p.debugAct(0), p.inflation.first ?? 0) } ?? ""
             if let pl = show?.cast?.pleco { pf += String(format: " | pleco (%.0f,%.0f,%.1f) %@", pl.position.x, pl.position.y, pl.position.z, pl.debugMode) }
             if let g = show?.cast?.gouramis { pf += " | gouramis " + g.positions.map { String(format: "(%.0f,%.0f,%.0f)", $0.x, $0.y, $0.z) }.joined() + " " + g.debugActs }
+            if let pop = show?.cast?.population { pf += " | in view: " + pop.summary }
             print(String(format: "t=%5.1f sleeve %@ | tetras %@ | angels %@%@", t, c == nil ? "none   " : (falling ? "falling" : "rest   "),
                          stats(school?.positions ?? [], c), stats(angels?.positions ?? [], c), pf))
             // AQ_REACT_POS=1: where the big fish are (true cm) and their acts

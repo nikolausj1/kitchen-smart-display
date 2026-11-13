@@ -33,7 +33,10 @@ public struct AquariumStageConfig {
     /// Sleeve size relative to a real 31.4 cm jacket (ignored when `options` is given: its `sleeveScale` wins).
     public var sleeveScale: Float = AquariumSleevePhysics.defaultScale
     public var fish = true
-    public var tetraCount = 25
+    /// Tetras built (nil: the cast's community decides; round 4).
+    public var tetraCount: Int? = nil
+    /// Round 4: the fish community (back-of-tank traffic); the swipe presets can set their own.
+    public var community: AquariumCommunity? = AquariumCast.defaultCommunity
     /// The sleeve drop's own seed (nil: `seed`), physics overrides (look development; its scale is replaced by
     /// the scene's sleeve size) and whether it builds visuals (off for the physics-only checks).
     public var sleeveSeed: UInt64?
@@ -105,7 +108,7 @@ public final class AquariumStage {
         let profile = config.profile ? AquariumUpdateProfile() : nil
         var cast: AquariumCast?
         if config.fish && config.castScale > 0 {
-            cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: config.tetraCount,
+            cast = AquariumCast.install(in: aq, scale: config.castScale, tetraCount: config.tetraCount, community: config.community,
                                         wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a })
         }
         let crew = config.fish && config.castScale > 0 ? AquariumBottomCrew.install(in: aq, scale: config.castScale, cast: cast,

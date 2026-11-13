@@ -40,7 +40,7 @@ public final class AquariumPuffer: AquariumAnimals {
     /// The other species (set by AquariumCast): the puffer publishes itself here and watches the others.
     public var society: FishSociety?
     public private(set) var centroid = SIMD3<Float>(0, 35, -10)
-    public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
+    public var positions: [SIMD3<Float>] { fish.filter { !$0.visit.isAway }.map { $0.motor.pos } }
     public var inflation: [Float] { fish.map { $0.motor.inflate } }
 
     enum Act {
@@ -98,6 +98,9 @@ public final class AquariumPuffer: AquariumAnimals {
         var planAge: Float = 99
         var patchAnchor = SIMD3<Float>.zero
         var commitGoal = SIMD3<Float>.zero
+        /// Round 4: its visit (AquariumPopulation) and its shade in the murk.
+        var visit = FishVisit()
+        var shade: FishShade? = nil
         var yawnWait: Float = 90
         /// When the current inspection began (s): one look at a thing lasts at most `inspectCap`.
         var inspectStart: Double = -1
@@ -187,6 +190,7 @@ public final class AquariumPuffer: AquariumAnimals {
             f.cruiseDir = yaw0 < 1 ? 1 : -1
             f.yawnWait = rng.range(40, 160)
             if let a = approach, lineup == nil { f.act = .approach(goal: a); f.actLeft = 30 }
+            f.shade = FishShade(node: n)
             fish.append(f)
         }
         let mask = node.categoryBitMask
@@ -259,6 +263,7 @@ public final class AquariumPuffer: AquariumAnimals {
 
     public func react(to d: AquariumDisturbance) {
         for i in fish.indices {
+            if fish[i].visit.isAway { continue }
             let m = fish[i].motor
             let r = simd_length(m.pos - d.position)
             let reach = 22 + 45 * d.strength
@@ -290,6 +295,7 @@ public final class AquariumPuffer: AquariumAnimals {
             let tm = FishProfiler.now()
             defer { FishProfiler.add(.pufferMotor, since: tm) }
             for i in fish.indices {
+                if fish[i].visit.isAway { continue }   // round 4: out at the back, not simulated
                 let flow = context.flow.flow(at: fish[i].motor.pos, time: simTime)
                 if Self.flowDebug && stepIndex % 120 == 0 {
                     let m = fish[i].motor
@@ -340,7 +346,12 @@ public final class AquariumPuffer: AquariumAnimals {
         let ta = FishProfiler.now()
         defer { FishProfiler.add(.pufferApply, since: ta) }
         var c = SIMD3<Float>.zero
+        var present = 0
         for f in fish {
+            f.shade?.set(f.visit.murk)
+            if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
+            if f.visit.isAway { continue }
+            present += 1
             let m = f.motor
             c += m.pos
             f.node.simdPosition = m.pos
@@ -353,11 +364,11 @@ public final class AquariumPuffer: AquariumAnimals {
             pu.apply(to: f.geometry)
             if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * (0.45 + 0.25 * m.inflate), velocity: m.vel) }
         }
-        society?.puffers = fish.map { f in
+        society?.puffers = fish.filter { $0.visit.murk < 0.6 }.map { f in
             FishBody(position: f.motor.pos, velocity: f.motor.vel, forward: f.motor.forward, radius: f.motor.L * (0.45 + 0.2 * f.motor.inflate),
                      threat: f.motor.inflate)
         }
-        centroid = c / Float(max(1, fish.count))
+        if present > 0 { centroid = c / Float(present) }
     }
 
     /// Look development: puffer i's state (speed cm/s, yaw rate, inflate, x, y, z, pec amp R, median amp).
@@ -429,7 +440,24 @@ public final class AquariumPuffer: AquariumAnimals {
         }
         timedInterests.removeAll { $0.until < now }
         watchSleeves(now)
-        for i in fish.indices { thinkOne(i, dt, now) }
+        for i in fish.indices where !fish[i].visit.isAway {
+            thinkOne(i, dt, now)
+            // round 4: on its way out into the murk at the back, or in from it (AquariumPopulation)
+            let m = fish[i].motor
+            if let vs = fish[i].visit.steer(position: m.pos, dt: dt, backZ: -tank.depth, cruiseBL: spec.cruiseBL) {
+                var dir = vs.dir
+                if let fl = field {
+                    let w = fl.steer(position: m.pos, velocity: m.vel, forward: m.forward, desire: vs.dir, length: m.L,
+                                     radius: m.L * 0.3, range: 0.8 * m.L, side: 1)
+                    dir = simd_normalize(vs.dir * 0.6 + simd_normalize(w + SIMD3(0, 1e-5, 0)) * 0.4)
+                }
+                fish[i].cmd.target = m.pos + dir * (1.2 * m.L)
+                fish[i].cmd.speed = vs.speedBL * m.L
+                fish[i].cmd.faceYaw = nil
+                fish[i].cmd.allowBack = false
+                fish[i].cmd.burst = false
+            }
+        }
     }
 
     /// The sleeves: a falling one holds its eyes (it watches it come down); a new one at rest is the first
@@ -1052,5 +1080,32 @@ public final class AquariumPuffer: AquariumAnimals {
             let g = SIMD3<Float>(ownHalf(rng.range(-tank.width / 2 + 25, tank.width / 2 - 25), L), rng.range(spec.heightBand.lowerBound, spec.heightBand.upperBound), rng.range(-34, -18))
             f.act = .cruise(goal: freeGoal(g, L)); f.actLeft = 18
         }
+    }
+}
+
+
+// MARK: - Round 4: visits (AquariumPopulation)
+
+extension AquariumPuffer: AquariumVisitorGroup {
+    public var visitorCount: Int { fish.count }
+    public func visitState(_ i: Int) -> FishVisitState { fish[i].visit.state }
+    public func beginLeaving(_ i: Int, door: SIMD3<Float>) { fish[i].visit.leave(door: door) }
+    public func beginArriving(_ i: Int, door: SIMD3<Float>, toward: SIMD3<Float>) {
+        fish[i].visit.arrive(door: door, toward: toward)
+        fish[i].motor.pos = door
+        let d = toward - door
+        fish[i].motor.yaw = atan2(-d.z, d.x)
+        fish[i].motor.vel = .zero
+        fish[i].station = toward
+        fish[i].act = .look(station: toward, yaw: fish[i].motor.yaw)
+        fish[i].actLeft = 8
+        fish[i].pendingStartle = nil
+        fish[i].anchor = door; fish[i].pinT = 0; fish[i].ghost = 0
+        fish[i].shade?.set(1)
+    }
+    public func setAway(_ i: Int) {
+        fish[i].visit.goAway()
+        fish[i].node.isHidden = true
+        fish[i].shade?.set(1)
     }
 }
