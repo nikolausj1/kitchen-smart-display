@@ -203,17 +203,18 @@ tail fan inside the glass), cory snouts on E's bank (fixed: the snout wins over 
 |---|---|---|---|---|
 | A | 4 / 4 (0.24 cm stone) | 1 / 1 | 4 / 4 (0.27 net) | 0 |
 | C | 0 | 7 / 7 (0.32 bed) | 3 / 3 (0.21 net) | 0 |
-| D | 0 | 237 / 233 (0.66, into the crayfish's box) | 2 / 2 | 0 |
+| D | 0 | 4 / 4 (0.52 bed) | 2 / 2 | 0 |
 | E | 118 / 33 (0.30, feet in the net's bag) | 5 / 5 | 23 / 15 (0.29 net) | 0 |
-| F root tangle | 0 | 184 / 178 (0.57, under a lying album) | 12 / 8 | 0 |
+| F root tangle | 0 | 7 / 5 (0.41 album) | 12 / 8 | 0 |
 | G cobbles | 12 / 11 (0.57 album) | 3 / 3 | 15 / 14 | 0 |
 | H jungle | 1 / 1 | 10 / 8 | 0 | 0 |
-| K iwagumi | 4 / 4 (1.11 stone) | 34 / 34 (1.53, the crayfish's box) | 1 / 1 | 0 |
+| K iwagumi | 4 / 4 (1.11 stone) | 26 / 25 (1.57, the crayfish's box) | 1 / 1 | 0 |
 | I reef | not installed | not installed | not installed | 0 |
 | J jellies | not installed | not installed | not installed | 0 |
 
 Known: the crayfish's box is a coarse stand-in for its body (10 x 2.2 x 4.5 cm half sizes at 1x), so corydoras
-"in the box" beside it are often not touching the animal itself; a cory under a lying album can still be squeezed.
+"in the box" beside it are often not touching the animal itself. D, F and K were re-run after the corydoras learned
+to slide out sideways from under a lying album (D was 237 / 233, F 184 / 178).
 
 ### Round 4, second pass: looks, food, the tapped glass, the snail
 
