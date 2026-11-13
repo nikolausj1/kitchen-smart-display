@@ -301,6 +301,44 @@ cast). Look development: `AQ_SOFT=octopus,moon_jelly:12` (environment) or the re
 - Nudibranchs: one mesh and draw call each, crawling at 0.3 to 0.55 cm/s on the hardscape's surface (SDF), the
   rhinophores and gill plume moving in the vertex shader.
 
+### Mischief (octopus)
+
+- **Props.** Two shells (a conch, a clam half) and four pebbles lie within about 25 cm of the den. On an outing it may
+  fetch one (a front arm reaches and curls round it), carry it tucked under the web and set it down at a midden by its
+  doorway. If a crayfish or a shrimp is within 25 cm of a prop, it takes that one (theft). A startle drops the prop.
+- **The album.** When the standing album is the goal, half the time it climbs the face (9 s) and clings to a top corner,
+  three arms draped over the top edge, the rest spread over the cover, 18 to 32 s, mottled. The net or a startle sends
+  it jetting off. `AquariumOctopus.coverColour` (a closure returning the cover's mean linear colour) turns on the
+  camouflage toward the cover; nil today (the sleeve does not publish its colour).
+
+### Level of detail
+
+`AquariumSoftBodies.detail` (or `AQ_SOFT_LOD=0`): 0 builds the cheaper meshes (bells 13 x 32 instead of 20 x 48, 80
+fringe tentacles instead of 160, 7 sides round the octopus's arms instead of 10). The default is full detail.
+
+### Cost (M1 Pro, `--app-bench --quality appletv --size 1920x1080 --layout C`, three other workers loading the GPU)
+
+| | Triangles | Draw calls (main) | Update |
+|---|---|---|---|
+| Octopus | about 7.5 k + props 3 k | 1 skinned + 2 eyes + 6 props | +0.3 to 0.45 ms (after caching the ground probes; was +0.6) |
+| Moon jellies x12 | about 6 k each | 2 each (shell, lines) | +0.1 to 0.2 ms |
+| Sea nettles x3 | about 5 k each | 2 each | under 0.1 ms |
+| Cuttlefish | 3.5 k | 1 + 2 eyes | within noise |
+| Nudibranchs x3 | about 2 k each | 1 each | within noise |
+
+GPU: two identical baseline runs read 13.0 and 9.2 ms p50, so per-animal GPU cost could not be resolved. Repeat on a
+quiet Mac.
+
+### Status and known limits
+
+- Octopus: the skin is procedural (no papillae geometry, bumps are normal-mapped); the web reads as a flat skirt in
+  some poses; crawling is a glide with arm cycles rather than true arm-driven locomotion; the climb is a scripted path
+  up the face.
+- Jellies: the oral arms are vanes (no true volume); tentacles are 1 px lines (sub-pixel at couch size, as in life).
+- Cuttlefish: not convincing yet (a long banded body with a doll's eye, the fin reads poorly). It is in no preset; the
+  key works for look development.
+- Nudibranchs: simple but read well in close-up; the gill plume is coarse.
+
 ### Render tool
 
 `--soft octopus,moon_jelly:12,sea_nettle:3,cuttlefish,nudibranch:3`, `--zoom octopus,s | jellyN,s | nettleN,s |
