@@ -407,7 +407,10 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   outline, so the cut only drops empty corners and the scan's soft rim stays. Ribbons and stem leaves are
   outline geometry with no cutout at all, so with the scene's multisampling their edges are antialiased.
 - **Pearling.** `AquariumPlantPearls`: 50 pearls (`pearlCount`, scaled by density) tied to stem tops and
-  mid-ribbons, each on its own 7 to 22 s cycle in the vertex shader, drifting with the shared flow. One draw call.
+  mid-ribbons, each on its own 7 to 22 s cycle in the vertex shader, drifting with the shared flow. One draw call. `AQ_PEARLS=0` switches them off.
+- **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
+  green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
+  detail and the round 2 scans were judged enough).
 
 Motion is unchanged in kind (length-tuned sway with phase lag up the leaf, travelling gusts, the pushers with
 their caps and the spring overshoot); the new geometry uses it as before.
