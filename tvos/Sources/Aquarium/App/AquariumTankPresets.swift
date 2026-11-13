@@ -551,6 +551,15 @@ public struct AquariumTankPreset: Equatable {
     public var seed: UInt64
     /// Round 4 (extras): the treasure chest ornament (`AquariumTreasureChest`), on in a few tanks.
     public var treasureChest = false
+    /// Floating plant rafts as a share of the default (round 4d, plants); see `AquariumOptions.floatingPlants`.
+    public var floatingPlants: Float {
+        switch name {
+        case "Jungle": return 2
+        case "Blackwater Creek": return 1.7
+        case "River Rock", "Jellyfish", "Stone Garden": return 0   // (an iwagumi keeps a clear surface)
+        default: return 1
+        }
+    }
     /// Integration (lead, owner's taste): the anemones, urchins and feather dusters live in the classic planted tanks;
     /// the tanks that are a specific natural place (blackwater creek, iwagumi, river, jungle) have none.
     public var livingDecor: Bool { !["Blackwater Creek", "Stone Garden", "River Rock", "Jungle"].contains(name) }
@@ -652,6 +661,9 @@ extension AquariumStageConfig {
         o.stone = p.stone
         o.background = p.background
         o.sleeveScale = sleeveScale
+        // floating plants (round 4d, plants): dense on the jungle and blackwater surfaces, none in a river
+        // (the flow would carry them off) or anything marine (the plant bed builds none on a reef anyway)
+        o.floatingPlants = p.floatingPlants
         options = o
         seed = p.seed
         tankCommunity = p.community

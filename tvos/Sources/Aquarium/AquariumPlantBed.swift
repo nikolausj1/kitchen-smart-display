@@ -998,8 +998,12 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
 
     // MARK: - Floating plants
 
+    /// Floating plant rafts (frogbit rosettes with duckweed specks round them); 0 switches them off. Set before
+    /// `build` (a preset can raise it for a jungle tank or lower it for a river).
+    public var floaterCount = 12
+
     private func buildFloaters(medium: AquariumMedium, geo: String) {
-        let count = 9
+        let count = floaterCount
         let span = comp.floaterSpan
         for i in 0..<count {
             var m = AQMesh(); m.withSway = true
@@ -1021,6 +1025,21 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                     m.add(q, SIMD3(0, 1, 0), SIMD2(0.5 + cos(b) * 0.5, 0.5 + sin(b) * 0.5), SIMD4(g * 0.92, 1), h: 0.2, phase: phase, root: root, amp: 0.05)
                 }
                 for k in 0..<seg { m.tri(ctr, ctr + UInt32(k + 2), ctr + UInt32(k + 1)) }
+            }
+            // duckweed (round 4d): 15 to 40 specks of 2 to 4 mm fronds round the raft, flat on the water, some in
+            // little chains, a lighter yellow-green than the frogbit
+            let nDuck = Int(r.range(15, 40))
+            for _ in 0..<nDuck {
+                let a = r.range(0, 6.28), d = R * r.range(0.9, 2.6)
+                let c = SIMD3<Float>(cos(a) * d, 0.05, sin(a) * d)
+                let fr = r.range(0.1, 0.2)
+                let g = SIMD3<Float>(0.30, 0.48, 0.14) * r.range(0.8, 1.1)
+                let ctr = m.add(c, SIMD3(0, 1, 0), SIMD2(0.5, 0.5), SIMD4(g, 1), h: 0.2, phase: phase, root: root, amp: 0.05)
+                for k in 0...6 {
+                    let b = Float(k) / 6 * 2 * Float.pi
+                    m.add(c + SIMD3(cos(b) * fr * 1.3, 0, sin(b) * fr), SIMD3(0, 1, 0), SIMD2(0.5, 0.5), SIMD4(g * 0.9, 1), h: 0.2, phase: phase, root: root, amp: 0.05)
+                }
+                for k in 0..<6 { m.tri(ctr, ctr + UInt32(k + 2), ctr + UInt32(k + 1)) }
             }
             // dangling roots: thin strips hanging 4 to 15 cm, swaying in the flow
             let nr = Int(r.range(6, 14))
