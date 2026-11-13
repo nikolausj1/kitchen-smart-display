@@ -149,6 +149,7 @@ enum AQPlantShaders {
     #pragma arguments
     """ + "\n" + AQShaders.mediumArguments + "\n" + """
     float3 aq_trans;
+    float3 aq_grade;
 
     #pragma body
     """ + "\n" + AQShaders.worldPos + "\n" + """
@@ -164,6 +165,16 @@ enum AQPlantShaders {
     float3 sat = alb * normalize(alb + 0.001);
     float3 transCol = mix(sat, sat * float3(1.25, 1.15, 0.55), 0.35);
     _output.color.rgb += transCol * 1.9 * tr * depthK;
+    // round 4 grade: real plants under a tank light read less saturated and more olive than the albedo
+    // suggests; the side turned from the light is darker and bluer (lit only by the water around it), and
+    // low in the tank, under the canopy, everything is darker
+    float3 oc = _output.color.rgb;
+    float olum = dot(oc, float3(0.30, 0.59, 0.11));
+    oc = mix(float3(olum), oc, aq_grade.x);
+    float away = smoothstep(0.15, -0.65, wn.y);
+    oc = mix(oc, oc * float3(0.70, 0.84, 1.0) * 0.82, away * aq_grade.y);
+    oc *= mix(1.0, 0.68 + 0.32 * smoothstep(1.0, aq_waterY * 0.72, aq_wp.y), aq_grade.z);
+    _output.color.rgb = oc;
     _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
     """
 }
