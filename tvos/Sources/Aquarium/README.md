@@ -63,6 +63,7 @@ One scene unit is one centimetre, in true tank coordinates:
 | `AquariumHardscapeScape.swift` | `AquariumScape`: spiderwood, rock group and cave, SDF, landing spots, moss and anubias spots |
 | `AquariumPlantBed.swift` | `AquariumPlantBed`: every species as one merged mesh, cover points, stem obstacles, drifting floaters; owns the reef |
 | `AquariumPlantShaders.swift` | Plant sway (length-tuned, travelling gusts) with the pushers, procedural leaf detail, backlit translucency |
+| `AquariumPlantPearls.swift` | Pearling: oxygen bubbles that swell on stem tops and ribbons, let go and rise, all in the vertex shader (round 4) |
 | `AquariumPlantPushers.swift` | The pusher springs (`AquariumPlantInteraction.setPushers`): slots, damped springs, plant-top map |
 | `AquariumReef.swift` | `AquariumReef`: placement, reactions, feather-duster worms, urchins, the starfish; the reef geometry shader |
 | `AquariumAnemone.swift` | The procedural anemones (four species), their tissue surface and translucency fragment shaders |
@@ -541,6 +542,54 @@ The owner chose fine natural river gravel over sand ("the sand looks very fake s
 - **Quality.** `Quality.gravelParallaxSteps` / `gravelParallaxReach`: Mac 14 steps over the whole bed, `.appleTV` 8
   steps on the front 15 cm only. `AQ_GRAVEL_POM=N` overrides the steps (0: normal-mapped only).
 - **The snail** moved to an end pane, see `Creatures/README.md`.
+## Vegetation (round 4)
+
+The owner's round 3 verdict was "looks very fake still" and "jagged edges". What changed, by species:
+
+- **Vallisneria.** A plant is a mother crown plus one to three daughter crowns on a runner, each a flat fan of
+  tape leaves. About a third of the leaves stop well short of the surface; the rest bow over in a wide arc 3 to 7
+  cm under it and trail flat along the surface with the filter current (no more sharp elbows). Olive colour,
+  young leaves lighter, old ones yellowing to a brown or melted tip, algae film on some, inner leaves of a crown
+  in its shade (baked). About one plant in three has a broken old leaf lying on the substrate beside it. Every
+  leaf walks its path before it is built: if it would enter a resting sleeve's volume it is stood up and
+  trailed backward, else dropped, so no ribbon crosses a cover.
+- **Stem plants.** Rotala and Ludwigia rebuilt from "plastic pine sprigs": longer internodes, fewer stems per
+  spot, bare lower stems and missing leaves, low leaves held out and drooping, top leaves turned up, muted
+  pink-bronze and copper tips, darker real-leaf albedo, pinnate veins and darker margins in the surface shader,
+  the bush darker toward its base.
+- **Planted around the stones.** Crypts and small swords tucked at the back and sides of every stone's foot
+  (never in front of a cover or in the open sand), and up to three Java ferns on sloping stone faces (rhizome on
+  the rock, narrow wavy dark leaves; the sword scan narrowed, so no new draw call).
+- **Carpet.** Hairgrass is no longer a lawn: drifts that are thickest near stones and wood and break up toward
+  the open front, fuller tufts.
+- **Colour and light.** All plants are Lambert (no specular): under water a leaf reflects about 0.2 percent at
+  normal incidence, and the PBR sheen washed every upturned leaf grey-white. A plant grade in
+  `AQPlantShaders.fragment` (`aq_grade`: saturation 0.88, shaded-side blue 0.55, depth darkening 1.0) makes the side
+  turned from the light darker and bluer and the low canopy darker. Swords, anubias and floaters toned to olive.
+  `AQ_PL_LM=pbr` brings the old lighting model back for comparison.
+- **Edges.** The sword, crypt and anubias scans are edge padded (leaf colour runs under the transparent border, so
+  edges and mips never fringe dark) and the alpha cut is 0.1 (was 0.4): the mesh already follows each leaf's
+  outline, so the cut only drops empty corners and the scan's soft rim stays. Ribbons and stem leaves are
+  outline geometry with no cutout at all, so with the scene's multisampling their edges are antialiased.
+- **Pearling.** `AquariumPlantPearls`: 50 pearls (`pearlCount`, scaled by density) tied to stem tops and
+  mid-ribbons, each on its own 7 to 22 s cycle in the vertex shader, drifting with the shared flow. One draw call. `AQ_PEARLS=0` switches them off.
+- **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
+  green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
+  detail and the round 2 scans were judged enough).
+
+Motion is unchanged in kind (length-tuned sway with phase lag up the leaf, travelling gusts, the pushers with
+their caps and the spring overshoot); the new geometry uses it as before.
+
+| Layout | Plant triangles before (mac / tv) | after (mac / tv) | Draw calls before (mac / tv) | after (mac / tv) |
+|---|---|---|---|---|
+| A | 1.58 M / 0.71 M | 1.04 M / 0.40 M | 32 / 25 | 31 / 24 |
+| C | 1.13 M / 0.51 M | 0.79 M / 0.35 M | 27 / 21 | 29 / 25 |
+| D | 1.05 M / 0.51 M | 0.89 M / 0.38 M | 30 / 23 | 29 / 25 |
+| E | 0.93 M / 0.44 M | 0.53 M / 0.27 M | 29 / 24 | 29 / 25 |
+
+(Plant counts include the reef, which is built by the plant bed.) App bench, TV preset 1080p, layout C, quietest
+of several runs on a shared machine: GPU 6.8 ms before, 6.3 ms after; update 5.0 ms before, 5.6 after (noise; the
+plants' own share 0.28 to 0.30 ms before, 0.31 to 0.34 ms after).
 
 ## Known limits
 
