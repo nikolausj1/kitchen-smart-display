@@ -531,7 +531,10 @@ what went in, drops above, a crown for strong ones); the net appends its own for
 
 **Cost** (M1 Pro shared with six other render jobs, load average about 20; app bench, `.appleTV`, layout C, live, a
 visit in the window; per 30 Hz bench frame, so twice the per-frame cost at 60 Hz): net step mean 0.30 ms (p95 0.7), its
-visuals 0.18 ms (p95 0.5), worst single net frame 4.5 ms (noise: the same frames are 0.3 ms in other runs). The cloth runs
+visuals 0.18 ms (p95 0.5), worst single net frame 4.5 ms (noise). Rerun on a quieter machine (load 10, after the
+restart): step 0.18 ms, visuals 0.10 ms, worst net frame 0.40 ms (the whole sleeve update that frame 2.1 ms).
+Memory, `AQ_DROP_EVERY=8 --app-bench --layout A --at 1 --frames 9000` (34 songs, most skipped by the next one while the
+net works): footprint 1192 MB at song 4, 1188 to 1200 MB to song 34, 1074 MB at the end. Flat. The cloth runs
 at 60 Hz with 3 iterations; the choreography at 120 Hz.
 
 Flags: `AQ_NET_STYLE=clean|careful|miss|slip`, `AQ_NET_SIDE=1|-1`, `AQ_NET_CATCH=none|nearMiss|wriggleFree|leapFromNet`
