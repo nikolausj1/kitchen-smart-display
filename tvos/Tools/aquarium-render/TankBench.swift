@@ -197,36 +197,34 @@ func runTankBench() {
 
     // MARK: swap memory bench
     if let n = swapBench {
-        weak var lastStage: AquariumStage?
-        weak var lastScene: SCNScene?
         var current: AquariumStage?
         var idx = 0
+        // weak references to every retired stage's parts: what is still alive after it was let go
+        var ghosts: [(name: String, stage: Weak<AquariumStage>, scene: Weak<SCNScene>, aq: Weak<AquariumScene>)] = []
         let m0 = footprintMB()
         print(String(format: "swap bench: %d swaps, %@ quality, %dx%d; footprint at start %.0f MB", n, qname, w, h, m0))
-        print("swap | preset | build s | footprint MB | previous stage freed")
+        print("swap | preset | build s | footprint MB | retired stages still alive (stage/scene/AquariumScene)")
         for i in 0...n {
             autoreleasepool {
                 let p = AquariumTankPreset.all[idx]
                 let (st, bt) = build(p)
-                weak var prevStage = current
-                let prevScene = current?.scene.scene
-                weak var prevSceneW = prevScene
-                _ = prevScene
+                if let c = current { ghosts.append((p.name, Weak(c), Weak(c.scene.scene), Weak(c.scene))) }
                 off.show(st)
                 current = st
-                // run the new tank for 2 s (light up and a little life), rendering every frame
                 var t = 1.0 / 30
                 st.mood?.lightUp()
                 for _ in 0..<60 { autoreleasepool { st.mood?.update(time: t); st.scene.update(time: t); off.frame(t, read: false) }; t += 1.0 / 30 }
-                let freed = prevStage == nil && prevSceneW == nil
-                lastStage = prevStage; lastScene = prevSceneW
-                print(String(format: "%4d | %@ | %.2f | %.0f | %@", i, p.name.padding(toLength: 15, withPad: " ", startingAt: 0), bt, footprintMB(), i == 0 ? "-" : (freed ? "yes" : "NO")))
                 idx = AquariumTankPreset.step(idx, by: 1)
+                _ = bt
+                print(String(format: "%4d | %@ | %.2f | %.0f", i, p.name.padding(toLength: 15, withPad: " ", startingAt: 0), bt, footprintMB()), terminator: "")
             }
+            let alive = ghosts.reduce((0, 0, 0)) { ($0.0 + ($1.stage.value != nil ? 1 : 0), $0.1 + ($1.scene.value != nil ? 1 : 0), $0.2 + ($1.aq.value != nil ? 1 : 0)) }
+            print(" | \(alive.0)/\(alive.1)/\(alive.2)")
         }
-        _ = lastStage; _ = lastScene
         print(String(format: "footprint end %.0f MB (start %.0f)", footprintMB(), m0))
         if ProcessInfo.processInfo.environment["AQ_SWAP_PAUSE"] != nil { print("pid \(getpid()) paused for leaks"); sleep(600) }
         return
     }
 }
+
+final class Weak<T: AnyObject> { weak var value: T?; init(_ v: T) { value = v } }

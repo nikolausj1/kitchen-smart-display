@@ -23,6 +23,13 @@ import os
 //   debug.aquariumTier     0...5    pin the frame governor's tier (AquariumFrameGovernor); unset: it adapts
 //   debug.aquariumSlowMs   ms       sleep this long in every update (to watch the governor step down)
 //
+// Tanks (round 4, AquariumTankPresets.swift): a left or right swipe on the Siri Remote's touch surface (RootView,
+// only while the Aquarium is on show) posts `.aquariumTankStep`; the host builds the next tank off the main and
+// render threads while the current one keeps running, then the director dims the tank light, swaps the stage
+// while dark, and strikes the new tank's light. Local to this TV (UserDefaults, never the hub):
+//   aquarium.tank          the chosen tank's name (unset: a different preset each day)
+//   aquarium.autoTank      0 off (default), 1 a new tank every 5 songs, 2 every hour
+//
 // The frame governor (AquariumFrameGovernor) runs in the director: it measures the delivered frame interval and
 // steps quality down a tier when the tank cannot hold 30 fps (back up only after a long steady stretch). Every
 // 10 s it logs one line (Logger and print, so `devicectl device process launch --console` shows it): fps, frame
@@ -46,9 +53,15 @@ struct AquariumView: View {
                 .opacity(host.ready ? 1 : 0)
                 .animation(.easeInOut(duration: 1.6), value: host.ready)
             if showHUD { AquariumHUD(host: host) }
+            AquariumTankCard(host: host)
         }
         .ignoresSafeArea()
+        .onReceive(NotificationCenter.default.publisher(for: .aquariumTankStep)) { note in
+            host.step((note.userInfo?["step"] as? Int) ?? 1)
+        }
+        .onChange(of: model.shown?.key) { _, _ in host.songChanged() }
         .onAppear {
+            host.model = model
             model.sink = host.director
             if demoOn { demo.start() }
             host.start()
@@ -84,6 +97,32 @@ final class AquariumHost: ObservableObject {
     private(set) var buildReport = ""
     /// The preset's drawable fraction (the governor's tiers 4 and 5 go below it).
     private var baseRenderScale: Float = 0.5
+
+    // Tanks (round 4)
+    weak var model: AquariumModel?
+    /// The tank on show, and the one the remote last asked for (they differ while a change is under way).
+    private(set) var tankIndex = 0
+    private var wantedIndex = 0
+    /// A new tank is being built or the light is changing over: one change at a time; swipes in the meantime
+    /// move `wantedIndex` and the latest wins when this one is done.
+    private var swapping = false
+    /// The name card (the tank's name, fading out two seconds after its light is up).
+    @Published private(set) var card: AquariumTankPreset?
+    @Published private(set) var cardVisible = false
+    private var cardSeq = 0
+    private var songsSinceChange = 0
+    private var lastChange = Date()
+    private var hourly: Timer?
+    /// Wall time of the last tank build (for the log and the HUD).
+    private(set) var lastSwapReport = ""
+
+    static let tankKey = "aquarium.tank"
+    static let autoKey = "aquarium.autoTank"
+    /// The saved tank, or a different preset each day until one is chosen.
+    static func savedTankIndex() -> Int {
+        AquariumTankPreset.index(of: UserDefaults.standard.string(forKey: tankKey))
+            ?? Int(AquariumStageConfig.daySeed() % UInt64(AquariumTankPreset.all.count))
+    }
 
     init() {
         let d = UserDefaults.standard
@@ -138,10 +177,11 @@ final class AquariumHost: ObservableObject {
         guard !building else { return }
         building = true
         let device = view.device ?? MTLCreateSystemDefaultDevice()
-        var cfg = AquariumStageConfig()
-        cfg.quality = quality
-        cfg.seed = AquariumStageConfig.daySeed()
-        cfg.live = true
+        var cfg = baseConfig()
+        tankIndex = Self.savedTankIndex()
+        wantedIndex = tankIndex
+        cfg.apply(AquariumTankPreset.all[tankIndex])
+        startHourly()
         let log = AquariumModel.log
         Task.detached(priority: .userInitiated) { [weak self] in
             let m0 = AquariumMemory.footprintMB()
@@ -183,7 +223,122 @@ final class AquariumHost: ObservableObject {
         AquariumModel.log.info("aquarium on screen: drawable \(Int(px.width))x\(Int(px.height)), \(self.quality.framesPerSecond) fps cap, MSAA \(self.quality.antialiasing)x")
     }
 
+    private func baseConfig() -> AquariumStageConfig {
+        var cfg = AquariumStageConfig()
+        cfg.quality = quality
+        cfg.seed = AquariumStageConfig.daySeed()
+        cfg.live = true
+        return cfg
+    }
+
+    // MARK: Changing tanks
+
+    /// The remote's swipe: the next (+1) or previous (-1) tank. Saved at once; the change follows.
+    func step(_ d: Int) {
+        guard !stopped else { return }
+        wantedIndex = AquariumTankPreset.step(wantedIndex, by: d)
+        let p = AquariumTankPreset.all[wantedIndex]
+        UserDefaults.standard.set(p.name, forKey: Self.tankKey)
+        showCard(p)
+        songsSinceChange = 0
+        lastChange = Date()
+        pumpSwap()
+    }
+
+    /// A new song (the automatic change, if it is on).
+    func songChanged() {
+        songsSinceChange += 1
+        if UserDefaults.standard.integer(forKey: Self.autoKey) == 1, songsSinceChange >= 5 { step(1) }
+    }
+
+    private func startHourly() {
+        hourly?.invalidate()
+        hourly = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, UserDefaults.standard.integer(forKey: Self.autoKey) == 2,
+                      Date().timeIntervalSince(self.lastChange) >= 3600 else { return }
+                self.step(1)
+            }
+        }
+    }
+
+    private func showCard(_ p: AquariumTankPreset) {
+        card = p
+        cardVisible = true
+        cardSeq += 1
+        let seq = cardSeq
+        Task { @MainActor [weak self] in
+            // up while the new tank is built and lit, then two seconds more
+            var waited = 0.0
+            while let self, self.swapping || self.wantedIndex != self.tankIndex, waited < 60 {
+                try? await Task.sleep(nanoseconds: 200_000_000); waited += 0.2
+            }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard let self, self.cardSeq == seq else { return }
+            self.cardVisible = false
+        }
+    }
+
+    /// Start the next change if one is wanted and none is running. The new stage is assembled on a background
+    /// task (the current tank keeps running), compiled for the view, then handed to the director, which dims the
+    /// light, and calls back when it is dark to swap the scenes here.
+    private func pumpSwap() {
+        guard stage != nil, !swapping, !stopped, wantedIndex != tankIndex else { return }
+        swapping = true
+        let idx = wantedIndex
+        let preset = AquariumTankPreset.all[idx]
+        let arrival = model?.arrival()
+        let arrivalKey = model?.shownKey
+        let cfg = baseConfig()
+        let device = view.device ?? MTLCreateSystemDefaultDevice()
+        let log = AquariumModel.log
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let m0 = AquariumMemory.footprintMB()
+            let t0 = Date()
+            let st = AquariumStage.assembleForSwap(device: device, config: cfg, preset: preset, arrival: arrival)
+            let secs = Date().timeIntervalSince(t0)
+            let report = String(format: "tank '%@' built in %.1f s, mem %.0f -> %.0f MB", preset.name, secs, m0, AquariumMemory.footprintMB())
+            log.info("aquarium \(report, privacy: .public)")
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.lastSwapReport = report
+                // a newer swipe while it was building: let this one go, build the wanted one
+                guard !self.stopped, self.wantedIndex == idx else { self.swapping = false; self.pumpSwap(); return }
+                self.view.prepare([st.scene.scene]) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        guard !self.stopped, self.wantedIndex == idx else { self.swapping = false; self.pumpSwap(); return }
+                        self.director.beginSwap(onDark: { [weak self] in
+                            Task { @MainActor in self?.finishSwap(st, index: idx, songKey: arrivalKey) }
+                        }, onLit: { [weak self] in
+                            Task { @MainActor in
+                                guard let self else { return }
+                                self.swapping = false
+                                self.pumpSwap()
+                            }
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    /// The light is off: the new stage goes on the view and the director; the old one is let go (released on a
+    /// background queue a moment later, after SceneKit's render thread has moved off it).
+    private func finishSwap(_ st: AquariumStage, index: Int, songKey: String?) {
+        guard !stopped else { swapping = false; return }
+        director.attachSwapped(st)
+        view.scene = st.scene.scene
+        view.pointOfView = st.scene.cameraNode
+        let old = stage
+        stage = st
+        tankIndex = index
+        if model?.shownKey != songKey { model?.resendShown() }   // the song changed while it was being built
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) { withExtendedLifetime(old) {} }
+    }
+
     func stop() {
+        hourly?.invalidate(); hourly = nil
         stopped = true
         view.isPlaying = false
         view.delegate = nil
@@ -235,7 +390,59 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         if governor.tier > 0 { pendingTier = governor.tier }
     }
     private var pendingTier: Int?
-    func detach() { lock.withLock { stage = nil } }
+    func detach() { lock.withLock { stage = nil; swapRequest = nil; lightUpPending = false }; dimming = nil; lighting = nil }
+
+    // MARK: Tank change (round 4)
+    private var swapRequest: (onDark: () -> Void, onLit: () -> Void)?   // under the lock
+    private var lightUpPending = false                                    // under the lock
+    private var dimming: (onDark: () -> Void, onLit: () -> Void, signalled: Bool)?   // render thread
+    private var lighting: (() -> Void)?                                   // render thread
+    private var pendingOnLit: (() -> Void)?                               // under the lock
+
+    /// Dim the current tank's light; `onDark` (render thread) once it is off, `onLit` once the new tank is lit.
+    func beginSwap(onDark: @escaping () -> Void, onLit: @escaping () -> Void) {
+        lock.withLock { swapRequest = (onDark, onLit) }
+    }
+
+    /// The new stage (main thread, in `onDark`): its own clock from the start, its light struck at its first frame.
+    func attachSwapped(_ s: AquariumStage) {
+        lock.withLock {
+            stage = s; clock = 1.0 / 30; lastTime = nil; lightUpPending = true
+        }
+        if governor.tier > 0 { pendingTier = governor.tier }
+    }
+
+    /// Per frame, before the scene update: the change-over's light, then the mood.
+    private func tankLight(_ stage: AquariumStage) {
+        let (req, up, onLit): ((onDark: () -> Void, onLit: () -> Void)?, Bool, (() -> Void)?) = lock.withLock {
+            let r = swapRequest; swapRequest = nil
+            let u = lightUpPending; lightUpPending = false
+            let l = u ? pendingOnLit : nil
+            if u { pendingOnLit = nil }
+            return (r, u, l)
+        }
+        if let r = req {
+            dimming = (r.onDark, r.onLit, false)
+            stage.mood?.dim(to: 0, seconds: 0.9)
+        }
+        if up {
+            dimming = nil
+            nextPerfLog = clock + 10
+            stage.mood?.setLevel(0)
+            stage.mood?.lightUp()
+            lighting = onLit ?? {}
+        }
+        stage.mood?.update(time: clock)
+        if let d = dimming, !d.signalled, !(stage.mood?.animating ?? false) {
+            dimming = (d.onDark, d.onLit, true)
+            lock.withLock { pendingOnLit = d.onLit }
+            d.onDark()
+        }
+        if let l = lighting, !(stage.mood?.animating ?? false) {
+            lighting = nil
+            l()
+        }
+    }
     func send(_ command: AquariumCommand) { lock.withLock { pending.append(command) } }
     func stats() -> Stats { lock.withLock { _stats } }
 
@@ -257,6 +464,7 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         }
         if let pt = pendingTier { stage.scene.applyPerformanceTier(min(pt, 3)); pendingTier = nil }
         let t0 = DispatchTime.now().uptimeNanoseconds
+        tankLight(stage)
         stage.scene.update(time: clock)
         if slowMs > 0 { usleep(useconds_t(slowMs * 1000)) }
         let t1 = DispatchTime.now().uptimeNanoseconds
@@ -353,6 +561,40 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
     }
 }
 
+// MARK: - Tank name card
+
+/// The tank's name and one line about it, top left, in the Now Playing view's type; fades two seconds after
+/// the new tank's light is up.
+private struct AquariumTankCard: View {
+    @ObservedObject var host: AquariumHost
+    var body: some View {
+        GeometryReader { geo in
+            let W = geo.size.width
+            if let p = host.card {
+                VStack(alignment: .leading, spacing: W * 0.004) {
+                    Text(p.name)
+                        .font(.system(size: W * 0.0242, weight: .bold))
+                    Text(p.blurb)
+                        .font(.system(size: W * 0.0147, weight: .regular))
+                        .opacity(0.8)
+                }
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.7), radius: W * 0.004)
+                .padding(.leading, W * 0.05)
+                .padding(.top, W * 0.045)
+                .opacity(host.cardVisible ? 1 : 0)
+                .animation(.easeInOut(duration: host.cardVisible ? 0.35 : 0.9), value: host.cardVisible)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+extension Notification.Name {
+    /// The remote's tank swipe: userInfo["step"] = +1 (next) or -1 (previous). Posted by RootView.
+    static let aquariumTankStep = Notification.Name("aquariumTankStep")
+}
+
 // MARK: - HUD
 
 /// Frame-time HUD for the first run on the real TV: frames per second, ms per frame, the scene update, the
@@ -369,6 +611,7 @@ private struct AquariumHUD: View {
                 Text(String(format: "drawable %.0fx%.0f   MSAA %dx   cap %d fps   t=%.0f s",
                             s.drawable.width, s.drawable.height, host.quality.antialiasing, host.quality.framesPerSecond, s.clock))
                 Text(s.report.isEmpty ? "building..." : s.report)
+                if !host.lastSwapReport.isEmpty { Text(host.lastSwapReport) }
                 Text(String(format: "mem %.0f MB, avail %.0f MB", AquariumMemory.footprintMB(), AquariumMemory.availableMB()))
             }
             .font(.system(size: 22, weight: .medium, design: .monospaced))
