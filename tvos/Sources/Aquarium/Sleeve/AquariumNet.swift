@@ -1109,7 +1109,7 @@ final class AquariumNet {
             m.writesToDepthBuffer = false
             m.readsFromDepthBuffer = true
             let mods: [SCNShaderModifierEntryPoint: String] = [.surface: AquariumNet.meshSurface]
-            if water { scene.medium.apply(to: m, extra: mods) } else { m.shaderModifiers = mods }
+            if water { scene.medium.apply(to: m, fragment: AquariumNet.meshFragment, extra: mods) } else { m.shaderModifiers = mods }
             m.setValue(NSNumber(value: clip), forKey: "nt_clip")
             m.setValue(NSNumber(value: scene.tank.waterline), forKey: "nt_waterline")
             return m
@@ -1290,6 +1290,23 @@ final class AquariumNet {
         }
         return t
     }
+
+    /// The water's medium for the see-through mesh (QA D15): the in-scattered haze is added in proportion to the
+    /// mesh's coverage (the output is premultiplied). The opaque variant added all of it, so in the dark, hazy tanks
+    /// (Jellyfish, Moon Pool) the bag read as an opaque dark blue sheet.
+    static let meshFragment = AQShaders.mediumFunctions + "\n" + """
+
+    #pragma arguments
+    """
+        + "\n" + AQShaders.mediumArguments + "\n" + """
+
+    #pragma body
+    """
+        + "\n" + AQShaders.worldPos + "\n" + """
+    float3 nt_h = aq_medium(float3(0.0), aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
+    float3 nt_t = aq_medium(float3(1.0), aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0) - nt_h;
+    _output.color.rgb = _output.color.rgb * nt_t + nt_h * _output.color.a;
+    """
 
     /// Wire: clip at the waterline (the copy in the water draws below it, the copy in the air above it).
     static let clipSurface = """
