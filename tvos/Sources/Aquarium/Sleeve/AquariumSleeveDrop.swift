@@ -42,7 +42,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     public static var excludedArrivals: [AquariumLayoutChoice: Set<Arrival>] = [
         // (round 3c, 2026-11-12: lean, glide and dive 10 of 10 everywhere except glide on A, 9: one fell back to
         // the weak wood spot and bedded unreadable)
-        .a: [.glide, .tumble, .stack, .knock],
+        // (round 4, Justin 2026-11-12: "Don't be afraid to allow fish or layout to be in front of the album. Looks
+        // more real if its not perfect every time": glide is back on A; tumble stays out for physics, stack and
+        // knock for one album)
+        .a: [.tumble, .stack, .knock],
         .c: [.tumble, .stack, .knock],
         .d: [.tumble, .stack, .knock],
         .e: [.tumble, .stack, .knock],
@@ -51,10 +54,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Authored spots that do not hold the 47 cm sleeve readable (round 3, `--sleeve-check`, 10 seeds): the plate
     /// beds in a few degrees flatter and a few cm deeper than planned and a twig or the anubias crosses the art
     /// (A's wood), or it never settles against the stone (E's centre stone). Used only while another spot is free.
-    public static var weakSpots: [AquariumLayoutChoice: Set<String>] = [
-        .a: ["lean on wood"],
-        .e: ["lean on the centre stone"],
-    ]
+    public static var weakSpots: [AquariumLayoutChoice: Set<String>] = [:]   // (round 4: the weak spots are back in the mix)
 
     /// How a sleeve flies on the way down (set from the arrival).
     struct FallStyle {
@@ -114,6 +114,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     public let node = SCNNode()
     public var physics: AquariumSleevePhysics
+    /// Round 4: the random term in the pose score (was 1.2): variety over the best view; a board may rest partly
+    /// behind a stone, a branch or plants. AQ_SLEEVE_VARIETY=x overrides.
+    public var variety: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_VARIETY"] ?? "") ?? 3.5
     /// Off for cost checks (AQ_OFF=silt).
     public var siltEnabled: Bool { get { silt.enabled } set { silt.enabled = newValue } }
     public private(set) var events: [Event] = []
@@ -803,7 +806,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let readable = !coverHidden(center: r.center, q: r.q)
                 let corridor = corridorClearance(center: r.center, q: r.q)
                 nSolved += 1; nReadable += readable ? 1 : 0; nClear += corridor >= 1.5 ? 1 : 0
-                var score = abs(lean * 180 / .pi - 73) * 0.12 + 0 + ctx.rng.unit() * 1.2 + (sp.name.hasPrefix("found") ? 1.0 : 0)
+                var score = abs(lean * 180 / .pi - 73) * 0.12 + 0 + ctx.rng.unit() * variety + (sp.name.hasPrefix("found") ? 1.0 : 0)
                 // set back from the glass (its foot 10 cm or more behind it) and turned off it
                 score += scoreGentle ? 0 : max(0, r.base.z + 11) * 0.35
                 let ry = abs(atan2(r.q.act(SIMD3(0, 0, 1)).x, r.q.act(SIMD3(0, 0, 1)).z))
