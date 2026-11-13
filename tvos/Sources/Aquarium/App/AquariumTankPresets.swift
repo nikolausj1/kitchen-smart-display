@@ -21,11 +21,19 @@ import simd
 
 // MARK: - Community
 
-/// One species in a community: an identifier and how many.
+/// One species in a community: its key and how many, plus the optional roster fields of the `fishlife` worker's
+/// `AquariumCommunity` entry (how many are in view at once, how long one stays before swimming off, the group size),
+/// nil for the species' defaults. INTEGRATION: map each member one to one onto an `AquariumCommunity` entry; build
+/// with `AquariumCast.speciesBuilders[species]`.
 public struct AquariumCommunityMember: Equatable, Codable {
     public var species: String
     public var count: Int
-    public init(_ species: String, _ count: Int) { self.species = species; self.count = count }
+    public var inView: Int?
+    public var dwell: Double?
+    public var groupSize: Int?
+    public init(_ species: String, _ count: Int, inView: Int? = nil, dwell: Double? = nil, groupSize: Int? = nil) {
+        self.species = species; self.count = count; self.inView = inView; self.dwell = dwell; self.groupSize = groupSize
+    }
 }
 
 /// Who lives in the tank. Identifiers in use today (the adapter knows these):

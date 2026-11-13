@@ -223,6 +223,10 @@ func runTankBench() {
                 if let c = current { ghosts.append((p.name, Weak(c), Weak(c.scene.scene), Weak(c.scene))) }
                 // AQ_SWAP_PREPARE=1: compile the new scene on the renderer first, as the app's SCNView.prepare does
                 if ProcessInfo.processInfo.environment["AQ_SWAP_PREPARE"] == "1" { _ = off.renderer.prepare(st.scene.scene, shouldAbortBlock: nil) }
+                // AQ_SWAP_PREPARE=2: compile it on a throwaway renderer instead (what the app does since round 4)
+                if ProcessInfo.processInfo.environment["AQ_SWAP_PREPARE"] == "2" {
+                    autoreleasepool { let r = SCNRenderer(device: device, options: nil); _ = r.prepare(st.scene.scene, shouldAbortBlock: nil) }
+                }
                 off.show(st)
                 current = st
                 var t = st.swapClock

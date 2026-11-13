@@ -338,6 +338,7 @@ final class AquariumHost: ObservableObject {
             let m0 = AquariumMemory.footprintMB()
             let t0 = Date()
             let st = AquariumStage.assembleForSwap(device: device, config: cfg, preset: preset, arrival: arrival)
+            AquariumHost.compile(st, device: device)
             let secs = Date().timeIntervalSince(t0)
             let report = String(format: "tank '%@' built in %.1f s, mem %.0f -> %.0f MB", preset.name, secs, m0, AquariumMemory.footprintMB())
             log.info("aquarium \(report, privacy: .public)")
@@ -346,23 +347,30 @@ final class AquariumHost: ObservableObject {
                 self.lastSwapReport = report
                 // a newer swipe while it was building: let this one go, build the wanted one
                 guard !self.stopped, self.wantedIndex == idx else { self.retire(st); self.swapping = false; self.pumpSwap(); return }
-                self.view.prepare([st.scene.scene]) { [weak self] _ in
+                self.director.beginSwap(onDark: { [weak self] in
+                    Task { @MainActor in self?.finishSwap(st, index: idx, songKey: arrivalKey) }
+                }, onLit: { [weak self] in
                     Task { @MainActor in
                         guard let self else { return }
-                        guard !self.stopped, self.wantedIndex == idx else { self.retire(st); self.swapping = false; self.pumpSwap(); return }
-                        self.director.beginSwap(onDark: { [weak self] in
-                            Task { @MainActor in self?.finishSwap(st, index: idx, songKey: arrivalKey) }
-                        }, onLit: { [weak self] in
-                            Task { @MainActor in
-                                guard let self else { return }
-                                self.swapping = false
-                                self.logRetired()
-                                self.pumpSwap()
-                            }
-                        })
+                        self.swapping = false
+                        self.logRetired()
+                        self.pumpSwap()
                     }
-                }
+                })
             }
+        }
+    }
+
+    /// Compile a new tank's materials before it goes on the view, on a throwaway renderer (background thread).
+    /// NOT `SCNView.prepare`: the view's renderer keeps what it prepared for every scene it was ever given, about
+    /// 45 MB a tank change (`aquarium-render --swap-bench 16` with AQ_SWAP_PREPARE=1 grows 1364 -> 1740 -> 1996 MB per
+    /// cycle of eight; a throwaway renderer, AQ_SWAP_PREPARE=2, stays flat at 1430 to 1520 MB). The compiled
+    /// pipelines are shared through the device, so the view's first frame of the new tank finds them; the light is
+    /// off at that moment anyway.
+    nonisolated static func compile(_ st: AquariumStage, device: MTLDevice?) {
+        autoreleasepool {
+            let r = SCNRenderer(device: device, options: nil)
+            _ = r.prepare(st.scene.scene, shouldAbortBlock: nil)
         }
     }
 
@@ -374,15 +382,8 @@ final class AquariumHost: ObservableObject {
         stage = nil
         Task.detached(priority: .userInitiated) { [weak self] in
             let st = AquariumStage.assembleForSwap(device: device, config: cfg, preset: preset, arrival: arrival)
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.view.prepare([st.scene.scene]) { [weak self] _ in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        self.finishSwap(st, index: index, songKey: songKey)
-                    }
-                }
-            }
+            AquariumHost.compile(st, device: device)
+            await MainActor.run { [weak self] in self?.finishSwap(st, index: index, songKey: songKey) }
         }
     }
 
