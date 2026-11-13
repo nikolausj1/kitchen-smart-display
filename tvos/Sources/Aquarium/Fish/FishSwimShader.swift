@@ -35,6 +35,9 @@ public struct FishSwimUniforms {
     public var life = SIMD4<Float>(0, 0, 0, 0)
     /// Extra glint of the iridescent stripe (the flash of a startled tetra rolling), 0...1.
     public var flash: Float = 0
+    /// Round 4: each eye on its own (FishGaze.shader): right yaw, right pitch, left yaw, left pitch. Read only by the
+    /// eye part's program (`fs_eye`).
+    public var eye = SIMD4<Float>(0, 0, 0, 0)
 
     public init() {}
 
@@ -51,6 +54,7 @@ public struct FishSwimUniforms {
             m.setValue(f, forKey: "fs_fins")
             m.setValue(l, forKey: "fs_life")
             m.setValue(fl, forKey: "fs_flash")
+            m.setValue(NSValue(scnVector4: SCNVector4(eye)), forKey: "fs_eye")
         }
     }
 
@@ -67,6 +71,7 @@ public struct FishSwimUniforms {
             if k.contains(.fins) { if f == nil { f = NSValue(scnVector4: SCNVector4(fins)) }; m.setValue(f, forKey: "fs_fins") }
             if k.contains(.life) { if l == nil { l = NSValue(scnVector4: SCNVector4(life)) }; m.setValue(l, forKey: "fs_life") }
             if k.contains(.flash) { if fl == nil { fl = NSNumber(value: flash) }; m.setValue(fl, forKey: "fs_flash") }
+            if k.contains(.eye) { m.setValue(NSValue(scnVector4: SCNVector4(eye)), forKey: "fs_eye") }
             for (bit, key, v) in extra where k.contains(bit) { m.setValue(v, forKey: key) }
         }
     }
@@ -81,11 +86,14 @@ public struct FishUniformMask: OptionSet {
     static let life = FishUniformMask(rawValue: 8), flash = FishUniformMask(rawValue: 16)
     static let scull = FishUniformMask(rawValue: 32), vent = FishUniformMask(rawValue: 64)
     static let inflate = FishUniformMask(rawValue: 128), pfFin = FishUniformMask(rawValue: 256), pfPec = FishUniformMask(rawValue: 512)
+    /// Round 4: the eyes' own turn (FishGaze).
+    static let eye = FishUniformMask(rawValue: 1024)
     static let all = FishUniformMask(rawValue: 0xFFFF)
 
     static let keys: [(FishUniformMask, String)] = [(.wave, "fs_wave"), (.bend, "fs_bend"), (.fins, "fs_fins"), (.life, "fs_life"),
                                                      (.flash, "fs_flash"), (.scull, "fs_scull"), (.vent, "fs_vent"),
-                                                     (.inflate, "pf_inflate"), (.pfFin, "pf_fin"), (.pfPec, "pf_pec")]
+                                                     (.inflate, "pf_inflate"), (.pfFin, "pf_fin"), (.pfPec, "pf_pec"),
+                                                     (.eye, "fs_eye")]
 
     static func masks(for g: SCNGeometry) -> [FishUniformMask] {
         g.materials.map { m in
@@ -161,9 +169,9 @@ enum FishSwimShader {
             {
                 float side = p.z >= 0.0 ? 1.0 : -1.0;
                 float3 E = float3(\(f(0.5 - c.eye.x)), \(f(c.eye.y)), side * \(f(c.eye.z)));
-                // both eyes turn together (conjugate gaze): + yaw looks to the fish's left
-                float yaw = fs_life.x;
-                float pit = fs_life.y * side;
+                // round 4: each eye turns on its own (FishGaze): fs_eye = right yaw, right pitch, left yaw, left pitch
+                float yaw = side > 0.0 ? fs_eye.x : fs_eye.z;
+                float pit = (side > 0.0 ? fs_eye.y : fs_eye.w) * side;
                 float3 q = p - E;
                 float cp = cos(pit), sp = sin(pit);
                 q = float3(q.x, q.y * cp + q.z * sp, -q.y * sp + q.z * cp);
@@ -229,7 +237,7 @@ enum FishSwimShader {
         float4 fs_bend;
         float4 fs_fins;
         float4 fs_life;
-        """ + (c.scull != nil ? "\nfloat4 fs_scull;\nfloat4 fs_vent;\n" : "\n") + """
+        """ + (c.scull != nil ? "\nfloat4 fs_scull;\nfloat4 fs_vent;\n" : "\n") + (part == .eye ? "float4 fs_eye;\n" : "") + """
 
         #pragma body
         float3 p = _geometry.position.xyz;

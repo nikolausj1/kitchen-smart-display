@@ -123,35 +123,69 @@ public struct AquariumCommunity {
         return c
     }
 
-    /// The standard planted community at 1.3x (round 4): a big cardinal school that fills the mid-water and the big
-    /// fish coming and going.
-    public static let standard = AquariumCommunity(name: "planted", members: [
+    // Round 4 integration: real, different tanks built from the full species list (the swipe presets name them by
+    // string: `AquariumCommunity.named`). Species keys: tetra, rummynose, harlequin, tigerbarb, zebradanio, ram,
+    // clownloach, discus, angelfish, puffer, gourami, pleco (corydoras live in the bottom crew, always there).
+    // Counts are Mac / Apple TV preset (`countLean`), tuned so the fish update stays at or under 2 ms on the TV.
+
+    /// South American soft water (the default): cardinals and rummy-noses schooling at two heights, the discus and the
+    /// angelfish gliding above, a pair of rams on the sand.
+    public static let southAmerican = AquariumCommunity(name: "southamerican", members: [
+        Member(species: "tetra", role: .schooler, count: 70, countLean: 46, inView: 40...64, groupSize: 6...14, boldness: 0.6),
+        Member(species: "rummynose", role: .schooler, count: 36, countLean: 24, inView: 20...34, groupSize: 6...12, weight: 1.1, band: 12...30, boldness: 0.4),
+        Member(species: "discus", role: .pair, count: 3, weight: 8, presence: 0.7, band: 28...52, boldness: 0.3, netCatchable: 0),
+        Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.6, band: 42...60, boldness: 0.4, netCatchable: 0),
+        Member(species: "ram", role: .pair, count: 2, weight: 2, presence: 0.8, band: 7...18, boldness: 0.5, netCatchable: 0),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 150, minWeight: 50)
+    /// South-east Asian stream: a big copper harlequin shoal mid water, danios racing under the surface, clown loaches
+    /// on the sand, the gouramis in the plants.
+    public static let asian = AquariumCommunity(name: "asian", members: [
+        Member(species: "harlequin", role: .schooler, count: 64, countLean: 44, inView: 36...60, groupSize: 6...14, band: 22...46, boldness: 0.5),
+        Member(species: "zebradanio", role: .schooler, count: 20, countLean: 14, inView: 10...18, groupSize: 3...6, band: 56...72, boldness: 0.8),
+        Member(species: "clownloach", role: .bottom, count: 3, inView: 1...3, groupSize: 1...3, weight: 3, band: 3...12, boldness: 0.6),
+        Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.7, band: 50...66, boldness: 0.3, netCatchable: 0.6),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 120, minWeight: 40)
+    /// A lively barb tank: tiger barbs darting, danios at the top, harlequins, loaches; nothing long-finned (barbs nip).
+    public static let barbs = AquariumCommunity(name: "barbs", members: [
+        Member(species: "tigerbarb", role: .schooler, count: 16, countLean: 12, inView: 8...14, groupSize: 3...6, weight: 1.3, band: 14...44, boldness: 0.9),
+        Member(species: "zebradanio", role: .schooler, count: 20, countLean: 14, inView: 10...18, groupSize: 3...6, band: 56...72, boldness: 0.8),
+        Member(species: "harlequin", role: .schooler, count: 40, countLean: 28, inView: 24...38, groupSize: 5...10, band: 22...46),
+        Member(species: "clownloach", role: .bottom, count: 3, inView: 1...3, groupSize: 1...3, weight: 3, band: 3...12, boldness: 0.6),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 100, minWeight: 35)
+    /// One huge cardinal school and little else (the school is the show).
+    public static let bigSchool = AquariumCommunity(name: "bigschool", members: [
+        Member(species: "tetra", role: .schooler, count: 140, countLean: 90, inView: 100...136, groupSize: 10...24, boldness: 0.7),
+        Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.3, band: 52...66, boldness: 0.3),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 160, minWeight: 70)
+    /// The centrepiece: the puffer nearly always in view, with a few fast dither fish (danios, rummy-noses) that keep
+    /// their distance; nothing slow enough to be eaten.
+    public static let centrepiece = AquariumCommunity(name: "centrepiece", members: [
+        Member(species: "puffer", role: .loner, count: 1, weight: 8, presence: 0.95, band: 14...36, boldness: 0.9, netCatchable: 0.9),
+        Member(species: "zebradanio", role: .schooler, count: 16, countLean: 12, inView: 10...16, groupSize: 3...5, band: 54...72, boldness: 0.8),
+        Member(species: "rummynose", role: .schooler, count: 18, countLean: 14, inView: 10...18, groupSize: 4...8, weight: 1.1, band: 24...46, boldness: 0.5),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 60, minWeight: 20)
+    /// A quiet tank for the evening: a small harlequin shoal, the rams, the gouramis, long visits.
+    public static let quiet = AquariumCommunity(name: "quiet", members: [
+        Member(species: "harlequin", role: .schooler, count: 30, countLean: 22, inView: 16...28, dwell: 120...300, groupSize: 4...8, band: 24...46, boldness: 0.4),
+        Member(species: "ram", role: .pair, count: 2, dwell: 120...300, weight: 2, presence: 0.9, band: 7...18),
+        Member(species: "gourami", role: .pair, count: 2, dwell: 120...300, weight: 4, presence: 0.8, band: 50...66),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 60, minWeight: 20)
+    /// Round 4 first pass: the cardinal school and the round 3 big fish coming and going (kept for the presets).
+    public static let planted = AquariumCommunity(name: "planted", members: [
         Member(species: "tetra", role: .schooler, count: 110, countLean: 80, inView: 64...96, groupSize: 8...18, boldness: 0.6),
         Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.75, band: 42...60, boldness: 0.4, netCatchable: 0.2),
         Member(species: "puffer", role: .loner, count: 1, weight: 8, presence: 0.7, band: 14...34, boldness: 0.8, netCatchable: 0.8),
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.6, band: 50...66, boldness: 0.3, netCatchable: 0.6),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ])
-    /// A shoal tank: the biggest school the budget allows and little else (the school is the show).
-    public static let shoal = AquariumCommunity(name: "shoal", members: [
-        Member(species: "tetra", role: .schooler, count: 140, countLean: 100, inView: 90...130, groupSize: 10...24, boldness: 0.7),
-        Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.35, band: 52...66, boldness: 0.3),
-        Member(species: "pleco", role: .resident, count: 1, weight: 0),
-    ], maxWeight: 150, minWeight: 70)
-    /// Centrepiece fish: the big fish nearly always in view, a smaller school around them.
-    public static let centrepiece = AquariumCommunity(name: "centrepiece", members: [
-        Member(species: "tetra", role: .schooler, count: 70, countLean: 50, inView: 36...60, groupSize: 6...14),
-        Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.95, band: 40...62, boldness: 0.6),
-        Member(species: "puffer", role: .loner, count: 1, weight: 8, presence: 0.9, band: 14...36, boldness: 0.9),
-        Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.85, band: 48...66, boldness: 0.5),
-        Member(species: "pleco", role: .resident, count: 1, weight: 0),
-    ], maxWeight: 110, minWeight: 40)
-    /// A quiet tank: a small school, the gouramis, long visits (for late evening).
-    public static let quiet = AquariumCommunity(name: "quiet", members: [
-        Member(species: "tetra", role: .schooler, count: 60, countLean: 45, inView: 30...50, dwell: 120...300, groupSize: 5...10, boldness: 0.4),
-        Member(species: "gourami", role: .pair, count: 2, dwell: 120...300, weight: 4, presence: 0.8, band: 50...66),
-        Member(species: "pleco", role: .resident, count: 1, weight: 0),
-    ], maxWeight: 70, minWeight: 25)
+    /// The default (the most impressive that fits the TV budget).
+    public static let standard = southAmerican
     /// Everyone always in view (the round 3 tank; look development).
     public static let everyone = AquariumCommunity(name: "everyone", members: [
         Member(species: "tetra", role: .resident, count: 30, weight: 1),
@@ -161,8 +195,39 @@ public struct AquariumCommunity {
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ])
     /// The ready-made communities by name (for the swipe presets).
-    public static let named: [String: AquariumCommunity] = ["planted": standard, "shoal": shoal, "centrepiece": centrepiece,
-                                                          "quiet": quiet, "everyone": everyone]
+    public static let named: [String: AquariumCommunity] = [
+        "southamerican": southAmerican, "asian": asian, "barbs": barbs, "bigschool": bigSchool, "centrepiece": centrepiece,
+        "quiet": quiet, "planted": planted, "everyone": everyone, "shoal": bigSchool,
+    ]
+}
+
+// MARK: - The species stream's schools (round 4 integration)
+
+extension AquariumCommunity {
+    /// The round 4 species built as an AquariumFishSchool from `FishSpecies.named(key)` (the species stream).
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach"]
+
+    /// Where a species' school starts (true cm): the middle of its band, spread across the tank so schools do not
+    /// begin on top of each other (the species stream's placement).
+    static func start(for sp: FishSpecies, index: Int) -> SIMD3<Float> {
+        let xs: [Float] = [-38, 30, -10, 45, -50, 12, 0]
+        let y = (sp.depthBand.lowerBound + sp.depthBand.upperBound) / 2
+        return SIMD3(xs[index % xs.count], max(8, y), index % 2 == 0 ? -26 : -18)
+    }
+
+    /// One builder per school species, for `AquariumCast.speciesBuilders`. A new school species only needs its id
+    /// here (or its own builder registered by hand) and a roster line.
+    static func schoolBuilders() -> [String: (AquariumScene, Float, String, Int) -> AquariumAnimals?] {
+        var out: [String: (AquariumScene, Float, String, Int) -> AquariumAnimals?] = [:]
+        for (k, id) in speciesIDs.enumerated() {
+            out[id] = { scene, scale, label, count in
+                guard let sp0 = FishSpecies.named(id) else { return nil }
+                let sp = sp0.scaled(by: scale)
+                return AquariumFishSchool(scene: scene, species: sp, methods: [.mesh], count: count, center: start(for: sp, index: k), label: label)
+            }
+        }
+        return out
+    }
 }
 
 public enum FishVisitState: Int { case present, leaving, away, arriving }

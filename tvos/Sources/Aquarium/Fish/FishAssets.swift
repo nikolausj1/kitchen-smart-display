@@ -53,9 +53,27 @@ public struct FishMeshInfo: Codable {
     public var groups: [Int]
     /// Round 3: an RGBA fin texture with soft edges (the gourami), drawn by the median fins instead of `albedo`.
     public var finAlbedo: String?
+    /// Round 4: the painted eye measured on the mesh (scripts/aquarium/measure_mesh_eye.py): s, h, |z| of the surface
+    /// at the pupil, iris radius (total-length units). A built eye that moves is laid over it.
+    public var eye: [Float]?
+    /// Round 4: the cheaper level of detail for the `.appleTV` preset (its own decimation and atlas).
+    public var tv: FishMeshTV?
 }
 
 /// fish.json
+/// Round 4: a cheaper mesh and atlas of the same fish (`Quality.fishLOD` 1).
+public struct FishMeshTV: Codable {
+    public var file: String
+    public var albedo: String
+    public var normal: String?
+    public var groups: [Int]
+    public var hinge: [Float]?
+    public var pecRestAngle: Float?
+    public var eye: [Float]?
+    /// Second pass: the TV level's soft-rimmed fin texture.
+    public var finAlbedo: String?
+}
+
 public struct FishAssetInfo: Codable {
     public var species: String
     public var bodyFrac: Float
@@ -132,8 +150,8 @@ public enum AquariumFishAssets {
         return (w, h, px)
     }
 
-    public static func mesh(_ species: String) -> FishMeshData? {
-        guard let inf = info(species)?.mesh, let u = url(species, inf.file), let d = try? Data(contentsOf: u), d.count > 16 else { return nil }
+    public static func mesh(_ species: String, file: String? = nil) -> FishMeshData? {
+        guard let inf = info(species)?.mesh, let u = url(species, file ?? inf.file), let d = try? Data(contentsOf: u), d.count > 16 else { return nil }
         return d.withUnsafeBytes { raw -> FishMeshData? in
             func u32(_ o: Int) -> Int { Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: o, as: UInt32.self))) }
             guard raw.count > 16, raw[0] == 65, raw[1] == 81, raw[2] == 70, raw[3] == 77 else { return nil }

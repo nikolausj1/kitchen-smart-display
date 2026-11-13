@@ -327,12 +327,19 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.node.simdPosition = m.pos
             f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
-            m.uniforms.apply(to: f.geometry, masks: f.masks)
+            if species.scull != nil {
+                // round 4 (species): a sculling species swum as a school (the discus): its fins' springs and ripple too
+                let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
+                m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
+            } else {
+                m.uniforms.apply(to: f.geometry, masks: f.masks)
+            }
             if f.visit.murk < 0.6 { bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0)) }
             // leaves part as it passes
             if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * 0.55, velocity: m.vel) }
         }
-        society?.tetras = bodies
+        // round 4 (species): a community species publishes under its own id (FishSociety.schools), the tetras as before
+        if species.id == "tetra" { society?.tetras = bodies } else { society?.schools[species.id] = bodies }
         if present > 0 { centroid = c / Float(present) }
         netPublish()
     }
@@ -402,7 +409,22 @@ public final class AquariumFishSchool: AquariumAnimals {
         case .pause: modeSpeed = sp.cruiseBL * 0.16; alignK = 0.35; goalK = 0.05; wanderK = 0.6
         }
         let t = Float(simTime)
-        let big = society?.big ?? []
+        let big = society?.big(excluding: species.id) ?? []
+        // round 4 integration: the other schools (tetras and the community species), with their centroids, so a fish
+        // can skip a whole school that is far away
+        var others: [(bodies: [FishBody], c: SIMD3<Float>, r: Float)] = []
+        if let soc = society {
+            var lists: [[FishBody]] = []
+            if species.id != "tetra" { lists.append(soc.tetras) }
+            for (k, v) in soc.schools where k != species.id && k != "discus" { lists.append(v) }
+            for l in lists where !l.isEmpty {
+                var c = SIMD3<Float>.zero, r: Float = 0
+                for b in l { c += b.position }
+                c /= Float(l.count)
+                for b in l { r = max(r, simd_length(b.position - c)) }
+                others.append((l, c, r))
+            }
+        }
         let kMax = sp.topologicalNeighbours
         var nd = [Float](repeating: 0, count: kMax + 1), nj = [Int](repeating: 0, count: kMax + 1)
         for i in 0..<n {
@@ -508,6 +530,27 @@ public final class AquariumFishSchool: AquariumAnimals {
                 }
             }
             desire += bigPush
+            // round 4 integration: other schools are soft obstacles (no passing through each other) and, when calm and
+            // for species that shoal loosely, some company (a little alignment with a near fish of another kind);
+            // alarmed, each keeps to its own kind. The smaller fish gives way more.
+            if !others.isEmpty {
+                var push = SIMD3<Float>.zero, comp = SIMD3<Float>.zero
+                var nComp: Float = 0
+                let reach = 2.2 * L
+                for o in others where simd_length(o.c - me.pos) < o.r + reach + 4 {
+                    for b in o.bodies {
+                        let off = me.pos - b.position
+                        let d = simd_length(off)
+                        guard d < reach + b.radius, d > 1e-3 else { continue }
+                        let give = min(2, max(0.5, b.radius / max(0.5 * L, 0.1)))   // the smaller gives way
+                        let k = 1 - d / (reach + b.radius)
+                        push += off / d * k * k * give
+                        if d < 4 * L { comp += b.forward; nComp += 1 }
+                    }
+                }
+                desire += push * (1.6 + 1.2 * alarm)
+                if nComp > 0 && alarm < 0.2 { desire += comp / nComp * 0.25 * sp.alignW * (1 - fish[i].fear) }
+            }
             fish[i].pressed = pressedNow ? fish[i].pressed + dt : min(0, fish[i].pressed + dt)
             if fish[i].pressed > 0.05 && fish[i].pendingStartle == nil && fish[i].motor.escape == nil {
                 // too close: a C-start away from it
@@ -579,7 +622,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             // individual darts: now and then a fish flicks off sideways and rejoins (very tetra)
             fish[i].dartWait -= dt
             if fish[i].dartWait <= 0 && alarm < 0.3 {
-                fish[i].dartWait = rng.range(4, 16)
+                fish[i].dartWait = rng.range(sp.dartEvery.lowerBound, sp.dartEvery.upperBound)   // round 4: per species
                 fish[i].dartLeft = rng.range(0.25, 0.5) * sp.timeScale
                 let turn = (rng.unit() < 0.5 ? 1 : -1) * rng.range(0.6, 1.6)
                 let f = me.forward
@@ -591,7 +634,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             if fish[i].dartLeft > 0 {
                 fish[i].dartLeft -= dt
                 intent.direction = fish[i].dartDir
-                intent.speed = max(intent.speed, sp.cruiseBL * 2.4 * L)
+                intent.speed = max(intent.speed, sp.cruiseBL * sp.dartSpeed * L)
                 intent.urgency = max(intent.urgency, 0.5)
                 intent.gait = sp.gait
             }
@@ -602,6 +645,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             } else {
                 errands(i, &intent, relaxed: relaxed && mode != .travel, dt: dt)
             }
+            if sp.gait == .scull { intent.gait = .scull }   // round 4 (species): a sculling species never switches to the tail gaits
             fish[i].intent = intent
         }
     }
@@ -789,9 +833,9 @@ extension AquariumFishSchool {
             react(to: AquariumDisturbance(position: net.hoopCenter, strength: 0.55, time: simTime))
         }
         if netCatch == nil && !netPlanDone && net.catchPlan != .none && inWater && (net.phase == .reaching || net.phase == .scooping)
-            && society?.netClaim != "puffer" {
+            && society?.netClaim == nil && species.lengthCM < 9 {   // round 4: one catch per visit; small school fish only
             netPlanDone = true
-            society?.netClaim = "tetra"
+            society?.netClaim = species.id
             // the fish nearest the hoop's way (its mouth, a little ahead): the one that did not get out in time
             let ahead = net.hoopCenter + nv.fwd * net.hoopHalf.y + net.velocity * 0.4
             var best = -1, bd: Float = 1e9
@@ -926,7 +970,12 @@ extension AquariumFishSchool {
                 c.stage = .air; c.t = 0
                 var out = SIMD3<Float>(net.hoopCenter.x > 0 ? -1 : 1, 0, 0.35)
                 out = simd_normalize(out)
-                let apex = rng.range(6, 10)
+                // the arc scales with the air in view above the water: from the camera's top edge at the fish's depth
+                // (or the tank's top rim, whichever is lower) down to the waterline (lower the waterline, see more leap)
+                let vd = scene?.viewDistance ?? 350
+                let camTop = tank.height / 2 + (tank.height / 2) * (vd - c.pos.z) / vd
+                let air = max(0, min(camTop, tank.height - 1.5) - waterline)
+                let apex = max(2, min(20, air * 0.75 * rng.range(0.85, 1.15)))
                 c.vel = out * rng.range(40, 55) + SIMD3(0, (2 * 981 * apex).squareRoot(), 0)
                 c.flips = Float(2 + Int(rng.unit() * 2))
             }

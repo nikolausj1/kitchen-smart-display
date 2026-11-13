@@ -176,6 +176,12 @@ public final class AquariumScene {
         public var plantPushers = 8
         /// Fraction of the living decor (anemones, tube worms, urchins, starfish); 0 builds none.
         public var reefDensity: Float = 1
+        /// Round 4 (species stream): the fish's level of detail. 0 the full generated meshes; 1 the cheaper meshes and
+        /// atlases shipped for the A15 (`fish.json` `mesh.tv`), where a species has one.
+        public var fishLOD = 0
+        /// Round 4 (fishlife, integration): this is the Apple TV preset (the fish community builds its lean counts and
+        /// keeps the big school out of the mirror passes). Explicit, not inferred from the plant density.
+        public var appleTVPreset = false
         // Hints for the host view (the scene itself does not read these): MSAA samples (1, 2, 4), the drawable
         // as a fraction of the panel's native 3840 x 2160, and the frame-rate cap.
         public var antialiasing = 4
@@ -201,6 +207,8 @@ public final class AquariumScene {
             q.antialiasing = 1; q.renderScale = 0.5; q.framesPerSecond = 30
             q.fxaa = true
             q.plantPushers = 4; q.reefDensity = 0.75
+            q.fishLOD = 1
+            q.appleTVPreset = true
             return q
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).

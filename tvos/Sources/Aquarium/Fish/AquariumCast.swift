@@ -22,6 +22,8 @@ public final class AquariumCast {
     public internal(set) var gouramis: AquariumGouramiPair?
     public let society: FishSociety
     public let scale: Float
+    /// Round 4 (species stream, folded into the community at integration): the schools built from `speciesBuilders`.
+    public var community: [AquariumFishSchool] { extras.values.compactMap { $0 as? AquariumFishSchool }.sorted { $0.species.id < $1.species.id } }
 
     /// The build per species (round 2): the generated mesh everywhere. The tetra and the angelfish with the
     /// mesh's own maps (C: the tetra's decimated mesh, re-baked, looked cleaner than the photo re-projected
@@ -41,7 +43,8 @@ public final class AquariumCast {
     /// Round 4: builders for species added later (the `species` worker's new fish, keyed like the community's
     /// members). Each gets the scene, the cast scale, a seed label and the member's count, and returns its
     /// component (an AquariumVisitorGroup takes part in the traffic; anything else just lives in view).
-    public static var speciesBuilders: [String: (_ scene: AquariumScene, _ scale: Float, _ label: String, _ count: Int) -> AquariumAnimals?] = [:]
+    public static var speciesBuilders: [String: (_ scene: AquariumScene, _ scale: Float, _ label: String, _ count: Int) -> AquariumAnimals?] =
+        AquariumCommunity.schoolBuilders()
     /// Round 4: the population manager (nil without a community) and the extra species built from `speciesBuilders`.
     public internal(set) var population: AquariumPopulation?
     public internal(set) var extras: [String: AquariumAnimals] = [:]
@@ -64,9 +67,11 @@ public final class AquariumCast {
                                wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> AquariumCast? {
         let salt = seed == 0 ? "" : ".\(seed)"
         let society = FishSociety()
+        // round 4 (species stream): what the eyes look at (the net, falling sleeves, disturbances, other fish), refreshed first each frame
+        scene.addAnimals(FishLookField(scene: scene, society: society))
         let envC = ProcessInfo.processInfo.environment["AQ_COMMUNITY"]
         // (a named community by AQ_COMMUNITY=name for look development; the lean preset builds each member's countLean)
-        let lean = scene.baseQuality.plantDensity < 0.99
+        let lean = scene.baseQuality.appleTVPreset
         let community: AquariumCommunity? = envC == "everyone" ? nil : (envC.flatMap { AquariumCommunity.named[$0] } ?? community)?.lean(lean)
         // counts: the community's when there is one (a member missing from it is not built), else round 3's
         func count(_ sp: String, _ fallback: Int) -> Int { community.map { $0.member(sp)?.count ?? 0 } ?? fallback }
@@ -139,5 +144,5 @@ public final class AquariumCast {
     }
 
     /// All the fish positions (true cm), for framing.
-    public var positions: [SIMD3<Float>] { (tetras?.positions ?? []) + (angelfish?.positions ?? []) + (puffer?.positions ?? []) }
+    public var positions: [SIMD3<Float>] { (tetras?.positions ?? []) + (angelfish?.positions ?? []) + (puffer?.positions ?? []) + community.flatMap { $0.positions } }
 }

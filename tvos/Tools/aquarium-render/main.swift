@@ -187,6 +187,10 @@ func parse() -> Options {
                 // the reef: a crop centred on that creature (AQ_OFF=dof for sharp close-ups)
                 o.zoom = (0.5, 0.5, Double(p[1]) ?? 6, true); o.followReef = (k, Int(p[0].dropFirst(k.count)) ?? 0)
             }
+            else if let id = AquariumCommunity.speciesIDs.first(where: { p[0].hasPrefix($0) }) {
+                // round 4: a community school of the cast (AQ_COMMUNITY / AQ_SPECIES): --zoom rummynose3,10
+                o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followOther = p[0]; _ = id
+            }
             else if p[0].hasPrefix("tetra") || p[0].hasPrefix("angel") {
                 let kind = p[0].hasPrefix("tetra") ? "tetra" : "angel"
                 o.zoom = (0.5, 0.5, Double(p[1]) ?? 4, true); o.followKind = kind
@@ -749,6 +753,11 @@ func applyZoom() {
     else if z.follow, let ft = followTarget { followC = ft() }
     else if z.follow, opt.followPuffer, let p = puffer { followC = p.centroid }
     else if z.follow, opt.followOther == "pleco", let p = show?.cast?.pleco { followC = p.position }
+    else if z.follow, let fo = opt.followOther, let id = AquariumCommunity.speciesIDs.first(where: { fo.hasPrefix($0) }),
+            let sc = show?.cast?.community.first(where: { $0.species.id == id }) {
+        let k = Int(fo.dropFirst(id.count)) ?? 0
+        followC = sc.positions.indices.contains(k) ? sc.positions[k] : sc.centroid
+    }
     else if z.follow, let fo = opt.followOther, fo.hasPrefix("gourami"), let g = show?.cast?.gouramis {
         let k = Int(fo.dropFirst("gourami".count)) ?? 0
         followC = g.positions.indices.contains(k) ? g.positions[k] : g.centroid
