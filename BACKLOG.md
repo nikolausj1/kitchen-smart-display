@@ -151,9 +151,12 @@ the open list are in the design doc under "Round 4 results".
 Next: **Justin watches round 4 on the TV** (open Kitchen Display, Music, centre
 button until the tank shows; swipe left or right to change tank; Settings has
 Aquarium Stats, Glass Algae and Tap the Glass). Open items:
-- **Debug builds crash on launch** (a stack overflow in the fish school's
-  `think()` since the staged nips were added). Release builds run. Fix before
-  anyone debugs the tvOS app: smaller frames in `think()`.
+- **Debug builds crashed on launch** (a stack overflow in the fish school's
+  `think()` after the staged nips were added). Fixed on the branch at 04:50
+  (`3dd8c5b`: the long per-fish part of `think()` split into small non-inlined
+  functions with its per-frame values on the heap); the Debug simulator build
+  runs again. The build on the TV (`7119e61`, Release) predates the fix and was
+  not affected. Reinstall from the branch tip when convenient.
 - Frame rate and memory on the Apple TV are still unmeasured. Today's box starts
   at a reduced tier (fewer fish, 2x multisampling); the new Apple TV arriving
   about 2026-11-20 starts at full quality.
