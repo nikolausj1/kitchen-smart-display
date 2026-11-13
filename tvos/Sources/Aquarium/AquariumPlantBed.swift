@@ -72,9 +72,10 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         // take the mesh out of the dictionary while it grows (a copy left behind made every append copy it all)
         func mesh(_ k: String) -> AQMesh { var m = meshes.removeValue(forKey: k) ?? AQMesh(); m.withSway = true; return m }
         for zone in comp.plants {
-            let pts = scatter(zone, clear: clear)
+            var mul: [Float] = []
+            let pts = zone.kind == .vallisneria && zone.count >= 6 ? vallisGroups(zone, clear: clear, mul: &mul) : scatter(zone, clear: clear)
             for (i, p) in pts.enumerated() {
-                let s = r.range(zone.scale.lowerBound, zone.scale.upperBound)
+                let s = r.range(zone.scale.lowerBound, zone.scale.upperBound) * (i < mul.count ? mul[i] : 1)
                 switch zone.kind {
                 case .vallisneria:
                     var m = mesh("vallis"); vallisClump(&m, at: p, scale: s); meshes["vallis"] = m
@@ -142,11 +143,19 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             for a in sc.rockAnchors.shuffledDeterministic(&r) where ferns < 3 && a.n.y > 0.3 && a.n.z > -0.3 && !usedRocks.contains(a.rock) {
                 if sc.inSleeveVolume(a.p, margin: 12) || sc.inLandingColumn(a.p, margin: 8) { continue }
                 if a.p.y > tank.waterline - 20 { continue }
-                var m = mesh("sword"); javaFern(&m, at: a.p, n: a.n); meshes["sword"] = m
+                var m = mesh("fern"); javaFern(&m, at: a.p, n: a.n); meshes["fern"] = m
                 pushers.markPlant(x: a.p.x, z: a.p.z, r: 10, y: a.p.y + 10)
                 coverPoints.append((a.p + SIMD3(0, 3, 0), 5))
                 usedRocks.insert(a.rock)
                 ferns += 1
+            }
+            // round 4b: Java fern on the wood too (up-facing points on the branches, away from covers)
+            var woodFerns = 0
+            for spot in sc.mossSpots.shuffledDeterministic(&r) where woodFerns < 3 && spot.n.y > 0.5 && spot.r > 1.2 {
+                if sc.inSleeveVolume(spot.p, margin: 12) || sc.inLandingColumn(spot.p, margin: 8) || spot.p.y > tank.waterline - 15 { continue }
+                var m = mesh("fern"); javaFern(&m, at: spot.p, n: spot.n); meshes["fern"] = m
+                pushers.markPlant(x: spot.p.x, z: spot.p.z, r: 10, y: spot.p.y + 10)
+                woodFerns += 1
             }
             var m = mesh("anubias")
             for (i, a) in sc.anubiasSpots.enumerated() {
@@ -172,10 +181,11 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         // transparent border, so edges and mips never fringe dark) and the mesh follows each leaf's outline, so
         // the cut only drops the empty corners (0.1, was 0.4) and the soft antialiased rim of the scan stays.
         let specs: [(String, String?, Float, SIMD3<Float>, Float, Float)] = [
-            ("vallis", nil, 0.36, SIMD3(0.40, 0.22, 0.03), 0, 1),
+            ("vallis", nil, 0.36, SIMD3(0.55, 0.40, 0.09), 0, 1),
             ("stems", nil, 0.72, SIMD3(0.24, 0.09, 0.02), 0, 0.6),
             ("sword", "textures/sword_rgba.png", 0.38, SIMD3(0.42, 0.24, 0.025), 0.1, 0),
             ("crypt", "textures/crypt_rgba.png", 0.45, SIMD3(0.36, 0.22, 0.03), 0.1, 0),
+            ("fern", "textures/javafern_rgba.png", 0.4, SIMD3(0.16, 0.08, 0.01), 0.1, 0),
             ("anubias", "textures/anubias_rgba.png", 0.3, SIMD3(0.10, 0.05, 0.0), 0.1, 0),
             ("grass", nil, 0.5, SIMD3(0.30, 0.14, 0.025), 0, 0.5),
             ("moss", "textures/moss_rgba.png", 0.75, SIMD3(0.25, 0.20, 0.06), 0.45, 0)
@@ -271,6 +281,36 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
 
     // MARK: - Placement
 
+    /// Round 4b: a Vallisneria zone along a wall is three or four separate plants (stands) of different
+    /// heights and densities with dark water between them, not one even curtain.
+    private func vallisGroups(_ z0: AQPlantZone, clear: [SIMD4<Float>], mul: inout [Float]) -> [SIMD2<Float>] {
+        var z = z0
+        // the stands are the tank's mass: thinned less than the other dense species on the TV preset
+        z.count = max(1, Int((Float(z.count) * max(density, 0.8)).rounded()))
+        let wide = (z.rect.y - z.rect.x) >= (z.rect.w - z.rect.z)
+        let span = wide ? z.rect.y - z.rect.x : z.rect.w - z.rect.z
+        let k = max(2, min(4, Int(span / 8)))
+        var weights = (0..<k).map { _ in r.range(0.4, 1.6) }
+        let tot = weights.reduce(0, +); weights = weights.map { $0 / tot }
+        var pts: [SIMD2<Float>] = []
+        for g in 0..<k {
+            let t = (Float(g) + 0.5 + r.gauss() * 0.15) / Float(k)
+            let c = wide ? SIMD2(z.rect.x + span * t, r.range(z.rect.z, z.rect.w)) : SIMD2(r.range(z.rect.x, z.rect.y), z.rect.z + span * t)
+            let hMul = r.range(0.72, 1.12)
+            let n = max(1, Int((Float(z.count) * weights[g]).rounded()))
+            let sig = span / Float(k) * 0.18
+            for _ in 0..<n {
+                var q = c + SIMD2(r.gauss(), r.gauss()) * sig
+                q.x = min(max(q.x, z.rect.x), z.rect.y); q.y = min(max(q.y, z.rect.z), z.rect.w)
+                if clear.contains(where: { q.x > $0.x && q.x < $0.y && q.y > $0.z && q.y < $0.w }) { continue }
+                let y = sandHeight(q.x, q.y)
+                if let s = scape, s.inSleeveVolume(SIMD3(q.x, y + 2, q.y), margin: 4) || s.distance(to: SIMD3(q.x, y + 0.5, q.y)) < 1.5 { continue }
+                pts.append(q); mul.append(hMul * r.range(0.9, 1.05))
+            }
+        }
+        return pts
+    }
+
     private func scatter(_ z: AQPlantZone, clear: [SIMD4<Float>]) -> [SIMD2<Float>] {
         var z = z
         if z.count > 3 { z.count = max(1, Int((Float(z.count) * density).rounded())) }
@@ -355,7 +395,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let young = cls < 0.14, old = cls >= 0.66 && cls < 0.84, algae = cls >= 0.84 && cls < 0.93, torn = cls >= 0.93
         // not a curtain: about a third stop well short of the surface, the rest reach it and trail
         let L = (r.unit() < 0.35 ? r.range(18, 55) : r.range(55, 110)) * scale * (young ? r.range(0.3, 0.55) : 1)
-        let W = r.range(0.5, 1.1) * (young ? 0.7 : 1) * (0.8 + 0.3 * inner)
+        // jungle val: 1 to 2 cm wide tapes (round 4b; the 0.5 to 1.1 cm leaves read as dark string on the TV)
+        let W = r.range(0.95, 1.9) * (young ? 0.65 : 1) * (0.85 + 0.2 * inner)
         let age = young ? r.range(0, 0.1) : r.range(0.15, 1)
         let fanSide = (Float(li) / Float(max(1, n - 1)) - 0.5) * 2
         let lean = simd_normalize(SIMD2<Float>(cos(fanA), sin(fanA)) * fanSide + SIMD2(r.gauss(), r.gauss()) * 0.35 + SIMD2(0, 0.15))
@@ -404,10 +445,10 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 var q = root, d = simd_normalize(SIMD3<Float>(lean.x * leanAmt, 1, lean.y * leanAmt))
                 var hit = false
                 // nor lean out toward the front glass (a big ribbon close to the camera read as a paper strip)
-                let frontLimit = min(-14, root.z + 8)
+                let frontLimit: Float = -14
                 for i in 1...rowsN { advance(i, &q, &d); if sc.inSleeveVolume(q, margin: 4) || q.z > frontLimit { hit = true; break } }
                 if !hit { ok = true; break }
-                if attempt == 0 { leanAmt *= 0.3 } else { sDir = simd_normalize(SIMD2(sDir.x * 0.5, -1)); leanAmt = 0.02 }
+                if attempt == 0 { leanAmt *= 0.3 } else { break }   // (standing it up and trailing it back made lone arcs)
             }
             if !ok { return }
         }
@@ -505,14 +546,14 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             let s = Float(i) / 4
             let prof: Float = oval ? pow(sin(Float.pi * min(1, s * 0.92 + 0.08)), 0.7) : sin(Float.pi * min(1, s * 0.85 + 0.1)) * (1 - 0.3 * s)
             let w = W * prof * 0.5
-            let droop = s * s * L * 0.22
+            let droop = s * s * L * 0.3   // the tip curls down
             let c = base + dir * (s * L) - nrm * droop
             // edges a little darker and toward the leaf's back colour, the midrib lighter, the base shaded
             let shade: Float = 0.82 + 0.18 * min(1, s * 3)
             let col = SIMD4(simd_mix(color, back, SIMD3(repeating: 0.3)) * 0.88 * shade, 1)
-            let a = m.add(c - side * w + nrm * w * 0.25, nrm, SIMD2(0, s), col, h: h, phase: phase, root: root, amp: amp)
+            let a = m.add(c - side * w + nrm * w * 0.45, nrm, SIMD2(0, s), col, h: h, phase: phase, root: root, amp: amp)
             _ = m.add(c - nrm * w * 0.12, nrm, SIMD2(0.5, s), SIMD4(color * 1.08 * shade, 1), h: h, phase: phase, root: root, amp: amp)
-            _ = m.add(c + side * w + nrm * w * 0.25, nrm, SIMD2(1, s), col, h: h, phase: phase, root: root, amp: amp)
+            _ = m.add(c + side * w + nrm * w * 0.45, nrm, SIMD2(1, s), col, h: h, phase: phase, root: root, amp: amp)
             rows.append(a)
         }
         for i in 0..<4 {
@@ -524,7 +565,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
     /// A clump of stems from one planting spot (a real bush is many stems, each branching near the top
     /// after trimming), leaves in opposite pairs at 90 degrees, green below and coloured toward the light.
     private func stem(_ m: inout AQMesh, at p: SIMD2<Float>, scale: Float, ludwigia: Bool) {
-        let n = Int(r.range(2, 3.99))
+        let n = Int(r.range(3, 5.99))   // a bush, leaves overlapping (round 4b)
         for _ in 0..<n {
             let q = p + SIMD2(r.gauss() * 1.1, r.gauss() * 1.1)
             let root = SIMD3<Float>(q.x, sandHeight(q.x, q.y) - 0.3, q.y)
@@ -696,7 +737,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let sword = kind == .sword
         let pf = profile(sword ? "textures/sword_rgba.png" : "textures/crypt_rgba.png")
         let root = SIMD3<Float>(p.x, sandHeight(p.x, p.y) - 0.2, p.y)
-        let n = sword ? Int(r.range(14, 20)) : Int(r.range(9, 15))
+        let n = sword ? Int(r.range(18, 25.99)) : Int(r.range(11, 18))
         let phase = r.unit()
         let golden: Float = 2.39996
         let a0 = r.range(0, 6.28)
@@ -705,7 +746,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             let a = a0 + Float(i) * golden
             let outward = SIMD3<Float>(cos(a), 0, sin(a) * 0.85 + 0.15).normalizedSafe
             let spread = sword ? (1.15 - 0.85 * f) : (1.25 - 0.7 * f)   // radians from vertical
-            let L = (sword ? r.range(13, 19) : r.range(7, 12)) * scale * (0.75 + 0.35 * (1 - abs(f - 0.55)))
+            let L = (sword ? r.range(16, 24) : r.range(7, 12)) * scale * (0.75 + 0.35 * (1 - abs(f - 0.55)))
             let petL = sword ? L * r.range(0.5, 0.75) : L * r.range(0.25, 0.4)
             let start = root + outward * 0.4
             let petDir = simd_normalize(outward * sin(spread * 0.8) + SIMD3(0, cos(spread * 0.8), 0))
@@ -746,7 +787,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
 
     private func anubias(_ m: inout AQMesh, at p: SIMD3<Float>, seed: Int) {
         let pf = profile("textures/anubias_rgba.png")
-        let n = Int(r.range(5, 9.99))
+        let n = Int(r.range(9, 14.99))
         let phase = r.unit()
         let root = p
         let a0 = r.range(0, 6.28)
@@ -757,7 +798,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             let tilt = r.range(0.35, 1.0)
             let petL = r.range(2.5, 4.5)
             let petEnd = start + simd_normalize(outward * sin(tilt) + SIMD3(0, cos(tilt), 0)) * petL
-            let L = r.range(6, 9)
+            let L = r.range(7, 11)
             let tint = SIMD3<Float>(repeating: r.range(0.62, 0.85)) * SIMD3(0.95, 1, 0.9)
             petiole(&m, from: start, to: petEnd, bow: SIMD3(0, 0.3, 0), width: 0.3, stalkV: pf.stalkV, tint: SIMD3(0.8, 0.85, 0.7),
                     h0: 0, h1: 0.4, phase: phase, root: root, amp: 0.25)
@@ -794,9 +835,9 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
     /// narrow lanceolate leaves, dark and leathery, wavy edged, arching out and drooping with age; old ones
     /// browner. Uses the sword scan narrowed (same texture, so the sword's draw call).
     private func javaFern(_ m: inout AQMesh, at p: SIMD3<Float>, n: SIMD3<Float>) {
-        var pf = profile("textures/sword_rgba.png")
-        pf.aspect *= 0.62
-        let leaves = Int(r.range(5, 9.99))
+        // round 4b: its own generated leaf scan (art-src/aquarium/plants-gen), edge padded
+        let pf = profile("textures/javafern_rgba.png")
+        let leaves = Int(r.range(9, 15.99))   // enough to read from the couch (round 4b)
         let phase = r.unit()
         let along = simd_normalize(simd_cross(n, SIMD3(0, 0, 1)) + SIMD3(0.001, 0, 0))
         let root = p
@@ -809,7 +850,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             let L = r.range(8, 16) * (age < 0.15 ? 0.55 : 1)
             let tilt = r.range(0.25, 0.7)
             let droop = 0.5 + 0.8 * age
-            var tint = SIMD3<Float>(0.5, 0.56, 0.42) * r.range(0.8, 1.05)
+            var tint = SIMD3<Float>(0.82, 0.86, 0.74) * r.range(0.8, 1.05)
             if age > 0.85 { tint = simd_mix(tint, SIMD3(0.55, 0.45, 0.25), SIMD3(repeating: 0.6)) }
             if age < 0.15 { tint *= SIMD3(1.15, 1.2, 1.0) }
             let twist = r.gauss() * 0.5
@@ -855,7 +896,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         let near = scape.map { $0.distance(to: SIMD3(p.x, sandHeight(p.x, p.y) + 0.5, p.y)) } ?? 99
         let nearK = 1 - aqSmoothstep(3, 18, near)
         let gate = 0.5 - 0.22 * nearK + 0.12 * aqSmoothstep(-25, -4, p.y)
-        if nz < gate { return }
+        if nz < gate + 0.06 { return }   // fewer, longer, lighter tufts (round 4b)
         if nz < gate + 0.08 && r.unit() < 0.6 { return }
         let backEdge = zone.rect.z + (zone.rect.w - zone.rect.z) * 0.4 * AQNoise.fbm(p.x / 9 + 4, 1.3, octaves: 3, seed: 91)
         if p.y < backEdge { return }
@@ -863,13 +904,13 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         // taller toward the back of the patch, shorter at its front and edges
         let back = (p.y - zone.rect.w) / (zone.rect.z - zone.rect.w)
         let edge = min(p.x - zone.rect.x, zone.rect.y - p.x, (zone.rect.w - p.y) * 2) / 6
-        var Hm = (2.2 + 3.6 * back) * min(1, 0.35 + max(0, edge)) * (0.6 + 0.8 * AQNoise.fbm(p.x / 5, p.y / 5, octaves: 2, seed: 93)) * r.range(0.75, 1.2)
+        var Hm = 1.5 * (2.2 + 3.6 * back) * min(1, 0.35 + max(0, edge)) * (0.6 + 0.8 * AQNoise.fbm(p.x / 5, p.y / 5, octaves: 2, seed: 93)) * r.range(0.75, 1.2)
         // short in front of a cover and under a sleeve (a trimmed lawn there; the cover stays readable)
         if let s = scape, s.inSleeveVolume(root, margin: 1) { Hm = min(Hm, 2.2) * 0.8 }
         // fewer, fuller tufts (a real clump is 10 to 20 blades from one runner node)
         let n = Int(r.range(10, 19))
         let phase = r.unit()
-        var g = SIMD3<Float>(0.20, 0.31, 0.09) * r.range(0.8, 1.12)
+        var g = SIMD3<Float>(0.26, 0.40, 0.12) * r.range(0.85, 1.12)
         g *= SIMD3(r.range(0.85, 1.2), r.range(0.92, 1.08), r.range(0.7, 1.1))
         let yellowTips = r.unit() < 0.25
         for _ in 0..<n {

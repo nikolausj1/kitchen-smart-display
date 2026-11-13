@@ -164,15 +164,19 @@ enum AQPlantShaders {
     """ + "\n" + AQShaders.worldPos + "\n" + """
     float3 vn = _surface.normal;
     float3 vv = normalize(-_surface.position);
-    if (dot(vn, vv) < 0.0) { vn = -vn; }
+    float backSide = 0.0;
+    if (dot(vn, vv) < 0.0) { vn = -vn; backSide = 1.0; }
     float3 wn = normalize((scn_frame.inverseViewTransform * float4(vn, 0.0)).xyz);
     float3 alb = _surface.diffuse.rgb;
     float tr = aq_trans.x * max(0.0, -wn.y) + aq_trans.y * max(0.0, wn.z) + aq_trans.z;
     // grazing views look through more leaf: a little more glow at the silhouette
     tr *= 1.0 + 0.6 * pow(1.0 - abs(dot(vn, vv)), 2.0);
-    float depthK = 0.55 + 0.45 * smoothstep(5.0, aq_waterY, aq_wp.y);
+    // light comes from above: the higher a thin leaf, the more light pours through it (round 4b: the upper
+    // ribbons glow, the brightest and most saturated green in the tank)
+    float depthK = 0.35 + 0.95 * smoothstep(5.0, aq_waterY, aq_wp.y);
     float3 sat = alb * normalize(alb + 0.001);
     float3 transCol = mix(sat, sat * float3(1.25, 1.15, 0.55), 0.35);
+    _output.color.rgb *= 1.0 - 0.22 * backSide;   // the underside of a leaf is darker
     _output.color.rgb += transCol * 1.9 * tr * depthK;
     // round 4 grade: real plants under a tank light read less saturated and more olive than the albedo
     // suggests; the side turned from the light is darker and bluer (lit only by the water around it), and
