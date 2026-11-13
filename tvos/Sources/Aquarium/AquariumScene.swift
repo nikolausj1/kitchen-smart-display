@@ -66,6 +66,9 @@ public final class AquariumScene {
     public var populationBudget: Float = 1
     /// Round 4c: the host anemone for the clownfish (reef layout I): crown centre (true cm) and radius; nil elsewhere.
     public var hostAnemone: (position: SIMD3<Float>, radius: Float)?
+    /// Round 4f: an open-sand patch kept clear (the reef's front left): centre on the sand (true cm) and radius; nil when
+    /// the layout has none. For the garden eels and the seagrass with its seahorses.
+    public var openSandPatch: (center: SIMD3<Float>, radius: Float)?
     /// Round 4c: the octopus den, the hardscape cave: its mouth on the sand and a point inside (true cm), width and
     /// height; nil when the layout has no cave. Set at assembly (`AquariumStage.assemble`).
     public var octopusDen: (mouth: SIMD3<Float>, inside: SIMD3<Float>, width: Float, height: Float)?

@@ -34,6 +34,8 @@ public final class AquariumReef {
     public internal(set) var obstacles: [AquariumStemObstacle] = []
     /// Round 4c: the host anemone (layouts with `reefHost`): the crown's centre (true cm) and radius.
     public internal(set) var host: (position: SIMD3<Float>, radius: Float)?
+    /// Round 4e: sea fans (marine layouts): node, rest orientation, phase.
+    var fans: [(node: SCNNode, base: simd_quatf, phase: Float)] = []
 
     enum Kind { case anemone, worm, urchin, starfish, zoanthid }
 
@@ -382,6 +384,20 @@ public final class AquariumReef {
                 // round 4e: a reef has mats of them on many faces (low down and at the front, large on screen)
                 zoaPlaced += 1
                 if !comp.marine || zoaPlaced >= Int(7 * max(0.6, density)) { break }
+            }
+        }
+        // round 4e: one or two purple sea fans standing on rock tops in marine layouts, out of the album's way
+        if comp.marine && comp.reefAnemones ?? 0 > 0 {
+            var fansPlaced = 0
+            for a in anchors where fansPlaced < 2 {
+                let n = simd_normalize(a.n)
+                let hgt = a.p.y - sandHeight(a.p.x, a.p.z)
+                guard n.y > 0.5, hgt > 4, hgt < 40, a.p.z > -50, a.p.z < -12, abs(a.p.x) > 24, abs(a.p.x) < 64,
+                      free(a.p, 4), !sc.inFrontOfSleeve(a.p, margin: 4),
+                      fans.allSatisfy({ abs($0.node.simdPosition.x - a.p.x) > 30 }) else { continue }
+                addSeaFan(at: a.p, height: rng.range(24, 32), medium: medium)
+                taken.append((a.p, 9))
+                fansPlaced += 1
             }
         }
         // feather dusters: out of crevices low on the stones, facing out and up, in twos and threes
@@ -804,6 +820,7 @@ public final class AquariumReef {
     func update(context: AquariumContext, pushers: [AquariumPlantPusher]) {
         let time = context.time
         lastPushers = pushers
+        swayFans(time: time)
         if simTime < 0 || time < simTime - 1e-6 {
             simTime = 0
             for (c, s0) in zip(creatures, stateAtZero) { c.r = s0.0; c.memory = s0.1; c.hold = s0.2; c.toward = .zero }

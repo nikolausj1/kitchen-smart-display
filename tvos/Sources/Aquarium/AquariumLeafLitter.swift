@@ -100,3 +100,89 @@ extension AquariumLeafLitter {
         return n
     }
 }
+
+extension AquariumLeafLitter {
+    /// Round 4f: the mangrove's silhouette: arching roots that rise out of the water through the surface into the air
+    /// strip, and a canopy of leathery leaves overhanging the water from the left and right (what the archerfish
+    /// shoot at). Static polygons, vertex coloured, two draw calls; the roots under water get the water medium.
+    static func mangroveCanopy(in scene: AquariumScene, seed: UInt64) -> SCNNode {
+        var r = AquariumRandom(seed: seed &+ 0x3A9)
+        let root = SCNNode(); root.name = "mangrove"
+        let t = scene.tank
+        // roots: tubes from the bed up past the surface, bending over at the top
+        var pos = [SIMD3<Float>](), nrm = [SIMD3<Float>](), col = [SIMD4<Float>](), idx = [UInt32]()
+        func tube(_ pts: [SIMD3<Float>], _ r0: Float, _ r1: Float) {
+            let sides = 7
+            for (k, p) in pts.enumerated() {
+                let f = Float(k) / Float(pts.count - 1)
+                let rad = r0 + (r1 - r0) * f
+                let d = simd_normalize(pts[min(k + 1, pts.count - 1)] - pts[max(k - 1, 0)])
+                let u = simd_normalize(simd_cross(d, SIMD3(0, 0, 1))), v = simd_cross(d, u)
+                for i in 0...sides {
+                    let a = Float(i) / Float(sides) * 2 * .pi
+                    let n = u * cos(a) + v * sin(a)
+                    pos.append(p + n * rad); nrm.append(n)
+                    let wet: Float = p.y < t.waterline ? 0.75 : 1.0
+                    col.append(SIMD4(SIMD3<Float>(0.30, 0.22, 0.15) * wet * r.range(0.9, 1.1), 1))
+                }
+                if k > 0 {
+                    let b0 = UInt32(pos.count - 2 * (sides + 1)), b1 = UInt32(pos.count - (sides + 1))
+                    for i in 0..<sides { idx += [b0 + UInt32(i), b0 + UInt32(i + 1), b1 + UInt32(i), b0 + UInt32(i + 1), b1 + UInt32(i + 1), b1 + UInt32(i)] }
+                }
+            }
+        }
+        for side: Float in [-1, 1] {
+            for k in 0..<3 {
+                let x0 = side * r.range(48, 68), z0 = r.range(-40, -22)
+                let top = t.waterline + r.range(3.0, 7.0)
+                let lean = -side * r.range(6, 14)
+                var pts: [SIMD3<Float>] = []
+                for j in 0...10 {
+                    let f = Float(j) / 10
+                    let y = scene.sandHeight(x: x0, z: z0) - 1 + (top - scene.sandHeight(x: x0, z: z0) + 1) * sin(f * .pi / 2)
+                    pts.append(SIMD3(x0 + lean * f * f, y, z0 + Float(k) * 0.5))
+                }
+                tube(pts, r.range(1.4, 2.0), r.range(0.7, 1.0))
+            }
+        }
+        let rg = SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(nrm, .normal), AQGeometry.colors(col)],
+                             elements: [AQGeometry.element(idx)])
+        let rm = SCNMaterial(); rm.lightingModel = .physicallyBased; rm.diffuse.contents = AQColor.aq(1, 1, 1)
+        rm.roughness.contents = NSNumber(value: 0.85)
+        rg.materials = [rm]
+        let rn = SCNNode(geometry: rg); rn.name = "mangrove.roots"
+        root.addChildNode(rn)
+        // leaves: overlapping leathery ovals overhanging from both sides, just above the water, drooping toward it
+        pos.removeAll(); nrm.removeAll(); col.removeAll(); idx.removeAll()
+        for side: Float in [-1, 1] {
+            for _ in 0..<110 {
+                let x = side * r.range(26, 72) , z = r.range(-46, -6)
+                let y = t.waterline + r.range(1.0, 7.0)
+                let len = r.range(7, 13), wid = len * r.range(0.4, 0.5)
+                let yaw = r.range(0, 2 * .pi)
+                let droop = r.range(0.2, 0.6)
+                let ax = SIMD3<Float>(cos(yaw), -droop, sin(yaw)), sd = SIMD3<Float>(-sin(yaw), 0, cos(yaw))
+                let c = SIMD3<Float>(0.18, 0.32, 0.10) * r.range(0.75, 1.3)
+                let c0 = UInt32(pos.count)
+                let p0 = SIMD3<Float>(x, y, z)
+                for k in 0...5 {
+                    let u = Float(k) / 5
+                    let w = wid * 0.5 * sin(.pi * pow(u, 0.8))
+                    for s in [-1, 1] as [Float] {
+                        pos.append(p0 + ax * (u * len) + sd * (s * w)); nrm.append(SIMD3(0, 1, 0))
+                        col.append(SIMD4(c * (s < 0 ? 0.9 : 1.0), 1))
+                    }
+                }
+                for k in 0..<5 { let a = c0 + UInt32(k * 2); idx += [a, a + 1, a + 2, a + 1, a + 3, a + 2] }
+            }
+        }
+        let lg = SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(nrm, .normal), AQGeometry.colors(col)],
+                             elements: [AQGeometry.element(idx)])
+        let lm = SCNMaterial(); lm.lightingModel = .physicallyBased; lm.diffuse.contents = AQColor.aq(1, 1, 1)
+        lm.roughness.contents = NSNumber(value: 0.5); lm.isDoubleSided = true
+        lg.materials = [lm]
+        let ln = SCNNode(geometry: lg); ln.name = "mangrove.leaves"
+        root.addChildNode(ln)
+        return root
+    }
+}

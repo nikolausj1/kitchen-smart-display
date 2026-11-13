@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-13
-version: 2.8
+version: 2.9
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -613,6 +613,12 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   the surface clamp); a vein bump (midrib ridge, parallel veins, faded where finer than a pixel); rounded tips.
   Swords darker and each leaf its own olive; backlit glow less lime; stem tops lighter near the light. Checked at
   the 73 cm waterline (`--waterline 73`).
+- **Round 4d (night of the 13th).** Pusher slots are never stolen while they still move plants (a school of 60
+  saturating the 8 slots no longer pops stems back; a newcomer waits for a free or settled slot). Tapes ease into
+  the surface over 8 to 11 cm. Each stem has its own leaf size, tone and lean and the heights spread wider, so a
+  bush separates into stems from the couch. Hairgrass lighter for the gravel. Layouts F and G planted (crypt beds,
+  tape stands, a sword, low stems). Seagrass for the seahorses (critters' file, small marked edit): the plant
+  fragment with the water medium and backlit transmission, tape palette, wider blades with a twist.
 - **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
   green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
   detail and the round 2 scans were judged enough).
@@ -750,6 +756,25 @@ the community through `AquariumCommunityAdapter` and makes `stage.mood` (`Aquari
 - **Iwagumi** (layout K, now "Stone Garden"): C's three stone positions with a bolder main stone and a family of
   smaller ones, hairgrass over the whole bed, nothing tall. Sleeve check K: 10 of 10.
 - Leaf litter: rougher, darker (less golden under the warm caustics). `--preset-clip NAME --seconds 20` films a tank.
+
+### Round 4e and 4f: reef detail, twelve tanks
+
+- Reef: live-rock shader appended to the rock material in marine tanks (bare cream and tan, coralline blotches,
+  pits, dark undersides; darkened under Actinic so the glowing animals carry the Night Reef), white coral sand and the
+  strip under the glass recoloured in the gravel shader (black in the jelly tank), more zoanthid mats and feather
+  dusters, orange and purple bubble tips, a domed toadstool, stronger coral glow, purple sea fans
+  (`AquariumReefFans.swift`, the whole fan rocks about its foot), a brighter Reef mood. The octopus cave moved 12 cm
+  left (out from behind the album); `scene.openSandPatch` (layout field `openSandPatch`, front left, 12 cm) is kept
+  open for the garden eels and the seagrass. Sleeve check I: lean 10, glide 7, dive 10 of 10 (all physically at
+  rest; the misses are art partly covered, allowed since the owner's 23:30 note).
+- River Rock: the album only in the middle (`authoredSpotsOnly` includes G), cobbles down both sides to the glass, no
+  plants round the stones (`AquariumComposition.rockPlants`). Sleeve check G: 10 of 10.
+- New presets: Night Reef (layout I, Actinic, `reefbig`), Mangrove (layout D, `archers`, `config.canopy`: roots
+  through the surface and overhanging leaves in the air strip, `AquariumLeafLitter.mangroveCanopy`).
+- Moods: Low Sun (Twilight Ledge: deep amber key from one side, long shafts), Canopy (Jungle, denser: plant counts
+  x1.35). Cardinal Stream uses the `southamerican` community. Jellyfish asks for 14 jellies. The jelly backlight drifts
+  blue, violet, teal (`scn_frame.time` in its shader).
+- Render tool: `AQ_HIDE=name,...` hides nodes, `AQ_DUMP_MODS=name` prints a node's shader modifier keys.
 
 Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),

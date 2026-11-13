@@ -110,6 +110,7 @@ public final class AquariumSnail: AquariumAnimals {
         head.addChildNode(built.headNode)
         head.addChildNode(mouth)
         mouth.addChildNode(built.mouthNode)
+        built.mouthNode.isHidden = true   // round 4: on the glass, never seen in profile (one draw fewer)
         for t in tentacles { head.addChildNode(t) }
         head.simdPosition = SIMD3(1.85 * k, 0, 0)
         mouth.simdPosition = SIMD3(0.35 * k, 0, 0.02)
