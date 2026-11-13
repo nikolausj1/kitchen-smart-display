@@ -4,7 +4,7 @@
 // one tap on the glass, then a swap to the next tank in the swipe order.
 //
 //   aquarium-render --qa-run "Cardinal Stream" [--seconds 180] [--song-every 25] [--size 1280x720]
-//                   [--render-every 3] [--out dir/] [--feed-at 40] [--tap-at 70] (seconds into the run)
+//                   [--render-every 3] [--out dir/] [--feed-at 40] [--tap-at 70] (seconds into the run) [--frame-every 10]
 //
 // Prints one `qa-issue` line per problem it sees (NaN, out of the tank, above the water, in a stone, in the album,
 // two albums resting, a net that never leaves, an empty tank) and a `qa-summary` line. Writes a frame every 10 s to
@@ -19,7 +19,7 @@ import Aquarium
 func runQA() {
     var a = Array(CommandLine.arguments.dropFirst())
     var name = "", seconds = 180.0, songEvery = 25.0, w = 1280, h = 720, renderEvery = 3, out = "qa"
-    var feedOffset = 40.0, tapOffset = 70.0
+    var feedOffset = 40.0, tapOffset = 70.0, frameEvery = 10.0
     func next() -> String { a.isEmpty ? "" : a.removeFirst() }
     while !a.isEmpty {
         switch a.removeFirst() {
@@ -31,6 +31,7 @@ func runQA() {
         case "--out": out = next()
         case "--feed-at": feedOffset = Double(next()) ?? feedOffset
         case "--tap-at": tapOffset = Double(next()) ?? tapOffset
+        case "--frame-every": frameEvery = max(1.0 / 30, Double(next()) ?? frameEvery)
         default: break
         }
     }
@@ -204,7 +205,8 @@ func runQA() {
             upd.append(ms)
             if ms > worstUpd.0 && t > t0 + 1 { worstUpd = (ms, t) }
             if ms > 100 && t > t0 + 1 { print(String(format: "qa-hitch t=%.2f (run %.2f) update %.0f ms%@", t, t - t0, ms, aq.profiling ? " " + aq.worstReport() : "")) }
-            let save = frame % 300 == 0 ? (out as NSString).appendingPathComponent(String(format: "f%04d.jpg", Int((t - t0).rounded()))) : nil
+            let every = max(1, Int((frameEvery * 30).rounded()))
+            let save = frame % every == 0 ? (out as NSString).appendingPathComponent(String(format: "f%07.2f.jpg", t - t0)) : nil
             if frame % renderEvery == 0 || save != nil { gpu.append(render(t, save: save)) }
             if frame % 15 == 0 { check(t) }
             frame += 1

@@ -150,6 +150,7 @@ public final class AquariumCuttlefish: AquariumAnimals {
         // startles and the net: back away, blanch, then a burst of zebra
         for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
             s.lastDisturb = d.time
+            let d = d.felt(at: s.p)   // tap the glass (AquariumTapGlass.swift)
             let f = d.strength * max(0, 1 - simd_length(d.position - s.p) / 80)
             if f > 0.25 { s.face = d.position; s.target = s.p + simd_normalize(s.p - d.position + SIMD3(0, 0.01, 0)) * 25; setMode(.retreat, 5); s.skinT = SIMD4(0.9, 0, 0, 0) }
         }
