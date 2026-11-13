@@ -517,6 +517,12 @@ public final class AquariumEquipment: AquariumComponent {
         }
     }
 
+    /// Whether (x, z) is within `within` cm of the heater, the intake or the outflow pipe (for props that keep clear).
+    public func nearPipes(x: Float, z: Float, within: Float) -> Bool {
+        for p in [comp.heater, comp.intake, comp.outflow] where simd_length(SIMD2(p.x - x, p.z - z)) < within { return true }
+        return false
+    }
+
     /// Bubbles alive now (for tests and the report).
     public var bubbleCount: Int { bubbles.count }
 
