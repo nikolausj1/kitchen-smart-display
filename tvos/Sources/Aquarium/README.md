@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.5
+version: 2.6
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -429,6 +429,19 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   cover clear, ribbons are no longer dropped for crossing a cover (only for leaning within 14 cm of the front
   glass), grass grows round a cover's foot. On the TV preset scanned leaves are built 4 across from every other
   outline row. Hairgrass checked on the `aq4/gravel` branch (throwaway merge): lighter at the foot.
+- **Pushers per plant part (round 4c, the owner: fish "warping the visual").** Before, every vertex was pushed by
+  its own distance to the body, so a bush bulged like a lens. Now a stem, rosette or tuft (`amp < 2`) is
+  measured once, at the point of its own axis level with the body (horizontal distance), and bends as a
+  cantilever from its root with its own stiffness, so it moves as one object and leaf shapes never smear. Only
+  stems the body touches part (within 0.95 of its radius). Each stem reacts to where the body was 0.05 to 0.35 s
+  earlier (from the body's velocity, recovered from the drag spring: drag x 8), a neighbour gets a weak, later
+  knock (0.18, within 1.3 radii), and while a slot lets go each stem rings at its own 1.1 to 2 Hz. Leaves flutter
+  on a pushed stem. Tapes keep per-vertex bending with a per-leaf stiffness. Only two uniforms per slot: a third
+  one turned every plant magenta on the Mac preset (8 slots, too many shader arguments).
+- **Also in 4c.** Tapes turn into the surface over 5 to 10 cm and float without roll or bob (they creased against
+  the surface clamp); a vein bump (midrib ridge, parallel veins, faded where finer than a pixel); rounded tips.
+  Swords darker and each leaf its own olive; backlit glow less lime; stem tops lighter near the light. Checked at
+  the 73 cm waterline (`--waterline 73`).
 - **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
   green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
   detail and the round 2 scans were judged enough).
