@@ -548,6 +548,13 @@ The owner chose fine natural river gravel over sand ("the sand looks very fake s
 - **Quality.** `Quality.gravelParallaxSteps` / `gravelParallaxReach`: Mac 14 steps over the whole bed, `.appleTV` 8
   steps on the front 15 cm only. `AQ_GRAVEL_POM=N` overrides the steps (0: normal-mapped only).
 - **The snail** moved to an end pane, see `Creatures/README.md`.
+- **Bed styles by tank** (`AquariumSand.BedStyle`, `style(for: layout)`, set in `AquariumScene`): gravel everywhere but
+  the reef (I: fine coral sand, the same tile drawn at 0.5 to 1.5 mm grains with no parallax, soft ripple marks
+  about 4 cm apart in the drawn bed only, shell fragments and coral rubble, a faint warm-grey drift and no mulm or
+  algae, shade slightly blue and lifted), the jellyfish tank (J: a plain matte black floor, no scatter) and the
+  blackwater creek (F: dark fine sand under the leaf litter). The front strip follows the style. The presets'
+  `substrate` tint still applies on top. `--preset` stills now load the shipped assets (they ran before
+  `AquariumAssets.searchPaths` was set).
 ## Vegetation (round 4)
 
 The owner's round 3 verdict was "looks very fake still" and "jagged edges". What changed, by species:
