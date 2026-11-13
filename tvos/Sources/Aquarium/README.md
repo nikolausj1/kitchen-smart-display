@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.4
+version: 2.5
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -462,6 +462,18 @@ Justin, 2026-11-12: "can we have the old album be removed via a green fish tank 
 retirement (the old sleeve toppled face down, dulled and was buried; the crayfish could haul it) is gone: `retire`,
 the topple, the burial and the haul are deleted. `AquariumSleeveHauling` stays as a stub whose `retiredSleeve` is always
 nil, and `AquariumCrayfish.haulsRetiredSleeve` is off.
+
+**Look pass 2 (lead review, 23:10).** From the couch the first pass read as a shiny green blob. Now: the hoop is a 5 mm
+coated wire inside a matte green fabric binding (about 9 mm, the tape the mesh is sewn into), the handle a 9 mm twisted
+double wire, both a mid green with a rim from the tank light so the rectangle and the line up through the surface read
+against the dark water; the mesh is lambert (matte, no sheen), a diamond-knotted weave (no thread runs round the bag, so
+the narrowing bottom shows no concentric rows), denser and darker; the bag is a limp pocket narrowing to a point, its
+shape memory in the water weak (0.45, 0.2 while it holds the album), so it streams behind the hoop instead of holding a
+balloon shape. The album's face starts to turn away as it is taken (the turn runs from the take to 1.1 s into the lift,
+not over the whole lift), and the hanging album swings as a damped pendulum (about 0.55 s period) kicked by the hoop's
+accelerations. Visits are shorter: song start to the new album's entry 3.1 to 9.4 s, mean 5.7 (120 runs; the slip style
+was trimmed 0.3 s after that run). The gate also lets the new album go once the old one is most of the way up (lowest
+corner within 22 cm of the surface) and 38 cm to the side.
 
 **The net** (`AquariumNet.swift`). A 25 x 19 cm rectangular hoop of plastic-coated twisted wire (the tube's section has
 two lobes that turn once a centimetre, so the coating catches a spiral of highlights), a short neck, and a twisted
