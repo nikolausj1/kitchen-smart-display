@@ -697,12 +697,14 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
     private func scannedLeaf(_ m: inout AQMesh, profile pf: LeafProfile, length L: Float, cupping: Float, ruffle: Float, tint: SIMD3<Float>,
                              path: (Float) -> (p: SIMD3<Float>, side: SIMD3<Float>, n: SIMD3<Float>),
                              h: (Float) -> Float, phase: Float, root: SIMD3<Float>, amp: Float) {
-        let K = 6
+        // the TV preset (density < 1) builds the scanned leaves at 4 across and every other outline row
+        let K = density < 1 ? 4 : 6
+        let stride = density < 1 ? 2 : 1
         var rows = [UInt32]()
-        let n = pf.rows.count - 1
+        let n = (pf.rows.count - 1) / stride
         for i in 0...n {
             let s = Float(i) / Float(n)
-            let (u0, u1) = pf.rows[i]
+            let (u0, u1) = pf.rows[min(pf.rows.count - 1, i * stride)]
             let f = path(s)
             let v = 1 - s
             rows.append(UInt32(m.vertexCount))
