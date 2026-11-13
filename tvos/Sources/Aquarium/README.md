@@ -399,7 +399,7 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   the open front, fuller tufts.
 - **Colour and light.** All plants are Lambert (no specular): under water a leaf reflects about 0.2 percent at
   normal incidence, and the PBR sheen washed every upturned leaf grey-white. A plant grade in
-  `AQPlantShaders.fragment` (`aq_grade`: saturation 0.8, shaded-side blue 0.55, depth darkening 1.0) makes the side
+  `AQPlantShaders.fragment` (`aq_grade`: saturation 0.88, shaded-side blue 0.55, depth darkening 1.0) makes the side
   turned from the light darker and bluer and the low canopy darker. Swords, anubias and floaters toned to olive.
   `AQ_PL_LM=pbr` brings the old lighting model back for comparison.
 - **Edges.** The sword, crypt and anubias scans are edge padded (leaf colour runs under the transparent border, so

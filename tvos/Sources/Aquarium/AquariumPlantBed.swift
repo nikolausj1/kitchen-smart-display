@@ -253,7 +253,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         }
         m.setValue(NSValue(scnVector3: SCNVector3(trans)), forKey: "aq_trans")
         // saturation kept, shaded-side blue, depth darkening (AQPlantShaders.fragment)
-        m.setValue(NSValue(scnVector3: SCNVector3(0.8, 0.55, 1.0)), forKey: "aq_grade")
+        m.setValue(NSValue(scnVector3: SCNVector3(0.88, 0.55, 1.0)), forKey: "aq_grade")
         m.setValue(NSNumber(value: 1.0), forKey: "aq_swayGain")
         m.setValue(NSValue(scnVector3: SCNVector3(0, 0, 0)), forKey: "aq_offset")
         flow.setUniforms(on: m, time: 0)
@@ -529,7 +529,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             let phase = r.unit()
             // muted tips: Rotala goes pink-bronze toward the light, Ludwigia copper-red (real ones are far from
             // the saturated reds of a render)
-            let style = StemStyle(ludwigia: ludwigia, redness: ludwigia ? r.range(0.45, 0.95) : r.range(0.1, 0.9), healthy: r.range(0.8, 1.08),
+            let style = StemStyle(ludwigia: ludwigia, redness: ludwigia ? r.range(0.3, 0.8) : r.range(0.1, 0.8), healthy: r.range(0.8, 1.08),
                                   tipC: ludwigia ? SIMD3<Float>(0.27, 0.09, 0.06) * r.range(0.8, 1.1) : SIMD3<Float>(0.36, 0.17, 0.11) * r.range(0.8, 1.1),
                                   root: root, height: H, phase: phase)
             let dir = simd_normalize(SIMD3<Float>(r.gauss() * 0.16, 1, r.gauss() * 0.16 + 0.05))
@@ -562,7 +562,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             if s < 0.4 && r.unit() < 0.35 { rot += Float.pi / 2; continue }
             rot += Float.pi / 2
             let topness = aqSmoothstep(0.5, 1, s)
-            var c = simd_mix(green * st.healthy, st.tipC, SIMD3(repeating: topness * st.redness))
+            // colour comes in only near the light: green most of the way up, the tips copper or pink
+            var c = simd_mix(green * st.healthy, st.tipC, SIMD3(repeating: aqSmoothstep(0.62, 1, s) * st.redness))
             c *= 0.38 + 0.62 * aqSmoothstep(0.12, 0.7, s)   // the bush shades its own lower leaves
             // leaf to leaf: a little tone wander, the odd yellowing or browning leaf low on the stem
             c *= SIMD3(r.range(0.88, 1.12), r.range(0.9, 1.1), r.range(0.85, 1.1))

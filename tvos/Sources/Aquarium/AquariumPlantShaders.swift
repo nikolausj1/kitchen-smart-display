@@ -179,6 +179,11 @@ enum AQPlantShaders {
     // low in the tank, under the canopy, everything is darker
     float3 oc = _output.color.rgb;
     float olum = dot(oc, float3(0.30, 0.59, 0.11));
+    // a soft shoulder on brightness that keeps the hue: a leaf in a caustic hot spot reads bright green or
+    // copper, not cream (the channels no longer run into the top one after another)
+    float kneeL = olum < 0.5 ? olum : 0.5 + (olum - 0.5) / (1.0 + (olum - 0.5) * 1.6);
+    oc *= kneeL / max(olum, 1e-4);
+    olum = kneeL;
     oc = mix(float3(olum), oc, aq_grade.x);
     float away = smoothstep(0.15, -0.65, wn.y);
     oc = mix(oc, oc * float3(0.70, 0.84, 1.0) * 0.82, away * aq_grade.y);
