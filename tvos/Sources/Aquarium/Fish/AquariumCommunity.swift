@@ -157,7 +157,7 @@ public struct AquariumCommunity {
     ], maxWeight: 100, minWeight: 35)
     /// One huge cardinal school and little else (the school is the show).
     public static let bigSchool = AquariumCommunity(name: "bigschool", members: [
-        Member(species: "tetra", role: .schooler, count: 140, countLean: 70, inView: 100...136, groupSize: 10...24, boldness: 0.7),
+        Member(species: "tetra", role: .schooler, count: 140, countLean: 60, inView: 100...136, groupSize: 10...24, boldness: 0.7),
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.3, band: 52...66, boldness: 0.3),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 160, minWeight: 70)
