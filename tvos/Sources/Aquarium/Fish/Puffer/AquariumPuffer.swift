@@ -98,6 +98,7 @@ public final class AquariumPuffer: AquariumAnimals {
         var planAge: Float = 99
         var patchAnchor = SIMD3<Float>.zero
         var commitGoal = SIMD3<Float>.zero
+        var lastTour: Double = 0
         /// Round 4: its visit (AquariumPopulation) and its shade in the murk.
         var visit = FishVisit()
         var shade: FishShade? = nil
@@ -1065,6 +1066,20 @@ public final class AquariumPuffer: AquariumAnimals {
         if let it = ints.max(by: { $0.1 / (1 + simd_length($0.0 - m.pos) / 25) < $1.1 / (1 + simd_length($1.0 - m.pos) / 25) }),
            it.1 / (1 + simd_length(it.0 - m.pos) / 25) > 0.25, rng.unit() < 0.5 {
             f.act = .follow(source: it.2, index: it.3); f.actLeft = rng.range(4, 10)
+            return
+        }
+        // round 4: a tour. Every half minute or so it sets off for somewhere well across the tank (at 1.3x it had
+        // kept to one patch for minutes: short cruise legs, each turned back by the wood in its way)
+        if !Self.territories && simTime - f.lastTour > Double(rng.range(25, 45)) {
+            f.lastTour = simTime
+            let L2 = tank.width / 2 - 1.2 * L
+            var g = m.pos
+            for _ in 0..<8 {
+                g = SIMD3(rng.range(-L2, L2), rng.range(spec.heightBand.lowerBound, spec.heightBand.upperBound + 8),
+                          rng.range(spec.frontBand.lowerBound - 12, spec.frontBand.upperBound))
+                if abs(g.x - m.pos.x) > 45 { break }
+            }
+            f.act = .cruise(goal: freeGoal(g, L)); f.actLeft = 30
             return
         }
         let r = rng.unit()

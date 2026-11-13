@@ -126,7 +126,7 @@ public struct AquariumCommunity {
     /// The standard planted community at 1.3x (round 4): a big cardinal school that fills the mid-water and the big
     /// fish coming and going.
     public static let standard = AquariumCommunity(name: "planted", members: [
-        Member(species: "tetra", role: .schooler, count: 110, countLean: 80, inView: 64...96, groupSize: 8...18, boldness: 0.6),
+        Member(species: "tetra", role: .schooler, count: 110, countLean: 60, inView: 64...96, groupSize: 8...18, boldness: 0.6),
         Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.75, band: 42...60, boldness: 0.4, netCatchable: 0.2),
         Member(species: "puffer", role: .loner, count: 1, weight: 8, presence: 0.7, band: 14...34, boldness: 0.8, netCatchable: 0.8),
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.6, band: 50...66, boldness: 0.3, netCatchable: 0.6),
