@@ -14,7 +14,7 @@ import simd
 
 extension FishSpecies {
     public static var lionfish: FishSpecies {
-        var s = FishSpecies.communityBase(id: "lionfish", lengthCM: 18)
+        var s = FishSpecies.communityBase(id: "lionfish", lengthCM: 24)   // (a young adult: at 18 cm it was lost on the reef)
         s.lengthSpread = 0.02
         s.waveE0 = 0.04; s.tailAmp = 0.06; s.wavelength = 1.1; s.beatF0 = 1.2; s.beatF1 = 5
         s.thrustBL = 6; s.glideTau = 0.8
@@ -105,8 +105,12 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             }
             motor.gapeBias = gape
             motor.step(h, intent: it, flow: .zero)
+            if let hs = scene?.hardscape {
+                let r = motor.L * 0.3, dd = hs.distance(to: motor.pos)
+                if dd < r { motor.pos.y += r - dd; motor.vel.y = max(0, motor.vel.y) }
+            }
             // fins: a slow flutter travelling across the fan; spread and swing ease toward the act's pose
-            let spreadT: Float = act == .herd ? 1.0 : (act == .lunge ? 0.25 : 0.75)
+            let spreadT: Float = act == .herd ? 1.0 : (act == .lunge ? 0.3 : 0.88)   // (held open most of the time)
             let swingT: Float = act == .herd ? 0.35 : (act == .lunge ? -0.4 : 0)
             spread += (spreadT - spread) * min(1, h * (act == .lunge ? 8 : 1.2))
             swing += (swingT - swing) * min(1, h * (act == .lunge ? 8 : 1.0))
@@ -138,7 +142,11 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                     act = .herd; actLeft = rng.range(6, 10); prey = p.position
                 } else {
                     act = .hover; actLeft = rng.range(10, 22)
-                    goal = SIMD3(rng.range(-halfW, halfW), rng.range(26, 46), rng.range(-30, -12))   // open water in front of the plants
+                    // open water in front (not behind the rock towers of the reef, where it was lost), clear of the rock
+                    for _ in 0..<10 {
+                        goal = SIMD3(rng.range(-halfW, halfW), rng.range(24, 48), rng.range(-22, -9))
+                        if (scene?.hardscape?.distance(to: goal) ?? 99) > motor.L * 0.9 { break }
+                    }
                 }
             }
         case .herd:
@@ -270,12 +278,12 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     // irregular bands, each ray its own phase and spacing; the pale bands narrower than the dark
     float bt = t * (part < 1.5 ? 6.5 : 5.0) * (0.85 + 0.3 * fract(f * 7.31)) + f * 3.7 + 0.25 * sin(t * 9.0 + f * 11.0);
     float bands = smoothstep(0.45, 0.75, abs(fract(bt) - 0.5) * 2.0);
-    float3 maroon = mix(float3(0.36, 0.07, 0.05), float3(0.25, 0.08, 0.06), fract(f * 3.1)), cream = float3(0.86, 0.78, 0.7);
+    float3 maroon = mix(float3(0.55, 0.08, 0.05), float3(0.4, 0.07, 0.05), fract(f * 3.1)), cream = float3(0.95, 0.9, 0.84);
     float3 c = mix(maroon, cream, bands);
     // the ray is a spine with a thin membrane down one side near the root: translucent at the root, solid spine at the tip
     float alpha = mix(0.6, 0.95, smoothstep(0.0, 0.35, t));
     _surface.diffuse = float4(c * alpha, alpha);
     _surface.ambientOcclusion = 1.0;
-    _surface.emission.rgb += c * 0.05;
+    _surface.emission.rgb += c * 0.12;   // (the bands still read under the actinic mood)
     """
 }
