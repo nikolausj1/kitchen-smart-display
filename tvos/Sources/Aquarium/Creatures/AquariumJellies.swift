@@ -119,7 +119,7 @@ public final class AquariumJellies: AquariumAnimals {
             var j = Jelly()
             // spread through the open water: a jittered grid so they start apart
             let fx = (Float(i % 4) + r.range(0.15, 0.85)) / 4, fy = (Float((i / 4) % 3) + r.range(0.2, 0.8)) / 3
-            j.p = SIMD3(-t.width / 2 + 14 + fx * (t.width - 28), 18 + fy * (t.waterline - 32), r.range(-t.depth + 12, -10))
+            j.p = SIMD3(-t.width / 2 + 10 + fx * (t.width - 20), 18 + fy * (t.waterline - 32), r.range(-t.depth + 12, -10))
             j.size = kind == .moon ? r.range(0.7, 1.45) : r.range(0.85, 1.25)
             j.axis = simd_normalize(SIMD3(r.gauss() * 0.55, 1, r.gauss() * 0.55))
             j.wander = j.axis
@@ -147,15 +147,19 @@ public final class AquariumJellies: AquariumAnimals {
         }
         apply()
         publish()
+        if AquariumJellies.log, steps > 0, Int(simTime * 60) % 300 < steps {
+            print(String(format: "jellies t=%.1f ", simTime) + js.map { String(format: "(%.0f %.0f %.0f)", $0.p.x, $0.p.y, $0.p.z) }.joined(separator: " "))
+        }
     }
+    static let log = ProcessInfo.processInfo.environment["AQ_JELLY_LOG"] != nil
 
     /// The current: a slow loop in the x-y plane round the tank's middle (a kreisel), plus the tank's own flow.
     func current(_ p: SIMD3<Float>, _ ctx: AquariumContext) -> SIMD3<Float> {
         let c = SIMD2<Float>(0, ctx.tank.waterline * 0.5)
         let d = SIMD2<Float>(p.x, p.y) - c
         let tang = simd_normalize(SIMD2(-d.y, d.x * 0.55) + SIMD2(1e-4, 0))
-        let k: Float = 1.6 * min(1, simd_length(d) / 20)
-        return SIMD3(tang.x * k, tang.y * k, 0) + ctx.flow.flow(at: p, time: simTime) * 0.35
+        let k: Float = 0.8 * min(1, simd_length(d) / 20)
+        return SIMD3(tang.x * k, tang.y * k, 0) + ctx.flow.flow(at: p, time: simTime) * 0.15
     }
 
     func step(_ ctx: AquariumContext) {
@@ -186,7 +190,7 @@ public final class AquariumJellies: AquariumAnimals {
             // the current, plus a weak pull back toward its own part of the tank (spread across the whole width)
             var cur = current(j.p, ctx)
             let toHome = j.home - j.p
-            cur += SIMD3(toHome.x, toHome.y * 0.3, toHome.z) * 0.06
+            cur += SIMD3(toHome.x, toHome.y * 0.8, toHome.z) * 0.14
             j.v += (cur - j.v) * min(1, h * 1.5)
             j.v.y -= 0.55 * h
             // the axis: a slow wander about up (they swim up, tilt, and drift down; never sit), righting itself
