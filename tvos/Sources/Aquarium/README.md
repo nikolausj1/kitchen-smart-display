@@ -703,6 +703,26 @@ the community through `AquariumCommunityAdapter` and makes `stage.mood` (`Aquari
 - **Day cycle** (optional, `aquarium.followClock`, Settings "Tank Light"): the preset's mood by day, late afternoon
   from 16:00, dusk from 19:00, moonlight 21:00 to 6:00, each change blended over ten minutes.
 
+### Round 4c: a reef, a jellyfish tank, leaf litter
+
+- **Coral Reef** (layout I): live rock built into an arch over a cave on the left (the octopus den: `scene.octopusDen`,
+  the scape's cave), a stacked ledge on the right, a back wall of rock, rubble; D's three lean stones in live rock;
+  no plants or floaters (`AquariumComposition.marine`). The reef places seven anemones (`reefAnemones`; TV density
+  about six) on taller, deeper rock than the freshwater layouts allow, and FIRST a 27 cm magnificent host anemone in
+  the best seat that holds it (`reefHost`), published as `scene.hostAnemone` (crown centre and radius) for the
+  clownfish. Zoanthid colonies are on in marine layouts. Water `Marine`: very clear and blue, white coral sand (the
+  bed tinted and lifted through `AquariumWaterStyle.substrate`) and a coralline tint on the rock (`rockTint`). Moods
+  `Reef` (crisp blue-white, strong shimmer) and `Actinic` (blue only, fluorescence x2.4: a new mood field).
+- **Jellyfish** (layout J): open water, a bare dark floor (substrate tint), one smooth stone left for the album to
+  lean on and the open floor. Water `Open Water` (deep blue haze, few particles, a slow current), mood `Jelly`.
+  Members `jelly` 9 (the softbody worker's); a community with no fish installs no cast (the snail still comes).
+- **Leaf litter** (`AquariumLeafLitter.swift`): about 500 fallen leaves on the blackwater creek bed, vertex-coloured
+  polygons (no images), one draw call; the tea water also darkens the bed.
+- Sleeve check (47 cm, one standing, seeds 1 to 10): I and J lean, glide and dive 10 of 10.
+- Swipe order: Cardinal Stream, Blackwater Creek, Coral Reef, Stone Garden, Jungle, Jellyfish, River Rock, Twilight
+  Ledge, Moon Pool, Bright Water. Community data for the reef: `clownfish` 2, `bluetang` 1, `chromis` 8, `octopus` 1
+  (`AquariumCommunityAdapter.nonFish`), shrimp; today's adapter still adds the angelfish pair and the puffer.
+
 Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),
 `--swap-bench N` (the memory table above). `--quality tv` (default, FXAA as the app) or `mac`.

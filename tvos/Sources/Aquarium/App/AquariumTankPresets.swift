@@ -83,7 +83,9 @@ public enum AquariumCommunityAdapter {
         if c.has("corydoras") { crew.insert(.corydoras) }
         if c.has("shrimp") { crew.insert(.shrimp) }
         let crewKeys: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail"]
-        let anyFish = c.members.contains { $0.count > 0 && !crewKeys.contains($0.species) && !nonFish.contains($0.species) }
+        // round 4c: only the freshwater fish today's install builds count (a reef's clownfish and tang, unknown here,
+        // must not bring the angelfish pair and the puffer with them; integration maps the marine keys)
+        let anyFish = c.members.contains { $0.count > 0 && known.contains($0.species) && !crewKeys.contains($0.species) }
         return Plan(tetraCount: c.count("cardinal_tetra"), pleco: c.has("bristlenose_pleco"), gourami: c.has("pearl_gourami"),
                     angelfish: c.has("angelfish"), puffer: c.has("puffer"), crew: crew, anyFish: anyFish)
     }
@@ -187,9 +189,9 @@ public struct AquariumMood: Equatable {
                                              shafts: 0.9, caustics: 1.4, haze: 0.4, hazeTint: SIMD3(0.5, 0.65, 1.5), exposure: 0.2, saturation: 0.95,
                                              sleeveTint: 0, sleeveFloor: 0.3, fishActivity: 0.55, fluorescence: 2.4)
     /// Round 4c: a public aquarium's jellyfish tank: the open water lit deep blue from behind, black below.
-    public static let jelly = AquariumMood(name: "Jelly", keyColor: SIMD3(0.55, 0.70, 1.0), key: 0.35, keyTilt: 0, shadowRadius: 18,
-                                           barColor: SIMD3(0.5, 0.7, 1.0), bar: 0.3, ambient: 0.55, ambientTint: SIMD3(0.25, 0.5, 1.4),
-                                           shafts: 0.6, caustics: 0.5, haze: 2.4, hazeTint: SIMD3(0.18, 0.5, 1.6), exposure: 0.1, saturation: 1.05,
+    public static let jelly = AquariumMood(name: "Jelly", keyColor: SIMD3(0.55, 0.70, 1.0), key: 0.3, keyTilt: 0, shadowRadius: 18,
+                                           barColor: SIMD3(0.5, 0.7, 1.0), bar: 0.25, ambient: 0.35, ambientTint: SIMD3(0.2, 0.45, 1.3),
+                                           shafts: 0.5, caustics: 0.5, haze: 0.45, hazeTint: SIMD3(0.08, 0.35, 1.35), exposure: -0.1, saturation: 1.05,
                                            sleeveTint: 0, sleeveFloor: 0.45, fishActivity: 0.6, fluorescence: 1)
 
     public static let all: [AquariumMood] = [.midday, .afternoon, .overcast, .dusk, .moonlight, .blackwater, .bright, .reef, .actinic, .jelly]
@@ -470,7 +472,8 @@ public struct AquariumWaterStyle: Equatable {
     /// A planted tank a week after the water change: a faint green cast.
     public static let green = AquariumWaterStyle(name: "Slightly Green", extinction: SIMD3(1.8, 1.0, 2.0), haze: SIMD3(0.85, 1.25, 0.8), particles: 1.3, flow: 1, surface: 1)
     /// Tannins from wood and leaves: blue and green absorbed, the water amber, the far side brown.
-    public static let tea = AquariumWaterStyle(name: "Tea-Stained", extinction: SIMD3(1.4, 3.4, 7.5), haze: SIMD3(1.6, 0.95, 0.38), particles: 1.6, flow: 0.8, surface: 0.8)
+    public static let tea = AquariumWaterStyle(name: "Tea-Stained", extinction: SIMD3(1.4, 3.4, 7.5), haze: SIMD3(1.6, 0.95, 0.38), particles: 1.6, flow: 0.8, surface: 0.8,
+                                               substrate: SIMD3(0.55, 0.42, 0.30))   // a dark, silty creek bed under the leaves
     /// Just after a water change: faintly milky with fine particles.
     public static let milky = AquariumWaterStyle(name: "Faintly Milky", extinction: SIMD3(2.6, 2.6, 2.5), haze: SIMD3(3.4, 3.5, 3.6), particles: 3.5, flow: 1.1, surface: 1.1)
     /// A river tank: crystal clear, the pump turned up, the surface broken.
@@ -479,7 +482,7 @@ public struct AquariumWaterStyle: Equatable {
                                                   substrate: SIMD3(1.25, 1.24, 1.18),   // white coral sand
                                                   rockTint: SIMD3(1.0, 0.80, 0.92))      // coralline on the live rock
     /// Round 4c: the jellyfish tank: deep blue haze, few particles, a slow circular current.
-    public static let openWater = AquariumWaterStyle(name: "Open Water", extinction: SIMD3(2.2, 1.0, 0.6), haze: SIMD3(0.4, 1.0, 1.8), particles: 0.6, flow: 0.6, surface: 0.6,
+    public static let openWater = AquariumWaterStyle(name: "Open Water", extinction: SIMD3(3.0, 1.3, 0.6), haze: SIMD3(0.3, 0.9, 1.7), particles: 0.6, flow: 0.6, surface: 0.6,
                                                      substrate: SIMD3(0.10, 0.11, 0.14))   // a bare dark floor
     public static let river = AquariumWaterStyle(name: "River", extinction: SIMD3(0.8, 0.8, 0.8), haze: SIMD3(0.8, 0.9, 1.0), particles: 1.8, flow: 2.4, surface: 2.6)
 }
@@ -520,6 +523,11 @@ public struct AquariumTankPreset: Equatable {
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30, groupSize: 30), .init("discus", 3), .init("corydoras", 6),
                                                              .init("bristlenose_pleco", 1), .init("nerite_snail", 1)]),
                            mood: .blackwater, water: .tea, seed: 409),
+        AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
+                           layout: .i, stone: .dragon,
+                           community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
+                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1)], named: "reef"),
+                           mood: .reef, water: .marine, seed: 412),
         AquariumTankPreset(name: "Stone Garden", blurb: "An iwagumi: pale stones on an open carpet, bright clean light, one big school",
                            layout: .c, stone: .seiryu,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 45, groupSize: 45), .init("rummynose_tetra", 20), .init("otocinclus", 4),
@@ -530,6 +538,10 @@ public struct AquariumTankPreset: Equatable {
                            community: AquariumTankCommunity([.init("angelfish", 2), .init("pearl_gourami", 2), .init("cardinal_tetra", 20),
                                                              .init("crayfish", 1), .init("shrimp", 8), .init("nerite_snail", 1)], named: "asian"),
                            mood: .afternoon, water: .green, seed: 410),
+        AquariumTankPreset(name: "Jellyfish", blurb: "Open blue water over a dark floor, jellyfish drifting in a slow circle",
+                           layout: .j, stone: .seiryu,
+                           community: AquariumTankCommunity([.init("jelly", 9), .init("nerite_snail", 1)]),
+                           mood: .jelly, water: .openWater, seed: 413),
         AquariumTankPreset(name: "River Rock", blurb: "Water-worn cobbles in a strong current, bright ripples, almost no plants",
                            layout: .g, stone: .seiryu,
                            community: AquariumTankCommunity([.init("zebradanio", 22, groupSize: 6), .init("clownloach", 4), .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: nil),
@@ -544,15 +556,6 @@ public struct AquariumTankPreset: Equatable {
                            community: AquariumTankCommunity([.init("cardinal_tetra", 30), .init("angelfish", 2), .init("shrimp", 8),
                                                              .init("nerite_snail", 1)], named: "quiet"),
                            mood: .moonlight, seed: 405),
-        AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
-                           layout: .i, stone: .dragon,
-                           community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
-                                                             .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1)], named: "reef"),
-                           mood: .reef, water: .marine, seed: 412),
-        AquariumTankPreset(name: "Jellyfish", blurb: "Open blue water over a dark floor, jellyfish drifting in a slow circle",
-                           layout: .j, stone: .seiryu, background: .frosted,
-                           community: AquariumTankCommunity([.init("jelly", 9), .init("nerite_snail", 1)]),
-                           mood: .jelly, water: .openWater, seed: 413),
         AquariumTankPreset(name: "Bright Water", blurb: "The wood arch against a lit backdrop, the day after a water change",
                            layout: .d, stone: .seiryu, background: .frosted,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 28), .init("harlequin_rasbora", 16), .init("pearl_gourami", 2),

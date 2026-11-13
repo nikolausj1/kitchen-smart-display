@@ -281,7 +281,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 // --app-bench: the scene as the Apple TV app builds it, timed (AppBench.swift)
 if CommandLine.arguments.contains("--app-bench") { runAppBench(); exit(0) }
 // round 4 tank presets: stills per preset and mood, the filmed swap, the swap memory bench (TankBench.swift)
-if CommandLine.arguments.contains(where: { ["--preset", "--swap-clip", "--swap-bench"].contains($0) }) { runTankBench(); exit(0) }
+if CommandLine.arguments.contains(where: { ["--preset", "--swap-clip", "--swap-bench", "--preset-clip"].contains($0) }) { runTankBench(); exit(0) }
 let opt = parse()
 guard let device = MTLCreateSystemDefaultDevice() else { print("no Metal device"); exit(1) }
 var tank = AquariumTankSpec()
