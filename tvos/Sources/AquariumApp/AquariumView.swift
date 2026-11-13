@@ -52,6 +52,7 @@ struct AquariumView: View {
         ZStack(alignment: .topLeading) {
             Color.black
             AquariumSceneView(host: host)
+                .id(host.viewGeneration)   // a tank change puts the new tank on a fresh SCNView
                 .opacity(host.ready ? 1 : 0)
                 .animation(.easeInOut(duration: 1.6), value: host.ready)
             if showHUD { AquariumHUD(host: host) }
@@ -102,7 +103,10 @@ private struct AquariumSceneView: UIViewRepresentable {
 final class AquariumHost: ObservableObject {
     @Published private(set) var ready = false
     let director = AquariumDirector()
-    let view: SCNView
+    /// Replaced (with `viewGeneration`) at every tank change: a fresh SCNView per tank, so nothing the old view's
+    /// renderer kept for the old tank outlives it (the simulator showed the footprint creeping with one view).
+    private(set) var view: SCNView
+    @Published private(set) var viewGeneration = 0
     let quality: AquariumScene.Quality
     private(set) var stage: AquariumStage?
     private var building = false
@@ -164,17 +168,7 @@ final class AquariumHost: ObservableObject {
         let pin = d.object(forKey: "debug.aquariumTier") != nil ? d.integer(forKey: "debug.aquariumTier") : nil
         director.governor = AquariumFrameGovernor(targetFPS: Double(q.framesPerSecond), pinned: pin)
         director.slowMs = d.double(forKey: "debug.aquariumSlowMs")
-        let v = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
-        v.backgroundColor = .black
-        v.isPlaying = false
-        v.rendersContinuously = true
-        v.isJitteringEnabled = false
-        v.preferredFramesPerSecond = q.framesPerSecond
-        v.antialiasingMode = q.antialiasing >= 4 ? .multisampling4X : (q.antialiasing >= 2 ? .multisampling2X : .none)
-        // the TV preset: no MSAA, a cheap FXAA post pass instead (AquariumFXAA; `-debug.aquariumFXAA NO` turns it off)
-        if q.fxaa && q.antialiasing <= 1 && (UserDefaults.standard.object(forKey: "debug.aquariumFXAA") as? Bool ?? true) {
-            v.technique = AquariumFXAA.technique(device: v.device)
-        }
+        let v = Self.makeView(q)
         // The drawable: a fraction of the panel's 3840 pixels across; the TV upscales the rest.
         view = v
         director.view = v
@@ -187,14 +181,29 @@ final class AquariumHost: ObservableObject {
         setRenderScale(tier: pin ?? 0)
     }
 
+    private static func makeView(_ q: AquariumScene.Quality) -> SCNView {
+        let v = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
+        v.backgroundColor = .black
+        v.isPlaying = false
+        v.rendersContinuously = true
+        v.isJitteringEnabled = false
+        v.preferredFramesPerSecond = q.framesPerSecond
+        v.antialiasingMode = q.antialiasing >= 4 ? .multisampling4X : (q.antialiasing >= 2 ? .multisampling2X : .none)
+        // the TV preset: no MSAA, a cheap FXAA post pass instead (AquariumFXAA; `-debug.aquariumFXAA NO` turns it off)
+        if q.fxaa && q.antialiasing <= 1 && (UserDefaults.standard.object(forKey: "debug.aquariumFXAA") as? Bool ?? true) {
+            v.technique = AquariumFXAA.technique(device: v.device)
+        }
+        return v
+    }
+
     /// The drawable for a governor tier (the preset's below tier 4). Main thread; SceneKit picks the new drawable
     /// size up on its next frame.
-    private func setRenderScale(tier: Int) {
+    private func setRenderScale(tier: Int, force: Bool = false) {
         let scale = AquariumFrameGovernor.renderScale(tier: tier).map { min($0, baseRenderScale) } ?? baseRenderScale
         let screen = UIScreen.main
         let pointsWide = max(1, screen.bounds.width)
         let f = min(screen.nativeScale, CGFloat(3840 * scale) / pointsWide)
-        guard abs(view.contentScaleFactor - f) > 0.001 else { return }
+        guard force || abs(view.contentScaleFactor - f) > 0.001 else { return }
         view.contentScaleFactor = f
         let px = CGSize(width: view.bounds.width * f, height: view.bounds.height * f)
         if px.width > 0 { director.drawableSize = px }
@@ -392,8 +401,22 @@ final class AquariumHost: ObservableObject {
     private func finishSwap(_ st: AquariumStage, index: Int, songKey: String?) {
         guard !stopped else { swapping = false; return }
         director.attachSwapped(st)
-        view.scene = st.scene.scene
-        view.pointOfView = st.scene.cameraNode
+        // the new tank on a fresh view; the old view stops and lets go of its scene
+        let oldView = view
+        oldView.isPlaying = false
+        oldView.delegate = nil
+        oldView.scene = nil
+        let v = Self.makeView(quality)
+        v.frame = oldView.frame
+        view = v
+        director.view = v
+        let tier = director.stats().tier
+        setRenderScale(tier: tier, force: true)
+        v.scene = st.scene.scene
+        v.pointOfView = st.scene.cameraNode
+        v.delegate = director
+        v.isPlaying = true
+        viewGeneration += 1
         let old = stage
         retire(old)
         stage = st
