@@ -471,7 +471,13 @@ public final class AquariumCorydoras: AquariumAnimals {
             if j > 0 { piv = piv + R * (spinePivots[j] - spinePivots[j - 1]) }
             let a: Float = j == 0 ? digW * 0.5 : amp * Float(j) / 3 * sin(f.phase - Float(j) * 1.2) + f.bend * 0.35 + digW
             R = R * ry(a)
-            f.bones[j].simdTransform = mat(R, piv)
+            if j == 0 {
+                // round 4: the gill covers pump (a slight flare of the head's width, about 2 a second, faster after a dash)
+                let pump = 0.03 * max(0, sin(t * (4.2 + 3 * f.beat) + Float(i) * 1.3))
+                f.bones[j].simdTransform = mat(R * simd_float3x3(diagonal: SIMD3(1, 1 + pump * 0.4, 1 + pump)), piv)
+            } else {
+                f.bones[j].simdTransform = mat(R, piv)
+            }
         }
         // pectorals: spread when stopped or resting, folded in a hop, flicking
         let flick = 0.15 * sin(t * 3.1 + Float(i) * 1.7) * (f.mode == .rest ? 1.5 : 1)
