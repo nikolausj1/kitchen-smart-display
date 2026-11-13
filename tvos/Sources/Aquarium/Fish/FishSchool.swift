@@ -1369,7 +1369,9 @@ extension AquariumFishSchool {
                 p += simd_normalize(g) * (0.2 * L - d)
             }
         }
-        if let sh = sandHeight, p.y < sh(p.x, p.z) + 0.3 * L { p.y = sh(p.x, p.z) + 0.3 * L; v.y = max(v.y, 0) }
+        // (a tall disc, the discus, keeps its lower edge off the sand: about half its length below the centre)
+        let keel: Float = species.scull != nil ? 0.58 : 0.3
+        if let sh = sandHeight, p.y < sh(p.x, p.z) + keel * L { p.y = sh(p.x, p.z) + keel * L; v.y = max(v.y, 0) }
         for s in [Float(0.47), -0.47] {
             let q = p + f * (s * L)
             // the glass: front, back and the side panes

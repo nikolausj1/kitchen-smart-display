@@ -276,7 +276,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 }
                 // and the tall disc's top, bottom, nose and tail stay out of the glass
                 let f = fish[i].motor.forward
-                for q in [mp + f * 0.45 * L, mp - f * 0.45 * L] {
+                for q in [mp + f * 0.55 * L, mp - f * 0.55 * L] {
                     if q.z > -0.4 { mp.z -= q.z + 0.4 }
                     if q.z < -tank.depth + 0.4 { mp.z += -tank.depth + 0.4 - q.z }
                     if abs(q.x) > tank.width / 2 - 0.4 { mp.x -= (abs(q.x) - (tank.width / 2 - 0.4)) * (q.x > 0 ? 1 : -1) }
