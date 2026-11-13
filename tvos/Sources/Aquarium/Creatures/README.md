@@ -84,6 +84,10 @@ dactyl), 16-segment antennae, forked antennules, third maxillipeds.
 
 ### The haul (`AquariumSleeveHauling`)
 
+Round 4: inert. The old album now leaves in the green net (`Sleeve/AquariumNet.swift`), so there is never a retired
+sleeve: the sleeve's `retiredSleeve` is always nil and `AquariumCrayfish.haulsRetiredSleeve` is off. The code below is
+kept for now.
+
 Per retired sleeve id, seeded: `haulChance` 0.5 (`forceHaul` for look development), after `haulDelay` 14 to 26 s
 of calm, while foraging and the sleeve is less than 0.6 buried. It picks a destination (hidden sand behind the
 hardscape with a clear run, else the nearer tank end), then the sleeve edge facing it with room to stand behind; it
