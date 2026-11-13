@@ -141,7 +141,7 @@ public final class FishTemplate {
                 let e = FishTemplate.meshEyeCentre(me, scale: sp.eyeScale, bulge: sp.eyeBulge)
                 // only the cap that can show (what stands out of the head plus the turn): 192 triangles an eye, 96 on the TV
                 FishGeometry.eyes(e, into: &b, name: "eyes", maxTheta: min(.pi, acos(1 - sp.eyeBulge) + 0.55),
-                                  seg: tv == nil ? 16 : 12, rings: tv == nil ? 6 : 4)
+                                  seg: scene.baseQuality.fishLOD >= 1 ? 12 : 16, rings: scene.baseQuality.fishLOD >= 1 ? 4 : 6)
                 var ce = c; ce.eye = e
                 let em = eyeMaterial(ce, medium: medium)
                 em.diffuse.contents = FishEyePainter.eye(FishTemplate.meshEyeLook(sp.eyeLook, bulge: sp.eyeBulge))
