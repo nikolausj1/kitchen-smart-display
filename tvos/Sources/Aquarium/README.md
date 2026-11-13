@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.6
+version: 2.7
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -725,6 +725,28 @@ the community through `AquariumCommunityAdapter` and makes `stage.mood` (`Aquari
 - Swipe order: Cardinal Stream, Blackwater Creek, Coral Reef, Stone Garden, Jungle, Jellyfish, River Rock, Twilight
   Ledge, Moon Pool, Bright Water. Community data for the reef: `clownfish` 2, `bluetang` 1, `chromis` 8, `octopus` 1
   (`AquariumCommunityAdapter.nonFish`), shrimp; today's adapter still adds the angelfish pair and the puffer.
+
+### Round 4d: the reef as the showpiece, a real iwagumi
+
+- **Corals on the anemone body** (`AnemoneLook`: `stalkH` the disc's height on its column, `discR` its radius,
+  `pulse` a period): `toadstool` (a cream leather coral, a stalk flaring into a wide cap of short polyps), `xenia`
+  (lilac feathery polyps that half close and open out of phase, `Creature.pulse`), `gsp` (a purple mat with a lawn of
+  fluorescent green star polyps), `mushroom` (flat orange discs), and `bta_cream` (cream bubble tip, purple tips).
+  Not built: a sea fan and hard branching coral.
+- **Reef placement** (marine layouts): 20 creatures asked for (TV density about 18) in a mixed order of anemones
+  and corals, crowded closer (`free` at 0.3 D), seats from up to 1500 anchors, the host first in the seat nearest
+  `reefHostAt`. Measured: 18 placed on the TV preset (443 k triangles in the reef; Mac 1.4 M: heavy, TV first).
+- **Layout I rebuilt**: stacked live rock (a run of `y`-placed pieces climbs on the two before it) into a left peak
+  over the octopus cave and a higher right peak with a shelf, broad low back pieces, rubble; the host anemone (30
+  cm magnificent) on its own low rock front right of the sand channel; the album stands only in the channel
+  (centre rock or open sand; `AquariumSleeveDrop.authoredSpotsOnly` turns off the scanned extra lean spots there).
+  No equipment in view in marine tanks. Sleeve check I: lean, glide, dive 10 of 10.
+- **No freshwater fish in marine communities**: the adapter installs the cast only for the freshwater keys it knows.
+- **Jellyfish tank**: equipment and the front gravel strip hidden, a backlight panel (`jelly.backlight`, a shader
+  gradient, no image) brightest at the centre and black at the edges and floor, less haze.
+- **Iwagumi** (layout K, now "Stone Garden"): C's three stone positions with a bolder main stone and a family of
+  smaller ones, hairgrass over the whole bed, nothing tall. Sleeve check K: 10 of 10.
+- Leaf litter: rougher, darker (less golden under the warm caustics). `--preset-clip NAME --seconds 20` films a tank.
 
 Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),

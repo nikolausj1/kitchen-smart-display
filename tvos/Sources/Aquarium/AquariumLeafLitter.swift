@@ -57,7 +57,8 @@ enum AquariumLeafLitter {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = AQColor.aq(1, 1, 1)
-        m.roughness.contents = NSNumber(value: 0.75)
+        m.roughness.contents = NSNumber(value: 0.92)
+        m.diffuse.intensity = 0.7   // wet dead leaves soak up the light (they read golden under warm caustics)
         m.isDoubleSided = true
         scene.applyWater(to: m)
         g.materials = [m]

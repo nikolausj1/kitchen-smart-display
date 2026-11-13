@@ -268,3 +268,42 @@ extension AquariumComposition {
         floaterSpan = -70 ... -69
     }
 }
+
+// Round 4d: a real iwagumi (K): C's three stone positions (its proven lean spots) with a bolder main stone, the
+// family of smaller stones around them, a hairgrass carpet over the whole bed and nothing tall: open water above.
+extension AquariumComposition {
+    mutating func buildK(_ r: inout AquariumRandom) {
+        let P = { (x: Float, y: Float, z: Float) in SIMD3<Float>(x, y, z) }
+        wood = []
+        anubiasOnWood = []
+        rocks = [
+            AQRockSpec(x: -43, z: -30, radii: P(18, 25, 12), yaw: 0.25, tiltX: -0.06, tiltZ: -0.2, sink: 0.16, detail: 6),
+            AQRockSpec(x: 3, z: -40, radii: P(13, 15, 9), yaw: -0.4, tiltZ: 0.14, sink: 0.18, detail: 6),
+            AQRockSpec(x: 44, z: -28, radii: P(14, 17, 10), yaw: -0.5, tiltZ: 0.22, sink: 0.18, detail: 6),
+            AQRockSpec(x: -24, z: -40, radii: P(6, 8, 5), yaw: 0.6, tiltZ: -0.2, sink: 0.25),
+            AQRockSpec(x: -58, z: -42, radii: P(7, 10, 6), yaw: 1.1, tiltZ: -0.18, sink: 0.22),
+            AQRockSpec(x: 60, z: -42, radii: P(6, 9, 5.5), yaw: 2.3, tiltZ: 0.2, sink: 0.22),
+            AQRockSpec(x: 22, z: -46, radii: P(5, 6, 4.5), yaw: 2.0, tiltZ: 0.15, sink: 0.25),
+            AQRockSpec(x: -10, z: -48, radii: P(4, 4.5, 3.5), yaw: 1.2, sink: 0.3),
+            AQRockSpec(x: 30, z: -36, radii: P(3.5, 3.5, 3), yaw: 1.7, sink: 0.35),
+            AQRockSpec(x: -30, z: -20, radii: P(2.6, 2, 2.4), yaw: 0.4, sink: 0.4)
+        ]
+        mounds = [SIMD4(-44, -40, 26, 3.5), SIMD4(44, -38, 22, 2.8), SIMD4(3, -50, 20, 3.0)]
+        openSand = SIMD4(-26, 26, -22, 0)
+        landings = [
+            AQLandingRequest(name: "lean on the main stone", kind: .leanOnRock, x: -44, z: -9, yaw: 0.12),
+            AQLandingRequest(name: "lean on the centre stone", kind: .leanOnRock, x: 2, z: -22, yaw: -0.04),
+            AQLandingRequest(name: "lean on the right stone", kind: .leanOnRock, x: 44, z: -9, yaw: -0.14),
+            AQLandingRequest(name: "open sand", kind: .openSand, x: 0, z: -8, yaw: 0)
+        ]
+        plants = [
+            AQPlantZone(kind: .hairgrass, rect: SIMD4(-71.5, -16, -54.5, -1.5), count: 4200),
+            AQPlantZone(kind: .hairgrass, rect: SIMD4(16, 71.5, -54.5, -1.5), count: 4200),
+            AQPlantZone(kind: .hairgrass, rect: SIMD4(-16, 16, -54.5, -26), count: 1100),
+            AQPlantZone(kind: .moss, rect: SIMD4(-50, 50, -50, -34), count: 4, scale: 0.6...0.8)
+        ]
+        outflow = SIMD3(60, 70.5, -46); outflowDir = SIMD3(-1, 0, 0.22); intake = SIMD3(66, 22, -51.5)
+        heater = SIMD3(-66.5, 50, -51); airstone = SIMD2(-12, -50); thermometer = SIMD2(61, 62)
+        floaterSpan = -70 ... -69
+    }
+}

@@ -187,7 +187,7 @@ public struct AquariumMood: Equatable {
     public static let actinic = AquariumMood(name: "Actinic", keyColor: SIMD3(0.30, 0.40, 1.0), key: 0.45, keyTilt: 0, shadowRadius: 9,
                                              barColor: SIMD3(0.35, 0.35, 1.0), bar: 0.35, ambient: 0.35, ambientTint: SIMD3(0.45, 0.55, 1.3),
                                              shafts: 0.9, caustics: 1.4, haze: 0.4, hazeTint: SIMD3(0.5, 0.65, 1.5), exposure: 0.2, saturation: 0.95,
-                                             sleeveTint: 0, sleeveFloor: 0.3, fishActivity: 0.55, fluorescence: 2.4)
+                                             sleeveTint: 0, sleeveFloor: 0.3, fishActivity: 0.55, fluorescence: 3.4)
     /// Round 4c: a public aquarium's jellyfish tank: the open water lit deep blue from behind, black below.
     public static let jelly = AquariumMood(name: "Jelly", keyColor: SIMD3(0.55, 0.70, 1.0), key: 0.3, keyTilt: 0, shadowRadius: 18,
                                            barColor: SIMD3(0.5, 0.7, 1.0), bar: 0.25, ambient: 0.35, ambientTint: SIMD3(0.2, 0.45, 1.3),
@@ -243,6 +243,24 @@ public final class AquariumMoodController {
     /// The clock the animations run on (the caller's scene time).
     private var now: Double = 0
 
+    /// Appended to the rock's surface modifier on a reef (`rockTint`): coralline algae patches.
+    static let corallineSurface = """
+    {   // aq_coralline
+        float3 cwp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+        float cn = sin(cwp.x * 0.23 + sin(cwp.y * 0.19) * 2.1) * sin(cwp.z * 0.27 + cwp.y * 0.21)
+                 + 0.55 * sin(cwp.x * 0.61 + cwp.z * 0.53 + cwp.y * 0.67) + 0.3 * sin(cwp.y * 1.3 + cwp.x * 1.1);
+        float pinkK = smoothstep(0.1, 0.6, cn);
+        float maroonK = smoothstep(0.45, 0.95, -cn);
+        float paleK = smoothstep(0.62, 0.9, sin(cwp.x * 1.7 + cwp.y * 1.3) * sin(cwp.z * 1.9 - cwp.y * 0.9));
+        float3 base = _surface.diffuse.rgb;
+        float lum = dot(base, float3(0.3, 0.5, 0.2));
+        float3 c = mix(base, float3(0.95, 0.45, 0.68) * (0.55 + lum), pinkK * 0.85);
+        c = mix(c, float3(0.40, 0.12, 0.24) * (0.6 + lum), maroonK * 0.7);
+        c = mix(c, float3(0.86, 0.82, 0.76) * (0.6 + lum), paleK * 0.5);
+        _surface.diffuse.rgb = c;
+    }
+    """
+
     /// The tank's water (the preset's style), applied once at init.
     public let water: AquariumWaterStyle
 
@@ -258,7 +276,14 @@ public final class AquariumMoodController {
         scene.caustics?.drift *= water.surface
         if let t = water.rockTint, let rocks = scene.scene.rootNode.childNode(withName: "hardscape.rocks", recursively: true) {
             rocks.enumerateHierarchy { n, _ in
-                for mat in n.geometry?.materials ?? [] { mat.multiply.contents = AQColor.aq(CGFloat(t.x), CGFloat(t.y), CGFloat(t.z)) }
+                for mat in n.geometry?.materials ?? [] {
+                    mat.multiply.contents = AQColor.aq(CGFloat(t.x), CGFloat(t.y), CGFloat(t.z))
+                    // round 4d: coralline in patches (pink, mauve, maroon) with pale bare spots, from world position
+                    if var mods = mat.shaderModifiers, let surf = mods[.surface], !surf.contains("aq_coralline") {
+                        mods[.surface] = surf + "\n" + AquariumMoodController.corallineSurface
+                        mat.shaderModifiers = mods
+                    }
+                }
             }
         }
         if let t = water.substrate {
@@ -480,7 +505,7 @@ public struct AquariumWaterStyle: Equatable {
     /// Round 4c: reef water, very clear and blue (red light gone first).
     public static let marine = AquariumWaterStyle(name: "Marine", extinction: SIMD3(1.5, 0.7, 0.5), haze: SIMD3(0.6, 0.95, 1.35), particles: 0.8, flow: 1.4, surface: 1.5,
                                                   substrate: SIMD3(1.25, 1.24, 1.18),   // white coral sand
-                                                  rockTint: SIMD3(1.0, 0.80, 0.92))      // coralline on the live rock
+                                                  rockTint: SIMD3(1.0, 0.92, 0.97))      // coralline on the live rock (patches in the shader)
     /// Round 4c: the jellyfish tank: deep blue haze, few particles, a slow circular current.
     public static let openWater = AquariumWaterStyle(name: "Open Water", extinction: SIMD3(3.0, 1.3, 0.6), haze: SIMD3(0.3, 0.9, 1.7), particles: 0.6, flow: 0.6, surface: 0.6,
                                                      substrate: SIMD3(0.10, 0.11, 0.14))   // a bare dark floor
@@ -532,7 +557,7 @@ public struct AquariumTankPreset: Equatable {
                                                              .init("octopus", 1), .init("shrimp", 4), .init("nerite_snail", 1)], named: "reef"),
                            mood: .reef, water: .marine, seed: 412),
         AquariumTankPreset(name: "Stone Garden", blurb: "An iwagumi: pale stones on an open carpet, bright clean light, one big school",
-                           layout: .c, stone: .seiryu,
+                           layout: .k, stone: .seiryu,
                            community: AquariumTankCommunity([.init("cardinal_tetra", 45, groupSize: 45), .init("rummynose_tetra", 20), .init("otocinclus", 4),
                                                              .init("shrimp", 8), .init("nerite_snail", 1)], named: "bigschool"),
                            mood: .bright, seed: 402),
