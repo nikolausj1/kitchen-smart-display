@@ -132,7 +132,7 @@ are in the design doc under "Round 3 results".
 
 **Round 4 is built and on the TV (2026-11-13, 04:37)**, from Justin's round 3 notes on
 the TV and a long list he added overnight. Eleven Opus workers plus a rolling
-integrator and a QA worker under a Fable lead, six installs through the night.
+integrator and a QA worker under a Fable lead, seven installs through the night.
 What changed: fish at 1.3x with sixteen new species (discus, rams, rummy-nose,
 harlequins, tiger barbs, danios, clown loaches, hatchetfish, kuhli loaches, betta,
 clownfish, blue tang, lionfish, mandarin, archerfish) that come and go through the
