@@ -188,6 +188,8 @@ extension FishSpecies {
         case "discus": return .discus
         case "hatchet", "hatchetfish": return .hatchetfish
         case "kuhli", "kuhliloach": return .kuhliLoach
+        case "clownfish", "clown": return .clownfish
+        case "bluetang", "tang": return .blueTang
         default: return nil
         }
     }

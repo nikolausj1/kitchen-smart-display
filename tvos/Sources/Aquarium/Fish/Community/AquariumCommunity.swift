@@ -22,13 +22,17 @@ public enum AquariumCommunity {
         "barbs": [("tigerbarb", 7), ("zebradanio", 8), ("clownloach", 3), ("pleco", 1), ("cory", 6)],
         // The gentle planted community: small schools, a pair of rams on the sand, the angelfish over them
         "gentle": [("tetra", 20), ("harlequin", 12), ("ram", 2), ("hatchet", 7), ("angelfish", 2), ("pleco", 1), ("cory", 6)],
+        // Saltwater (the reef layouts only): the hosting clownfish pair and the blue tang sweeping past
+        "reef": [("clownfish", 2), ("bluetang", 1)],
         // Everything peaceful at once (the show reel; busier than a real tank of this size would be)
         "showcase": [("tetra", 18), ("rummynose", 12), ("harlequin", 10), ("ram", 2), ("clownloach", 3), ("discus", 2),
                      ("gourami", 2), ("pleco", 1)],
     ]
 
+    /// The clownfish pair of the last install (look development framing).
+    public static var clownfish: AquariumClownfishPair?
     /// The round 4 species ids this installer builds.
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli"]
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang"]
 
     /// The list asked for by the environment (AQ_SPECIES wins over AQ_COMMUNITY), else nil.
     public static func fromEnvironment() -> [(String, Int)]? {
@@ -59,6 +63,13 @@ public enum AquariumCommunity {
                                salt: String = "", wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> [AquariumFishSchool] {
         var out: [AquariumFishSchool] = []
         var k = 0
+        // the clownfish are a hosting pair with their own brain (Clownfish/AquariumClownfishPair.swift)
+        if list.contains(where: { $0.0 == "clownfish" && $0.1 > 0 }), let cp = AquariumClownfishPair(scene: scene, species: FishSpecies.clownfish.scaled(by: scale),
+                                                                                              label: "fish.clownfish" + salt) {
+            cp.society = society
+            scene.addAnimals(wrap?(cp) ?? cp)
+            clownfish = cp
+        }
         for (id, n) in list where speciesIDs.contains(id) && n > 0 {
             guard let sp0 = FishSpecies.named(id) else { continue }
             let sp = sp0.scaled(by: scale)
