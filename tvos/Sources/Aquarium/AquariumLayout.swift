@@ -160,6 +160,8 @@ struct AquariumComposition {
     var marine = false
     /// Round 4e: the plant bed's own planting round the stones (crypts, ferns, anubias, moss); off for the river rock.
     var rockPlants = true
+    /// Round 4f: an open-sand patch kept clear for burrowing and rooted animals (garden eels, seagrass): x, z, radius.
+    var openSandPatch: SIMD3<Float>?
 
     init(choice: AquariumLayoutChoice, stone: AquariumStone?, random: AquariumRandom) {
         self.choice = choice
