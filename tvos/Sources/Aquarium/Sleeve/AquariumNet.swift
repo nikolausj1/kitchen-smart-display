@@ -490,7 +490,7 @@ final class AquariumNet {
             let r = simd_quatf(angle: yaw, axis: SIMD3(0, 1, 0))
             return (pivot + r.act(x - pivot), r * q)
         }
-        let upright = uprightAt(min(t, (tCatch2 >= 0 && t >= tCatch2) ? tCatch2 : tCatch))
+        let upright = uprightAt(min(t, (tCatch2 >= 0 && t >= tSlip) ? tCatch2 : tCatch))
         func attachedPose(_ since: Float) -> (SIMD3<Float>, simd_quatf) {
             let hp = hangPose(hc, hq, t: t)
             let b = aqSmoothstep(0, 0.8 * timeScale, since)
@@ -506,9 +506,12 @@ final class AquariumNet {
             let b = aqSmoothstep(0, 0.25, t - tSlip)
             return (from.0 + (to.0 - from.0) * b, simd_slerp(from.1, to.1, b), false)
         }
-        let c = (tCatch2 >= 0 && t >= tCatch2) ? tCatch2 : tCatch
+        // (after a slip the next catch is the second one: before it, the album is re-tipped, not carried; it jumped back
+        // into the bag here during the second approach, found by the --sleeve-check invariant)
+        let c = (tCatch2 >= 0 && t >= tSlip) ? tCatch2 : tCatch
         if t < c {
-            if t >= tTip1 { let (x, q) = uprightAt(t); return (x, q, false) }
+            let tipEnd = (tSlip >= 0 && t >= tSlip && tips.count > 1) ? tips[1].1 : tTip1
+            if t >= tipEnd { let (x, q) = uprightAt(t); return (x, q, false) }
             let (x, q) = tipPose(thetaAt(t)); return (x, q, false)
         }
         let (x, q) = attachedPose(t - c)
@@ -599,7 +602,7 @@ final class AquariumNet {
             let v = (x - b.x) / dt
             b.x = x; b.q = q; b.v = v; b.w = .zero
             albumEffects(s, attached: attached, dt: dt, now: now)
-            if attached && clock > (tCatch2 >= 0 && clock >= tCatch2 ? tCatch2 : tCatch) + 1.0 * timeScale {
+            if attached && clock > (tCatch2 >= 0 && clock >= tSlip ? tCatch2 : tCatch) + 1.0 * timeScale {
                 let grip = b.world(SIMD3(side * half * gripOff, half * 0.62, 0))
                 let gap = simd_length(grip - (hc + hq.act(pocketLocal)))
                 maxGripGap = max(maxGripGap, gap)
@@ -1347,6 +1350,8 @@ final class AquariumAirDrops {
     var primerGeometry: SCNGeometry? { primer }
     let maxDrops = 900
     var count: Int { drops.count }
+    /// The tank's light (the mood): drops are self-lit sprites, dimmed with it (QA D8).
+    var lightLevel: Float = 1
 
     init(tank: AquariumTankSpec, device: MTLDevice?, visuals: Bool) {
         self.tank = tank
@@ -1405,7 +1410,7 @@ final class AquariumAirDrops {
             for (q, uu, vv) in [(c0 - side * w, Float(0), Float(0)), (c0 + side * w, 1, 0), (c1 - side * w, 0, 1), (c1 + side * w, 1, 1)] {
                 pos += [q.x, q.y, q.z]; uv += [uu, vv]
             }
-            let a = min(1, d.age * 30) * (0.55 + 0.45 * min(1, d.r / 0.2))
+            let a = min(1, d.age * 30) * (0.55 + 0.45 * min(1, d.r / 0.2)) * lightLevel
             for _ in 0..<4 { col += [1, 1, 1, a] }
             let b = UInt32(i * 4)
             idx += [b, b + 1, b + 2, b + 1, b + 3, b + 2]

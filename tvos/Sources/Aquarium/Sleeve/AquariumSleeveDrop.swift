@@ -152,6 +152,21 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private let particles: AquariumSleeveParticles
     private let silt: AquariumSilt
     private lazy var flowCache = AquariumFlowCache(tank: tank)
+    private var baseAmbHigh = SIMD4<Float>(repeating: 0), baseAmbLow = SIMD4<Float>(repeating: 0)
+
+    /// QA D8: the particles (silt, bubbles, grains) and the drops are lit by uniforms, not by SceneKit's lights, so
+    /// they did not follow the tank's mood: in the dark tanks the silt glowed white. Each update they take the key's
+    /// current strength, the surround's level for their ambient, and the water's haze.
+    private func followMood() {
+        guard let sc = scene else { return }
+        let k = Float(sc.lighting.key.intensity) / 1000
+        fx.uniforms.key.x = 1.0 * k; fx.uniforms.key.y = 0.975 * k; fx.uniforms.key.z = 0.94 * k
+        let amb = Float(sc.scene.lightingEnvironment.intensity) / 2.4
+        fx.uniforms.ambHigh = SIMD4(baseAmbHigh.x * amb, baseAmbHigh.y * amb, baseAmbHigh.z * amb, baseAmbHigh.w)
+        fx.uniforms.ambLow = SIMD4(baseAmbLow.x * amb, baseAmbLow.y * amb, baseAmbLow.z * amb, baseAmbLow.w)
+        fx.uniforms.haze = SIMD4(sc.medium.haze, tank.waterline)
+        net.drops.lightLevel = min(1, max(0.05, k / 1.5 * 0.7 + amb * 0.3))
+    }
     private var siltTick = 0
     /// Round 4: the net that lifts the old album out (AquariumNet.swift).
     let net: AquariumNet
@@ -295,6 +310,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         dents.install(on: sand)
         let k = scene.lighting.key.intensity / 1000
         fx.uniforms.key = SIMD4(1.0 * Float(k), 0.975 * Float(k), 0.94 * Float(k), 0)
+        baseAmbHigh = fx.uniforms.ambHigh; baseAmbLow = fx.uniforms.ambLow
+        // (QA D8: the silt takes the colour of the bed it comes from: white coral sand on the reef, the dark floor of
+        // the jelly tank, grey-brown gravel elsewhere)
+        switch scene.options.layout {
+        case .i: fx.uniforms.silt = SIMD4(0.78, 0.75, 0.68, 1)
+        case .j: fx.uniforms.silt = SIMD4(0.16, 0.15, 0.15, 1)
+        default: fx.uniforms.silt = SIMD4(0.46, 0.42, 0.36, 1)
+        }
         // the one-time scan for extra lean spots runs here, at scene build, not at the first drop
         _ = ground
         _ = spots
@@ -569,6 +592,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             if prof { profTimes[4] += Double(DispatchTime.now().uptimeNanoseconds - g0) * 1e-6 }
         }
         fx.uniforms.key.w = t
+        followMood()
         if let c = scene?.caustics { c.ripples.removeAll { t - $0.t0 > 8 } }
     }
 
