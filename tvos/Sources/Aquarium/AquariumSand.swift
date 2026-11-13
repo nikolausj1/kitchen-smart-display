@@ -653,7 +653,11 @@ public final class AquariumSand {
             n.name = "sand.shell"
             root.addChildNode(n)
         }
-        return root
+        // integration (draw calls): the scattered pebbles, leaves and shells never move: one node per material
+        // instead of about forty (SceneKit's encode time on the render thread grows with every draw)
+        let flat = root.flattenedClone()
+        flat.name = root.name
+        return flat
     }
 
     /// A unit pebble: a sphere pushed out and in by smooth low-frequency noise (flats, a dent, one end fuller),

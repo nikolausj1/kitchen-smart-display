@@ -116,7 +116,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 }
             }
         }
-        if let sc = scape {
+        if let sc = scape, !comp.marine, comp.rockPlants {   // round 4d: no freshwater plants (crypts, ferns, anubias, moss) on a reef
             // round 4: planted around the stones, as a person does it: crypts and a small sword tucked against
             // the back and sides of each stone's foot, never in front of a cover or in the open sand
             for c in sc.contacts where c.r > 3.5 {

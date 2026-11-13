@@ -101,7 +101,7 @@ final class AquariumSleeveSticker {
 
     /// Outline of the die-cut shape in sticker-local cm (centred), counter-clockwise, star-shaped about the
     /// centre so a fan of rings fills it.
-    private func outline() -> [SIMD2<Float>] {
+    func outline() -> [SIMD2<Float>] {
         let hx = size.x / 2, hy = size.y / 2
         var pts: [SIMD2<Float>] = []
         switch style {

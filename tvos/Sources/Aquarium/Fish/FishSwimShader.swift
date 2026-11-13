@@ -151,7 +151,23 @@ enum FishSwimShader {
     private static func f(_ v: Float) -> String { String(format: "%.5f", v) }
 
     /// Geometry modifier source for one part. `tangent`: also rotate the tangent (normal-mapped materials).
-    static func geometry(_ c: FishShaderConstants, part: FishShaderPart, tangent: Bool) -> String {
+    /// Draw-call pass: one program for two parts merged into one element and material (body + built eyes, median fins +
+    /// pectorals). The second part's vertices carry u + 2 in their texture coordinate (a repeating texture samples the
+    /// same texel), and the shader picks the pose block per vertex.
+    static func geometry(_ c: FishShaderConstants, part: FishShaderPart, alt: FishShaderPart?, tangent: Bool) -> String {
+        guard let alt else { return geometry(c, part: part, tangent: tangent) }
+        let a = preBlock(c, part: part), b = preBlock(c, part: alt)
+        let merged = "if (_geometry.texcoords[0].x > 1.5) {\n" + b + "\n} else {\n" + a + "\n}"
+        return geometry(c, part: part, tangent: tangent, preOverride: merged, needsEye: part == .eye || alt == .eye)
+    }
+
+    static func preBlock(_ c: FishShaderConstants, part: FishShaderPart) -> String {
+        let src = geometry(c, part: part, tangent: false, preOnly: true)
+        return src
+    }
+
+    static func geometry(_ c: FishShaderConstants, part: FishShaderPart, tangent: Bool, preOverride: String? = nil, needsEye: Bool = false,
+                         preOnly: Bool = false) -> String {
         var pre = ""
         switch part {
         case .pectoral:
@@ -229,6 +245,8 @@ enum FishSwimShader {
             break
         }
         if let own = FishScullShader.pre(c, part: part) { pre = own }   // sculling species (angelfish)
+        if preOnly { return pre }
+        if let po = preOverride { pre = po }
 
         let tangentLine = tangent ? """
             {
@@ -243,7 +261,7 @@ enum FishSwimShader {
         float4 fs_bend;
         float4 fs_fins;
         float4 fs_life;
-        """ + (c.scull != nil ? "\nfloat4 fs_scull;\nfloat4 fs_vent;\n" : "\n") + (part == .eye ? "float4 fs_eye;\n" : "") + """
+        """ + (c.scull != nil ? "\nfloat4 fs_scull;\nfloat4 fs_vent;\n" : "\n") + (part == .eye || needsEye ? "float4 fs_eye;\n" : "") + """
 
         #pragma body
         float3 p = _geometry.position.xyz;

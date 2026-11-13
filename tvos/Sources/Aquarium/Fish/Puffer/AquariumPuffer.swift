@@ -459,6 +459,15 @@ public final class AquariumPuffer: AquariumAnimals {
             thinkOne(i, dt, now)
             let m = fish[i].motor
             if let c = netCatch, c.fish == i { netMarked(i); continue }
+            // round 4: something swims right under its nose: a snap (mouth wide, a lunge); the small fish bolts
+            if fish[i].crunch <= 0, !m.puffing, let soc = society, rng.unit() < dt * 0.5 {
+                let nose = m.pos + m.forward * (0.5 * m.L)
+                if let b = (soc.tetras + soc.schools.values.flatMap { $0 }).first(where: { simd_length($0.position - nose) < 0.3 * m.L }) {
+                    soc.nip(at: b.position, time: now)
+                    fish[i].crunch = 0.35
+                    fish[i].cmd.burst = true
+                }
+            }
             // round 4: feeding time. It goes for a pellet (a flake is beneath it) and crunches it: mouth working, a pause
             if fish[i].crunch > 0 {
                 fish[i].crunch -= dt
@@ -482,6 +491,11 @@ public final class AquariumPuffer: AquariumAnimals {
                 fish[i].cmd.speed = max(fish[i].cmd.speed, (0.8 + 1.5 * na.urgency) * spec.cruiseBL * m.L)
                 fish[i].cmd.faceYaw = nil
                 fish[i].cmd.burst = na.urgency > 0.7
+            }
+            // round 4: night: slow and low, resting near the bottom unless frightened
+            if let act = scene?.fishActivity, act < 0.6, fish[i].crunch <= 0 {
+                fish[i].cmd.speed *= 0.3 + 0.7 * act
+                if act < 0.5, let tg = fish[i].cmd.target { fish[i].cmd.target = SIMD3(tg.x, min(tg.y, spec.heightBand.lowerBound + 4), tg.z) }
             }
             // round 4: on its way out into the murk at the back, or in from it (AquariumPopulation)
             if let vs = fish[i].visit.steer(position: m.pos, dt: dt, backZ: -tank.depth, cruiseBL: spec.cruiseBL) {

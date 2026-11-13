@@ -89,6 +89,7 @@ final class AquariumNet {
     /// Distance to wood and stone (the owner's baked field), so the bag drapes over a branch instead of through it.
     var hard: (SIMD3<Float>) -> Float = { _ in 1e3 }
     private var tickN = 0
+    private var hardSkip = [Int](repeating: 0, count: 256)
     private var clothTick = 0
     let tank: AquariumTankSpec
     /// Effects the owner provides (its particles, silt, caustics, disturbances).
@@ -221,7 +222,9 @@ final class AquariumNet {
         let a0 = asin(max(-1, min(1, u0.y)))
         let topZUpright = F.z
         let past: Float = min(0.10, max(0, asin(max(0, min(1, (-2.5 - topZUpright) / (2 * half))))))
-        thetaV = (Float.pi / 2 - a0) + past
+        // (it stops a few degrees short of upright: its face still tipped a little to the light from above; square
+        // upright under the overhead bar the cover went nearly black)
+        thetaV = (Float.pi / 2 - a0) - 0.07; _ = past
         // which way the face turns as it hangs: through the net's side and round toward the back
         yawTarget = s * (Float.pi * 0.66)
         if log { print(String(format: "  net plan: side %+.0f, lean %.0f deg, tip %.2f rad (past upright %.2f)", s, a0 * 180 / .pi, thetaV, past)) }
@@ -320,7 +323,9 @@ final class AquariumNet {
         key(tLift + 2.9 * k * liftK + pause, SIMD3(x1 + s * 5, wl + 22, zl - 2), nTake + Y * 0.3)
         key(tLift + 3.9 * k * liftK + pause, SIMD3(x1 + s * 9, wl + 85, zl - 3), nTake + Y * 0.3, stop: true)
         tEnd = tLift + 4.1 * k * liftK + pause
-        yawSpan = (tCatch - 0.3 * k, tLift + 1.1 * k * liftK)
+        // (the face starts to turn once the pull has it upright, while the rim works over the edge, and the turn runs
+        // on through the first second and a half of the lift: no second of the cover square to the room, no snap)
+        yawSpan = (tTip1, tLift + 1.5 * k * liftK)
         keys = K
         tPhaseLift = tLift
         tPhaseLeave = tLift + 2.15 * k * liftK
@@ -465,7 +470,14 @@ final class AquariumNet {
             let th = 0.11 * sin(Float.pi * min(1, u * 1.6)) * (u < 0.62 ? 1 : max(0, 1 - (u - 0.62) / 0.38)) + 0.012 * sin(u * 30) * (1 - u)
             let (x, q) = tipPose(max(0, th)); return (x, q, false)
         }
-        let upright = tipPose(thetaV)
+        // upright, already turning a little about its foot (the hoop on its top edge twists it)
+        func uprightAt(_ tt: Float) -> (SIMD3<Float>, simd_quatf) {
+            let (x, q) = tipPose(thetaV)
+            let yaw = max(-0.35, min(0.35, yawAt(tt)))
+            let r = simd_quatf(angle: yaw, axis: SIMD3(0, 1, 0))
+            return (pivot + r.act(x - pivot), r * q)
+        }
+        let upright = uprightAt(min(t, (tCatch2 >= 0 && t >= tCatch2) ? tCatch2 : tCatch))
         func attachedPose(_ since: Float) -> (SIMD3<Float>, simd_quatf) {
             let hp = hangPose(hc, hq, t: t)
             let b = aqSmoothstep(0, 0.8 * timeScale, since)
@@ -482,7 +494,10 @@ final class AquariumNet {
             return (from.0 + (to.0 - from.0) * b, simd_slerp(from.1, to.1, b), false)
         }
         let c = (tCatch2 >= 0 && t >= tCatch2) ? tCatch2 : tCatch
-        if t < c { let (x, q) = tipPose(thetaAt(t)); return (x, q, false) }
+        if t < c {
+            if t >= tTip1 { let (x, q) = uprightAt(t); return (x, q, false) }
+            let (x, q) = tipPose(thetaAt(t)); return (x, q, false)
+        }
         let (x, q) = attachedPose(t - c)
         return (x, q, true)
     }
@@ -784,6 +799,7 @@ final class AquariumNet {
             jerk *= 0.6
         }
         let albumB = (album != nil && !albumOut) ? album!.body : nil
+        for i in hardSkip.indices where hardSkip[i] > 0 { hardSkip[i] -= 1 }
         let hh = thick / 2 + 0.35
         for it in 0..<3 {
             for (a32, b32, rest, k) in cons {
@@ -822,8 +838,10 @@ final class AquariumNet {
                 let s = sand(p.x, p.z) + 0.15
                 if p.y < s { p.y = s }
                 // wood and stone (every other step: the baked field, a gradient by differences only when touching)
-                if tickN % 2 == 0 {
+                if tickN % 2 == 0 && hardSkip[i] <= 0 {
                     let d = hard(p)
+                    // (far from wood and stone: not asked again for a while; on F's root tangle the field is costly)
+                    hardSkip[i] = d > 3 ? min(12, Int(d)) : 0
                     if d < 0.5 {
                         let e: Float = 0.6
                         var g = SIMD3<Float>(hard(p + SIMD3(e, 0, 0)) - d, hard(p + SIMD3(0, e, 0)) - d, hard(p + SIMD3(0, 0, e)) - d)
@@ -1072,7 +1090,8 @@ final class AquariumNet {
                 let d = a.withUnsafeBufferPointer { Data(buffer: $0) }
                 return SCNGeometrySource(data: d, semantic: s, vectorCount: a.count / c, usesFloatComponents: true, componentsPerVector: c, bytesPerComponent: 4, dataOffset: 0, dataStride: c * 4)
             }
-            let g = SCNGeometry(sources: [src(v, .vertex, 3), src(nn, .normal, 3), src(t, .texcoord, 2)], elements: [SCNGeometryElement(indices: [UInt32(0), 1, 2], primitiveType: .triangles)])
+            let cc: [Float] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]   // (with a colour source, as the real bag: the same pipeline)
+            let g = SCNGeometry(sources: [src(v, .vertex, 3), src(nn, .normal, 3), src(t, .texcoord, 2), src(cc, .color, 4)], elements: [SCNGeometryElement(indices: [UInt32(0), 1, 2], primitiveType: .triangles)])
             g.materials = [meshWaterMat!]
             bagPrimer = g
             let ga = g.copy() as! SCNGeometry
@@ -1179,13 +1198,25 @@ final class AquariumNet {
             let d = a.withUnsafeBufferPointer { Data(buffer: $0) }
             return SCNGeometrySource(data: d, semantic: s, vectorCount: a.count / c, usesFloatComponents: true, componentsPerVector: c, bytesPerComponent: 4, dataOffset: 0, dataStride: c * 4)
         }
-        let sources = [src(pos, .vertex, 3), src(nrm, .normal, 3), src(uv, .texcoord, 2)]
+        // the two seams down the bag's sides (and the double-stitched bottom): darker, the mesh folded over
+        if bagColors.isEmpty {
+            for i in 0..<n {
+                if i == n - 1 { bagColors += [0.6, 0.6, 0.6, 1]; continue }
+                let col = i % R2
+                let seam = col == 0 || col == R2 / 2 || col == 1 || col == R2 / 2 + 1 || col == R2 - 1 || col == R2 / 2 - 1
+                let w: Float = (col == 0 || col == R2 / 2) ? 0.5 : 0.75
+                let v: Float = seam ? w : 1
+                bagColors += [v, v, v, 1]
+            }
+        }
+        let sources = [src(pos, .vertex, 3), src(nrm, .normal, 3), src(uv, .texcoord, 2), src(bagColors, .color, 4)]
         let el = SCNGeometryElement(indices: bagTris, primitiveType: .triangles)
         if let m = meshWaterMat { let g = SCNGeometry(sources: sources, elements: [el]); g.materials = [m]; bagWater?.geometry = g }
         if let m = meshAirMat, bagAirNeeded { let g = SCNGeometry(sources: sources, elements: [el]); g.materials = [m]; bagAir?.geometry = g }
         else if bagAir?.geometry !== bagPrimerAir { bagAir?.geometry = bagPrimerAir }
     }
     private var bagTris: [UInt32] = []
+    private var bagColors: [Float] = []
 
     /// The knitted mesh, one tile of 4 x 4 cells: thin round threads, a knot at each crossing, holes clear.
     /// Mipmapped (box-filtered down to a flat veil), so at couch size it is an even translucent green with no

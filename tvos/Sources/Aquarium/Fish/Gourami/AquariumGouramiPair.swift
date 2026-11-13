@@ -57,6 +57,10 @@ public final class AquariumGouramiPair: AquariumAnimals {
     private let count: Int
     private var fish: [Fish] = []
     private var netWatch = FishNetWatch()
+    private var nipSeen: Double = -1
+    /// Round 4: sparring (now and then the two square up, face to face, and make short rushes at each other).
+    private var sparWait: Float = 90
+    private var sparLeft: Float = 0
     /// Round 4 integration: a gourami in the net (claimed on the visits the puffer does not take).
     private var netCatch: FishNetCatch?
     private var netDone = false
@@ -167,6 +171,15 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
             }
             if stepIndex % 4 == 0, let d = netWatch.firstSight(scene, time: simTime) { react(to: d) }   // round 4: the net
+            // round 4: nipped (a barb at its fins): it darts off to cover and hides a while
+            if stepIndex % 4 == 0, let soc = society {
+                for nb in soc.nips where nb.time > nipSeen && nb.time <= simTime {
+                    if fish.contains(where: { simd_length($0.motor.pos - nb.position) < $0.motor.L * 1.2 }) {
+                        react(to: AquariumDisturbance(position: nb.position, strength: 0.3, time: simTime))
+                    }
+                }
+                if let last = soc.nips.last?.time { nipSeen = max(nipSeen, min(last, simTime)) }
+            }
             if stepIndex % 4 == 0 { netClaimCheck() }
             if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
             for i in fish.indices {
@@ -473,6 +486,33 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 f.faceYaw = nil; f.touchPoint = nil
                 if f.act == .touch || f.act == .gulp { f.act = .glide; f.actLeft = 3; f.gulpStage = 0 }
                 f.target = me.pos + it.direction * 10
+            }
+            // round 4: sparring. Every couple of minutes, when both are calm and near, they square up nose to nose and
+            // make short rushes at each other for a few seconds (no contact, no harm)
+            if i == 0 {
+                sparWait -= dt; sparLeft = max(0, sparLeft - dt)
+                if sparWait <= 0 && fish.count > 1 {
+                    sparWait = rng.range(80, 200)
+                    let a = fish[0].motor.pos, b = fish[1].motor.pos
+                    if simd_length(a - b) < 4 * L && fish.allSatisfy({ $0.fear < 0.1 && $0.act != .flee && $0.act != .hide && !$0.visit.isVisiting }) {
+                        sparLeft = rng.range(3, 5.5)
+                    }
+                }
+            }
+            if sparLeft > 0, fish.count > 1, f.fear < 0.2 {
+                let other = fish[(i + 1) % fish.count].motor.pos
+                let to = other - me.pos
+                f.faceYaw = atan2(-to.z, to.x)
+                let d = simd_length(to)
+                it.direction = simd_normalize(to + SIMD3(0, 1e-4, 0)) * (d > 1.6 * L ? 1 : -1)
+                it.speed = d > 1.6 * L ? 0.5 * L : 0.25 * L
+                if rng.unit() < dt * 0.8 { f.motor.scull.dartRequest = max(f.motor.scull.dartRequest, 0.25) }
+            }
+            // round 4: night (fishActivity under 0.5): slow, low, nearly still unless frightened
+            if let act = scene?.fishActivity, act < 0.6, f.fear < 0.3, f.act != .flee {
+                let k = max(0, min(1, (0.6 - act) / 0.35))
+                it.speed *= 0.3 + 0.7 * act
+                if me.pos.y > tank.waterline * 0.4 { it.direction.y -= 0.35 * k }
             }
             if simd_length(it.direction) < 1e-4 { it.direction = me.forward }
             it.direction = simd_normalize(it.direction)

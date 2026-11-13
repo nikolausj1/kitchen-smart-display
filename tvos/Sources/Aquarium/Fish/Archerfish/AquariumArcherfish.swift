@@ -1,0 +1,248 @@
+import Foundation
+import SceneKit
+import simd
+
+// Owner, round 4: "archerfish that spit at the air strip". Two or three banded archerfish cruise just under the surface,
+// backs to the meniscus and tilted a little up, eyes on the air above. Now and then (every 70 to 160 s) a tiny insect
+// lands on the underside of the top frame above the water; one fish lines up under it, stops, tilts up, and spits a jet
+// of water in an arc through the air; the insect falls, makes a small splash (`AquariumSplash`), and all of them race
+// for it; the first takes it at the surface. Rare enough to be a treat. Built like every round 4 species (FishTemplate
+// method C with a TV level, built moving eyes, FishLook), with this small brain of its own.
+
+extension FishSpecies {
+    public static var archerfish: FishSpecies {
+        var s = FishSpecies.communityBase(id: "archerfish", lengthCM: 12)
+        s.lengthSpread = 0.06
+        s.tailAmp = 0.085; s.wavelength = 1.0; s.beatF0 = 2.2; s.beatF1 = 5
+        s.thrustBL = 8; s.glideTau = 0.6
+        s.turnHover = 1.0; s.turnBeat = 6
+        s.pitchMax = 0.6
+        s.cruiseBL = 0.6
+        s.eyeLook = FishEyeLook(inner: SIMD3(0.95, 0.9, 0.7), outer: SIMD3(0.55, 0.5, 0.35), pupil: 0.15)
+        s.meshFinOpacity = 0.85
+        return s
+    }
+}
+
+public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
+    public let node = SCNNode()
+    public var society: FishSociety?
+    public let species: FishSpecies
+    private weak var scene: AquariumScene?
+    private let template: FishTemplate
+    private struct Fish {
+        var motor: FishMotor
+        let node: SCNNode
+        let geometry: SCNGeometry
+        let masks: [FishUniformMask]
+        var goal = SIMD3<Float>.zero
+        var goalWait: Float = 0
+    }
+    private var fish: [Fish] = []
+    private let count: Int
+    private let baseRandom: AquariumRandom
+    private var rng: AquariumRandom
+    private var simTime: Double = 0
+    private var stepIndex = 0
+    // the shot
+    private enum Phase { case idle, target, aim, spit, fall, race }
+    private var phase = Phase.idle {
+        didSet { if oldValue != phase, ProcessInfo.processInfo.environment["AQ_ARCHER_DEBUG"] != nil { print(String(format: "archer: %@ at %.2f s", "\(phase)", simTime)) } }
+    }
+    private var phaseT: Float = 0
+    private var nextShot: Float = 40
+    private var shooter = 0
+    private var target = SIMD3<Float>.zero
+    private var bug = SIMD3<Float>.zero
+    private var bugV = SIMD3<Float>.zero
+    private let bugNode: SCNNode
+    private let jetNode: SCNNode
+    private var jetFrom = SIMD3<Float>.zero
+    /// Look development: force the first shot at this time (s).
+    public var forcedShot: Float? { didSet { reset() } }
+    public static let step: Double = 1.0 / 120.0
+
+    public init?(scene: AquariumScene, scale: Float, count: Int = 3, label: String = "fish.archerfish") {
+        let sp = FishSpecies.archerfish.scaled(by: scale)
+        guard let tp = FishTemplate.make(sp, method: .mesh, scene: scene) else { return nil }
+        species = sp; self.scene = scene; template = tp; self.count = count
+        baseRandom = scene.random.fork(label); rng = baseRandom
+        // the insect: a tiny dark body with two pale wings
+        let bug = SCNNode()
+        let body = SCNCapsule(capRadius: 0.18, height: 0.7)
+        body.firstMaterial?.diffuse.contents = AQColor.aq(0.08, 0.07, 0.05)
+        let bn = SCNNode(geometry: body); bn.eulerAngles.z = .pi / 2
+        bug.addChildNode(bn)
+        for s: Float in [1, -1] {
+            let w = SCNPlane(width: 0.6, height: 0.25)
+            w.firstMaterial?.diffuse.contents = AQColor.aq(0.85, 0.88, 0.9)
+            w.firstMaterial?.transparency = 0.55
+            w.firstMaterial?.isDoubleSided = true
+            let wn = SCNNode(geometry: w); wn.position = SCNVector3(0, 0.05, CGFloat(s) * 0.3); wn.eulerAngles.x = .pi / 2
+            bug.addChildNode(wn)
+        }
+        bug.isHidden = true
+        bug.simdScale = SIMD3(repeating: 1.7)   // a fly about a centimetre long
+        bugNode = bug
+        // the jet: a chain of small bright droplets along the arc
+        let jet = SCNNode()
+        let drop = SCNSphere(radius: 0.15)
+        let dm = SCNMaterial(); dm.lightingModel = .physicallyBased
+        dm.diffuse.contents = AQColor.aq(0.85, 0.92, 1.0); dm.transparency = 0.7
+        dm.roughness.contents = NSNumber(value: 0.05); dm.emission.contents = AQColor.aq(0.2, 0.22, 0.25)
+        drop.materials = [dm]
+        for _ in 0..<44 { jet.addChildNode(SCNNode(geometry: drop)) }
+        jet.isHidden = true
+        jetNode = jet
+        node.addChildNode(bug); node.addChildNode(jet)
+        node.name = label
+        reset()
+    }
+
+    private var waterline: Float { scene?.tank.waterline ?? 77 }
+
+    private func reset() {
+        for f in fish { f.node.removeFromParentNode() }
+        fish.removeAll()
+        rng = baseRandom; simTime = 0; stepIndex = 0
+        phase = .idle; phaseT = 0; nextShot = forcedShot ?? rng.range(70, 160)
+        bugNode.isHidden = true; jetNode.isHidden = true
+        for i in 0..<count {
+            let L = species.lengthCM * max(0.85, 1 + species.lengthSpread * rng.gauss())
+            let (n, g) = template.instance(lengthCM: L)
+            node.addChildNode(n)
+            let p = SIMD3<Float>(rng.range(-40, 40), waterline - 0.45 * L, rng.range(-30, -10))
+            fish.append(Fish(motor: FishMotor(species: species, length: L, position: p, yaw: rng.range(-3, 3), rng: rng.fork("archer\(i)")),
+                             node: n, geometry: g, masks: template.uniformMasks))
+        }
+        let mask = node.categoryBitMask
+        for f in fish { f.node.categoryBitMask = mask }
+    }
+
+    public func update(context: AquariumContext) {
+        if context.time + 1e-6 < simTime { reset() }
+        let h = Float(Self.step)
+        while simTime + Self.step <= context.time + 1e-7 {
+            stepShot(h)
+            if stepIndex % 4 == 0 { think(h * 4) }
+            for i in fish.indices {
+                fish[i].motor.step(h, intent: intent(i), flow: .zero)
+                // never above the meniscus
+                let top = waterline - 0.35 * fish[i].motor.L
+                if fish[i].motor.pos.y > top { fish[i].motor.pos.y = top; fish[i].motor.vel.y = min(0, fish[i].motor.vel.y) }
+            }
+            simTime += Self.step; stepIndex += 1
+        }
+        var bodies: [FishBody] = []
+        for f in fish {
+            let m = f.motor
+            f.node.simdPosition = m.pos
+            f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
+                * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
+            m.uniforms.apply(to: f.geometry, masks: f.masks)
+            bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0))
+        }
+        society?.schools[species.id] = bodies
+        // the bug and the jet
+        bugNode.isHidden = !(phase == .target || phase == .aim || phase == .spit || phase == .fall)
+        bugNode.simdPosition = bug
+        jetNode.isHidden = phase != .spit
+        if phase == .spit {
+            let k = min(1, phaseT / 0.22)     // the jet reaches the bug in about 0.2 s, then hangs a moment and breaks up
+            for (j, c) in jetNode.childNodes.enumerated() {
+                let u = Float(j) / Float(jetNode.childNodes.count - 1) * k
+                var q = jetFrom + (target - jetFrom) * u
+                q.y += sin(u * .pi) * 1.2            // a slight arc
+                c.simdPosition = q
+                // the tail of the jet falls back as droplets once it has hit
+                if phaseT > 0.22 { q.y -= 490 * (phaseT - 0.22) * (phaseT - 0.22) * (1 - u) }
+                c.simdScale = SIMD3(repeating: 0.6 + 0.7 * (1 - u))
+            }
+        }
+    }
+
+    private func stepShot(_ h: Float) {
+        phaseT += h
+        switch phase {
+        case .idle:
+            nextShot -= h
+            if nextShot <= 0 {
+                // a bug lands on the underside of the frame above the water
+                target = SIMD3(rng.range(-50, 50), waterline + rng.range(3.5, 5.5), rng.range(-30, -8))
+                bug = target; bugV = .zero
+                shooter = fish.indices.min(by: { simd_length(fish[$0].motor.pos - target) < simd_length(fish[$1].motor.pos - target) }) ?? 0
+                phase = .target; phaseT = 0
+            }
+        case .target:
+            // the shooter lines up under it, a little to one side so it can tilt up at it
+            let m = fish[shooter].motor
+            let under = SIMD3(target.x - 6, waterline - 0.45 * m.L, target.z)
+            if simd_length(SIMD2(m.pos.x - under.x, m.pos.z - under.z)) < 2.5 || phaseT > 20 { phase = .aim; phaseT = 0 }
+        case .aim:
+            if phaseT > 1.2 {
+                let m = fish[shooter].motor
+                jetFrom = m.pos + m.forward * m.L * 0.5
+                jetFrom.y = min(jetFrom.y, waterline - 0.2)
+                phase = .spit; phaseT = 0
+                scene?.splashes.append(AquariumSplash(x: jetFrom.x, z: jetFrom.z, strength: 0.15, entering: false))
+            }
+        case .spit:
+            if phaseT > 0.5 { phase = .fall; phaseT = 0; bugV = SIMD3(rng.range(-6, 6), 8, 0) }
+        case .fall:
+            bugV.y -= 981 * h
+            bug += bugV * h
+            if bug.y <= waterline {
+                bug.y = waterline
+                scene?.splashes.append(AquariumSplash(x: bug.x, z: bug.z, strength: 0.2, entering: true))
+                scene?.disturb(AquariumDisturbance(position: bug, strength: 0.15, time: simTime))
+                phase = .race; phaseT = 0
+            }
+        case .race:
+            if phaseT > 2.5 || fish.contains(where: { simd_length($0.motor.pos - bug) < 0.6 * $0.motor.L }) {
+                phase = .idle; phaseT = 0; nextShot = rng.range(70, 160)
+            }
+        }
+    }
+
+    private func think(_ dt: Float) {
+        for i in fish.indices {
+            fish[i].goalWait -= dt
+            if fish[i].goalWait <= 0 {
+                fish[i].goalWait = rng.range(5, 12)
+                let halfW = (scene?.tank.width ?? 144) / 2 - 15
+                fish[i].goal = SIMD3(rng.range(-halfW, halfW), waterline - 0.45 * fish[i].motor.L, rng.range(-38, -8))
+            }
+        }
+    }
+
+    private func intent(_ i: Int) -> FishIntent {
+        let m = fish[i].motor
+        var it = FishIntent()
+        var goal = fish[i].goal
+        var speed = species.cruiseBL * m.L
+        it.gait = .burstCoast
+        if phase == .race { goal = bug; speed = 4 * m.L; it.urgency = 0.6 }
+        if i == shooter {
+            switch phase {
+            case .target:
+                goal = SIMD3(target.x - 6, waterline - 0.45 * m.L, target.z); speed = 1.5 * m.L
+            case .aim, .spit:
+                // hold still, nose up at the bug
+                it.direction = simd_normalize(target - m.pos); it.speed = 0.05 * m.L; it.gait = .hover
+                return it
+            default: break
+            }
+        }
+        let to = goal - m.pos, d = simd_length(to)
+        it.direction = d > 1e-3 ? to / d : m.forward
+        // tilted a little up at the air, always
+        it.direction = simd_normalize(it.direction + SIMD3(0, 0.25, 0))
+        it.speed = min(speed, d * 1.2)
+        return it
+    }
+
+    public var positions: [SIMD3<Float>] { fish.map { $0.motor.pos } }
+    public var centroid: SIMD3<Float> { fish.reduce(.zero) { $0 + $1.motor.pos } / Float(max(1, fish.count)) }
+    /// Where the action is (the bug while it is out, else the school).
+    public var focus: SIMD3<Float> { phase == .idle ? centroid : (phase == .race ? bug : (target + fish[shooter].motor.pos) / 2) }
+}

@@ -318,7 +318,7 @@ public final class AquariumScene {
             q.gravelParallaxSteps = 8; q.gravelParallaxReach = 15   // gravel: parallax on the front 15 cm only
             q.fishLOD = 1
             q.appleTVPreset = true
-            q.bubbleBudget = 380
+            q.bubbleBudget = 480   // a faster Apple TV arrives soon: kept generous
             return q
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).
@@ -400,6 +400,7 @@ public final class AquariumScene {
         tankGlass.build(medium: medium, random: random, mirrors: sides, background: options.background)
         waterRoot.addChildNode(tankGlass.waterNode)
         airRoot.addChildNode(tankGlass.airNode)
+        tankGlass.addWallLight(caustics: caustics)
         let algae = AquariumGlassAlgae(tank: tank, device: device, random: random, sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
         let film = AquariumGlassFilm(tank: tank, algae: algae, seed: seed)
         if ProcessInfo.processInfo.environment["AQ_FILM_OFF"] == nil { waterRoot.addChildNode(film.node) }
@@ -567,6 +568,15 @@ public final class AquariumScene {
         plantPushers.removeAll(keepingCapacity: true)
         plants?.update(context: ctx)
         mark("plants+reef")
+        // round 4 (extras): splashes (consumed by the sleeve below) and the net coming out wet the glass under the bar
+        if let gf = glassFilm {
+            gf.decay(to: time)
+            for sp in splashes where !sp.entering || sp.strength > 0.5 { gf.splash(x: sp.x, strength: sp.strength, time: time) }
+            if let n = net, n.phase == .leaving || n.phase == .lifting, n.hoopCenter.y > tank.waterline, dt > 0 {
+                gf.splash(x: n.hoopCenter.x, strength: Float(dt) * 0.4, time: time, base: 0)
+            }
+            gf.pushWet()
+        }
         // the sleeve first: its disturbances and obstacles reach the fish in the same frame
         movingObstacles.removeLast(min(mergedAnimalObstacles, movingObstacles.count))
         sleeve?.update(context: ctx)
@@ -581,6 +591,7 @@ public final class AquariumScene {
             ga.live = live
             ga.update(time: time, dt: dt, grazers: animals.compactMap { $0 as? AquariumGlassGrazer })
             glassFilm?.setLight(Float(lighting.key.intensity / baseKeyIntensity))
+            tankGlass.setWallLight(Float(lighting.key.intensity / baseKeyIntensity))
         }
         mark("glass")
         equipment?.update(context: ctx)
