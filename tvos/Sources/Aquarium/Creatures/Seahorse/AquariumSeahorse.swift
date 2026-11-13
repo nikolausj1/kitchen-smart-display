@@ -517,10 +517,10 @@ public final class AquariumSeahorse: AquariumAnimals {
         for j in 0...wrapN {
             let f = Float(j) / Float(wrapN)
             let tr = (0.62 * (1 - f) + 0.1) * k
-            let r = (s.mode == .link ? 0.3 * k : 0.5 * k) + tr + 0.05 * k
+            let r = (s.mode == .link ? 0.35 * k : 0.55 * k) + tr + 0.22 * k   // loose: the blade shows through the coil
             helix.append(A + (e1 * cos(th) + e2 * sin(th)) * r - axis * (dn - 0.9 * k))
             th += seg / r
-            dn += (2.2 * tr + 0.1 * k) * (seg / r) / (2 * .pi)
+            dn += (2.6 * tr + 0.35 * k) * (seg / r) / (2 * .pi)   // the turns stand apart down the blade
         }
         _ = rc
         let h0 = helix[0], ht = simd_normalize(helix[1] - helix[0])

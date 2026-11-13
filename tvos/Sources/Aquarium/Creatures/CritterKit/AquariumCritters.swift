@@ -39,6 +39,8 @@ public final class AquariumCritters {
                                society: FishSociety?, skip: Set<String> = [], wrap: ((AquariumAnimals) -> AquariumAnimals)? = nil) -> AquariumCritters {
         let c = AquariumCritters()
         critterClaims = []
+        // cost measurement: AQ_CRITTERS_OFF=1 builds none of them
+        if ProcessInfo.processInfo.environment["AQ_CRITTERS_OFF"] != nil { return c }
         var want = [String: Int]()
         for m in community?.members ?? [] where keys.contains(m.species) { want[m.species, default: 0] += m.count }
         for (k, n) in extra { want[k] = n }
