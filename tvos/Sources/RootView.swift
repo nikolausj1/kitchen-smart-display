@@ -145,8 +145,8 @@ struct RootView: View {
             // Playing with Music Videos up it marks the video wrong.
             .background(SelectPressCatcher(onSelect: { handleSelect() },
                                            onLongPress: { handleSelectLongPress() },
-                                           swipesEnabled: aquariumShowing,
-                                           onSwipe: { handleTankSwipe($0) }))
+                                           arrowsEnabled: aquariumShowing,
+                                           onArrowPress: { handleArrowPress($0) }))
             // Menu exits Settings back to the prior view. Only attached while in
             // Settings, so elsewhere Menu keeps its default (exit app) behavior.
             .modifier(ExitToSettingsParent(active: router.view == .settings,
@@ -250,8 +250,8 @@ struct RootView: View {
         switch direction {
         case .up:    router.cycle(-1)
         case .down:  router.cycle(1)
-        case .left:  aquariumShowing ? deferredContext(-1) : contextLeft()
-        case .right: aquariumShowing ? deferredContext(1) : contextRight()
+        case .left:  aquariumShowing ? aquariumMove(-1) : contextLeft()
+        case .right: aquariumShowing ? aquariumMove(1) : contextRight()
         default: break
         }
     }
@@ -260,25 +260,45 @@ struct RootView: View {
     //
     // While the Aquarium is on show, a SWIPE left or right on the remote's touch surface changes the tank;
     // a CLICK on the left or right of the clickpad (or the ring) still skips the track, as everywhere else.
-    // The swipe comes from a UISwipeGestureRecognizer on the window (SelectPressCatcher), enabled only while
-    // the Aquarium shows. tvOS can also turn a swipe into a move command, so a left/right move here waits a
-    // moment and is dropped if a swipe was recognized around it: clicks skip about 0.3 s later than elsewhere,
-    // swipes never skip the track.
+    //
+    // On the device both arrive here as the same move command (tvOS turns a swipe into a move through the
+    // focus engine; the first version's UISwipeGestureRecognizer on the window never fired, so swipes skipped
+    // tracks). What tells them apart is the button: a click is also a UIPress (.leftArrow / .rightArrow), a
+    // swipe is touches only. SelectPressCatcher reports arrow presses the moment they go down; a left/right
+    // move with an arrow press around it is a click, a move with none is a swipe.
 
     private var aquariumShowing: Bool {
         router.view == .music && tvSettings.musicMatMode == .framed && tvSettings.framedBackdrop == .aquarium
     }
 
-    private func handleTankSwipe(_ step: Int) {
-        guard aquariumShowing else { return }
-        SwipeClock.shared.lastSwipe = Date()
-        NotificationCenter.default.post(name: .aquariumTankStep, object: nil, userInfo: ["step": step])
+    /// A left/right move while the Aquarium shows: wait a moment for the arrow press that a click brings.
+    private func aquariumMove(_ dir: Int) {
+        let clock = RemoteClock.shared
+        let moved = Date()
+        clock.lastMove = moved
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            if let p = clock.lastArrowPress, abs(p.timeIntervalSince(moved)) < 0.6 {
+                // a click: skip the track, once per press (a held press repeats the move)
+                if clock.lastSkipPress != p { clock.lastSkipPress = p; if dir < 0 { contextLeft() } else { contextRight() } }
+                return
+            }
+            // a swipe: one tank change per gesture (a long swipe sends several moves)
+            guard aquariumShowing, Date().timeIntervalSince(clock.lastTankStep) > 0.9 else { return }
+            clock.lastTankStep = Date()
+            NotificationCenter.default.post(name: .aquariumTankStep, object: nil, userInfo: ["step": dir])
+        }
     }
 
-    private func deferredContext(_ dir: Int) {
+    /// An arrow button went down while the Aquarium shows. If the system does not also send a move command
+    /// for it (a recognizer may swallow the press), skip the track from here.
+    private func handleArrowPress(_ dir: Int) {
+        let clock = RemoteClock.shared
         let pressed = Date()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            if let s = SwipeClock.shared.lastSwipe, abs(s.timeIntervalSince(pressed)) < 0.7 { return }
+        clock.lastArrowPress = pressed
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            guard aquariumShowing, clock.lastSkipPress != pressed else { return }
+            if let m = clock.lastMove, abs(m.timeIntervalSince(pressed)) < 0.45 { return }   // the move path has it
+            clock.lastSkipPress = pressed
             if dir < 0 { contextLeft() } else { contextRight() }
         }
     }
@@ -428,36 +448,42 @@ struct RootView: View {
 // fires no matter how SwiftUI has arranged focus. (SwiftUI's TapGesture on
 // the focusable root never fires for select on device; see RemoteLayer.swift
 // for the history of remote-input approaches here.)
-/// When the last tank swipe was recognized (main thread only).
-final class SwipeClock {
-    static let shared = SwipeClock()
-    var lastSwipe: Date?
+/// Recent remote events, to tell a click from a swipe while the Aquarium shows (main thread only).
+final class RemoteClock {
+    static let shared = RemoteClock()
+    var lastArrowPress: Date?
+    var lastSkipPress: Date?
+    var lastMove: Date?
+    var lastTankStep = Date.distantPast
 }
 
 private struct SelectPressCatcher: UIViewRepresentable {
     let onSelect: () -> Void
     /// Returns true when the hold did something; the release is then ignored.
     let onLongPress: () -> Bool
-    /// Round 4: left/right swipes on the touch surface (the Aquarium's tank change), only while enabled.
-    var swipesEnabled = false
-    var onSwipe: ((Int) -> Void)? = nil
+    /// Round 4: left/right ARROW PRESSES (clicks), reported while enabled, so the root can tell a click from
+    /// a swipe on the touch surface (see "Aquarium tank swipes").
+    var arrowsEnabled = false
+    var onArrowPress: ((Int) -> Void)? = nil
 
     func makeUIView(context: Context) -> CatcherView {
         let v = CatcherView()
         v.onSelect = onSelect
         v.onLongPress = onLongPress
-        v.onSwipe = onSwipe
-        v.swipesEnabled = swipesEnabled
+        v.onArrowPress = onArrowPress
+        v.arrowsEnabled = arrowsEnabled
         return v
     }
     func updateUIView(_ v: CatcherView, context: Context) {
         v.onSelect = onSelect
         v.onLongPress = onLongPress
-        v.onSwipe = onSwipe
-        v.swipesEnabled = swipesEnabled
+        v.onArrowPress = onArrowPress
+        v.arrowsEnabled = arrowsEnabled
     }
 
-    final class CatcherView: UIView {
+    final class CatcherView: UIView, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
         var onSelect: (() -> Void)?
         var onLongPress: (() -> Bool)?
         private var tap: UITapGestureRecognizer?
@@ -466,10 +492,9 @@ private struct SelectPressCatcher: UIViewRepresentable {
         // recognizer fires on release however long the button was down, so
         // without this a long press would also step the backdrop.
         private var swallowNextTap = false
-        var onSwipe: ((Int) -> Void)?
-        private var swipes: [UISwipeGestureRecognizer] = []
-        private var lastSelect = Date.distantPast
-        var swipesEnabled = false { didSet { swipes.forEach { $0.isEnabled = swipesEnabled } } }
+        var onArrowPress: ((Int) -> Void)?
+        private var arrows: [UILongPressGestureRecognizer] = []
+        var arrowsEnabled = false { didSet { arrows.forEach { $0.isEnabled = arrowsEnabled } } }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -483,32 +508,32 @@ private struct SelectPressCatcher: UIViewRepresentable {
             hold.minimumPressDuration = 0.8
             window.addGestureRecognizer(hold)
             self.hold = hold
-            // Swipes are touches on the touch surface (both remote generations; the second's clickpad centre is
-            // touch sensitive), never presses: a click on the pad's edge or the ring is an arrow press and does
-            // not trigger these. The system recognizer's distance and speed thresholds ignore a resting thumb.
-            for dir in [UISwipeGestureRecognizer.Direction.left, .right] {
-                let sw = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
-                sw.direction = dir
-                sw.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
-                sw.isEnabled = swipesEnabled
-                window.addGestureRecognizer(sw)
-                swipes.append(sw)
+            // Arrow presses (a click on the clickpad's edge or ring), seen the moment they go down. They only
+            // observe: recognition is simultaneous with everything else and enabled only while the Aquarium shows.
+            for type in [UIPress.PressType.leftArrow, .rightArrow] {
+                let p = UILongPressGestureRecognizer(target: self, action: #selector(arrowPressed(_:)))
+                p.allowedPressTypes = [NSNumber(value: type.rawValue)]
+                p.allowedTouchTypes = []
+                p.minimumPressDuration = 0
+                p.cancelsTouchesInView = false
+                p.delegate = self
+                p.isEnabled = arrowsEnabled
+                p.name = type == .leftArrow ? "left" : "right"
+                window.addGestureRecognizer(p)
+                arrows.append(p)
             }
         }
 
         @objc private func fire() {
             if swallowNextTap { swallowNextTap = false; return }
             // a click at the end of a swipe (thumb pressing as it lands) is not a backdrop change
-            if swipesEnabled, let s = SwipeClock.shared.lastSwipe, Date().timeIntervalSince(s) < 0.4 { return }
-            lastSelect = Date()
+            if arrowsEnabled, Date().timeIntervalSince(RemoteClock.shared.lastTankStep) < 0.5 { return }
             onSelect?()
         }
 
-        @objc private func swiped(_ g: UISwipeGestureRecognizer) {
-            guard swipesEnabled, g.state == .ended else { return }
-            // a centre click that slid a little is a click, not a swipe
-            if Date().timeIntervalSince(lastSelect) < 0.4 { return }
-            onSwipe?(g.direction == .left ? -1 : 1)
+        @objc private func arrowPressed(_ g: UILongPressGestureRecognizer) {
+            guard arrowsEnabled, g.state == .began else { return }
+            onArrowPress?(g.name == "left" ? -1 : 1)
         }
 
         @objc private func held(_ g: UILongPressGestureRecognizer) {
