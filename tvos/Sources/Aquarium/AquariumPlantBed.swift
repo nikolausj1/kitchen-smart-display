@@ -467,6 +467,7 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         var dir = simd_normalize(SIMD3<Float>(lean.x * leanAmt, 1, lean.y * leanAmt))
         var rows = [UInt32]()
         var flatK: Float = 0
+        var twK: Float = 0
         for i in 0...rowsN {
             let s = Float(i) / Float(seg)
             if i > 0 { advance(i, &pos, &dir) }
@@ -477,7 +478,9 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             if torn && i >= rowsN - 1 { w *= i == rowsN ? jag : 0.85 }   // ragged end where it tore or melted
             let ang = twist * s + phase * 6.28
             var side = simd_normalize(simd_cross(dir, SIMD3(0, 1, 0)) + SIMD3(0.001, 0, 0.001))
-            side = simd_normalize(side * cos(ang * (1 - flatK)) + simd_cross(dir, side) * sin(ang * (1 - flatK)))
+            // the twist unwinds over the whole bend (from 6 cm below it), not in the last few cm (that made bow-ties)
+            twK = max(twK, aqSmoothstep(bendFrom - 6, top, pos.y))
+            side = simd_normalize(side * cos(ang * (1 - twK)) + simd_cross(dir, side) * sin(ang * (1 - twK)))
             let nrm = simd_normalize(simd_cross(side, dir))
             // colour along the leaf: pale and dark where it leaves the substrate, a slow wander in tone,
             // yellowing and a brown tip on older leaves
@@ -1060,7 +1063,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             }
             m.recomputeNormals()
             let g = m.geometry()
-            let mat = material(tex: nil, roughness: 0.3, trans: SIMD3(0.5, 0.2, 0.05), cut: 0, geo: geo, medium: medium)
+            // little transmission: a frogbit leaf is thick and waxy; from below it reads as a dark disc against the bright surface
+            let mat = material(tex: nil, roughness: 0.3, trans: SIMD3(0.12, 0.05, 0.01), cut: 0, geo: geo, medium: medium)
             g.materials = [mat]
             let nd = SCNNode(geometry: g)
             nd.name = "plants.floater\(i)"

@@ -619,6 +619,14 @@ The owner's round 3 verdict was "looks very fake still" and "jagged edges". What
   bush separates into stems from the couch. Hairgrass lighter for the gravel. Layouts F and G planted (crypt beds,
   tape stands, a sword, low stems). Seagrass for the seahorses (critters' file, small marked edit): the plant
   fragment with the water medium and backlit transmission, tape palette, wider blades with a twist.
+- **Round 4e (early on the 13th).** Pusher check by frame differencing (3 s at 30 fps, layout C bush crop): no
+  pops (worst frame change 1.3x its neighbours' median, for a 14-fish school and single pushers alike); peak tip
+  displacement by design: tetra (r 1.6) 1.4 to 2.8 cm, angelfish (r 4) 3.4 to 7 cm, the album (r about 16) the 8 cm
+  cap times the stem's stiffness. Floating rafts: duckweed specks, bigger frogbit leaves on the surface with
+  little transmission (dark from below), 3 to 10 cm roots, hard walls; amount per preset (`AquariumOptions.
+  floatingPlants`: Jungle 2, Blackwater Creek 1.7, none in River Rock, Jellyfish, Stone Garden). The tape twist
+  unwinds over the whole bend (no bow-ties). H's side walls thinned into stands. Stem leaves: crease and edge-on
+  darkening. One or two leaves break off, flutter down over a minute, lie and decay.
 - **Not done.** No hue-keeping highlight shoulder: tried, it made bright specks that depth of field bloomed into
   green discs. Leaves are single-sided cards with no thickness; no generated leaf textures this round (procedural
   detail and the round 2 scans were judged enough).
