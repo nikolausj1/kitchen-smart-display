@@ -15,11 +15,12 @@ extension FishSpecies {
         s.cruiseBL = 2.0
         s.depthBand = 10...30
         s.schoolRadiusBL = 5; s.separationBL = 0.85
-        s.alignW = 1.7; s.cohesionW = 0.85; s.separationW = 1.9; s.wanderW = 0.12
+        s.alignW = 2.0; s.cohesionW = 1.4; s.separationW = 1.9; s.wanderW = 0.05
         s.topologicalNeighbours = 6
         s.dartEvery = 18...45; s.dartSpeed = 2.0
         s.eyeLook = FishEyeLook(inner: SIMD3(0.92, 0.85, 0.7), outer: SIMD3(0.7, 0.2, 0.14), upper: SIMD3(0.85, 0.12, 0.1))
         s.meshFinOpacity = 0.5
+        s.meshBodyTint = SIMD3(0.74, 0.8, 0.76)   // translucent greenish silver, not white
         return s
     }
 

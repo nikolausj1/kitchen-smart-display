@@ -146,6 +146,8 @@ public struct FishSpecies {
     public var meshTailFlatten: Float = 0.25
     /// Round 4: opacity of the mesh's median fins (the tetra's clear fins 0.42; a tiger barb's black dorsal is dense).
     public var meshFinOpacity: Float = 0.42
+    /// Round 4: a tint multiplied over the mesh body's albedo (the rummy-nose's generated silver read as white plastic).
+    public var meshBodyTint: SIMD3<Float>?
 
     /// Round 4: the built eye laid over the generated mesh's painted one (where `fish.json` has a measured `mesh.eye`),
     /// its look, and how freely the eyes roam (Eyes/FishGaze.swift).

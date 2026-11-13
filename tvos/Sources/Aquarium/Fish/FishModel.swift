@@ -125,6 +125,7 @@ public final class FishTemplate {
             body.roughness.contents = orm; body.roughness.textureComponents = .green
             body.metalness.contents = NSNumber(value: 0.08)
             body.normal.intensity = 0.8
+            if let t = sp.meshBodyTint { body.multiply.contents = AQColor.aq(CGFloat(t.x), CGFloat(t.y), CGFloat(t.z)) }
             mats["body"] = body
             // round 4: the community species ship a fin texture whose alpha fades over the rim (no saw teeth)
             if let fa = tv == nil ? mi.finAlbedo : nil, let ft = AquariumFishAssets.image(sp.id, fa) {
@@ -138,8 +139,9 @@ public final class FishTemplate {
             if sp.meshBuiltEyes, let me = tv?.eye ?? mi.eye, me.count >= 4,
                ProcessInfo.processInfo.environment["AQ_FISH_EYES"] != "painted" {
                 let e = FishTemplate.meshEyeCentre(me, scale: sp.eyeScale, bulge: sp.eyeBulge)
-                // only the cap that can show (what stands out of the head plus the turn): 192 triangles an eye
-                FishGeometry.eyes(e, into: &b, name: "eyes", maxTheta: min(.pi, acos(1 - sp.eyeBulge) + 0.55), seg: 16, rings: 6)
+                // only the cap that can show (what stands out of the head plus the turn): 192 triangles an eye, 96 on the TV
+                FishGeometry.eyes(e, into: &b, name: "eyes", maxTheta: min(.pi, acos(1 - sp.eyeBulge) + 0.55),
+                                  seg: tv == nil ? 16 : 12, rings: tv == nil ? 6 : 4)
                 var ce = c; ce.eye = e
                 let em = eyeMaterial(ce, medium: medium)
                 em.diffuse.contents = FishEyePainter.eye(FishTemplate.meshEyeLook(sp.eyeLook, bulge: sp.eyeBulge))

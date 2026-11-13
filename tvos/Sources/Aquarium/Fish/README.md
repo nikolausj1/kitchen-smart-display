@@ -1,8 +1,8 @@
 ---
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
-modified: 2026-11-11
-version: 2.3
+modified: 2026-11-12
+version: 2.4
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -40,6 +40,10 @@ KSK BAITS Bass Aquarium by kskbaits (`docs/designs/aquarium-ksk-notes.md` sectio
 | `Pleco/PlecoShader.swift` | Its geometry modifier: body wave and bend, fin sculling, the oral disc's rasp, gill openings and throat, the CLING clamp onto the belly plane |
 | `Gourami/GouramiSpecies.swift` | `FishSpecies.pearlGourami` (round 3), built through `FishTemplate.makeScull` like the angelfish |
 | `Gourami/AquariumGouramiPair.swift` | The pearl gourami pair (round 3): upper water and plants, feelers reaching and touching, air gulps at the meniscus, startle and slow return |
+| `Eyes/FishGaze.swift` | Round 4: `FishGaze` (two independent eyes: saccades, fixation on interests, counter-rotation), `FishLookField` (the tank's interests each frame) |
+| `Eyes/FishEyePainter.swift` | Round 4: `FishEyeLook` and the built eye's texture (pupil, iris ring, rim) |
+| `RummyNose/`, `Harlequin/`, `TigerBarb/`, `ZebraDanio/`, `Ram/`, `ClownLoach/`, `Discus/` | Round 4: one `FishSpecies` each (gait, school shape, band, darts, eye) |
+| `Community/AquariumCommunity.swift` | Round 4: named communities (`presets`) and `install`, used by `AquariumCast.install(community:)` |
 
 Assets: `tvos/Resources/Aquarium/fish/<species>/`, made by
 `python3 scripts/aquarium/pack_fish_assets.py [species]` from `art-src/aquarium/fish/<species>/`
@@ -643,3 +647,79 @@ was 70 x the size scale: the whole tank at 1.8x), the boldness spread is wider (
 over its fright goes to look on its own while others still hide (a scout creeps up and stops short). Layout E, drop at
 10 s (landing 12 s): the first two scouts within 25 cm of the sleeve 12 s after the landing, 9 to 12 fish by 24 to 27 s,
 then normal life spreads them out again; the angelfish and the gouramis come back later.
+
+## Round 4 (branch `aq4/species`): eyes that move, seven new species
+
+Justin: "make the fish smaller (1.3?) and have more and more variety", "fish eyes should move, right?". All numbers
+below are at 1.3x (the `fishlife` stream's new default).
+
+### Eyes
+
+- **Built eyes on every mesh fish.** A generated mesh has its eye painted on, so it cannot look anywhere.
+  `scripts/aquarium/measure_mesh_eye.py` finds the painted pupil on the packed mesh and writes `mesh.eye` (s, h, skin z,
+  eye radius) to `fish.json`; `FishTemplate.make` (method C) and `makeScull` lay a dome over it: a little wider than
+  the painted eye, sunk so 45 percent of its depth stands out (`FishSpecies.eyeScale`, `eyeBulge`), only the cap that can
+  show built (192 triangles an eye). Its texture (`FishEyeLook`, per species) is a black pupil, a bright inner iris ring,
+  the iris darkening to its rim, fine radial streaks, an upper-iris tint (red in the rummy-nose and the ram, blue-green in
+  the cardinal). Now on: cardinal tetra, gourami (its hand-placed eye of round 3 had sat off the head; the measured one
+  sits on the painted eye), the seven new species. The angelfish keeps its round 3 built eyes, the puffer its own.
+  `AQ_FISH_EYES=painted` turns them off (the old painted eyes).
+- **Each eye on its own** (`FishGaze`, stepped with the motor at 120 Hz, its own random stream). Saccades: a jump of
+  about 40 ms every 0.6 to 2.2 s (times the species' time scale; faster when alarmed), then it holds. Interests: at a
+  saccade an eye may fixate the most striking thing on its side from `FishLookField` (the net at `scene.net` and a fish
+  caught in it, a falling sleeve, a resting sleeve, a fresh disturbance, or now and then a neighbour or a big fish going
+  by) and follows it with small corrective jumps for 0.7 to 5 s. Counter-rotation: while the body turns, the eye turns
+  85 percent the other way in its socket, so the gaze holds on the world; out of travel (back 0.28, forward 0.4 rad) it
+  snaps forward into the turn. The shader gets each eye's yaw and pitch in a new uniform `fs_eye` (right yaw, right
+  pitch, left yaw, left pitch), read only by the eye part's program (`FishUniformMask.eye`).
+- **The glint.** The eye material gets a surface modifier (`FishTemplate.eyeGlint`): a tight highlight from the lights
+  above and a little in front, worked out from the surface normal. A spinning sphere's normal at a fixed point does not
+  change, so the glint stays put while the pupil slides under it. That is what reads from the couch.
+- **The puffer** (its own `PufferEye`): now counter-rotates too, roams wider and more often (each eye on its own, 0.35 to
+  1.9 s between jumps), and with nothing given by its brain each eye locks on the most striking interest on its side
+  (the net, a falling sleeve, a splash).
+- Food on the bottom: there is no food in the tank yet, so nothing to look at there.
+
+### The new species
+
+One generated side plate each (OpenAI, medium), Meshy image-to-3D from it, decimated twice in Blender (3.6 k triangles at
+1024 px, and 1.4 k at 512 px for the TV), packed mesh-only (`pack_fish_assets.py` `MESH_ONLY`: no plates shipped, fins
+split by the mesh's thickness, soft fin rims from the texture alpha). Each is a `FishSpecies` built through
+`FishTemplate.make` and swum by `AquariumFishSchool`, exactly the cardinal tetra's path (the discus through `makeScull`,
+the angelfish's, with the scull gait kept inside the school).
+
+| Species | Life / at 1.3x | Suggested count | Water | Gait and signature |
+|---|---|---|---|---|
+| Rummy-nose tetra | 4.5 / 5.9 cm | 12 to 14 | 10 to 30 cm | the tightest school: close spacing (0.85 BL), strong alignment, steady quick cruising, almost never darts off |
+| Harlequin rasbora | 4.5 / 5.9 cm | 10 to 14 | 22 to 46 cm | a loose slow shoal near the plants, hanging in the current, turning on its own clock |
+| Tiger barb | 6 / 7.8 cm | 6 to 7 | 14 to 44 cm | nippy: hard kicks, long coasts, quick turns, a fish flicking off every 1.5 to 5 s at 3x cruise |
+| Zebra danio | 4.5 / 5.9 cm | 7 to 8 | 58 to 73 cm | the fastest: racing under the surface end to end, short coasts, frequent darts |
+| German blue ram | 5 / 6.5 cm | 2 | 7 to 18 cm | hovers low, short glides, stops and picks at the sand (the school's peck errand) |
+| Clown loach | 10 / 13 cm | 3 | 3 to 12 cm | a little gang on the sand, a longer, eel-like body wave, lies over on a flank now and then |
+| Discus | 15 / 19.5 cm | 2 to 3 | 26 to 52 cm | slow and regal: pectoral rowing, still body, long glides, turning on the spot |
+
+Not shipped: the glowlight tetra (generated and packed, left out for the asset budget; it reads like a smaller rummy-nose).
+Betta, kuhli loach, swordtails: not attempted (long flowing fins want procedural fins).
+
+### Communities (`AquariumCommunity.presets`)
+
+| Name | Species (count) |
+|---|---|
+| `amazon` | cardinal tetra 25, rummy-nose 14, discus 3, angelfish 2, pleco 1, corydoras 6 |
+| `asian` | harlequin 14, zebra danio 8, clown loach 3, pearl gourami 2, pleco 1 |
+| `barbs` | tiger barb 7, zebra danio 8, clown loach 3, pleco 1, corydoras 6 (no long fins: barbs nip them) |
+| `gentle` | cardinal tetra 20, harlequin 12, ram 2, angelfish 2, pleco 1, corydoras 6 |
+| `showcase` | cardinal 18, rummy-nose 12, harlequin 10, ram 2, clown loach 3, discus 2, gourami 2, pleco 1 (busier than a real tank) |
+
+`install` adds only the round 4 members; the older species stay the cast's own. The Mbu puffer would eat every small fish
+here; in a real tank it lives alone.
+
+### Flags
+
+| Flag | Meaning |
+|---|---|
+| `AQ_COMMUNITY=name`, `AQ_SPECIES=rummynose:14,ram:2` | add a community to the cast (any build; `AquariumCast.install(community:)`, `AquariumCast.defaultCommunity`) |
+| `--fish rummynose:C` (and the other ids) | one species by hand in the render tool (the discus through the angelfish pair) |
+| `--zoom rummynose3,8` | follow a fish of a community school (with `--cast`) |
+| `AQ_FISH_EYES=painted` | no built eyes on mesh fish |
+| `Quality.fishLOD` | 1 on `.appleTV`: the species' `mesh.tv` (1.4 k triangles, 512 atlas, no normal or ORM map) |
