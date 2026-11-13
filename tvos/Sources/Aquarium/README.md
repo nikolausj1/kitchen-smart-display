@@ -475,6 +475,15 @@ accelerations. Visits are shorter: song start to the new album's entry 3.1 to 9.
 was trimmed 0.3 s after that run). The gate also lets the new album go once the old one is most of the way up (lowest
 corner within 22 cm of the surface) and 38 cm to the side.
 
+**Variety over the best view (owner, 23:30: "Don't be afraid to allow fish or layout to be in front of the album").**
+`weakSpots` is empty and glide is back on A; the random term in the pose score is 3.5 (was 1.2, `variety`,
+`AQ_SLEEVE_VARIETY`); a pose with up to 18 of 49 art rays meeting stone, wood or anubias is allowed at a small cost
+(`partlyHiddenAllow`, `partlyHiddenCost` 0.8) instead of 50; a twig through the board is still refused. Measured: the
+spots now spread (A: rock 19, wood 9, flank stone 2 of 30; C, D, E similar), all at rest, but no partly hidden landing
+came up in 24 lean runs: the existing candidates (set back at most 12 cm, a clear fall corridor) rarely sit behind
+anything. Real variety (wedged, behind plants, flatter) needs new candidates, not just cheaper ones: next pass.
+`--sleeve-check` lines add `partly-hidden`.
+
 **The net** (`AquariumNet.swift`). A 25 x 19 cm rectangular hoop of plastic-coated twisted wire (the tube's section has
 two lobes that turn once a centimetre, so the coating catches a spiral of highlights), a short neck, and a twisted
 handle 150 cm long that pivots about a hand above the tank (never seen) on the net's side, so it stays steep and leaves
