@@ -131,7 +131,7 @@ public struct AquariumCommunity {
     /// South American soft water (the default): cardinals and rummy-noses schooling at two heights, the discus and the
     /// angelfish gliding above, a pair of rams on the sand.
     public static let southAmerican = AquariumCommunity(name: "southamerican", members: [
-        Member(species: "tetra", role: .schooler, count: 70, countLean: 50, inView: 40...64, groupSize: 6...14, boldness: 0.6),
+        Member(species: "tetra", role: .schooler, count: 70, countLean: 44, inView: 40...64, groupSize: 6...14, boldness: 0.6),
         Member(species: "rummynose", role: .schooler, count: 36, countLean: 28, inView: 20...34, groupSize: 6...12, weight: 1.1, band: 12...30, boldness: 0.4),
         Member(species: "discus", role: .pair, count: 3, weight: 8, presence: 0.7, band: 28...52, boldness: 0.3, netCatchable: 0),
         Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.6, band: 42...60, boldness: 0.4, netCatchable: 0),

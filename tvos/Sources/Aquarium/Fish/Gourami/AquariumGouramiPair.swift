@@ -57,6 +57,11 @@ public final class AquariumGouramiPair: AquariumAnimals {
     private let count: Int
     private var fish: [Fish] = []
     private var netWatch = FishNetWatch()
+    /// Round 4 integration: a gourami in the net (claimed on the visits the puffer does not take).
+    private var netCatch: FishNetCatch?
+    private var netDone = false
+    private var netAir: Float = 0
+    private var published = false
     private var simTime: Double = 0
     private var stepIndex = 0
     private var seen = Set<String>()
@@ -161,6 +166,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
             }
             if stepIndex % 4 == 0, let d = netWatch.firstSight(scene, time: simTime) { react(to: d) }   // round 4: the net
+            if stepIndex % 4 == 0 { netClaimCheck() }
             if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
             for i in fish.indices {
                 if let p = fish[i].pendingFlee, p.time <= simTime {
@@ -180,6 +186,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 if fish[i].visit.isAway { continue }   // round 4: out at the back, not simulated
                 fish[i].motor.scull.faceYaw = fish[i].faceYaw
                 fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
+                if let c = netCatch, c.fish == i { netStep(h); continue }
                 constrain(&fish[i].motor, gulping: fish[i].act == .gulp)
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 field.resolve(position: &mp, velocity: &mv, radius: fish[i].motor.L * 0.3)
@@ -209,6 +216,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
         }
         society?.gouramis = bodies
         if present > 0 { centroid = c / Float(present) }
+        netPublish()
     }
 
     private func constrain(_ m: inout FishMotor, gulping: Bool) {
@@ -442,7 +450,12 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 if me.pos.y > species.depthBand.upperBound { it.direction.y -= 0.3 }
             }
             if f.motor.scull.dart > 0 { it.urgency = max(it.urgency, 0.6) }
-            // round 4: the net. Out of its way early, at a dart if it is close (its own cover comes from react(to:))
+            // round 4: the net. Out of its way early, at a dart if it is close (its own cover comes from react(to:)); the
+            // one marked to be caught swims, unaware, into the hoop's way
+            if let c = netCatch, c.fish == i, c.stage == .marked, let net = scene?.net {
+                it.direction = simd_normalize(net.hoopCenter + net.velocity * 0.5 - me.pos + SIMD3(0, 1e-4, 0))
+                it.speed = max(it.speed, 0.8 * L)
+            } else
             if let na = FishNetWatch.turnAway(scene, position: me.pos, length: L) {
                 it.direction = simd_normalize(it.direction * (1 - na.urgency) + na.dir * (0.5 + na.urgency))
                 it.speed = max(it.speed, (0.6 + 1.6 * na.urgency) * L)
@@ -508,5 +521,131 @@ extension AquariumGouramiPair: AquariumVisitorGroup {
         fish[i].visit.goAway()
         fish[i].node.isHidden = true
         fish[i].shade?.set(1)
+    }
+}
+
+
+// MARK: - Round 4 integration: a gourami in the net
+
+extension AquariumGouramiPair {
+    fileprivate func netClaimCheck() {
+        guard let net = scene?.net else { netDone = false; if let c = netCatch { netRelease(c) }; return }
+        if var c = netCatch, c.stage == .marked {
+            let nv = FishNetView(net)
+            let m = fish[c.fish].motor
+            if nv.distance(m.pos) < 0.4 * m.L || (net.phase == .scooping && net.phaseTime > 1.0) || net.phase == .lifting {
+                c.stage = .drawn; c.t = 0; c.from = m.pos; c.pos = m.pos; c.yaw = m.yaw
+            }
+            netCatch = c
+            return
+        }
+        guard netCatch == nil, !netDone, society?.netClaim == nil, net.catchPlan == .wriggleFree || net.catchPlan == .leapFromNet,
+              net.phase == .entering || net.phase == .reaching else { return }
+        let nv = FishNetView(net)
+        guard nv.inWater(waterline: tank.waterline) else { return }
+        netDone = true
+        // about a third of the visits the puffer does not take (a pure function of the net's release time)
+        let pick = Int((net.releaseTime * 5.17).truncatingRemainder(dividingBy: 3))
+        guard pick == 0, let i = fish.indices.min(by: { simd_length(fish[$0].motor.pos - net.hoopCenter) < simd_length(fish[$1].motor.pos - net.hoopCenter) }),
+              !fish[i].visit.isAway, simd_length(fish[i].motor.pos - net.hoopCenter) < 60 else { return }
+        society?.netClaim = "gourami"
+        var c = FishNetCatch(fish: i, plan: net.catchPlan)
+        c.bagUV = SIMD3(0, -0.4, 0.6)
+        netCatch = c
+    }
+
+    fileprivate func netStep(_ h: Float) {
+        guard var c = netCatch, c.stage != .marked else { return }
+        let i = c.fish
+        var m = fish[i].motor
+        let wl = tank.waterline
+        c.t += h
+        let nv = scene?.net.map(FishNetView.init)
+        if nv == nil && (c.stage == .drawn || c.stage == .inBag) { c.stage = c.pos.y > wl ? .air : .done; c.t = 0 }
+        let wasAbove = c.pos.y > wl
+        switch c.stage {
+        case .drawn:
+            let k = min(1, c.t / 0.55)
+            let target = nv!.bagPoint(u: c.bagUV.x, v: c.bagUV.y, w: c.bagUV.z)
+            c.pos = c.from + (target - c.from) * (k * k * (3 - 2 * k))
+            c.thrash = 1
+            if k >= 1 { c.stage = .inBag; c.t = 0 }
+        case .inBag:
+            var low = c.bagUV, ly: Float = 1e9
+            for u in [-0.4, 0, 0.4] as [Float] { for v in [-0.5, 0, 0.5] as [Float] { for w in [0.5, 0.75] as [Float] {
+                let y = nv!.bagPoint(u: u, v: v, w: w).y
+                if y < ly { ly = y; low = SIMD3(u, v, w) }
+            } } }
+            c.bagUV += (low - c.bagUV) * min(1, h * 2.5)
+            c.thrash = 0.4 + 0.6 * max(0, sin(c.t * 2.3))
+            c.pos = nv!.bagPoint(u: c.bagUV.x + 0.2 * sin(c.t * 5) * c.thrash, v: c.bagUV.y, w: c.bagUV.z)
+            c.yaw += h * 10 * sin(c.t * 13) * c.thrash
+            netAir = c.pos.y > wl ? netAir + h : 0
+            let net = nv!.net
+            if c.plan == .wriggleFree && simTime >= net.releaseTime - 0.8 {
+                c.stage = .dive; c.t = 0; c.vel = nv!.fwd * 30 + SIMD3(0, 8, 0)
+            } else if c.plan == .leapFromNet && ((c.pos.y > wl + 0.5 && netAir > 0.15) || simTime >= net.releaseTime) {
+                c.stage = .air; c.t = 0
+                let vd = scene?.viewDistance ?? 350
+                let camTop = tank.height / 2 + (tank.height / 2) * (vd - c.pos.z) / vd
+                let apex = max(2, min(16, (min(camTop, tank.height - 1.5) - wl) * 0.7))
+                c.vel = SIMD3(net.hoopCenter.x > 0 ? -35 : 35, (2 * 981 * apex).squareRoot(), 10)
+            }
+        case .air:
+            c.vel.y -= 981 * h
+            c.pos += c.vel * h
+            if c.pos.y < wl && wasAbove {
+                scene?.splashes.append(AquariumSplash(x: c.pos.x, z: c.pos.z, strength: 0.4, entering: true))
+                c.stage = .dive; c.t = 0; c.vel *= 0.45
+            }
+        case .dive:
+            c.vel *= exp(-h / 0.3)
+            c.pos += c.vel * h
+            if c.t > 0.5 { c.stage = .done }
+        default: break
+        }
+        m.pos = c.pos
+        switch c.stage {
+        case .air, .dive:
+            let vh = simd_length(SIMD2(c.vel.x, c.vel.z))
+            if vh > 1 { m.yaw = atan2(-c.vel.z, c.vel.x) }
+            m.pitch = atan2(c.vel.y, max(vh, 1))
+            m.roll = c.stage == .air ? 2 * .pi * min(1, c.t / 0.4) : 0
+        default:
+            m.yaw = c.yaw; m.pitch = 0.3 * sin(c.t * 7); m.roll = 0.5 * sin(c.t * 6) * c.thrash
+        }
+        m.vel = c.vel
+        fish[i].motor = m
+        if c.stage == .done { netRelease(c) } else { netCatch = c }
+    }
+
+    fileprivate func netRelease(_ c: FishNetCatch) {
+        let i = c.fish
+        fish[i].motor.roll = 0
+        fish[i].motor.pitch = max(-0.5, min(0.5, fish[i].motor.pitch))
+        fish[i].motor.pos.y = min(fish[i].motor.pos.y, tank.waterline - fish[i].motor.L * 0.4)
+        if fish[i].node.parent !== node { node.addChildNode(fish[i].node) }
+        // it hides a long while (its own startle to cover), breathing hard
+        react(to: AquariumDisturbance(position: c.pos + SIMD3(0, 0, 4), strength: 1, time: simTime))
+        netCatch = nil
+    }
+
+    fileprivate func netPublish() {
+        guard let scene else { return }
+        if let c = netCatch, c.stage != .marked {
+            let f = fish[c.fish]
+            scene.netCatchedFishPublish(AquariumNetCaughtFish(position: c.pos, length: f.motor.L, thrash: min(1, c.thrash),
+                                                              inBag: c.stage == .drawn || c.stage == .inBag))
+            published = true
+            let above = c.pos.y > tank.waterline + f.motor.L * 0.1
+            let parent = above ? scene.airRoot : node
+            if f.node.parent !== parent {
+                parent.addChildNode(f.node)
+                f.node.categoryBitMask = above ? (AquariumScene.sleeveCategory | 1) : node.categoryBitMask
+            }
+        } else if published {
+            published = false
+            scene.netCatchedFishPublish(nil)
+        }
     }
 }
