@@ -24,13 +24,19 @@ enum AQPlantShaders {
             pushArgs += "float4 aq_pu\(i);\nfloat4 aq_pv\(i);\n"
             pushBody += """
             if (aq_pu\(i).w > 0.0) {
-                float3 d = Pw - aq_pu\(i).xyz;
+                // round 4c (owner: "warping the visual"): a stem, a rosette or a tuft is measured as ONE object, at
+                // the point of its own axis level with the body, so every vertex of it gets the same push and it
+                // bends as a rod; only a long tape (axisM 0) is measured per vertex, since a ribbon does bend locally
+                float3 Q = mix(Pw, float3(rootW.x, rootW.y + clamp(aq_pu\(i).y - rootW.y, 0.0, Ltot), rootW.z), axisM);
+                float3 d = Q - aq_pu\(i).xyz;
                 d.y *= 0.45;
                 float dist = max(length(d), 0.001);
                 float R = aq_pu\(i).w;
-                float fall = 1.0 - smoothstep(R * 0.45, R * 2.0, dist);
-                // part sideways and up/down more than in depth (what the viewer sees), a little downward bias
-                float3 dir = normalize(float3(d.x, d.y * 0.8, d.z * 0.55) + float3(0.0, -0.08, 0.0));
+                // a stem is touched only when the body is about at it: two or three stems part, not the bush
+                float fall = 1.0 - smoothstep(R * mix(0.45, 0.3, axisM), R * mix(2.0, 0.95, axisM), dist);
+                // part sideways and up/down more than in depth (what the viewer sees), a little downward bias;
+                // a stem is pushed level, away from the body (never a zero vector: no undefined pixels)
+                float3 dir = normalize(float3(d.x + 0.001, d.y * 0.8 * (1.0 - axisM), d.z * 0.55 + 0.0007) + float3(0.0, -0.08 * (1.0 - axisM), 0.0));
                 // (the spring overshoots when it lets go: never more than a little past rest, never past held)
                 push += (dir * max(0.0, R * 1.3 - dist * 0.5) * clamp(aq_pv\(i).w, -0.35, 1.05) + aq_pv\(i).xyz) * fall;
             }
@@ -87,16 +93,25 @@ enum AQPlantShaders {
             // bodies pushing through: bend away, drag along, spring back (springs integrated on the CPU)
             float3 push = float3(0.0);
             Pw = P + off + aq_offset;
+            float3 rootW = root + aq_offset;
+            float axisM = amp < 2.0 ? 1.0 : 0.0;
         """ + "\n" + pushBody + """
             // a stem pushed at mid height bends from near its base: everything above the root moves
             float flex = smoothstep(0.0, 0.3, h) * clamp(0.55 + amp * 0.35, 0.55, 1.25);
+            // a stem bends as a cantilever from its root: the push is its tip's, the same for every leaf at a
+            // height, scaled by the stem's own stiffness (neighbours move by different amounts)
+            float stemK = 0.65 + 0.7 * fb;
+            flex = mix(flex * (0.75 + 0.5 * fb), h * h * (3.0 - h) * 0.5 * stemK, axisM);
             // a leaf parts and swings back; it never folds flat or loops: the push is capped by how far up the
             // blade this vertex is (at most about a 30 degree lean of the part below it) and at 8 cm, whatever the
             // size of the fish (the 1.8x cast pushed ribbons into hoops and short stems flat)
             float pl = length(push);
-            float capL = min(8.0, 0.55 * L);
+            float capL = mix(min(8.0, 0.55 * L), min(8.0, 0.45 * Ltot), axisM);
             push *= min(1.0, capL / max(pl, 0.001));
             off += push * flex;
+            // leaves flutter on a stem that is being pushed, each stem at its own rate
+            float plc = min(pl, 3.0);
+            off.xz += float2(sin(aq_flowD.w * 6.5 + fb * 31.0 + h * 5.0), cos(aq_flowD.w * 5.7 + fb * 19.0 + h * 4.0)) * plc * 0.07 * h * axisM;
             P += off;
             P.y -= dot(off.xz, off.xz) / (2.0 * L) * h;
             float3 lim = P + aq_offset;
