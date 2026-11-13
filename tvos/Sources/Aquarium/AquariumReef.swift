@@ -168,8 +168,8 @@ public final class AquariumReef {
             let n = simd_normalize(a.n)
             let hgt = a.p.y - sandHeight(a.p.x, a.p.z)
             // round 4c: a reef tank's rockwork is taller and deeper (seats up to 46 cm, back to z -50, out to 62)
-            guard n.y > 0.35, n.z > -0.3, hgt < (comp.marine ? 46 : 32), a.p.z < -8, a.p.z > (comp.marine ? -50 : -45),
-                  abs(a.p.x) < (comp.marine ? 62 : 58) else { continue }
+            let hMax: Float = comp.marine ? 46 : 32, zMin: Float = comp.marine ? -50 : -45, xMax: Float = comp.marine ? 62 : 58
+            guard n.y > 0.35, n.z > -0.3, hgt < hMax, a.p.z < -8, a.p.z > zMin, abs(a.p.x) < xMax else { continue }
             rej[0] += 1
             guard usable(a.p, clear: 7) else { continue }
             rej[1] += 1
