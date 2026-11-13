@@ -583,6 +583,8 @@ if opt.mockNetFish { aq.addAnimals(MockNetFish(scene: aq)) }
 if opt.mockStickerFish { aq.addAnimals(MockStickerFish(scene: aq)) }
 if !opt.mockNet.isEmpty { aq.addAnimals(MockNet(scene: aq, runs: opt.mockNet)) }
 if !opt.feed.isEmpty, let food = AquariumFood.current { food.forced = (food.forced + opt.feed).sorted() }
+// round 4 (fishlife): AQ_FISH_ACTIVITY=0.25 holds the fish at night activity (look development; a mood sets it in the app)
+if let v = ProcessInfo.processInfo.environment["AQ_FISH_ACTIVITY"].flatMap({ Float($0) }) { aq.fishActivity = v }
 if !opt.mockRetired.isEmpty {
     let m = MockRetiredSleeve(scene: aq, appearAt: opt.mockRetired, side: AquariumSleevePhysics.lpSide * opt.options.sleeveScale)
     aq.addAnimals(m)

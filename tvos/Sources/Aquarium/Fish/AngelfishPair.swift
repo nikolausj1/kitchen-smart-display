@@ -690,6 +690,12 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 if f.act == .peck || f.act == .face || f.act == .posture || f.act == .chase { f.act = .glide; f.actLeft = 3 }
                 f.target = me.pos + it.direction * 10
             }
+            // round 4: night (fishActivity under 0.5): slow, low, nearly still unless frightened
+            if let act = scene?.fishActivity, act < 0.6, f.fear < 0.3, f.act != .flee {
+                let k = max(0, min(1, (0.6 - act) / 0.35))
+                it.speed *= 0.3 + 0.7 * act
+                if me.pos.y > tank.waterline * 0.4 { it.direction.y -= 0.35 * k }
+            }
             if simd_length(it.direction) < 1e-4 { it.direction = me.forward }
             it.direction = simd_normalize(it.direction)
             f.intent = it
