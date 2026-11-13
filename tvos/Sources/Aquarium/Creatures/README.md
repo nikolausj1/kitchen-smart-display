@@ -173,15 +173,16 @@ through each other or the environment".
 
 Measured (`--cast --cast-scale 1.3 --resting ... --drop ...@30 --solid-check 180`, 5401 frames):
 
-| Layout | crayfish before | crayfish after | corydoras before | after | shrimp after | snail after |
+| Layout | crayfish before | crayfish after | corydoras before | corydoras after | shrimp after | snail after |
 |---|---|---|---|---|---|---|
-| A | 8331 probes, 3191 frames | 16, 14 frames | 12874, 5040 frames | 1 | 0 | 0 |
-| C | | 590, 228 frames (feet and a claw at the den's stone) | | 20 | 0 | 0 |
-| D | | 28, 26 frames | | 3 | 0 | 2 (0.24 cm, an album over the pane) |
-| E | | 0 | | 15 | 2 | 0 |
+| A | 8331 probes, 3191 frames | 27 probes, 23 frames | 12874, 5040 frames | 27, 26 frames | 0 | 0 |
+| C | | 445, 269 frames | | 33, 26 frames | 0 | 0 |
+| D | | 15, 13 frames | | 6, 5 frames | 0 | 2 (0.24 cm, an album over the pane) |
+| E | | 7, 7 frames | | 222, 216 frames (0.8 cm, snouts at the front bank) | 2 | 0 |
 
-What is left is shallow (0.5 to 1.2 cm worst, mostly a landing album sweeping over a fish for a frame, and the
-crayfish's feet and left claw at the back of its den on C and D).
+What is left: mostly 0.5 to 0.8 cm for a frame or two (a landing album sweeping over a fish, the crayfish's left front
+feet at its den on C, cory snouts on E's front bank), and one 3 cm crayfish point in the front glass on C at t=104
+(probably the tail during a flip; not found yet).
 
 ## Render tool flags
 

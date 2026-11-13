@@ -700,8 +700,10 @@ if let secs = opt.solidCheck {
     var t = 0.0, frames = 0
     var byKind: [String: Int] = [:]
     var count: [String: Int] = [:], frameHits: [String: Int] = [:], worst: [String: (Float, String, SIMD3<Float>, Double)] = [:]
-    func pen(_ p: SIMD3<Float>) -> (Float, String) {
+    func pen(_ p: SIMD3<Float>, animals: Bool = false) -> (Float, String) {
         var best: (Float, String) = (p.y - aq.sandHeight(x: p.x, z: p.z), "bed")
+        if animals { for o in aq.movingObstacles where o.animal { let d = o.distance(to: p); if d < best.0 { best = (d, "crayfish") } } }
+        if let n = aq.net { let d = AquariumBottomCrew.netDistance(n, p); if d < best.0 { best = (d, "net") } }
         if let h = aq.hardscape { let d = h.distance(to: p); if d < best.0 { best = (d, "stone/wood") } }
         for o in aq.sleeveObstacles { let d = o.distance(to: p); if d < best.0 { best = (d, "album") } }
         let g = min(aq.tank.width / 2 - abs(p.x), -p.z, aq.tank.depth + p.z)
@@ -718,7 +720,7 @@ if let secs = opt.solidCheck {
         for (name, pts) in groups {
             var hit = false
             for (pi, p) in pts.enumerated() where t >= 1 {
-                let (d, what) = pen(p)
+                let (d, what) = pen(p, animals: name == "shrimp" || name == "corydoras")
                 if d < -0.15 {
                     count[name, default: 0] += 1; hit = true
                     byKind["\(name) probe \(pi) in \(what)", default: 0] += 1
