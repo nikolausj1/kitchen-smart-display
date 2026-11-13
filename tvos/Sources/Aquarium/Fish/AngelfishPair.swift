@@ -74,6 +74,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     private let start: SIMD3<Float>
     private var fish: [Fish] = []
     private var netWatch = FishNetWatch()
+    private var nipSeen: Double = -1
     private var rng: AquariumRandom
     private var simTime: Double = 0
     private var stepIndex = 0
@@ -207,6 +208,15 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             }
             let tb = FishProfiler.now()
             if stepIndex % 4 == 0, let d = netWatch.firstSight(scene, time: simTime) { react(to: d) }   // round 4: the net
+            // round 4: nipped (a barb at its fins): it darts off to cover and hides a while
+            if stepIndex % 4 == 0, let soc = society {
+                for nb in soc.nips where nb.time > nipSeen && nb.time <= simTime {
+                    if fish.contains(where: { simd_length($0.motor.pos - nb.position) < $0.motor.L * 1.2 }) {
+                        react(to: AquariumDisturbance(position: nb.position, strength: 0.3, time: simTime))
+                    }
+                }
+                if let last = soc.nips.last?.time { nipSeen = max(nipSeen, min(last, simTime)) }
+            }
             if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
             FishProfiler.add(.angelBrain, since: tb)
             let tm = FishProfiler.now()
@@ -687,7 +697,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 for i in 0..<2 { fish[i].act = .posture; fish[i].actLeft = dur; fish[i].faceYaw = nil }
             }
         }
-        let tetras = society?.tetras ?? []
+        // (round 4: any small fish loitering in front of it, the community species too)
+        let tetras = (society?.tetras ?? []) + (society?.schools.filter { $0.key != "discus" }.flatMap { $0.value } ?? [])
         guard !tetras.isEmpty else { return }
         for i in fish.indices {
             let m = fish[i].motor
@@ -708,6 +719,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     fish[i].motor.scull.dartRequest = 0.45
                     fish[i].faceYaw = nil
                     fish[i].loiter = -10     // not again straight away
+                    society?.nip(at: b.position, time: simTime)   // round 4: the one it charges bolts
                 }
             } else {
                 fish[i].loiter = fish[i].loiter > 0 ? max(0, fish[i].loiter - dt) : fish[i].loiter + dt

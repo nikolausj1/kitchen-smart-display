@@ -93,6 +93,12 @@ public final class AquariumFishSchool: AquariumAnimals {
         var feedSpeed: Float = 0
         var gapeLeft: Float = 0
         var feedCooldown: Float = 0
+        /// Round 4: aggression (tiger barbs nip, rams hold a patch and lip-lock): the next one, a chase under way, home.
+        var aggroWait: Float = 30
+        var chaseLeft: Float = 0
+        var chaseTarget = SIMD3<Float>.zero
+        var home: SIMD3<Float>?
+        var lock: Float = 0
         var hang: Float = 0
         var hangWait: Float = 20
     }
@@ -133,6 +139,8 @@ public final class AquariumFishSchool: AquariumAnimals {
     private var netNow: FishNetView?
     private var looking = false
     private var feedSeen: Double = -1
+    private var nipSeen: Double = -1
+    private var lockWait: Float = 90
     private var feedBites = 0
     private var netBrushFish = 0
     private var netAirTime: Float = 0
@@ -199,6 +207,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.yawnWait = rng.range(40, 220)
             f.scratchWait = rng.range(50, 240)
             f.shade = FishShade(node: n)
+            f.aggroWait = rng.range(8, 40)
             f.tempo = 0.8 + 0.4 * rng.unit()
             f.group = i % 3
             f.depthBias = rng.gauss() * 7 * K
@@ -486,7 +495,8 @@ public final class AquariumFishSchool: AquariumAnimals {
             // round 4: each sub-group heads for its own side of the goal; the offsets swell and shrink over minutes
             // (the shoal splits into two or three and rejoins), and each fish keeps its own height in the school
             let gGoal = goal + groupOffset(fish[i].group, t) * calm
-            desire += simd_normalize(gGoal - me.pos + SIMD3(0, 0.001, 0)) * goalK * calm
+            // (round 4: a big, slow school fish (the discus) follows the goal more, or the group sits in one corner)
+            desire += simd_normalize(gGoal - me.pos + SIMD3(0, 0.001, 0)) * goalK * calm * (sp.lengthCM > 12 ? 2.5 : 1)
             desire.y += max(-0.6, min(0.6, (gGoal.y + fish[i].depthBias - me.pos.y) / 18)) * calm * 0.5
             // a frightened fish holds back toward the refuge; once over it, it goes to look (scouts first)
             var scoutBoost: Float = 1
@@ -580,6 +590,19 @@ public final class AquariumFishSchool: AquariumAnimals {
                 desire = desire * 0.35 + vs.dir * 2.6
             }
             if let nv = netNow { netAvoid(nv, i, &desire) }
+            // round 4: a nip or a snap next to it: it bolts (a C-start away), pales with fright and keeps away a while
+            if let soc = society {
+                for nb in soc.nips where nb.time > nipSeen && nb.time <= simTime + 1e-6 {
+                    let off = me.pos - nb.position
+                    if simd_length(off) < 1.6 * L + 2, fish[i].pendingStartle == nil, fish[i].chaseLeft <= 0 {
+                        let a = SIMD3(off.x, 0, off.z)
+                        let away = simd_length(a) > 1e-3 ? a : SIMD3(cos(me.yaw + 2), 0, -sin(me.yaw + 2))
+                        fish[i].pendingStartle = (simTime + Double(rng.range(0.01, 0.06)), atan2(-away.z, away.x), 0.7)
+                        fish[i].fear = max(fish[i].fear, 0.7)
+                    }
+                }
+            }
+            if let d = aggression(i, me, dt: dt) { desire = desire * 0.2 + d * 3 }
             // round 4: feeding time. Surface and midwater fish go for the floating and sinking bits, bottom fish for what
             // reaches the sand; the bold go at once, the shy hang back a few seconds and then dart in
             var feeding = false
@@ -698,8 +721,14 @@ public final class AquariumFishSchool: AquariumAnimals {
                 errands(i, &intent, relaxed: relaxed && mode != .travel, dt: dt)
             }
             if sp.gait == .scull { intent.gait = .scull }   // round 4 (species): a sculling species never switches to the tail gaits
+            if fish[i].chaseLeft > 0 {
+                intent.speed = max(intent.speed, sp.cruiseBL * (sp.id == "ram" ? 2.2 : 2.8) * L)
+                intent.urgency = max(intent.urgency, 0.6)
+                intent.gait = sp.gait == .scull ? .scull : .burstCoast
+            }
             fish[i].intent = intent
         }
+        if let last = society?.nips.last?.time { nipSeen = max(nipSeen, min(last, simTime)) }
     }
 
     /// Small life: pecks at the sand or a stem, a yawn, a rare scratch on the sand.
@@ -727,6 +756,27 @@ public final class AquariumFishSchool: AquariumAnimals {
                 }
             } else if fish[i].peckWait <= 0 {
                 fish[i].peckWait = rng.range(10, 45)
+                // round 4: a grazer (the blue tang, the mandarin) picks at the rock: the nearest stone or wood surface
+                // within reach, found by stepping down the hardscape's distance field
+                if Self.grazers.contains(species.id), let ob = obstacle {
+                    var p = me.pos + me.forward * (2 * L)
+                    var found = false
+                    for _ in 0..<6 {
+                        let d = ob(p)
+                        if d < 0.3 { found = true; break }
+                        if d > 25 { break }
+                        let e: Float = 0.5
+                        var g = SIMD3(ob(p + SIMD3(e, 0, 0)) - d, ob(p + SIMD3(0, e, 0)) - d, ob(p + SIMD3(0, 0, e)) - d)
+                        if simd_length(g) < 1e-5 { break }
+                        g = simd_normalize(g)
+                        p -= g * d
+                    }
+                    if found {
+                        fish[i].peckWait = rng.range(6, 20)
+                        fish[i].errand = .peck(target: p, pecks: 2 + Int(rng.unit() * 4), clock: 0, left: 9)
+                        return
+                    }
+                }
                 // a stem close by, or the sand if it is low enough
                 if let st = field.stems.nearest(me.pos, reach: 9 * K), st.d > 0 {
                     let tg = me.pos - st.n * st.d
@@ -754,12 +804,15 @@ public final class AquariumFishSchool: AquariumAnimals {
                 let per = 0.55 * species.timeScale
                 let ph = clock.truncatingRemainder(dividingBy: per) / per
                 intent.gait = .hover
+                // a grazer tilts its body to the rock as it picks (the tang turns its flank and head down to the stone)
+                if Self.grazers.contains(species.id) { fish[i].motor.rollBias = 0.55 * (to.x >= 0 ? 1 : -1) }
                 if ph < 0.3 { intent.speed = 1.6 * L; fish[i].motor.gapeBias = 1 }
                 else { intent.direction = -intent.direction; intent.speed = ph < 0.6 ? 0.5 * L : 0; fish[i].motor.gapeBias = 0 }
                 if clock > per * Float(pecks) { left = 0 }
             }
             if left <= 0 || !relaxed {
                 fish[i].errand = .none; fish[i].motor.gapeBias = 0
+                if Self.grazers.contains(species.id) { fish[i].motor.rollBias = 0 }
                 fish[i].dartLeft = 0.3 * species.timeScale     // and back to the others
                 fish[i].dartDir = simd_normalize(centroid - me.pos + SIMD3(0, 2 * L, 0))
             } else {
@@ -799,6 +852,9 @@ public final class AquariumFishSchool: AquariumAnimals {
         let a = t * 0.017 + gf * 2.1
         return SIMD3(cos(a) * 26, sin(t * 0.05 + gf) * 7, sin(a) * 9) * swell * swell
     }
+
+    /// Round 4: species that graze algae off the rock (tilting to it while they pick).
+    static let grazers: Set<String> = ["bluetang", "mandarin"]
 
     private func pickGoal(far: Bool, from cen: SIMD3<Float>) {
         for _ in 0..<20 {
@@ -1152,4 +1208,94 @@ extension AquariumFishSchool {
 extension AquariumScene {
     /// The fish code's one writer of `netCaughtFish` (round 4 contract).
     func netCatchedFishPublish(_ f: AquariumNetCaughtFish?) { netCaughtFish = f }
+}
+
+
+// MARK: - Round 4: aggression (owner: "if there are any fish that are aggressive, I'm OK with them sometime showing signs
+// of that and nipping another fish either in their own species or other to show interactivity and interest")
+//
+// Short, occasional, never constant, no injuries. Tiger barbs chase and nip within their own group and harass slow
+// long-finned fish (the angelfish, the gouramis); rams hold a small patch on the sand, charge a small fish that comes
+// into it, and now and then the two lock lips and push. The fish nipped bolts (FishSociety.nips).
+
+extension AquariumFishSchool {
+    fileprivate func aggression(_ i: Int, _ me: FishMotor, dt: Float) -> SIMD3<Float>? {
+        let id = species.id
+        guard id == "tigerbarb" || id == "ram", let soc = society, alarm < 0.3, fish[i].fear < 0.3, !fish[i].visit.isVisiting else {
+            fish[i].chaseLeft = 0; fish[i].lock = 0; return nil
+        }
+        let L = me.L
+        if id == "ram" && fish[i].home == nil { fish[i].home = me.pos }
+        // a lip-lock under way: nose to nose with the other ram, pushing to and fro
+        if fish[i].lock > 0 {
+            fish[i].lock -= dt
+            let j = i == 0 ? 1 : 0
+            guard fish.indices.contains(j) else { fish[i].lock = 0; return nil }
+            let other = fish[j].motor.pos
+            let to = other - me.pos
+            let d = simd_length(to)
+            let push = sin(Float(simTime) * 5 + Float(i) * 3)
+            fish[i].motor.gapeBias = 0.6
+            if fish[i].lock <= 0 { fish[i].motor.gapeBias = 0 }
+            return simd_normalize(to + SIMD3(0, 1e-4, 0)) * (d > 0.9 * L ? 1 : 0.2 * push)
+        }
+        if fish[i].chaseLeft > 0 {
+            fish[i].chaseLeft -= dt
+            let to = fish[i].chaseTarget - me.pos
+            if simd_length(to) < 0.7 * L {
+                soc.nip(at: fish[i].chaseTarget, time: simTime)      // the nip
+                fish[i].motor.gapeBias = 1; fish[i].gapeLeft = 0.2
+                fish[i].chaseLeft = 0
+                return nil
+            }
+            return simd_normalize(to + SIMD3(0, 1e-4, 0))
+        }
+        fish[i].aggroWait -= dt
+        if id == "ram" {
+            // lip-locking now and then
+            lockWait -= dt / Float(max(1, fish.count))
+            if lockWait <= 0 && fish.count >= 2 && i == 0 && simd_length(fish[1].motor.pos - me.pos) < 6 * L {
+                lockWait = rng.range(70, 150)
+                let dur = rng.range(2, 3.5)
+                fish[0].lock = dur; fish[1].lock = dur
+                return nil
+            }
+            // an intruder in its patch: a charge
+            guard fish[i].aggroWait <= 0, let home = fish[i].home else { return nil }
+            var target: FishBody?, bd: Float = 10 + 2 * L
+            for b in soc.tetras + soc.schools.filter({ $0.key != "ram" && $0.key != "discus" }).flatMap({ $0.value }) {
+                let d = simd_length(b.position - home)
+                if d < bd { bd = d; target = b }
+            }
+            if let t = target {
+                fish[i].aggroWait = rng.range(6, 18)
+                fish[i].chaseLeft = rng.range(0.6, 1.0) * species.timeScale
+                fish[i].chaseTarget = t.position + t.velocity * 0.3
+            }
+            return nil
+        }
+        // tiger barbs: a chase after a group mate, or a nip at a slow long-finned fish's fins
+        guard fish[i].aggroWait <= 0 else { return nil }
+        fish[i].aggroWait = rng.range(10, 35)
+        var target: SIMD3<Float>?
+        if rng.unit() < 0.4 {
+            for b in soc.angelfish + soc.gouramis where simd_length(b.position - me.pos) < 35 {
+                // its trailing fins: behind and below the body
+                target = b.position - b.forward * b.radius * 0.9 + SIMD3(0, -b.radius * 0.3, 0)
+                break
+            }
+        }
+        if target == nil {
+            var bd: Float = 12 * L
+            for j in fish.indices where j != i && !fish[j].visit.isAway {
+                let d = simd_length(fish[j].motor.pos - me.pos)
+                if d < bd { bd = d; target = fish[j].motor.pos - fish[j].motor.forward * fish[j].motor.L * 0.4 }
+            }
+        }
+        if let t = target {
+            fish[i].chaseLeft = rng.range(0.8, 2.0) * species.timeScale
+            fish[i].chaseTarget = t
+        }
+        return nil
+    }
 }

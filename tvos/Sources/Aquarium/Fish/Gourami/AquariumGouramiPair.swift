@@ -57,6 +57,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
     private let count: Int
     private var fish: [Fish] = []
     private var netWatch = FishNetWatch()
+    private var nipSeen: Double = -1
     /// Round 4 integration: a gourami in the net (claimed on the visits the puffer does not take).
     private var netCatch: FishNetCatch?
     private var netDone = false
@@ -167,6 +168,15 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
             }
             if stepIndex % 4 == 0, let d = netWatch.firstSight(scene, time: simTime) { react(to: d) }   // round 4: the net
+            // round 4: nipped (a barb at its fins): it darts off to cover and hides a while
+            if stepIndex % 4 == 0, let soc = society {
+                for nb in soc.nips where nb.time > nipSeen && nb.time <= simTime {
+                    if fish.contains(where: { simd_length($0.motor.pos - nb.position) < $0.motor.L * 1.2 }) {
+                        react(to: AquariumDisturbance(position: nb.position, strength: 0.3, time: simTime))
+                    }
+                }
+                if let last = soc.nips.last?.time { nipSeen = max(nipSeen, min(last, simTime)) }
+            }
             if stepIndex % 4 == 0 { netClaimCheck() }
             if stepIndex % 4 == 0 { think(Float(Self.step * 4)) }
             for i in fish.indices {

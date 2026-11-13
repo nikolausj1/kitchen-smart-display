@@ -1,0 +1,359 @@
+{
+ "species": "archerfish",
+ "version": 1,
+ "bodyFrac": 0.81109,
+ "convention": "model space: nose +X, total length 1, x in [-0.5, 0.5]; s = 0.5 - x (0 nose, 1 tail tip); outline heights in total-length units above/below the nose to tail-base axis; plate pixels in the shipped images",
+ "outline": [
+  {
+   "s": 0.0,
+   "upper": 0.00219,
+   "lower": 0.00219,
+   "half": 0.0169
+  },
+  {
+   "s": 0.01726,
+   "upper": 0.01554,
+   "lower": 0.02651,
+   "half": 0.02746
+  },
+  {
+   "s": 0.03451,
+   "upper": 0.02694,
+   "lower": 0.04764,
+   "half": 0.03672
+  },
+  {
+   "s": 0.05177,
+   "upper": 0.03622,
+   "lower": 0.06536,
+   "half": 0.0446
+  },
+  {
+   "s": 0.06903,
+   "upper": 0.04286,
+   "lower": 0.07873,
+   "half": 0.05002
+  },
+  {
+   "s": 0.08629,
+   "upper": 0.04933,
+   "lower": 0.09179,
+   "half": 0.0547
+  },
+  {
+   "s": 0.10354,
+   "upper": 0.05573,
+   "lower": 0.10466,
+   "half": 0.05855
+  },
+  {
+   "s": 0.1208,
+   "upper": 0.0622,
+   "lower": 0.11724,
+   "half": 0.06102
+  },
+  {
+   "s": 0.13806,
+   "upper": 0.06853,
+   "lower": 0.12918,
+   "half": 0.06284
+  },
+  {
+   "s": 0.15531,
+   "upper": 0.07464,
+   "lower": 0.14027,
+   "half": 0.06386
+  },
+  {
+   "s": 0.17257,
+   "upper": 0.08005,
+   "lower": 0.14945,
+   "half": 0.06435
+  },
+  {
+   "s": 0.18983,
+   "upper": 0.08505,
+   "lower": 0.15767,
+   "half": 0.0649
+  },
+  {
+   "s": 0.20709,
+   "upper": 0.08949,
+   "lower": 0.16467,
+   "half": 0.06564
+  },
+  {
+   "s": 0.22434,
+   "upper": 0.09326,
+   "lower": 0.1703,
+   "half": 0.0671
+  },
+  {
+   "s": 0.2416,
+   "upper": 0.09673,
+   "lower": 0.17531,
+   "half": 0.069
+  },
+  {
+   "s": 0.25886,
+   "upper": 0.09985,
+   "lower": 0.17955,
+   "half": 0.07152
+  },
+  {
+   "s": 0.27611,
+   "upper": 0.1026,
+   "lower": 0.18309,
+   "half": 0.0747
+  },
+  {
+   "s": 0.29337,
+   "upper": 0.1051,
+   "lower": 0.1862,
+   "half": 0.07825
+  },
+  {
+   "s": 0.31063,
+   "upper": 0.10726,
+   "lower": 0.18868,
+   "half": 0.08232
+  },
+  {
+   "s": 0.32789,
+   "upper": 0.10908,
+   "lower": 0.19018,
+   "half": 0.08692
+  },
+  {
+   "s": 0.34514,
+   "upper": 0.11076,
+   "lower": 0.19118,
+   "half": 0.09152
+  },
+  {
+   "s": 0.3624,
+   "upper": 0.11229,
+   "lower": 0.19152,
+   "half": 0.09582
+  },
+  {
+   "s": 0.37966,
+   "upper": 0.1137,
+   "lower": 0.19162,
+   "half": 0.09888
+  },
+  {
+   "s": 0.39691,
+   "upper": 0.11505,
+   "lower": 0.19164,
+   "half": 0.10083
+  },
+  {
+   "s": 0.41417,
+   "upper": 0.11631,
+   "lower": 0.19164,
+   "half": 0.1006
+  },
+  {
+   "s": 0.43143,
+   "upper": 0.11763,
+   "lower": 0.19164,
+   "half": 0.09677
+  },
+  {
+   "s": 0.44869,
+   "upper": 0.11903,
+   "lower": 0.19166,
+   "half": 0.09104
+  },
+  {
+   "s": 0.46594,
+   "upper": 0.12062,
+   "lower": 0.19177,
+   "half": 0.083
+  },
+  {
+   "s": 0.4832,
+   "upper": 0.1224,
+   "lower": 0.19257,
+   "half": 0.07676
+  },
+  {
+   "s": 0.50046,
+   "upper": 0.12442,
+   "lower": 0.19414,
+   "half": 0.07198
+  },
+  {
+   "s": 0.51771,
+   "upper": 0.12709,
+   "lower": 0.19778,
+   "half": 0.07022
+  },
+  {
+   "s": 0.53497,
+   "upper": 0.13114,
+   "lower": 0.20348,
+   "half": 0.06905
+  },
+  {
+   "s": 0.55223,
+   "upper": 0.13623,
+   "lower": 0.21036,
+   "half": 0.06809
+  },
+  {
+   "s": 0.56949,
+   "upper": 0.14316,
+   "lower": 0.21822,
+   "half": 0.06673
+  },
+  {
+   "s": 0.58674,
+   "upper": 0.15012,
+   "lower": 0.22519,
+   "half": 0.06518
+  },
+  {
+   "s": 0.604,
+   "upper": 0.15682,
+   "lower": 0.23128,
+   "half": 0.06349
+  },
+  {
+   "s": 0.62126,
+   "upper": 0.16165,
+   "lower": 0.23482,
+   "half": 0.06167
+  },
+  {
+   "s": 0.63852,
+   "upper": 0.16512,
+   "lower": 0.23633,
+   "half": 0.05967
+  },
+  {
+   "s": 0.65577,
+   "upper": 0.16757,
+   "lower": 0.23611,
+   "half": 0.05749
+  },
+  {
+   "s": 0.67303,
+   "upper": 0.16858,
+   "lower": 0.23164,
+   "half": 0.05466
+  },
+  {
+   "s": 0.69029,
+   "upper": 0.16856,
+   "lower": 0.22339,
+   "half": 0.05118
+  },
+  {
+   "s": 0.70754,
+   "upper": 0.16756,
+   "lower": 0.212,
+   "half": 0.04717
+  },
+  {
+   "s": 0.7248,
+   "upper": 0.1631,
+   "lower": 0.19407,
+   "half": 0.04249
+  },
+  {
+   "s": 0.74206,
+   "upper": 0.15378,
+   "lower": 0.1718,
+   "half": 0.03815
+  },
+  {
+   "s": 0.75932,
+   "upper": 0.13998,
+   "lower": 0.14569,
+   "half": 0.03412
+  },
+  {
+   "s": 0.77657,
+   "upper": 0.11094,
+   "lower": 0.11062,
+   "half": 0.03126
+  },
+  {
+   "s": 0.79383,
+   "upper": 0.07444,
+   "lower": 0.07231,
+   "half": 0.02874
+  },
+  {
+   "s": 0.81109,
+   "upper": 0.031,
+   "lower": 0.031,
+   "half": 0.02655
+  }
+ ],
+ "side": {
+  "image": "side.png",
+  "width": 1451,
+  "height": 683,
+  "noseX": 62.0,
+  "noseY": 254.0,
+  "tailBaseX": 1174.0,
+  "tailBaseY": 319.0,
+  "tipX": 1433.0
+ },
+ "top": {
+  "image": "side.png",
+  "width": 1451,
+  "height": 683,
+  "noseX": 62.0,
+  "noseY": 254.0,
+  "tailBaseX": 1174.0,
+  "tailBaseY": 319.0,
+  "tipX": 1433.0
+ },
+ "mesh": {
+  "hinge": null,
+  "pecRestAngle": 0.0,
+  "groups": [
+   3163,
+   572,
+   0
+  ],
+  "finAlbedo": "mesh_fin_albedo.png",
+  "file": "mesh.bin",
+  "albedo": "mesh_albedo.jpg",
+  "normal": "mesh_normal.jpg",
+  "orm": "mesh_orm.jpg",
+  "vertices": 2836,
+  "dorsalStreakTexelsFixed": 0,
+  "triangles": 3735,
+  "source": "fish_lod.obj",
+  "tv": {
+   "file": "mesh_tv.bin",
+   "albedo": "mesh_tv_albedo.jpg",
+   "finAlbedo": "mesh_tv_fin.png",
+   "groups": [
+    1277,
+    278,
+    0
+   ],
+   "hinge": null,
+   "pecRestAngle": 0.0,
+   "triangles": 1555,
+   "eye": [
+    0.1218,
+    0.02739,
+    0.06653,
+    0.0312
+   ]
+  },
+  "eye": [
+   0.1206,
+   0.02333,
+   0.06709,
+   0.0384
+  ]
+ }
+}
