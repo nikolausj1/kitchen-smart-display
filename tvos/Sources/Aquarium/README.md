@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-12
-version: 2.3
+version: 2.4
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -376,6 +376,84 @@ The tetras are 108k triangles and 75 of the 157 draw calls (three elements per f
   30 s. The bench drains an autorelease pool per frame, as the app's render thread does (without it SceneKit's
   per-frame geometry data piles up and looks like a leak).
 
+## Round 4: clean edges and smooth playback (edges)
+
+The owner on the TV (65 inch, couch, round 3 at 1080p with FXAA): "jagged edges on seaweed and album covers look
+bad", "mostly smooth, some stutter".
+
+**Where the jaggies came from.** (1) Geometry edges with FXAA only: the album's long straight edges against the dark
+water stepped and crawled as the sleeve fell and settled; FXAA cannot hold a slowly moving, nearly axis-aligned line.
+(2) Sub-pixel geometry: vallisneria ribbons edge-on, stem leaves, fin filaments broke into dashes that flickered;
+FXAA cannot rebuild what never hit a pixel centre. (3) The mirror passes: the side panes' reflections of the plants
+were rendered at half width with no anti-aliasing and magnified 2x by the band crop: blocky stair-steps, the worst
+thing on screen near the ends. (4) Smaller: the sleeve's waterline clip and the scanned leaves' alpha cut are
+`discard` edges (per pixel, MSAA does not smooth them; SceneKit has no alpha to coverage). The cover art itself
+was fine: mipmapped, trilinear, anisotropic 8.
+
+**What changed.**
+- `Quality.appleTV`: MSAA 4x at 1080p, no FXAA, a dither pass (`Quality.dither`), mirrors 1440 wide with MSAA 4x
+  (`Quality.mirrorSamples`, memoryless targets on Apple GPUs).
+- `AquariumFXAA.technique(device:fxaa:)`: FXAA + dither, or dither alone. The dither (static interleaved gradient
+  noise, +-1 code value in sRGB) breaks up the banding in the dark water gradient; the dither-only pass also adds a
+  very slight colour fringe toward the corners (0.6 px each way at the corners), what the thick front glass gives a
+  photo of a tank. The technique's COLOR is the tone-mapped picture (checked: the mean is unchanged).
+- The frame governor has 8 tiers: preset, mirrors 1/3, shafts and shadows, mirrors 1/4 and crew, MSAA 4x to 2x,
+  FXAA only, 900p, 720p. Anti-aliasing goes before resolution. The app applies tiers 4 to 7 on the view
+  (`AquariumHost.setViewTier`: `antialiasingMode`, the post pass, `contentScaleFactor`).
+- SceneKit compiles every pipeline again for a sample count it has not drawn with (1.4 s freeze measured at the
+  governor's first MSAA step). The host now draws three frames each with FXAA, MSAA 2x and the preset while the tank
+  is still hidden, then fades in (`warmAntialiasing`). The bench does the same (`AQ_NO_AA_WARM=1` to see the stall).
+- Mirrors: the side panes refresh on different frames (surface phase 0, left 1, right 2 when the interval allows),
+  and live, a due refresh waits one frame when the update has already spent `mirrorBudgetMs` (4 ms; half of it for
+  a second pass in the same frame; never deferred twice in a row; `AQ_MIRROR_BUDGET`). The mirror matrices go to
+  the shaders only when they change (the camera never moves), not every frame.
+- **Warm-up registry** (`AquariumScene.registerWarmup(node)`): anything not in the scene at load but drawn later
+  (a puffed puffer, the net, a splash, a new effect) registers a node at build. The scene parks a clone, shrunk, a
+  hair under the sand for the first 90 updates, so the view and the mirrors really draw it (real lights, shadows and
+  sample count), and `prepare(rootNode)` and the host's `view.prepare` see it too. Other workers: register your
+  late-appearing nodes here.
+
+**Anti-aliasing cost** (M1 Pro, `.appleTV` preset, layout C with a resting sleeve, 1080p, main pass, paired A/B
+deltas, `AQ_FXAA=0 AQ_AB=1`; the machine was shared with six other render jobs, GPU 60 to 70 percent busy before
+each run, so absolute numbers are high; the 4x column is four times the delta, what `AQ_GPU_X=4` emulates):
+
+| option | GPU delta 1x | at 4x load | edges in motion |
+|---|---|---|---|
+| none (baseline 6.5 ms) | 0 | 0 | stair-steps everywhere |
+| FXAA (round 3) | +0.16 ms | +0.6 ms | album edges crawl, thin blades dash |
+| MSAA 2x | +0.9 ms | +3.7 ms | good, a little step left on the album |
+| MSAA 2x + FXAA | +1.1 ms | +4.3 ms | good |
+| **MSAA 4x (TV preset)** | **+2.3 ms** | **+9.2 ms** | clean, blades continuous |
+| MSAA 4x + FXAA | +2.7 ms | +10.6 ms | clean, a touch softer |
+| 1440p drawable, FXAA | +2.4 ms | +9.7 ms | steppier than MSAA 4x after the TV's upscale |
+| 1440p, MSAA 2x | +4.0 ms | +15.8 ms | clean |
+| 1440p, MSAA 4x | +5.7 ms | +22.6 ms | clean |
+| 4K drawable | +8.6 ms | +34 ms | clean, over budget |
+| dither pass | about +0.05 ms | +0.2 ms | |
+| mirror passes MSAA 4x, 1440 wide | not measurable over the noise (p50 1.2 to 2.0 ms per pass either way) | | reflections clean |
+
+Captures: `_review/aquarium/round4/edges/` (torture clips: the glide drop and a stem-plant patch, round 3 left,
+round 4 right, 4x zoom of the panel as the TV shows it; couch-size stills and 3x close-ups).
+
+The torture test: `aquarium-render --app-bench --layout C --drop 4 --arrival glide --at 14 --frames 300
+--present 3840x2160 --crop 1000,560,960,540 --zoomk 2 --clip out.mp4` (with `AQ_LIVE=0` it is deterministic).
+`--present` resamples to the panel (bilinear, as the TV's compositor), `--crop` and `--zoomk` enlarge with hard
+pixels. `--aa N`, `AQ_FXAA=0|1`, `AQ_POST=none` pick the variant. `--app-bench` now defaults to the preset's MSAA.
+
+STUTTER_TABLE
+
+**Only the TV can confirm.** Whether SceneKit on tvOS keeps the view's MSAA targets memoryless (on the Mac they are
+not, so the Mac's +2.3 ms may overstate it); that `SCNView` applies MSAA when a technique (the dither pass) is set
+(the HUD's MSAA line says what the host asked for, look at the album's edge); the A15's real cost (the governor
+steps to 2x if 4x does not hold); how long the anti-aliasing warm-up adds before the fade-in (6.6 s on the shared
+Mac, mostly waiting for the shared Metal compiler; probably 1 to 2 s on an idle device); whether the Frame TV's own
+processing sharpens the edges back up (its picture mode should be Movie or Filmmaker, sharpness 0).
+
+**Still open.** Scanned-leaf cut-outs and the sleeve's waterline clip are `discard` edges: SceneKit has no alpha
+to coverage, so they keep per-pixel steps (the cut-outs could go to sharpened-alpha blending, plants' call). The
+angelfish's fin filaments are sub-pixel geometry and dash in every option; they should be widened to a pixel and
+faded (fish's call). Fin edges with hard texture alpha step too.
+
 ## Known limits
 
 - The snail on the front glass passes in front of the album's bottom edge for about a third of each song.
@@ -660,12 +738,12 @@ lives in `tvos/Sources/AquariumApp/` (app only); the one shared piece is `App/Aq
 Switches (UserDefaults, so `-key value` launch arguments work too): `debug.aquariumHUD YES` (fps, ms per frame,
 update ms, render CPU ms, drawable, build report, memory), `debug.aquariumDemo YES` (no Sonos needed;
 `debug.aquariumDemoInterval` seconds per track), `debug.aquariumQuality mac`, `debug.aquariumScale 0.5`,
-`debug.aquariumFPS 60`, `debug.aquariumAA 2`.
+`debug.aquariumFPS 60`, `debug.aquariumAA 2`, `debug.aquariumFXAA NO`, `debug.aquariumDither NO`, `debug.aquariumTier 0...7`.
 
-`Quality.appleTV` (round 2): drawable 1920 x 1080 (`renderScale` 0.5; the TV upscales; try 2/3 with
-`-debug.aquariumScale 0.667` if the HUD shows headroom), 30 fps, no MSAA, no SSAO or depth of field, 8 shaft
-sheets, 240 motes, mirrors 960 wide refreshed every other frame, 512 caustics, half the
-plants, key shadow 2048 with 8 taps. `antialiasing`, `renderScale` and `framesPerSecond` are hints the host view
+`Quality.appleTV` (round 4): drawable 1920 x 1080 (`renderScale` 0.5; the TV upscales), 30 fps, MSAA 4x with a
+dither pass (no FXAA; the governor steps to 2x, then FXAA, before the drawable shrinks), no SSAO or depth of field,
+8 shaft sheets, 240 motes, mirrors 1440 wide with MSAA 4x refreshed every other frame, 512 caustics, half the
+plants, key shadow 2048 with 8 taps. `antialiasing`, `fxaa`, `dither`, `renderScale` and `framesPerSecond` are hints the host view
 reads. The old preset is `Quality.appleTVRound1` (`--quality tv1` in the bench).
 
 Bench: `aquarium-render --app-bench --quality appletv|tv1|mac --size 2560x1440 [--aa N] [--drop 9] [--still x.jpg
