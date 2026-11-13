@@ -243,6 +243,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         /// or a steep lean, turned well off the glass, set deep among the plants or behind a stone's edge, part of the
         /// art crossed by leaves or rock (most of it still seen). Seeded per song; AQ_SLEEVE_IMPERFECT=1|0 forces it.
         var imperfect = false
+        var imperfectOff = false
         /// Round 4 (stutter): the rest checks are rate limited and the ease off a stone is spread over updates.
         var lastHideCheck: Float = -10
         var easeLeft = 0
@@ -855,6 +856,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 if !gentle && !s.imperfect && (r.base.z < sp.base.z - 12 || r.center.z < -33) { continue }
                 if s.imperfect && (r.base.z < sp.base.z - 22 || r.center.z < -40) { continue }
                 if others.contains(where: { platesOverlap(r.center, r.q, $0) }) { continue }
+                if crushesAnemone(r.center, r.q) { continue }
                 // round 4 (owner: "Looks more real if its not perfect every time"): a stone, branch or leaves may
                 // cross part of the art (up to about a third of it, a small cost, so it happens now and then); a
                 // twig through the board stays a fault (physical)
@@ -889,6 +891,18 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if !b.strict { s.fallback = true }
         if log { print(String(format: "  planned '%@' score %.2f%@", spots[b.spot].name, b.score, b.strict ? "" : " (not fully readable)")) }
         return (b.spot, (b.center, b.q))
+    }
+
+    /// The reef layout's big host anemone (`AquariumScene.hostAnemone`): no pose may rest on it or brush it (its
+    /// radius plus 3 cm, sampled over the board).
+    private func crushesAnemone(_ c: SIMD3<Float>, _ q: simd_quatf) -> Bool {
+        guard let a = scene?.hostAnemone else { return false }
+        if simd_length(c - a.position) > physics.half * 1.5 + a.radius + 3 { return false }
+        for j in 0...6 { for i in 0...6 {
+            let p = c + q.act(SIMD3((Float(i) / 6 - 0.5) * physics.side, (Float(j) / 6 - 0.5) * physics.side, 0))
+            if simd_length(p - a.position) < a.radius + 3 { return true }
+        } }
+        return false
     }
 
     /// A twig or stone just in front of the cover (14 x 14 samples): the cheap half of `coverHiddenReason`.
@@ -1097,7 +1111,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let asked = s.arrival
         do {
             let env = ProcessInfo.processInfo.environment["AQ_SLEEVE_IMPERFECT"]
-            s.imperfect = env.map { $0 == "1" } ?? (AquariumSleeveSticker.hash(s.track.key + "#imperfect") % 1000 < 340)
+            s.imperfect = !s.imperfectOff && (env.map { $0 == "1" } ?? (AquariumSleeveSticker.hash(s.track.key + "#imperfect") % 1000 < 340))
         }
         var chosen: (pick: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float, clearance: Float, att: Float), tgt: (center: SIMD3<Float>, q: simd_quatf), st: FallStyle, spot: Int, arrival: Arrival, fallback: Bool, sway: SIMD3<Float>, roll: Float)?
         // plan, then check the predicted way down against the hardscape: a release whose path still comes within
@@ -1193,7 +1207,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             if log { print(String(format: "  the way down to '%@' comes within %.1f cm of the hardscape, %.0f deg off on arrival: planning again without it", spots[s.spot].name, pk.clearance, pk.att * 180 / .pi)) }
             ctx.banned.insert(s.spot)
         }
-        guard let c = chosen else { return false }
+        guard let c = chosen else {
+            // (an imperfect pose found no way down: plan the textbook lean instead, never no song; layout J)
+            if s.imperfect { s.imperfect = false; s.imperfectOff = true; ctx.banned.removeAll(); return plan(s, ctx: ctx) }
+            return false
+        }
         let (pick, tgt, st) = (c.pick, c.tgt, c.st)
         // (a later attempt that found no pose at all keeps the earlier plan)
         s.spot = c.spot; s.target = tgt; s.arrival = c.arrival; s.fallback = c.fallback
