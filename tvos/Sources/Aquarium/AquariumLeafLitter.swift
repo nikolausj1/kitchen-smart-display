@@ -134,7 +134,7 @@ extension AquariumLeafLitter {
         for side: Float in [-1, 1] {
             for k in 0..<3 {
                 let x0 = side * r.range(48, 68), z0 = r.range(-40, -22)
-                let top = t.waterline + r.range(2.5, 3.8)
+                let top = t.waterline + r.range(3.0, 7.0)
                 let lean = -side * r.range(6, 14)
                 var pts: [SIMD3<Float>] = []
                 for j in 0...10 {
@@ -142,7 +142,7 @@ extension AquariumLeafLitter {
                     let y = scene.sandHeight(x: x0, z: z0) - 1 + (top - scene.sandHeight(x: x0, z: z0) + 1) * sin(f * .pi / 2)
                     pts.append(SIMD3(x0 + lean * f * f, y, z0 + Float(k) * 0.5))
                 }
-                tube(pts, r.range(1.1, 1.6), r.range(0.6, 0.9))
+                tube(pts, r.range(1.4, 2.0), r.range(0.7, 1.0))
             }
         }
         let rg = SCNGeometry(sources: [AQGeometry.source(pos, .vertex), AQGeometry.source(nrm, .normal), AQGeometry.colors(col)],
@@ -155,10 +155,10 @@ extension AquariumLeafLitter {
         // leaves: overlapping leathery ovals overhanging from both sides, just above the water, drooping toward it
         pos.removeAll(); nrm.removeAll(); col.removeAll(); idx.removeAll()
         for side: Float in [-1, 1] {
-            for _ in 0..<70 {
-                let x = side * r.range(30, 72) , z = r.range(-46, -6)
-                let y = t.waterline + r.range(1.0, 3.6)
-                let len = r.range(5, 9), wid = len * r.range(0.4, 0.5)
+            for _ in 0..<110 {
+                let x = side * r.range(26, 72) , z = r.range(-46, -6)
+                let y = t.waterline + r.range(1.0, 7.0)
+                let len = r.range(7, 13), wid = len * r.range(0.4, 0.5)
                 let yaw = r.range(0, 2 * .pi)
                 let droop = r.range(0.2, 0.6)
                 let ax = SIMD3<Float>(cos(yaw), -droop, sin(yaw)), sd = SIMD3<Float>(-sin(yaw), 0, cos(yaw))

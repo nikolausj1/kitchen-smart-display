@@ -41,6 +41,9 @@ public final class AquariumCritters {
         critterClaims = []
         // cost measurement: AQ_CRITTERS_OFF=1 builds none of them
         if ProcessInfo.processInfo.environment["AQ_CRITTERS_OFF"] != nil { return c }
+        // the reef's open-sand patch is the eels' (the seagrass keeps off it, beside it)
+        let patch = critterOpenSandPatch(scene)
+        if let p = patch { critterClaims.append((SIMD2(p.center.x, p.center.z), p.radius)) }
         var want = [String: Int]()
         for m in community?.members ?? [] where keys.contains(m.species) { want[m.species, default: 0] += m.count }
         for (k, n) in extra { want[k] = n }
@@ -106,6 +109,7 @@ public final class AquariumCritters {
     static func seagrassSpots(world: CritterWorld, scene: AquariumScene) -> [SIMD3<Float>] {
         let keep = scene.plantBed?.reef?.keepOut ?? []
         let stems = scene.stemObstacles
+        let patch = critterOpenSandPatch(scene)
         var cands: [(SIMD3<Float>, Float)] = []
         var x: Float = -64
         while x <= 64 {
@@ -115,8 +119,10 @@ public final class AquariumCritters {
                 let ok = [3, 9, 18, 28].allSatisfy { world.sdf(SIMD3(x, y + $0, z)) > 4.5 }
                     && !keep.contains(where: { simd_length(SIMD2($0.centre.x - x, $0.centre.z - z)) < $0.radius + 5 })
                     && !stems.contains(where: { simd_length(SIMD2($0.base.x - x, $0.base.z - z)) < $0.radius + 5 })
-                    && !critterClaimed(x, z, margin: 8) && abs(x) > 12 && !world.occluded(SIMD3(x, y + 8, z))
-                if ok { cands.append((SIMD3(x, y, z), abs(x) * 0.6 - abs(z + 14) * 0.8)) }
+                    && !critterClaimed(x, z, margin: 8) && abs(x) > 12 && ![6, 12, 18].contains(where: { world.occluded(SIMD3(x, y + $0, z)) })
+                // beside the eels' patch when the reef has one (the seahorses next to the colony)
+                let nearPatch: Float = patch.map { p in max(0, 30 - simd_length(SIMD2(p.center.x - x, p.center.z - z))) } ?? 0
+                if ok { cands.append((SIMD3(x, y, z), abs(x) * 0.6 - abs(z + 14) * 0.8 + nearPatch * 2)) }
                 z += 2
             }
             x += 3

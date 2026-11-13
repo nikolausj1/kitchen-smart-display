@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-13
-version: 2.8
+version: 2.9
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -757,6 +757,25 @@ the community through `AquariumCommunityAdapter` and makes `stage.mood` (`Aquari
   smaller ones, hairgrass over the whole bed, nothing tall. Sleeve check K: 10 of 10.
 - Leaf litter: rougher, darker (less golden under the warm caustics). `--preset-clip NAME --seconds 20` films a tank.
 
+### Round 4e and 4f: reef detail, twelve tanks
+
+- Reef: live-rock shader appended to the rock material in marine tanks (bare cream and tan, coralline blotches,
+  pits, dark undersides; darkened under Actinic so the glowing animals carry the Night Reef), white coral sand and the
+  strip under the glass recoloured in the gravel shader (black in the jelly tank), more zoanthid mats and feather
+  dusters, orange and purple bubble tips, a domed toadstool, stronger coral glow, purple sea fans
+  (`AquariumReefFans.swift`, the whole fan rocks about its foot), a brighter Reef mood. The octopus cave moved 12 cm
+  left (out from behind the album); `scene.openSandPatch` (layout field `openSandPatch`, front left, 12 cm) is kept
+  open for the garden eels and the seagrass. Sleeve check I: lean 10, glide 7, dive 10 of 10 (all physically at
+  rest; the misses are art partly covered, allowed since the owner's 23:30 note).
+- River Rock: the album only in the middle (`authoredSpotsOnly` includes G), cobbles down both sides to the glass, no
+  plants round the stones (`AquariumComposition.rockPlants`). Sleeve check G: 10 of 10.
+- New presets: Night Reef (layout I, Actinic, `reefbig`), Mangrove (layout D, `archers`, `config.canopy`: roots
+  through the surface and overhanging leaves in the air strip, `AquariumLeafLitter.mangroveCanopy`).
+- Moods: Low Sun (Twilight Ledge: deep amber key from one side, long shafts), Canopy (Jungle, denser: plant counts
+  x1.35). Cardinal Stream uses the `southamerican` community. Jellyfish asks for 14 jellies. The jelly backlight drifts
+  blue, violet, teal (`scn_frame.time` in its shader).
+- Render tool: `AQ_HIDE=name,...` hides nodes, `AQ_DUMP_MODS=name` prints a node's shader modifier keys.
+
 Render tool: `--preset NAME|all [--mood NAME|all] [--at s] [--level 0..1] --out dir/` (stills),
 `--swap-clip "From,To" --out clip.mp4` (2.5 s of the first tank, dim, swap, strike, 5 s of the new one),
 `--swap-bench N` (the memory table above). `--quality tv` (default, FXAA as the app) or `mac`.
@@ -808,17 +827,17 @@ the bar's light on the wall above the tank with the surface's caustics thrown up
 dark beside the tank).
 
 **Grime** (`AquariumGlassAlgae`, `scene.glassAlgae`): three grids (front, left, right; 0.5 cm cells) of density
-that grow toward a patchy target over hours (time constant `growthHours` 10): stronger in the corners, along the
+that grow toward a patchy target over days of running time (time constant `growthHours` 30; a quarter of the time the app is closed counts): stronger in the corners, along the
 gravel line and just under the surface, lighter in the middle of the front (where a magnet cleaner would go).
 Uploaded into r8 `MTLTexture`s in place (at most four times a second), never a rebuilt image. Cleaners graze it
 through `AquariumGlassGrazer` (`glassGrazePoints`: position and radius): the snail (end pane, its track over each
 song stays clean and slowly greens over), the pleco while it rasps on the front glass (`AquariumPleco.glassRaspPoint`),
 the shrimp near the glass; any component may adopt it (the scene scans `animals`, `TimedAnimals` forwards). A
-cleaning day every 3 to 6 days (wall clock, live) fades it back to a trace over 90 s (`startCleaningDay(at:)`;
+cleaning day every 3 to 6 days (wall clock, live) fades it back to nearly clean over 90 s, so the level cycles from clean to the ceiling and the grazed tracks show on the dirtier days (`startCleaningDay(at:)`;
 offline `AQ_ALGAE_CLEAN=t`). Live it persists locally (`UserDefaults` `aquarium.glassAlgae.v1`, about 60 KB; never the
 hub) and keeps growing while the app is closed (up to a week). The ceiling is a setting, `UserDefaults`
-`aquarium.algaeMax` (default 0.35, low; `AQ_ALGAE_MAX`). Offline it starts from a seeded age (`AQ_ALGAE_AGE` hours,
-default 30). The film follows the tank light (the key's intensity over the build's).
+`aquarium.algaeMax` (default 0.7, reached only late in a cycle; `AQ_ALGAE_MAX`). Offline it starts from a seeded age
+(`AQ_ALGAE_AGE` hours, default 24). The film follows the tank light (the key's intensity over the build's).
 
 **The bubbler** (`AquariumEquipment`): a blue-grey porous stone half sunk in the gravel at the back, placed by
 `AquariumEquipment.chooseAirstone` (the layouts had it behind the album: now the back spot with the fewest landing
@@ -827,7 +846,8 @@ airline along the back under the gravel to a free back corner, up it on suction 
 about 150 bubbles a second (scaled to the budget) of mixed sizes, starting tiny, growing about 30 percent as they
 rise and speeding to their terminal speed (small ones slow, 2 mm and up 23 to 28 cm/s), zigzagging and spiralling,
 the larger ones flattening and the largest rocking as caps; each its own sideways slip so the column opens into a
-cone; stream bubbles that touch merge (volume kept); at the surface they sit a moment and burst into a small ring,
+cone; from the couch the column reads through a misty streak of large soft additive puffs riding it (the unresolved
+fine bubbles of a real stream); stream bubbles that touch merge (volume kept); at the surface they sit a moment and burst into a small ring,
 over an agitated, glittering patch, with faint ripples in the caustics (at most a few of the kernel's eight ring
 slots). Thirty percent are fines (0.3 to 0.5 mm) that rise at 2 to 4 cm/s, so the filter current carries them off
 sideways through the plants, round the stones; under wood and stone overhangs (`scape.distance` and `normal`) and on
@@ -852,7 +872,11 @@ burst of 55 bubbles of mixed sizes (0.4 to 8 mm) goes into the bubbler's system 
 surface like the stream's), a disturbance startles nearby fish, the coins glint; after 1.2 to 2.4 s the lid drops
 shut and puffs silt. Openings every 40 to 150 s (seeded, never on a beat). Published: `scene.treasureChest`,
 `lastBurst` (curious fish may come to look: no fish reads it yet), `perch` (lid top and normal, for the crayfish or
-the octopus), and its box as an `animalObstacles` entry every update.
+the octopus), and its box as an `animalObstacles` entry every update. Placement tests the chest's own turned box
+(lid included) against the exact hardscape distance and every landing spot's resting volume (hard), keeps clear of
+the heater, the pipes and the bubbler, and scores plants and albums in front of it. Known limit: on E only one spot
+passes and it can sit behind the album; the layouts should reserve a chest spot (integration), and the album leaning
+on the chest needs the sleeve planner.
 
 ## Known limits
 

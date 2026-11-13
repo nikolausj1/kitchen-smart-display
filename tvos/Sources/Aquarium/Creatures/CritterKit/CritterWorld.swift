@@ -156,6 +156,16 @@ final class CritterWorld {
     }
 }
 
+/// The reef's open-sand patch for the eels and the seagrass (`AquariumScene.openSandPatch`, the reef worker's), read by
+/// reflection so this branch builds with or without it. nil when the scene has none.
+func critterOpenSandPatch(_ scene: AquariumScene) -> (center: SIMD3<Float>, radius: Float)? {
+    for c in Mirror(reflecting: scene).children where c.label == "openSandPatch" {
+        if let v = c.value as? (center: SIMD3<Float>, radius: Float)? { return v }
+        if let v = c.value as? (center: SIMD3<Float>, radius: Float) { return v }
+    }
+    return nil
+}
+
 /// Ground the critters have taken (seagrass clumps, the eel colony, the mantis burrow): later builds keep clear.
 /// Reset at the start of `AquariumCritters.install`.
 var critterClaims: [(centre: SIMD2<Float>, radius: Float)] = []

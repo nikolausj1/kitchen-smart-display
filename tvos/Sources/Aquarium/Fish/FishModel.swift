@@ -227,7 +227,7 @@ public final class FishTemplate {
                 float t = (erp - \(pu)) / max(0.05, \(ir) - \(pu));
                 ec = mix(\(v3(l.inner)), \(v3(l.outer)), smoothstep(0.0, 0.75, t));
                 \(up)
-                ec *= 0.9 + 0.1 * sin(atan2(e.y, e.x) * 23.0);
+                ec *= (0.9 + 0.1 * sin(atan2(e.y, e.x) * 23.0)) * 0.55;   // (a real iris is darker than its painting; brighter read as googly eyes on the TV)
                 ec *= 1.0 - (1.0 - smoothstep(0.0, 0.1, t)) * 0.55 - smoothstep(0.78, 1.0, t) * 0.5;
             } else { ec = mix(float3(0.07, 0.07, 0.065), \(v3(l.rim)), smoothstep(\(ir), \(ir3), er)); }
             _surface.diffuse = float4(ec, 1.0);

@@ -18,7 +18,7 @@ extension FishSpecies {
         s.wanderW = 1.2
         s.dartEvery = 6...14; s.dartSpeed = 1.8
         s.escapeSpeedBL = 6
-        s.eyeLook = FishEyeLook(inner: SIMD3(0.75, 0.78, 0.85), outer: SIMD3(0.3, 0.33, 0.42), pupil: 0.14)
+        s.eyeLook = FishEyeLook(inner: SIMD3(0.4, 0.36, 0.3), outer: SIMD3(0.15, 0.13, 0.12), pupil: 0.2)
         s.meshFinOpacity = 0.92
         return s
     }

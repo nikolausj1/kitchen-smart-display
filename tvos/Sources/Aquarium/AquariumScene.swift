@@ -451,6 +451,7 @@ public final class AquariumScene {
             pb.density = quality.plantDensity
             pb.pusherSlots = quality.plantPushers
             pb.reefDensity = quality.reefDensity
+            pb.floaterCount = Int((12 * options.floatingPlants).rounded())
             // the bubbler's plume, baked into the GPU flow the plants sway in (AquariumFilterFlow.bakedPlume)
             AquariumFilterFlow.bakedPlume = SIMD4(c.airstone.x, c.airstone.y, sand.height(x: c.airstone.x, z: c.airstone.y) + 1,
                                                   AquariumEquipment.plumeSpeed * 0.6)

@@ -274,7 +274,7 @@ public final class AquariumShrimp: AquariumAnimals {
     func solidD(_ p: SIMD3<Float>) -> Float {
         var d = scene?.hardscape?.distance(to: p) ?? 99
         for o in scene?.movingObstacles ?? [] { d = min(d, o.distance(to: p)) }   // the albums and the crayfish
-        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p)) }
+        if let n = scene?.net { d = min(d, AquariumBottomCrew.netDistance(n, p), AquariumBottomCrew.netDistance(n, p, ahead: 0.05)) }
         let tk = scene?.tank
         return min(d, (tk?.width ?? 144) / 2 - abs(p.x), -p.z, (tk?.depth ?? 55) + p.z)
     }

@@ -155,7 +155,7 @@ public struct FishSpecies {
     public var eyeLook = FishEyeLook.silver
     /// Dome radius over the measured iris radius, and how far its pole stands out of the head (fraction of its depth).
     public var eyeScale: Float = 1.06
-    public var eyeBulge: Float = 0.45
+    public var eyeBulge: Float = 0.36   // (the TV pass: at 0.45 the domes read as googly eyes)
     public var gazeRoam: Float = 1
 
     /// Sculling species (angelfish): tall-fin, ventral-filament and scull-gait constants (FishScull.swift).
