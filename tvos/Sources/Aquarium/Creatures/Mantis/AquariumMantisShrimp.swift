@@ -562,7 +562,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
             let sg: Float = ei == 0 ? -1 : 1
             var w = SIMD3<Float>(rng.range(0.2, 1), rng.range(-0.3, 0.7), sg * rng.range(0, 1))
             if mode == .cock || mode == .strike { w = SIMD3(1, -0.1, 0) }
-            else if let soc = world.society, let f = (soc.tetras + soc.angelfish + soc.puffers + soc.gouramis + soc.bottom).min(by: { simd_distance($0.position, pos) < simd_distance($1.position, pos) }),
+            else if let soc = world.society, let f = (soc.tetras + soc.angelfish + soc.puffers + soc.gouramis + soc.bottom + soc.community).min(by: { simd_distance($0.position, pos) < simd_distance($1.position, pos) }),
                     simd_distance(f.position, pos) < 35 * k, rng.unit() < 0.5 {
                 w = toModel(f.position) - SIMD3(front, 3, 0)
             } else if rng.unit() < 0.15 { w = toModel(SIMD3(0, 40, 400)) - SIMD3(front, 3, 0) }

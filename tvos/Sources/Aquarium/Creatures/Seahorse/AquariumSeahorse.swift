@@ -450,7 +450,7 @@ public final class AquariumSeahorse: AquariumAnimals {
                 let toModel: (SIMD3<Float>) -> SIMD3<Float> = { p in rot.inverse.act(p - s.pos) / self.k }
                 var want = SIMD3<Float>(rng.range(0.1, 1), rng.range(-0.5, 0.6), sg * rng.range(0.4, 1))
                 if let soc = world.society {
-                    let near = (soc.tetras + soc.angelfish + soc.puffers + soc.gouramis + soc.bottom).min { simd_distance($0.position, s.pos) < simd_distance($1.position, s.pos) }
+                    let near = (soc.tetras + soc.angelfish + soc.puffers + soc.gouramis + soc.bottom + soc.community).min { simd_distance($0.position, s.pos) < simd_distance($1.position, s.pos) }
                     if let f = near, simd_distance(f.position, s.pos) < 30 * k, rng.unit() < 0.6 { want = toModel(f.position) - eyePos[ei] }
                 }
                 if s.partner >= 0 || s.greet > 0, let j = horses.indices.first(where: { $0 != i && simd_distance(horses[$0].pos, s.pos) < 25 * k }), rng.unit() < 0.7 {

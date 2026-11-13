@@ -113,7 +113,7 @@ final class CritterWorld {
             }
         }
         if let s = society {
-            for f in s.tetras + s.angelfish + s.puffers + s.plecos + s.gouramis + s.bottom where f.radius >= fishMin {
+            for f in s.tetras + s.angelfish + s.puffers + s.plecos + s.gouramis + s.bottom + s.community where f.radius >= fishMin {
                 let d = simd_distance(f.position + f.velocity * 0.4, p) - f.radius * 0.4
                 offer(1 - d / fishReach, f.position)
             }
