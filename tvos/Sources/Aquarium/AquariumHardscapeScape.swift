@@ -456,7 +456,27 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             let d = (l - f) * r.radii.min()
             if d < best { best = d }
         }
-        return best
+        return min(best, propDistance(p))
+    }
+
+    // MARK: - Solid props (round 4, extras)
+
+    /// Solid props standing in the tank (the treasure chest) as oriented boxes. Added after the build, they are part
+    /// of `distance`, `exactDistance` and `contactDistance` from then on: fish steer round them, sleeves land on and
+    /// lean against them.
+    public private(set) var propBoxes: [(center: SIMD3<Float>, inv: simd_quatf, half: SIMD3<Float>)] = []
+    public func addPropBox(center: SIMD3<Float>, orientation: simd_quatf, half: SIMD3<Float>) {
+        propBoxes.append((center, orientation.inverse, half))
+    }
+    /// A prop claims the ground of a landing spot: no sleeve is planned there any more.
+    public func removeLandingSpot(named name: String) { landingSpots.removeAll { $0.name == name } }
+    @inline(__always) func propDistance(_ p: SIMD3<Float>) -> Float {
+        var d: Float = 1e9
+        for b in propBoxes {
+            let q = abs(b.inv.act(p - b.center)) - b.half
+            d = min(d, simd_length(simd_max(q, .zero)) + min(max(q.x, max(q.y, q.z)), 0))
+        }
+        return d
     }
 
     private func bakeGrid() {
@@ -491,7 +511,8 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
         let c11 = at(0, 1, 1) + (at(1, 1, 1) - at(0, 1, 1)) * f.x
         let c0 = c00 + (c10 - c00) * f.y, c1 = c01 + (c11 - c01) * f.y
         let outside = simd_length(g - gi) * gStep
-        return c0 + (c1 - c0) * f.z + outside
+        let gridD = c0 + (c1 - c0) * f.z + outside
+        return propBoxes.isEmpty ? gridD : min(gridD, propDistance(p))
     }
 
     /// Outward normal of the hardscape near `p` (normalised SDF gradient).
