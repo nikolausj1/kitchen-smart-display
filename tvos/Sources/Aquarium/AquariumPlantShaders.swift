@@ -251,7 +251,7 @@ enum AQPlantShaders {
     // ribbons glow, the brightest and most saturated green in the tank)
     float depthK = 0.35 + 0.95 * smoothstep(5.0, aq_waterY, aq_wp.y);
     float3 sat = alb * normalize(alb + 0.001);
-    float3 transCol = mix(sat, sat * float3(1.2, 1.12, 0.6), 0.2);   // less lime (round 4c)
+    float3 transCol = mix(mix(alb * 1.5, sat, 0.6), sat * float3(1.15, 1.1, 0.65), 0.15);   // less lime (round 4c)
     _output.color.rgb *= 1.0 - 0.22 * backSide;   // the underside of a leaf is darker
     _output.color.rgb += transCol * 1.9 * tr * depthK;
     // round 4 grade: real plants under a tank light read less saturated and more olive than the albedo

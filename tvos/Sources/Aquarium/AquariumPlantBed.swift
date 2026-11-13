@@ -775,7 +775,10 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
                 tint *= SIMD3(r.range(0.9, 1.15), r.range(0.9, 1.08), r.range(0.9, 1.1))
             }
             // the scans are lime (sword) and bright: olive them toward a submerged leaf
-            tint *= sword ? SIMD3(0.64, 0.64, 0.44) : SIMD3(0.95, 0.92, 0.88)
+            tint *= sword ? SIMD3(0.52, 0.55, 0.36) : SIMD3(0.95, 0.92, 0.88)
+            // (round 4c: the sword was the most plastic thing in the tank from the couch: darker, and each leaf
+            // its own olive, the outer ones dulled and some browned)
+            if sword { tint *= SIMD3(r.range(0.85, 1.15), r.range(0.88, 1.08), r.range(0.8, 1.1)) * (1 - 0.25 * age) }
             let petTint = sword ? SIMD3<Float>(0.75, 0.85, 0.6) : SIMD3<Float>(0.9, 0.62, 0.55)
             petiole(&m, from: start, to: petEnd, bow: SIMD3(0, 0.15, 0) * petL, width: sword ? 0.28 : 0.18, stalkV: pf.stalkV, tint: petTint,
                     h0: 0, h1: 0.35, phase: phase, root: root, amp: 0.9)
