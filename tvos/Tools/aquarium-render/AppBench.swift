@@ -80,6 +80,7 @@ func runAppBench() {
     // resamples each frame to the panel (bilinear, as the TV's compositor does: 1080p and 1440p drawables both end
     // up on a 3840 x 2160 panel); --crop x,y,w,h (in presented pixels) and --zoomk K enlarge a crop with
     // nearest-neighbour pixels so edge crawl is visible; --arrival picks the drop's arrival
+    var presetName: String?
     var clip: String?, present: (Int, Int)?, crop: [Int] = [], zoomK = 1, arrival: AquariumSleeveDrop.Arrival = .lean
     func next() -> String { a.isEmpty ? "" : a.removeFirst() }
     func size(_ s: String) -> (Int, Int) { let p = s.split(separator: "x").compactMap { Int($0) }; return p.count == 2 ? (p[0], p[1]) : (1920, 1080) }
@@ -101,6 +102,7 @@ func runAppBench() {
         case "--crop": crop = next().split(separator: ",").compactMap { Int($0) }
         case "--zoomk": zoomK = max(1, Int(next()) ?? 1)
         case "--arrival": arrival = AquariumSleeveDrop.Arrival(rawValue: next()) ?? .lean
+        case "--preset": presetName = next()   // integration: bench a swipe tank (AquariumTankPreset name)
         default: print("app-bench: unknown argument"); exit(2)
         }
     }
@@ -118,6 +120,10 @@ func runAppBench() {
     cfg.fish = fish
     cfg.profile = true
     if let l = layout { var o = cfg.resolvedOptions; o.layout = l; cfg.options = o; print("layout: \(l.rawValue)") }
+    if let pn = presetName {
+        guard let p = AquariumTankPreset.named(pn) ?? AquariumTankPreset.catalog.first(where: { $0.name.lowercased().hasPrefix(pn.lowercased()) }) else { print("unknown preset \(pn)"); exit(2) }
+        cfg.apply(p); print("preset: \(p.name)")
+    }
     // live like the app (the sleeve prepares and plans off this thread, GPU work queued without waits);
     // AQ_LIVE=0 runs it the offline way (everything inside update, as the render tool does)
     cfg.live = ProcessInfo.processInfo.environment["AQ_LIVE"] != "0"

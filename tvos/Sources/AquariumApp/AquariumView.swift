@@ -515,6 +515,8 @@ final class AquariumHost: ObservableObject {
 final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumCommandSink {
     /// The governor's tier, saved at every change and read at the next launch (round 4 integration).
     static let savedTierKey = "aquarium.governorTier"
+    private var tierChangedAt = 0.0
+    private lazy var savedTier = UserDefaults.standard.integer(forKey: Self.savedTierKey)
     struct Stats {
         var fps = 0.0, frameMs = 0.0, updateMs = 0.0, renderMs = 0.0, worstUpdateMs = 0.0
         var clock = 0.0
@@ -654,7 +656,7 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
             if let nt = governor.frame(time: time, interval: time - lf, cpuMs: upd + stats().renderMs) {
                 stage.scene.applyPerformanceTier(min(nt, AquariumFrameGovernor.lastSceneTier))
                 if old >= AquariumFrameGovernor.firstViewTier || nt >= AquariumFrameGovernor.firstViewTier { onRenderScale?(nt) }
-                if governor.pinned == nil { UserDefaults.standard.set(nt, forKey: Self.savedTierKey) }
+                tierChangedAt = clock
                 let line = "aquarium governor: tier \(old) -> \(nt) (\(AquariumFrameGovernor.tierNames[nt])) at \(String(format: "%.1f", governor.fps)) fps, t=\(String(format: "%.0f", clock)) s"
                 AquariumModel.log.info("\(line, privacy: .public)")
                 print(line)
@@ -663,6 +665,12 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
         lastFrameTime = time
         if clock >= nextPerfLog {
             nextPerfLog = clock + 10
+            // the tier is saved for the next launch only once it has held for a minute (one slow song change must
+            // not follow the TV into every later launch)
+            if governor.pinned == nil, clock - tierChangedAt >= 60, governor.tier != savedTier {
+                savedTier = governor.tier
+                UserDefaults.standard.set(governor.tier, forKey: Self.savedTierKey)
+            }
             let line = "aquarium perf: " + governor.summary(updateMs: stats().updateMs)
             AquariumModel.log.info("\(line, privacy: .public)")
             print(line)
