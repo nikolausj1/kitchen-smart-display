@@ -20,7 +20,9 @@ import os
 //   debug.aquariumScale    0.5 ...  drawable as a fraction of 3840 x 2160 (default: the preset's renderScale)
 //   debug.aquariumFPS      60       frame-rate cap (default: the preset's framesPerSecond)
 //   debug.aquariumAA       1|2|4    MSAA samples (default: the preset's antialiasing)
-//   debug.aquariumTier     0...5    pin the frame governor's tier (AquariumFrameGovernor); unset: it adapts
+//   debug.aquariumFXAA     NO       never the FXAA pass (the governor's tiers 4 and 5 otherwise use it)
+//   debug.aquariumDither   NO       no dither post pass (banding check)
+//   debug.aquariumTier     0...7    pin the frame governor's tier (AquariumFrameGovernor); unset: it adapts
 //   debug.aquariumSlowMs   ms       sleep this long in every update (to watch the governor step down)
 //
 // The frame governor (AquariumFrameGovernor) runs in the director: it measures the delivered frame interval and
@@ -82,8 +84,10 @@ final class AquariumHost: ObservableObject {
     private var stopped = false
     /// Build report for the HUD and the log.
     private(set) var buildReport = ""
-    /// The preset's drawable fraction (the governor's tiers 4 and 5 go below it).
+    /// The preset's drawable fraction (the governor's tiers 6 and 7 go below it).
     private var baseRenderScale: Float = 0.5
+    /// The two post passes (FXAA + dither, dither alone), built once.
+    private var postPasses: (fxaa: SCNTechnique?, dither: SCNTechnique?) = (nil, nil)
 
     init() {
         let d = UserDefaults.standard
@@ -102,11 +106,10 @@ final class AquariumHost: ObservableObject {
         v.rendersContinuously = true
         v.isJitteringEnabled = false
         v.preferredFramesPerSecond = q.framesPerSecond
-        v.antialiasingMode = q.antialiasing >= 4 ? .multisampling4X : (q.antialiasing >= 2 ? .multisampling2X : .none)
-        // the TV preset: no MSAA, a cheap FXAA post pass instead (AquariumFXAA; `-debug.aquariumFXAA NO` turns it off)
-        if q.fxaa && q.antialiasing <= 1 && (UserDefaults.standard.object(forKey: "debug.aquariumFXAA") as? Bool ?? true) {
-            v.technique = AquariumFXAA.technique(device: v.device)
-        }
+        // Anti-aliasing and the post pass are set per governor tier (setViewTier): round 4's TV preset is MSAA 4x
+        // with a dither pass; the governor steps to 2x, then FXAA, before it shrinks the drawable.
+        // `-debug.aquariumFXAA NO` keeps FXAA off, `-debug.aquariumDither NO` drops the dither pass.
+        postPasses = (AquariumFXAA.technique(device: v.device, fxaa: true), AquariumFXAA.technique(device: v.device, fxaa: false))
         // The drawable: a fraction of the panel's 3840 pixels across; the TV upscales the rest.
         view = v
         director.view = v
@@ -114,12 +117,29 @@ final class AquariumHost: ObservableObject {
             Task { @MainActor in self?.ready = true }
         }
         director.onRenderScale = { [weak self] tier in
-            Task { @MainActor in self?.setRenderScale(tier: tier) }
+            Task { @MainActor in self?.setViewTier(tier) }
         }
-        setRenderScale(tier: pin ?? 0)
+        setViewTier(pin ?? 0)
     }
 
-    /// The drawable for a governor tier (the preset's below tier 4). Main thread; SceneKit picks the new drawable
+    /// The view's part of a governor tier: MSAA, the post pass, the drawable. Main thread; SceneKit picks the
+    /// changes up on its next frame (new targets once: one slow frame per change, and changes are rare).
+    private func setViewTier(_ tier: Int) {
+        let d = UserDefaults.standard
+        let fxaaAllowed = d.object(forKey: "debug.aquariumFXAA") as? Bool ?? true
+        let ditherOn = quality.dither && (d.object(forKey: "debug.aquariumDither") as? Bool ?? true)
+        let aa = AquariumFrameGovernor.antialiasing(tier: tier, preset: quality.antialiasing, presetFXAA: quality.fxaa)
+        let mode: SCNAntialiasingMode = aa.msaa >= 4 ? .multisampling4X : (aa.msaa >= 2 ? .multisampling2X : .none)
+        if view.antialiasingMode != mode { view.antialiasingMode = mode }
+        let tech = aa.fxaa && fxaaAllowed ? postPasses.fxaa : (ditherOn ? postPasses.dither : nil)
+        if view.technique !== tech { view.technique = tech }
+        msaaNow = aa.msaa
+        setRenderScale(tier: tier)
+    }
+    /// MSAA samples in use (the HUD).
+    private(set) var msaaNow = 1
+
+    /// The drawable for a governor tier (the preset's below tier 6). Main thread; SceneKit picks the new drawable
     /// size up on its next frame.
     private func setRenderScale(tier: Int) {
         let scale = AquariumFrameGovernor.renderScale(tier: tier).map { min($0, baseRenderScale) } ?? baseRenderScale
@@ -180,7 +200,7 @@ final class AquariumHost: ObservableObject {
         view.isPlaying = true
         let px = (view.layer as? CAMetalLayer)?.drawableSize ?? .zero
         director.drawableSize = px
-        AquariumModel.log.info("aquarium on screen: drawable \(Int(px.width))x\(Int(px.height)), \(self.quality.framesPerSecond) fps cap, MSAA \(self.quality.antialiasing)x")
+        AquariumModel.log.info("aquarium on screen: drawable \(Int(px.width))x\(Int(px.height)), \(self.quality.framesPerSecond) fps cap, MSAA \(self.msaaNow)x")
     }
 
     func stop() {
@@ -207,7 +227,7 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
     }
     weak var view: SCNView?
     var onFirstFrame: (() -> Void)?
-    /// Called (render thread) when the governor's tier moves across the drawable tiers (4, 5).
+    /// Called (render thread) when the governor's tier moves across the view's tiers (4 to 7: MSAA, drawable).
     var onRenderScale: ((Int) -> Void)?
     /// Set once on the main thread before the first frame.
     var governor = AquariumFrameGovernor()
@@ -272,7 +292,7 @@ final class AquariumDirector: NSObject, SCNSceneRendererDelegate, AquariumComman
             let old = governor.tier
             if let nt = governor.frame(time: time, interval: time - lf, cpuMs: upd + stats().renderMs) {
                 stage.scene.applyPerformanceTier(min(nt, 3))
-                if old >= 4 || nt >= 4 { onRenderScale?(nt) }
+                if old >= AquariumFrameGovernor.firstViewTier || nt >= AquariumFrameGovernor.firstViewTier { onRenderScale?(nt) }
                 let line = "aquarium governor: tier \(old) -> \(nt) (\(AquariumFrameGovernor.tierNames[nt])) at \(String(format: "%.1f", governor.fps)) fps, t=\(String(format: "%.0f", clock)) s"
                 AquariumModel.log.info("\(line, privacy: .public)")
                 print(line)
@@ -367,7 +387,7 @@ private struct AquariumHUD: View {
                 Text(String(format: "tier %d %@%@   gpu: not exposed by SceneKit", s.tier, AquariumFrameGovernor.tierNames[s.tier], s.pinned ? " (pinned)" : ""))
                 Text(String(format: "update %.1f ms (worst %.0f)   render cpu %.1f ms", s.updateMs, s.worstUpdateMs, s.renderMs))
                 Text(String(format: "drawable %.0fx%.0f   MSAA %dx   cap %d fps   t=%.0f s",
-                            s.drawable.width, s.drawable.height, host.quality.antialiasing, host.quality.framesPerSecond, s.clock))
+                            s.drawable.width, s.drawable.height, host.msaaNow, host.quality.framesPerSecond, s.clock))
                 Text(s.report.isEmpty ? "building..." : s.report)
                 Text(String(format: "mem %.0f MB, avail %.0f MB", AquariumMemory.footprintMB(), AquariumMemory.availableMB()))
             }

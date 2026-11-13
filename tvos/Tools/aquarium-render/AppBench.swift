@@ -73,8 +73,13 @@ func benchQuality(_ name: String) -> AquariumScene.Quality {
 
 func runAppBench() {
     var a = Array(CommandLine.arguments.dropFirst()).filter { $0 != "--app-bench" }
-    var qname = "appletv", w = 1920, h = 1080, aa = 1, frames = 90, at = 24.0, seed: UInt64 = 20261111
+    var qname = "appletv", w = 1920, h = 1080, aa = -1, frames = 90, at = 24.0, seed: UInt64 = 20261111
     var drop: Double?, fish = true, still: String?, upscale: (Int, Int)?, layout: AquariumLayoutChoice?
+    // round 4 (edges): --clip out.mp4 films the bench window exactly as the TV preset renders it; --present WxH
+    // resamples each frame to the panel (bilinear, as the TV's compositor does: 1080p and 1440p drawables both end
+    // up on a 3840 x 2160 panel); --crop x,y,w,h (in presented pixels) and --zoomk K enlarge a crop with
+    // nearest-neighbour pixels so edge crawl is visible; --arrival picks the drop's arrival
+    var clip: String?, present: (Int, Int)?, crop: [Int] = [], zoomK = 1, arrival: AquariumSleeveDrop.Arrival = .lean
     func next() -> String { a.isEmpty ? "" : a.removeFirst() }
     func size(_ s: String) -> (Int, Int) { let p = s.split(separator: "x").compactMap { Int($0) }; return p.count == 2 ? (p[0], p[1]) : (1920, 1080) }
     while !a.isEmpty {
@@ -90,6 +95,11 @@ func runAppBench() {
         case "--still": still = next()
         case "--upscale": upscale = size(next())
         case "--layout": layout = AquariumLayoutChoice(rawValue: next().uppercased())   // A..E instead of the seeded pick
+        case "--clip": clip = next()
+        case "--present": present = size(next())
+        case "--crop": crop = next().split(separator: ",").compactMap { Int($0) }
+        case "--zoomk": zoomK = max(1, Int(next()) ?? 1)
+        case "--arrival": arrival = AquariumSleeveDrop.Arrival(rawValue: next()) ?? .lean
         default: print("app-bench: unknown argument"); exit(2)
         }
     }
@@ -102,6 +112,7 @@ func runAppBench() {
 
     var cfg = AquariumStageConfig()
     cfg.quality = benchQuality(qname)
+    if aa < 0 { aa = cfg.quality.antialiasing }   // round 4: the preset's MSAA unless --aa says otherwise
     cfg.seed = seed
     cfg.fish = fish
     cfg.profile = true
@@ -121,7 +132,7 @@ func runAppBench() {
         let coverURL = root.appendingPathComponent("Resources/Aquarium/demo/cover_night_city.jpg")
         let cover = CGImageSourceCreateWithURL(coverURL as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
         let s = Date()
-        stage.sleeve.drop(AquariumSleeveDrop.Track(cover: cover, title: "Night Drive", artist: "Coastline"), at: t, arrival: .lean)
+        stage.sleeve.drop(AquariumSleeveDrop.Track(cover: cover, title: "Night Drive", artist: "Coastline"), at: t, arrival: arrival)
         print(String(format: "sleeve: drop() (art and sleeve build) %.0f ms", Date().timeIntervalSince(s) * 1000))
     }
 
@@ -168,7 +179,14 @@ func runAppBench() {
     renderer.pointOfView = aq.cameraNode
     renderer.isJitteringEnabled = false
     // the FXAA post pass as the app puts it on (Quality.fxaa, no MSAA); AQ_FXAA=0 / 1 forces it off / on
-    if ProcessInfo.processInfo.environment["AQ_FXAA"] == "1" || (cfg.quality.fxaa && aa <= 1 && ProcessInfo.processInfo.environment["AQ_FXAA"] != "0") { renderer.technique = AquariumFXAA.technique(device: device); print("fxaa: \(renderer.technique != nil ? "on" : "failed")") }
+    // round 4: the post pass as the app's view gets it (AquariumHost): FXAA + dither when the preset asks for FXAA
+    // and has no MSAA, else dither alone (Quality.dither). AQ_FXAA=0 / 1 forces FXAA off / on, AQ_POST=none no pass.
+    let env0 = ProcessInfo.processInfo.environment
+    let wantFX = env0["AQ_FXAA"] == "1" || (cfg.quality.fxaa && aa <= 1 && env0["AQ_FXAA"] != "0")
+    if env0["AQ_POST"] != "none" && (wantFX || cfg.quality.dither) {
+        renderer.technique = AquariumFXAA.technique(device: device, fxaa: wantFX)
+        print("post pass: \(wantFX ? "fxaa + dither" : "dither")\(renderer.technique == nil ? " FAILED" : "")")
+    }
     let viewport = CGRect(x: 0, y: 0, width: w, height: h)
     let benchRepeat = Int(ProcessInfo.processInfo.environment["AQ_REPEAT"] ?? "1") ?? 1
     func frame(_ t: Double) -> (gpu: Double, update: Double, encode: Double) {
@@ -177,7 +195,7 @@ func runAppBench() {
         let s1 = DispatchTime.now().uptimeNanoseconds
         let cb = queue.makeCommandBuffer()!
         renderer.render(atTime: t, viewport: viewport, commandBuffer: cb, passDescriptor: pass)
-        if still != nil, let bl = cb.makeBlitCommandEncoder() { bl.synchronize(resource: resolve); bl.endEncoding() }
+        if still != nil || clip != nil, let bl = cb.makeBlitCommandEncoder() { bl.synchronize(resource: resolve); bl.endEncoding() }
         cb.commit()
         let s2 = DispatchTime.now().uptimeNanoseconds
         // AQ_REPEAT=N: render the same frame N - 1 more times back to back, so the GPU stays busy and its
@@ -197,7 +215,8 @@ func runAppBench() {
     // AQ_GOVERNOR=seconds: the frame governor on the live path, wall clock, vsync at 30 Hz emulated; AQ_GPU_X=K renders
     // the main pass K times a frame (a slower GPU), AQ_SLOW_MS=ms sleeps in each update (a slower CPU)
     if let gs = Double(ProcessInfo.processInfo.environment["AQ_GOVERNOR"] ?? "") {
-        runGovernorTest(aq: aq, renderer: renderer, queue: queue, device: device, w: w, h: h, t0: t, seconds: gs)
+        runGovernorTest(aq: aq, renderer: renderer, queue: queue, device: device, w: w, h: h, t0: t, seconds: gs,
+                        stage: stage, root: root, msaa: aa)
         return
     }
     // Warm-up frames (pipelines compile, mirrors fill), then the profile starts clean.
@@ -209,6 +228,25 @@ func runAppBench() {
     }
     stage.profile?.reset()
     var gpu = [Double](), upd = [Double](), enc = [Double]()
+    // --clip: frames to ffmpeg's stdin (BGRA), resampled to the panel, cropped, enlarged
+    var ffmpeg: Process?, ffPipe: Pipe?
+    var clipBuf = [UInt8]()
+    if let out = clip {
+        var vf = [String]()
+        if let (pw, ph) = present, pw != w || ph != h { vf.append("scale=\(pw):\(ph):flags=bilinear") }
+        if crop.count == 4 { vf.append("crop=\(crop[2]):\(crop[3]):\(crop[0]):\(crop[1])") }
+        if zoomK > 1 { vf.append("scale=iw*\(zoomK):ih*\(zoomK):flags=neighbor") }
+        vf.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+        let ff = Process()
+        ff.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
+        ff.arguments = ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "\(w)x\(h)", "-framerate", "30", "-i", "-",
+                        "-vf", vf.joined(separator: ","), "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+                        "-movflags", "+faststart", out]
+        let pp = Pipe(); ff.standardInput = pp
+        try? ff.run()
+        ffmpeg = ff; ffPipe = pp
+        clipBuf = [UInt8](repeating: 0, count: w * h * 4)
+    }
     // AQ_DROP_EVERY=s: a new song every s seconds through the window (memory over many songs: the footprint is
     // printed every 30 s of scene time)
     let dropEvery = Double(ProcessInfo.processInfo.environment["AQ_DROP_EVERY"] ?? "") ?? 0
@@ -227,6 +265,14 @@ func runAppBench() {
         // piles up here and looks like a leak)
         let r = autoreleasepool { frame(ft) }
         gpu.append(r.gpu); upd.append(r.update); enc.append(r.encode)
+        if let pp = ffPipe {
+            resolve.getBytes(&clipBuf, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            clipBuf.withUnsafeBytes { pp.fileHandleForWriting.write(Data($0)) }
+        }
+    }
+    if let ff = ffmpeg, let pp = ffPipe {
+        try? pp.fileHandleForWriting.close(); ff.waitUntilExit()
+        print(ff.terminationStatus == 0 ? "clip -> \(clip!)" : "ffmpeg failed")
     }
     let tEnd = t + Double(frames - 1) / 30
     // AQ_BENCH_WORST=N: the N slowest updates in the window, with their scene time (where a hitch comes from)
@@ -376,6 +422,20 @@ func runAB(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommandQueue, dev
     _ = env
     vs.append(V(name: "MSAA 2x", on: {}, off: {}, pass: msaa2))
     vs.append(V(name: "MSAA 4x", on: {}, off: {}, pass: msaa4))
+    // round 4: the anti-aliasing options (the baseline runs without a technique when AQ_FXAA=0)
+    let tech = renderer.technique
+    let fx = AquariumFXAA.technique(device: device)
+    if tech == nil {
+        vs.append(V(name: "FXAA", on: { renderer.technique = fx }, off: { renderer.technique = nil }))
+        vs.append(V(name: "MSAA 4x + FXAA", on: { renderer.technique = fx }, off: { renderer.technique = nil }, pass: msaa4))
+    }
+    if let extra = ProcessInfo.processInfo.environment["AQ_AB_MSAA_SIZES"] {
+        for s in extra.split(separator: ",") {
+            let p = s.split(separator: "x").compactMap { Int($0) }
+            guard p.count == 3 else { continue }
+            vs.append(V(name: "size \(p[0])x\(p[1]) MSAA \(p[2])x", on: {}, off: {}, pass: makePass(samples: p[2], pw: p[0], ph: p[1]), size: (p[0], p[1])))
+        }
+    }
     if let extra = ProcessInfo.processInfo.environment["AQ_AB_SIZES"] {
         for s in extra.split(separator: ",") {
             let p = s.split(separator: "x").compactMap { Int($0) }
@@ -420,25 +480,40 @@ func runAB(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommandQueue, dev
 }
 
 
-func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommandQueue, device: MTLDevice, w: Int, h: Int, t0: Double, seconds: Double) {
+func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommandQueue, device: MTLDevice, w: Int, h: Int, t0: Double, seconds: Double,
+                     stage: AquariumStage, root: URL, msaa: Int) {
     let env = ProcessInfo.processInfo.environment
     let gpuX = max(1, Int(env["AQ_GPU_X"] ?? "1") ?? 1)
     let slow = Double(env["AQ_SLOW_MS"] ?? "0") ?? 0
     let gov = AquariumFrameGovernor(targetFPS: 30, pinned: env["AQ_TIER"].flatMap { Int($0) })
     if let p = gov.pinned { aq.applyPerformanceTier(p) }
     var passes = [Int: MTLRenderPassDescriptor]()
-    func pass(_ pw: Int, _ ph: Int) -> MTLRenderPassDescriptor {
-        if let p = passes[pw] { return p }
-        let cd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: pw, height: ph, mipmapped: false)
-        cd.usage = [.renderTarget]; cd.storageMode = .private
-        let dd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: pw, height: ph, mipmapped: false)
-        dd.usage = [.renderTarget]; dd.storageMode = .private
+    // round 4: the pass follows the governor's anti-aliasing for the tier (MSAA samples), as the app's view does
+    func pass(_ pw: Int, _ ph: Int, _ samples: Int) -> MTLRenderPassDescriptor {
+        if let p = passes[pw * 8 + samples] { return p }
+        func tex(_ f: MTLPixelFormat, _ n: Int) -> MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: pw, height: ph, mipmapped: false)
+            d.usage = [.renderTarget]; d.storageMode = .private
+            if n > 1 { d.textureType = .type2DMultisample; d.sampleCount = n }
+            return device.makeTexture(descriptor: d)!
+        }
         let p = MTLRenderPassDescriptor()
-        p.colorAttachments[0].texture = device.makeTexture(descriptor: cd); p.colorAttachments[0].loadAction = .clear; p.colorAttachments[0].storeAction = .store
-        p.depthAttachment.texture = device.makeTexture(descriptor: dd); p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .dontCare
-        passes[pw] = p
+        let res = tex(.bgra8Unorm_srgb, 1)
+        p.colorAttachments[0].texture = samples > 1 ? tex(.bgra8Unorm_srgb, samples) : res
+        p.colorAttachments[0].loadAction = .clear
+        if samples > 1 { p.colorAttachments[0].resolveTexture = res; p.colorAttachments[0].storeAction = .multisampleResolve }
+        else { p.colorAttachments[0].storeAction = .store }
+        p.depthAttachment.texture = tex(.depth32Float, samples); p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .dontCare
+        passes[pw * 8 + samples] = p
         return p
     }
+    let fxTech = AquariumFXAA.technique(device: device)
+    let presetFX = renderer.technique != nil
+    let dropEvery = Double(env["AQ_DROP_EVERY"] ?? "") ?? 0
+    let coverNames = ["cover_night_city", "cover_warm_abstract", "cover_pale_sky", "cover_busy_pattern"]
+    var nextDrop = t0 + 2, songs = 0
+    var missed = 0, frames = 0, worstWork = (0.0, 0.0), worstUpd = (0.0, 0.0), worstInterval = (0.0, 0.0)
+    var slowFrames = [(Double, Double, Double)]()
     print("governor test: \(Int(seconds)) s wall clock, main pass x\(gpuX), update sleep \(slow) ms")
     let wall0 = DispatchTime.now().uptimeNanoseconds
     var clock = t0, last = wall0, nextLog = 10.0
@@ -449,15 +524,23 @@ func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommand
         if el > seconds { break }
         let scale = AquariumFrameGovernor.renderScale(tier: gov.tier).map { Double($0) / 0.5 } ?? 1
         let pw = Int(Double(w) * scale), ph = Int(Double(h) * scale)
+        let aaT = AquariumFrameGovernor.antialiasing(tier: gov.tier, preset: msaa, presetFXAA: presetFX)
+        if dropEvery > 0, clock >= nextDrop {
+            nextDrop += dropEvery; songs += 1
+            let u = root.appendingPathComponent("Resources/Aquarium/demo/\(coverNames[songs % 4]).jpg")
+            let img = CGImageSourceCreateWithURL(u as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+            stage.sleeve.drop(AquariumSleeveDrop.Track(cover: img, title: "Song \(songs)", artist: "Demo"), at: clock + 0.05)
+        }
         aq.update(time: clock)
         if slow > 0 { usleep(useconds_t(slow * 1000)) }
         let u1 = DispatchTime.now().uptimeNanoseconds
         let upd = Double(u1 - now0) / 1e6
         updEMA = updEMA == 0 ? upd : updEMA * 0.9 + upd * 0.1
         var last_cb: MTLCommandBuffer?
+        renderer.technique = aaT.fxaa ? fxTech : nil
         for _ in 0..<gpuX {
             let cb = queue.makeCommandBuffer()!
-            renderer.render(atTime: clock, viewport: CGRect(x: 0, y: 0, width: pw, height: ph), commandBuffer: cb, passDescriptor: pass(pw, ph))
+            renderer.render(atTime: clock, viewport: CGRect(x: 0, y: 0, width: pw, height: ph), commandBuffer: cb, passDescriptor: pass(pw, ph, aaT.msaa))
             cb.commit(); last_cb = cb
         }
         let enc = Double(DispatchTime.now().uptimeNanoseconds - u1) / 1e6
@@ -473,10 +556,22 @@ func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommand
         last = t
         clock += min(0.1, interval)
         let elapsed = Double(t - wall0) / 1e9
+        // round 4: the worst frames (a frame over one vsync is a visible hitch), after the first 8 s (pipelines)
+        if elapsed > 8 {
+            frames += 1
+            if interval > 1.5 / 30 { missed += 1; slowFrames.append((elapsed, interval * 1000, upd)) }
+            if work * 1000 > worstWork.0 { worstWork = (work * 1000, elapsed) }
+            if upd > worstUpd.0 { worstUpd = (upd, elapsed) }
+            if interval * 1000 > worstInterval.0 { worstInterval = (interval * 1000, elapsed) }
+        }
         if let nt = gov.frame(time: elapsed, interval: interval, cpuMs: upd + enc) {
             if nt <= 3 || gov.tier >= 3 { aq.applyPerformanceTier(min(nt, 3)) }
             print(String(format: "governor: t=%5.1f s -> tier %d (%@) at %.1f fps", elapsed, nt, AquariumFrameGovernor.tierNames[nt], gov.fps))
         }
-        if elapsed >= nextLog { nextLog += 10; print(String(format: "governor: t=%5.1f s ", elapsed) + gov.summary(updateMs: updEMA) + String(format: ", drawable %dx%d", pw, ph)) }
+        if elapsed >= nextLog { nextLog += 10; print(String(format: "governor: t=%5.1f s ", elapsed) + gov.summary(updateMs: updEMA) + String(format: ", drawable %dx%d, MSAA %d, FXAA %@", pw, ph, aaT.msaa, aaT.fxaa ? "on" : "off")) }
     }
+    print(String(format: "governor result: %d frames after 8 s, %d songs, %d missed a vsync (%.2f%%); worst frame work %.1f ms at %.0f s, worst interval %.1f ms at %.0f s, worst update %.1f ms at %.0f s",
+                 frames, songs, missed, 100 * Double(missed) / Double(max(1, frames)), worstWork.0, worstWork.1, worstInterval.0, worstInterval.1, worstUpd.0, worstUpd.1))
+    if !slowFrames.isEmpty { print("missed: " + slowFrames.prefix(40).map { String(format: "%.1fs %.0fms (upd %.1f)", $0.0, $0.1, $0.2) }.joined(separator: ", ")) }
+    if aq.profiling { print("stats: " + aq.worstReport()) }
 }

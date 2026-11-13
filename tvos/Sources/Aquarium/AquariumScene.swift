@@ -184,10 +184,13 @@ public final class AquariumScene {
         /// Host hint: put the FXAA post pass (`AquariumFXAA.technique`) on the view. The TV preset (no MSAA) uses
         /// it: +0.4 ms at 1080p on the M1 Pro against +1.1 ms for MSAA 2x, and the thin blades lose their steps.
         public var fxaa = false
+        /// Host hint (round 4): a dither post pass before the 8-bit store, against banding in the dark water's
+        /// gradient (`AquariumFXAA.technique(device:fxaa:)`; folded into the FXAA pass when that is on).
+        public var dither = true
         public init() {}
         public static let mac = Quality()
         /// Apple TV 4K (A15), round 2 frame budget (tvos/Sources/Aquarium/README.md, "In the app"): 30 fps at 1080p
-        /// (the TV upscales; 1440p measured about 20% over the budget), no MSAA, no SSAO or depth of field, 8 shaft
+        /// (the TV upscales; 1440p measured about 20% over the budget), MSAA 4x since round 4, no SSAO or depth of field, 8 shaft
         /// sheets, 960-wide mirrors refreshed every other frame, half the plants, a 2048 shadow map with 8 taps.
         public static var appleTV: Quality {
             var q = Quality()
@@ -198,8 +201,12 @@ public final class AquariumScene {
             q.shaftSheets = 8
             q.particles = 240
             q.shadowMapSize = 2048; q.shadowSamples = 8
-            q.antialiasing = 1; q.renderScale = 0.5; q.framesPerSecond = 30
-            q.fxaa = true
+            // round 4 (edges): MSAA 4x at 1080p, no FXAA. FXAA could not hold the album's long, slowly moving
+            // straight edges (they crawled) nor the sub-pixel blades; MSAA 4x does, for +2.3 ms GPU on the M1 Pro
+            // (FXAA +0.16, MSAA 2x +0.9, a 1440p drawable +2.4 and still steppier than MSAA). The frame governor
+            // trades it down (4x, 2x, FXAA) before it touches the drawable. Dither pass on (banding).
+            q.antialiasing = 4; q.renderScale = 0.5; q.framesPerSecond = 30
+            q.fxaa = false
             q.plantPushers = 4; q.reefDensity = 0.75
             return q
         }
