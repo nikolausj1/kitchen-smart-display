@@ -128,6 +128,7 @@ func runAppBench() {
     if cfg.live { aq.liveCommandQueue = queue }
     if off.contains("silt") { stage.sleeve.siltEnabled = false }
     print(String(format: "build: %.2f s, footprint %.0f -> %.0f MB (+%.0f)", stage.buildSeconds, m0, m1, m1 - m0))
+    if ProcessInfo.processInfo.environment["AQ_MEMREPORT"] != nil { memoryInventory(aq) }
 
     if let t = drop, !off.contains("sleeve") {
         let coverURL = root.appendingPathComponent("Resources/Aquarium/demo/cover_night_city.jpg")
@@ -594,4 +595,57 @@ func runGovernorTest(aq: AquariumScene, renderer: SCNRenderer, queue: MTLCommand
                  frames, songs, missed, 100 * Double(missed) / Double(max(1, frames)), worstWork.0, worstWork.1, worstInterval.0, worstInterval.1, worstUpd.0, worstUpd.1))
     if !slowFrames.isEmpty { print("missed: " + slowFrames.prefix(40).map { String(format: "%.1fs %.0fms (upd %.1f)", $0.0, $0.1, $0.2) }.joined(separator: ", ")) }
     if aq.profiling { print("stats: " + aq.worstReport()) }
+}
+
+
+// AQ_MEMREPORT=1 (round 4): what the scene holds, by kind and by node. Textures: CGImage contents as SceneKit
+// will upload them (RGBA8 plus mips, about w x h x 4 x 1.33; the CPU copy SceneKit keeps of an image is on top),
+// MTLTextures by allocatedSize. Geometry: the sources' data. Shared contents are counted once.
+func memoryInventory(_ aq: AquariumScene) {
+    var seen = Set<ObjectIdentifier>()
+    var tex = [(String, Double, String)]()      // owner, MB, description
+    var geo = [String: Double]()
+    func top(_ n: SCNNode) -> String {
+        var c: SCNNode? = n; var name = n.name ?? "?"
+        while let p = c?.parent, p !== aq.waterRoot, p !== aq.airRoot, p !== aq.scene.rootNode { c = p; name = p.name ?? name }
+        return c?.name ?? name
+    }
+    func add(_ contents: Any?, owner: String, what: String) {
+        guard let c = contents else { return }
+        let o = c as AnyObject
+        guard !seen.contains(ObjectIdentifier(o)) else { return }
+        seen.insert(ObjectIdentifier(o))
+        if CFGetTypeID(o) == CGImage.typeID {
+            let img = c as! CGImage
+            tex.append((owner, Double(img.width * img.height * 4) * 1.333 / 1_048_576, "\(what) CGImage \(img.width)x\(img.height)"))
+        } else if let t = o as? MTLTexture {
+            tex.append((owner, Double(t.allocatedSize) / 1_048_576, "\(what) MTLTexture \(t.width)x\(t.height) \(t.pixelFormat.rawValue) mips \(t.mipmapLevelCount)"))
+        }
+    }
+    aq.scene.rootNode.enumerateHierarchy { n, _ in
+        let owner = top(n)
+        if let g = n.geometry, !seen.contains(ObjectIdentifier(g)) {
+            seen.insert(ObjectIdentifier(g))
+            var b = g.sources.reduce(0) { $0 + $1.data.count }
+            b += g.elements.reduce(0) { $0 + $1.data.count }
+            geo[owner, default: 0] += Double(b) / 1_048_576
+        }
+        for m in n.geometry?.materials ?? [] {
+            let props: [(String, SCNMaterialProperty)] = [("diffuse", m.diffuse), ("normal", m.normal), ("roughness", m.roughness), ("metalness", m.metalness),
+                ("ao", m.ambientOcclusion), ("emission", m.emission), ("transparent", m.transparent), ("specular", m.specular), ("multiply", m.multiply),
+                ("displacement", m.displacement), ("clearCoatNormal", m.clearCoatNormal)]
+            for (k, p) in props { add(p.contents, owner: owner, what: k) }
+            for key in ["aq_mirror", "sl_coat", "sl_caus", "aq_caus", "aq_dent", "aq_grain", "aq_detailTex"] {
+                if let p = m.value(forKey: key) as? SCNMaterialProperty { add(p.contents, owner: owner, what: key) }
+            }
+        }
+        if let l = n.light { add(l.gobo?.contents, owner: owner, what: "gobo") }
+    }
+    let texSum = tex.reduce(0) { $0 + $1.1 }, geoSum = geo.values.reduce(0, +)
+    print(String(format: "memreport: textures %.1f MB in %d (counted once), geometry %.1f MB", texSum, tex.count, geoSum))
+    var byOwner = [String: Double]()
+    for t in tex { byOwner[t.0, default: 0] += t.1 }
+    for (k, v) in byOwner.sorted(by: { $0.value > $1.value }).prefix(14) { print(String(format: "memreport:   textures %-22@ %6.1f MB", k as NSString, v)) }
+    for t in tex.sorted(by: { $0.1 > $1.1 }).prefix(25) { print(String(format: "memreport:   %6.1f MB  %@  (%@)", t.1, t.2, t.0)) }
+    for (k, v) in geo.sorted(by: { $0.value > $1.value }).prefix(12) { print(String(format: "memreport:   geometry %-22@ %6.1f MB", k as NSString, v)) }
 }

@@ -100,6 +100,7 @@ public final class AquariumStage {
     public static func assemble(device: MTLDevice?, tank: AquariumTankSpec = AquariumTankSpec(), config: AquariumStageConfig) -> AquariumStage {
         let t0 = Date()
         let options = config.resolvedOptions
+        AquariumAssets.maxTextureSize = config.quality.maxTextureSize   // round 4: before anything loads
         let aq = AquariumScene(device: device, seed: config.seed, tank: tank, quality: config.quality, options: options)
         aq.live = config.live
         let profile = config.profile ? AquariumUpdateProfile() : nil

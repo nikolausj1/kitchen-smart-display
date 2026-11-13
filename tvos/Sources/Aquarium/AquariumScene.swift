@@ -248,6 +248,8 @@ public final class AquariumScene {
         /// Host hint (round 4): a dither post pass before the 8-bit store, against banding in the dark water's
         /// gradient (`AquariumFXAA.technique(device:fxaa:)`; folded into the FXAA pass when that is on).
         public var dither = true
+        /// Longest side of any shipped texture as decoded (0: as authored); see `AquariumAssets.maxTextureSize`.
+        public var maxTextureSize = 0
         public init() {}
         public static let mac = Quality()
         /// Apple TV 4K (A15), round 2 frame budget (tvos/Sources/Aquarium/README.md, "In the app"): 30 fps at 1080p
@@ -270,6 +272,7 @@ public final class AquariumScene {
             // trades it down (4x, 2x, FXAA) before it touches the drawable. Dither pass on (banding).
             q.antialiasing = 4; q.renderScale = 0.5; q.framesPerSecond = 30
             q.fxaa = false
+            q.maxTextureSize = 1024   // round 4 memory: the 2048 fish maps decode at 1024 (no visible change at 1080p)
             q.plantPushers = 4; q.reefDensity = 0.75
             return q
         }
