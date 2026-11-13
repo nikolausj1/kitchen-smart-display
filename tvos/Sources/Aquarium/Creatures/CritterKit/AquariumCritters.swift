@@ -54,6 +54,9 @@ public final class AquariumCritters {
             scene.addAnimals(wrap?(a) ?? a)
             c.animals[k] = a
         }
+        // integration: the bed the critters took is read by the sleeve planner (AquariumSandClaims), so no album rests
+        // on the eel colony, a seagrass clump or the mantis's burrow (a copy: the global list is reset by the next install)
+        if !critterClaims.isEmpty { scene.addAnimals(AquariumCritterSandClaims(critterClaims)) }
         return c
     }
 
@@ -158,4 +161,13 @@ extension AquariumGardenEels: AquariumCritterSocial {
 }
 extension AquariumMantisShrimp: AquariumCritterSocial {
     public var critterSociety: FishSociety? { get { world.society } set { world.society = newValue } }
+}
+
+
+/// The critters' claimed bed for the sleeve planner (integration; `AquariumSandClaims`).
+final class AquariumCritterSandClaims: AquariumAnimals, AquariumSandClaims {
+    let node = SCNNode()
+    let sandClaimDiscs: [(center: SIMD3<Float>, radius: Float)]
+    init(_ claims: [(centre: SIMD2<Float>, radius: Float)]) { sandClaimDiscs = claims.map { (SIMD3($0.centre.x, 0, $0.centre.y), $0.radius) } }
+    func update(context: AquariumContext) {}
 }
