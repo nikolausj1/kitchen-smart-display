@@ -2,7 +2,7 @@
 title: "Aquarium bottom crew: the crayfish, the progress snail, the corydoras"
 created: 2026-11-11
 modified: 2026-11-12
-version: 1.5
+version: 1.6
 author: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, animation, skinning]
 ---
@@ -180,9 +180,40 @@ Measured (`--cast --cast-scale 1.3 --resting ... --drop ...@30 --solid-check 180
 | D | | 15, 13 frames | | 6, 5 frames | 0 | 2 (0.24 cm, an album over the pane) |
 | E | | 7, 7 frames | | 222, 216 frames (0.8 cm, snouts at the front bank) | 2 | 0 |
 
-What is left: mostly 0.5 to 0.8 cm for a frame or two (a landing album sweeping over a fish, the crayfish's left front
-feet at its den on C, cory snouts on E's front bank), and one 3 cm crayfish point in the front glass on C at t=104
-(probably the tail during a flip; not found yet).
+What was left after the first pass: a crayfish point 3 cm into the front glass on C and its feet in the den's stone
+(fixed: it stops short of the den's back, feet pushed out harder, a last-resort clamp of head, claws' reach, sides and
+tail fan inside the glass), cory snouts on E's bank (fixed: the snout wins over the tail, the fish rises on a bank).
+
+### Round 4, second pass (after the integration merge: every layout, the net, the crew against each other)
+
+- The net (`scene.net`) is solid to the whole crew: `AquariumBottomCrew.netDistance` (the hoop's rim as a 0.4 cm wire,
+  the bag's mesh as a thin wall behind it). The crayfish tail-flips from the hoop; corydoras dart away from it.
+- Corydoras dart out sideways from under a falling album (`movingObstacles` with `falling`, looked 0.6 s ahead).
+- Shrimp keep off the crayfish (its box in `movingObstacles`).
+- The freshwater crew (crayfish, corydoras, shrimp) is never installed in the reef (I) or the jellyfish tank (J),
+  whatever the caller asks (`AquariumBottomCrew.marineOrBare`); the progress snail stays (marine nerites exist, and it
+  is the progress bar). Presets already choose the crew from their community keys (`AquariumCommunityAdapter`:
+  `crayfish`, `corydoras`, `shrimp`; the snail always); this guard covers `--layout I/J` without a preset.
+- `--solid-check` also tests corydoras and shrimp against the crayfish's box, and everything against the net.
+
+`--cast --cast-scale 1.3 --resting cover --drop cover@30 --mock-net none,60 --mock-net nearMiss,120,R
+--solid-check 180` (5401 frames; penetrating probes / frames with any; worst depth):
+
+| Layout | crayfish | corydoras | shrimp | snail |
+|---|---|---|---|---|
+| A | 4 / 4 (0.24 cm stone) | 1 / 1 | 4 / 4 (0.27 net) | 0 |
+| C | 0 | 7 / 7 (0.32 bed) | 3 / 3 (0.21 net) | 0 |
+| D | 0 | 237 / 233 (0.66, into the crayfish's box) | 2 / 2 | 0 |
+| E | 118 / 33 (0.30, feet in the net's bag) | 5 / 5 | 23 / 15 (0.29 net) | 0 |
+| F root tangle | 0 | 184 / 178 (0.57, under a lying album) | 12 / 8 | 0 |
+| G cobbles | 12 / 11 (0.57 album) | 3 / 3 | 15 / 14 | 0 |
+| H jungle | 1 / 1 | 10 / 8 | 0 | 0 |
+| K iwagumi | 4 / 4 (1.11 stone) | 34 / 34 (1.53, the crayfish's box) | 1 / 1 | 0 |
+| I reef | not installed | not installed | not installed | 0 |
+| J jellies | not installed | not installed | not installed | 0 |
+
+Known: the crayfish's box is a coarse stand-in for its body (10 x 2.2 x 4.5 cm half sizes at 1x), so corydoras
+"in the box" beside it are often not touching the animal itself; a cory under a lying album can still be squeezed.
 
 ## Render tool flags
 

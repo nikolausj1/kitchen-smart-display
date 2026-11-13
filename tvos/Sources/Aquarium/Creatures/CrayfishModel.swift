@@ -50,7 +50,7 @@ enum CrayfishModel {
     static let blue = SIMD4<Float>(0.07, 0.30, 0.95, 1)
     static let deep = SIMD4<Float>(0.03, 0.12, 0.55, 1)
     static let pale = SIMD4<Float>(0.32, 0.58, 0.98, 1)
-    static let joint = SIMD4<Float>(0.62, 0.78, 1.0, 1)
+    static let joint = SIMD4<Float>(0.78, 0.62, 0.55, 1)   // round 4: the membranes at the joints, pale with an orange tinge
 
     static func build(medium: AquariumMedium, seed: UInt32) -> (node: SCNNode, skeleton: SCNNode, bones: [SCNNode], rig: CrayfishRig) {
         var m = CreatureMesh()
