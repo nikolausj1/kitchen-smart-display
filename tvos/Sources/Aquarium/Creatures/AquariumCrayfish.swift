@@ -784,7 +784,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
         let meanY = (fy[0] + fy[1]) / 2
         let centreG = ground(s.pos.x, s.pos.z, from: s.pos.y)
-        var targetY = max(meanY + rig.rideHeight * k, centreG + (rig.rideHeight - 0.4) * k)
+        var targetY = max(meanY + rig.rideHeight * k, centreG + (rig.rideHeight - 0.4) * k) + 0.3   // round 4: feet stand 3 mm up on the stone tips
         // the steps lift the body a hair at each power stroke; picking dips the front
         targetY += 0.06 * k * sin(s.gait * 4 * .pi)
         if s.mode == .den && den.cave { targetY = min(targetY, centreG + 1.55 * k) }
@@ -1039,7 +1039,9 @@ public final class AquariumCrayfish: AquariumAnimals {
                 let leg = rig.legs[si][i]
                 let li = si * 4 + i
                 var footW = s.legs[li].foot
-                footW.y = max(footW.y, sand(footW.x, footW.z) + 0.05)   // a swinging foot passes over the gravel, not through it
+                // a foot stands on the tips of the top stones (the dactyl's mesh runs a little past its bone, and the
+                // gravel's crowns are the bed height): kept 3 mm up, a swinging foot passes over, never through
+                footW.y = max(footW.y, sand(footW.x, footW.z) + 0.3)
                 footW.z = min(footW.z, -0.3); footW.z = max(footW.z, -tank.depth + 0.3)
                 footW.x = max(-tank.width / 2 + 0.3, min(tank.width / 2 - 0.3, footW.x))
                 if solid3D(footW, sleeves: !hauling) < 0.08 { pushOut(&footW, margin: 0.12, sleeves: !hauling) }   // planted under an overhang
@@ -1050,7 +1052,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                 // round 4: a picking or tucked foot obeys the same solids as a planted one
                 do {
                     var fw2 = toWorld(foot, q: q)
-                    let gy = sand(fw2.x, fw2.z) + 0.05
+                    let gy = sand(fw2.x, fw2.z) + 0.3
                     if fw2.y < gy { fw2.y = gy }
                     if solid3D(fw2, sleeves: !hauling) < 0.08 { pushOut(&fw2, margin: 0.14, sleeves: !hauling) }
                     foot = toBody(fw2, q: q)
