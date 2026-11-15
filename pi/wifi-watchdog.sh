@@ -26,8 +26,24 @@
 #      for the case where the Wi-Fi chip itself is wedged.
 #   5. No Wi-Fi profile at all: hand over to wifi-selfheal.sh, which rebuilds
 #      it from the Imager's network-config.
+#   6. The profile is pinned to one radio (802-11-wireless.bssid) and that
+#      radio has refused PIN_GIVEUP attempts in a row: remove the pin, so any
+#      radio will do. See "The pin" below.
 # It never reboots the Pi: a reboot did not fix this failure, and a boot loop
 # on an underpowered Pi is how the profile got truncated on 2026-10-20.
+#
+# The pin: since 2026-11-14 the profile is pinned by hand to the gateway eero's
+# 5 GHz radio on channel 100 (`nmcli connection modify journey24
+# 802-11-wireless.bssid 98:ED:7E:13:6E:28`). Unpinned, wpa_supplicant scanned
+# every five minutes, saw the eeros' channel 36 radios as stronger, left a
+# working connection to roam to them and was refused (4 of 408 tries got
+# through that day): a drop every five minutes, some of them minutes long. A
+# pinned profile does no background scan and never roams, which is right for
+# a screen bolted to a wall. The cost is that it has no second choice, so if
+# the pinned radio is gone for good (eero replaced, network rebuilt) step 6
+# takes the pin off after about 25 minutes of trying rather than leave a
+# kiosk nobody can type on stranded. It does not put the pin back; the log
+# line says how.
 #
 # To keep Wi-Fi down on purpose: `sudo systemctl stop wifi-watchdog.timer`
 # (start it again afterwards; a reboot also restarts it).
@@ -47,6 +63,7 @@ LOG_FILE=${LOG_FILE:-/home/pi/wifi-watchdog.log}
 SELFHEAL=${SELFHEAL:-/home/pi/wifi-selfheal.sh}
 GRACE_RUNS=${GRACE_RUNS:-2}     # consecutive not-connected runs before stepping in
 RADIO_EVERY=${RADIO_EVERY:-5}   # cycle the radio before every Nth attempt
+PIN_GIVEUP=${PIN_GIVEUP:-20}    # failed attempts before a radio pin is removed (0 = never)
 UP_WAIT=${UP_WAIT:-90}          # seconds nmcli waits for NetworkManager's verdict
 RADIO_OFF_S=${RADIO_OFF_S:-3}
 RADIO_ON_S=${RADIO_ON_S:-6}
@@ -122,11 +139,20 @@ profile=$(nmcli -t -f NAME,TYPE connection show 2>/dev/null \
 cycle=0
 [ "$RADIO_EVERY" -gt 0 ] && [ $((attempt % RADIO_EVERY)) = 0 ] && cycle=1
 
+# The radio the profile is pinned to, once it has refused enough attempts to
+# be worth giving up on; empty before that, and when there is no pin. nmcli
+# prints the colons escaped ("98\:ED\:..."), and that is all a BSSID can need
+# unescaping.
+pin=
+if [ -n "$profile" ] && [ "$PIN_GIVEUP" -gt 0 ] && [ "$attempt" -ge "$PIN_GIVEUP" ]; then
+  pin=$(nmcli -g 802-11-wireless.bssid connection show id "$profile" 2>/dev/null | tr -d '\\')
+fi
+
 if [ "$CHECK" = 1 ]; then
   if [ -z "$profile" ]; then
     log "$IFACE is '$state' and there is no wifi profile; would run $SELFHEAL"
   else
-    log "$IFACE is '$state' for $((now - since))s; would bring up '$profile' (attempt $attempt$([ "$cycle" = 1 ] && echo ', radio cycled first'))"
+    log "$IFACE is '$state' for $((now - since))s; would bring up '$profile' (attempt $attempt$([ "$cycle" = 1 ] && echo ', radio cycled first')$([ -n "$pin" ] && echo ", pin to $pin removed first"))"
   fi
   exit 0
 fi
@@ -137,6 +163,15 @@ if [ -z "$profile" ]; then
   [ "$quiet" = 0 ] && log "$IFACE is '$state' and there is no wifi profile; running $SELFHEAL"
   [ -x "$SELFHEAL" ] && "$SELFHEAL" >/dev/null 2>&1
   exit 1
+fi
+
+# Always logged, however long the outage: from here on the Pi roams again.
+if [ -n "$pin" ]; then
+  if nmcli connection modify id "$profile" 802-11-wireless.bssid "" >/dev/null 2>&1; then
+    log "PIN REMOVED: '$profile' was pinned to $pin, which refused $tries attempt(s); any radio will do now. To pin again: sudo nmcli connection modify '$profile' 802-11-wireless.bssid $pin"
+  else
+    log "could not remove the pin to $pin from '$profile'; still trying that radio only"
+  fi
 fi
 
 # 'unavailable' usually means the radio is switched off (rfkill). Switching it

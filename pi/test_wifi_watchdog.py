@@ -22,7 +22,9 @@ SCRIPT = os.path.join(HERE, 'wifi-watchdog.sh')
 FAKE_NMCLI = r'''#!/bin/bash
 # Pretend nmcli. $FAKE holds: state (wlan0's state; missing = no answer),
 # profiles (lines of NAME:TYPE), up_ok (exists = `connection up` works),
-# radio_fixes (exists = a radio off/on makes `connection up` work), calls (log).
+# radio_fixes (exists = a radio off/on makes `connection up` work), pin (the
+# BSSID the profile is pinned to; missing = not pinned), unpinned_ok (exists =
+# `connection up` works once there is no pin), calls (log).
 args="$*"
 case "$args" in
   "-t -f DEVICE,STATE device status")
@@ -41,13 +43,22 @@ case "$args" in
     exit 0 ;;
   "--wait "*" connection up id "*)
     echo "up ${args#*connection up id }" >>"$FAKE/calls"
-    if [ -f "$FAKE/up_ok" ]; then
+    if [ -f "$FAKE/up_ok" ] || { [ -f "$FAKE/unpinned_ok" ] && [ ! -f "$FAKE/pin" ]; }; then
       echo connected >"$FAKE/state"
       echo "Connection successfully activated"
       exit 0
     fi
     echo "Error: Connection activation failed: Secrets were required, but not provided." >&2
     exit 4 ;;
+  "-g 802-11-wireless.bssid connection show id "*)
+    # Escaped the way the real one prints it.
+    [ -f "$FAKE/pin" ] && sed 's/:/\\:/g' "$FAKE/pin"
+    exit 0 ;;
+  "connection modify id "*" 802-11-wireless.bssid ")
+    name=${args#connection modify id }
+    echo "unpin ${name% 802-11-wireless.bssid }" >>"$FAKE/calls"
+    [ -f "$FAKE/modify_fails" ] && exit 1
+    rm -f "$FAKE/pin" ;;
   *)
     echo "unexpected nmcli call: $args" >>"$FAKE/calls"
     exit 2 ;;
@@ -69,6 +80,7 @@ class WatchdogTest(unittest.TestCase):
         self._exe('nmcli', FAKE_NMCLI)
         self._exe('logger', '#!/bin/bash\nexit 0\n')
         self._exe('selfheal', '#!/bin/bash\necho selfheal >>"$FAKE/calls"\n')
+        self.env = {}
         self.set_state('connected')
         self.write('profiles', 'journey24:802-11-wireless\nlo:loopback\n')
 
@@ -109,7 +121,7 @@ class WatchdogTest(unittest.TestCase):
     def run_once(self, *args):
         env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ['PATH'],
                    FAKE=self.fake, STATE_DIR=self.state_dir, LOG_FILE=self.log_file,
-                   SELFHEAL=self.selfheal, RADIO_OFF_S='0', RADIO_ON_S='0')
+                   SELFHEAL=self.selfheal, RADIO_OFF_S='0', RADIO_ON_S='0', **self.env)
         return subprocess.run(['bash', SCRIPT, *args], env=env, capture_output=True,
                               text=True, timeout=30)
 
@@ -233,6 +245,79 @@ class WatchdogTest(unittest.TestCase):
         self.write('up_ok')
         self.run_times(2)
         self.assertEqual(self.calls(), ['up Kitchen: 5 GHz ifname wlan0'])
+
+    # --- the profile is pinned to one radio (2026-11-14) ---
+
+    PIN = '98:ED:7E:13:6E:28'
+    UP = 'up journey24 ifname wlan0'
+
+    def test_pinned_radio_gone_for_good_loses_the_pin_and_the_pi_gets_back(self):
+        self.env['PIN_GIVEUP'] = '3'
+        self.set_state('disconnected')
+        self.write('pin', self.PIN + '\n')
+        self.write('unpinned_ok')    # some other radio would take it
+        # First sight, two refused attempts, then the third takes the pin off and gets through.
+        self.assertEqual(self.run_times(4), [0, 1, 1, 0])
+        self.assertEqual(self.calls(), [self.UP, self.UP, 'unpin journey24', self.UP])
+        removed = [l for l in self.log() if l.startswith('PIN REMOVED')]
+        self.assertEqual(len(removed), 1)
+        self.assertIn("was pinned to %s, which refused 2 attempt(s)" % self.PIN, removed[0])
+        self.assertIn("802-11-wireless.bssid %s" % self.PIN, removed[0])
+        self.assertIn('HEALED', self.log()[-1])
+
+    def test_pin_is_left_alone_while_the_outage_is_short(self):
+        self.env['PIN_GIVEUP'] = '4'
+        self.set_state('disconnected')
+        self.write('pin', self.PIN + '\n')
+        self.run_times(3)            # two attempts; the next is still one short of giving up
+        self.write('up_ok')          # the eero is back
+        self.assertEqual(self.run_once().returncode, 0)
+        self.assertEqual(self.calls(), [self.UP] * 3)
+        self.assertTrue(os.path.exists(os.path.join(self.fake, 'pin')))
+
+    def test_pin_removal_is_logged_even_deep_into_a_quiet_outage(self):
+        # Attempt 5 is one the log would otherwise skip.
+        self.env['PIN_GIVEUP'] = '5'
+        self.env['RADIO_EVERY'] = '0'
+        self.set_state('disconnected')
+        self.write('pin', self.PIN + '\n')
+        self.run_times(6)
+        self.assertEqual(len([l for l in self.log() if l.startswith('PIN REMOVED')]), 1)
+        # And only once: the attempts after it find no pin.
+        self.run_times(3)
+        self.assertEqual(self.calls().count('unpin journey24'), 1)
+
+    def test_unpinned_profile_is_never_modified(self):
+        self.env['PIN_GIVEUP'] = '2'
+        self.set_state('disconnected')
+        self.run_times(5)
+        self.assertEqual(self.calls(), [self.UP] * 4)
+
+    def test_pin_giveup_zero_keeps_the_pin_forever(self):
+        self.env['PIN_GIVEUP'] = '0'
+        self.set_state('disconnected')
+        self.write('pin', self.PIN + '\n')
+        self.run_times(4)
+        self.assertEqual(self.calls(), [self.UP] * 3)
+
+    def test_pin_that_cannot_be_removed_says_so_and_keeps_trying(self):
+        self.env['PIN_GIVEUP'] = '2'
+        self.set_state('disconnected')
+        self.write('pin', self.PIN + '\n')
+        self.write('modify_fails')
+        self.assertEqual(self.run_times(3), [0, 1, 1])
+        self.assertEqual(self.calls(), [self.UP, 'unpin journey24', self.UP])
+        self.assertIn('could not remove the pin to %s' % self.PIN, '\n'.join(self.log()))
+
+    def test_check_reports_the_pin_and_leaves_it(self):
+        self.env['PIN_GIVEUP'] = '2'
+        self.set_state('disconnected')
+        self.write('pin', self.PIN + '\n')
+        self.run_times(2)            # first sight, attempt 1
+        r = self.run_once('--check')
+        self.assertIn('attempt 2, pin to %s removed first' % self.PIN, r.stdout)
+        self.assertEqual(self.calls(), [self.UP])
+        self.assertTrue(os.path.exists(os.path.join(self.fake, 'pin')))
 
     # --- --check ---
 
