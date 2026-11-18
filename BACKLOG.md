@@ -1,8 +1,8 @@
 ---
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
-modified: 2026-11-14
-version: 9.13
+modified: 2026-11-17
+version: 9.15
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -534,6 +534,12 @@ progress bar). Remaining:
 
 ### Shared / infrastructure
 
+- **Update `immich-go` for Immich v3** (TODO, from 2026-11-17) - the NAS
+  runs Immich v3.4.1 since 2026-11-17, and v3 removed the `deviceId` /
+  `deviceAssetId` upload fields that older clients send. The copy used for
+  Google Takeout imports was v0.31.0 and is no longer at `~/Downloads/immich-go`
+  anyway. Before the next import (Recurring Task 1), install the newest
+  release and dry-run it against the server.
 - **Sonos write hardening** (parts 2 and 3 BUILT 2026-10-29, committed and the watchdog DEPLOYED to the hub 2026-11-11; part 1 waits on Justin) -
   three parts: (1) Justin: a DHCP reservation on the router for the Family
   Room Playbar, `94:9F:3E:61:11:84`, so its address stops changing; (2) the
@@ -1564,6 +1570,28 @@ captures decisions made during working sessions.
 
 Newest first.
 
+- **2026-11-17 - Immich upgraded to v3.4.1 on the NAS, hub first.** Immich
+  v3 removed `assets` from album responses and face boxes from asset
+  `people`, which the photo build (`code/scripts/lib/immich.mjs`,
+  `build-photo-manifest.mjs`) and the Countdown Art sync
+  (`frameserver/lib/countdownArt.mjs`) read, so upgrading first would have
+  built every album empty. Both now page `POST /api/search/metadata` with
+  `albumIds` and read `GET /api/faces?id=` (faces assigned to a person, as
+  before), and fail loudly on an unexpected response shape; three new hub
+  tests cover the paging (667/667). Deployed to the hub and proven on v2 (a
+  full rebuild matched the 2026-11-03 manifest exactly, apart from 7 photos
+  added since), then the NAS: `compose.yaml` image tags `release` to `v3`
+  (backup `compose.yaml.bak-20261117-v2.7.5` beside it; the nightly 02:00
+  database dump was the data backup), pulled and restarted, v3.4.1 up in
+  about 70 s. The rebuild on v3 was identical to the one on v2: 2,562
+  photos, 17 albums, 348 art, 1,444 with faces, zero changed fields;
+  Countdown Art synced 15 items without error. Kept on purpose: the legacy
+  upload mount `/usr/src/app/upload` (v3.4.1 still detects it), VectorChord
+  0.3.0 (supported range >=0.3), the original ML models
+  (`MACHINE_LEARNING_MODEL_REVISION` unset). v3 search also returns hidden
+  assets (Live Photo video halves); the build drops them as non-images. Also
+  set up: `ssh nas` (user `nikolausj`, the Mac's existing key); Docker there
+  needs Justin's sudo password.
 - **2026-11-14 - Kitchen Pi pinned to one eero radio.** The kitchen showed no
   photos and no Sonos at about 21:30: it had been falling off Wi-Fi all day
   (27 watchdog heals, 139 minutes offline), each time by roaming to a channel

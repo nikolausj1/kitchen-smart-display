@@ -127,10 +127,11 @@ function needsDownload(old, entry, path) {
   return false
 }
 
-async function getJson(base, path, apiKey) {
+async function getJson(base, path, apiKey, init = {}) {
   const { res, body } = await fetchWithTimeout(base + path, {
     timeoutMs: API_TIMEOUT_MS,
-    headers: { 'x-api-key': apiKey, Accept: 'application/json' },
+    ...init,
+    headers: { 'x-api-key': apiKey, Accept: 'application/json', ...init.headers },
   })
   const what = `Immich ${path.split('?')[0]}`
   if (!res.ok) throw new Error(`${what}: HTTP ${res.status}`)
@@ -151,6 +152,28 @@ async function download(base, id, apiKey, path) {
   const tmp = `${path}.tmp`
   writeFileSync(tmp, body)
   renameSync(tmp, path) // a screen fetching the old copy mid-sync still gets a whole file
+}
+
+// Every asset in one album, with exifInfo. Album responses lost `assets` in
+// Immich v3, so this pages POST /api/search/metadata, which v2 has too.
+// Throws on an unexpected shape so an API change reads as an error rather
+// than an album that silently went empty.
+export async function albumAssets(base, albumId, apiKey) {
+  const out = []
+  let page = 1
+  while (page) {
+    const data = await getJson(base, '/api/search/metadata', apiKey, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ albumIds: [albumId], page, size: 1000, withExif: true }),
+    })
+    const items = data?.assets?.items
+    if (!Array.isArray(items)) throw new Error('Immich /api/search/metadata: no assets.items')
+    out.push(...items)
+    const next = Number(data.assets.nextPage)
+    page = next > page ? next : null
+  }
+  return out
 }
 
 // getConfig() -> { url, apiKey }, read on every sync.
@@ -208,8 +231,7 @@ export function createCountdownArt({ dir, getConfig, log = (m) => console.log(m)
       throw new Error(`no Immich album named "${ALBUM_NAME}"`)
     }
     album = { id: String(found.id), name: String(found.albumName) }
-    const detail = await getJson(base, `/api/albums/${encodeURIComponent(album.id)}?withoutAssets=false`, apiKey)
-    const assets = Array.isArray(detail?.assets) ? detail.assets : []
+    const assets = await albumAssets(base, album.id, apiKey)
 
     mkdirSync(dir, { recursive: true })
     const prev = new Map(items.map((i) => [i.id, i]))
