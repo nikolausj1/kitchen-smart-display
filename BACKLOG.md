@@ -2,7 +2,7 @@
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
 modified: 2026-11-17
-version: 9.15
+version: 9.16
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -2163,6 +2163,16 @@ Newest first.
 
 ## Housekeeping / Ops
 
+- **2026-11-17 - Branches older than the Immich v3 fix must not deploy the
+  hub** (until each has merged `main`) - Immich is v3.4.1 since 2026-11-17
+  and only commit `169fd7d` (on `main`) reads it correctly. A
+  `./deploy.sh hub` or `all` from a branch without it ships the old photo
+  build and Countdown Art sync, and the next rebuild empties every album.
+  Missing it: `feature/aquarium` and all `aq4/*` (Aquarium also changes hub
+  files, so it is the likeliest to deploy the hub), `chore/living-room-apple-tv-swap`,
+  `feature/music-videos`, and older branches (`git branch --no-contains 169fd7d`).
+  Before a hub deploy: `git merge-base --is-ancestor 169fd7d HEAD && echo ok`;
+  if it fails, merge `main` first.
 - **2026-11-14 - The kitchen's album selection names two albums the manifest
   no longer has** (seen in passing, not acted on) - `selectedAlbumIds` for
   `kitchen` on the hub lists four ids; `2026` (294 photos) and `Wizarding
