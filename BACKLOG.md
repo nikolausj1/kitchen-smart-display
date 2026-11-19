@@ -1,9 +1,9 @@
 ---
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
-modified: 2026-11-13
-version: 9.15
-author: Claude Fable 5.2 (claude-fable-5-2)
+modified: 2026-11-18
+version: 9.17
+author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
 
@@ -623,6 +623,12 @@ progress bar). Remaining:
 
 ### Shared / infrastructure
 
+- **Update `immich-go` for Immich v3** (TODO, from 2026-11-17) - the NAS
+  runs Immich v3.4.1 since 2026-11-17, and v3 removed the `deviceId` /
+  `deviceAssetId` upload fields that older clients send. The copy used for
+  Google Takeout imports was v0.31.0 and is no longer at `~/Downloads/immich-go`
+  anyway. Before the next import (Recurring Task 1), install the newest
+  release and dry-run it against the server.
 - **Sonos write hardening** (parts 2 and 3 BUILT 2026-10-29, committed and the watchdog DEPLOYED to the hub 2026-11-11; part 1 waits on Justin) -
   three parts: (1) Justin: a DHCP reservation on the router for the Family
   Room Playbar, `94:9F:3E:61:11:84`, so its address stops changing; (2) the
@@ -695,6 +701,88 @@ progress bar). Remaining:
   2.4A budget across both ports. A Pi 5 alone wants more than the whole outlet
   can give, so the panel should keep the USB port and the Pi should get its own
   27W charger, not the other way round.
+- **Kitchen Pi strands itself off Wi-Fi after a failed handshake** (BUILT and
+  DEPLOYED 2026-11-13; the eero's WPA3 setting waits on Justin) - not a power
+  problem this time (no undervoltage on any recent boot, the Wi-Fi profile
+  intact). At 03:06 on 2026-11-13 the eero restarted: it kicked the Pi and
+  every radio refused it for about 90 s. NetworkManager read that as a wrong
+  password, asked for a new one, found nobody to ask and failed the profile
+  with reason `no-secrets`, which blocks autoconnect until someone activates
+  the profile by hand (`connection.autoconnect-retries 0` does not cover it).
+  The Pi made no attempt for four hours. A restart at 07:24 did not help: the
+  first handshake of that boot failed with `RSNXE mismatch` (the network
+  advertises mixed WPA2/WPA3; the beacon carries an RSNXE the handshake does
+  not) and NetworkManager gave up the same way two minutes in. Justin's
+  restart at about 08:27 hit the same mismatch and got through on the retry
+  3 s later. The mismatch is new since 03:06 (none in the 208 connections
+  logged before it, one on each boot since), so an eero firmware update is the
+  likely cause; nothing on the Pi can switch that check off. The Pi roams
+  between eero radios many times a day (192 connections in the boot of
+  2026-11-09 to 12) and each one is a handshake that can end this way.
+  **Built:** `pi/wifi-watchdog.sh` + `wifi-watchdog.service` +
+  `wifi-watchdog.timer` (installed and enabled by `deploy.sh pi`). Once a
+  minute: connected, nothing; not connected for two checks in a row,
+  `nmcli connection up` the Wi-Fi profile, again every minute until it works;
+  the radio off and on before every fifth attempt; no profile at all, hand
+  over to `wifi-selfheal.sh`. It never reboots the Pi. Only transitions are
+  logged (`journalctl -t wifi-watchdog`, `/home/pi/wifi-watchdog.log`); a
+  healthy minute writes nothing. Tests: `pi/test_wifi_watchdog.py` (14, a fake
+  `nmcli`), run with `python3 -m unittest discover -s pi`. **Proved on the Pi
+  the same morning:** `nmcli device disconnect wlan0` at 09:06:59 (which, like
+  the real failure, leaves NetworkManager not retrying); the watchdog saw it
+  at 09:07:32, stepped in at 09:08:37 and the Pi was back at 09:09:16, 137 s
+  after the drop, 39 s of that the association itself (four refusals first).
+  The activation wait was raised from 45 s to 90 s after seeing that.
+  **Left:** (1) Justin checks WPA3 in the eero app (STATUS, Waiting on Me).
+  (2) The watchdog only knows "NetworkManager says connected"; a link that is
+  up but passes no traffic would need a ping of the hub as a second test.
+  (3) The dashboard could show the watchdog's heals beside the Power line,
+  from one more field in the kiosk heartbeat.
+- **Kitchen Pi drops off Wi-Fi every five minutes, roaming to radios that
+  refuse it** (FIXED on the Pi 2026-11-14 by pinning the profile to one
+  radio; the watchdog change is installed and committed; the eero side waits
+  on Justin) - found when the kitchen showed no photos and no Sonos at about
+  21:30. The watchdog had been busy all day: 27 heals on 2026-11-14 (2 the day
+  before), 139 minutes off the network in total, the longest 938 s, in two
+  clusters (before 06:30 and from 18:07 on).
+  **Cause:** NetworkManager hands wpa_supplicant `bgscan simple:30:-65:300`
+  for any profile that has seen more than one BSSID. The Pi's radio
+  (brcmfmac) cannot report signal changes, so with a good signal that is a
+  scan every 300 s, and after every scan wpa_supplicant judged the eeros'
+  channel 36 radios (gateway `98:ED:7E:13:6E:26`, second eero
+  `7C:49:CF:82:CD:86`, both 5180 MHz) better than the radio it was on and
+  left a working connection to roam to them. They did not answer: 408
+  attempts in that boot's journal, 4 got through. brcmfmac reports every
+  failed connect as `status_code=16`, so the eero's real reason is not
+  visible from the Pi. The gateway's channel 100 radio (`...:28`, 5500 MHz,
+  -57 dBm) and its 2.4 GHz radio (`...:27`) took the Pi whenever they were
+  asked. Each failed roam cost about 40 s; when the retries ran long,
+  NetworkManager failed the profile with `no-secrets` and the watchdog needed
+  one to fifteen minutes. The channel 36 radios are not always like this:
+  they held the Pi from 06:40 to 17:47 that day.
+  **The evening:** dropped again at 21:27:22; the Pi restarted uncleanly about
+  a minute later (Justin or a power dip, not established) and that boot never
+  connected (42 of its 46 attempts went to the channel 36 radios, the watchdog
+  four attempts in). Justin power-cycled it at about 21:41, it joined at
+  21:44 and failed the same roam at 21:49.
+  **Fix:** `sudo nmcli connection modify journey24 802-11-wireless.bssid
+  98:ED:7E:13:6E:28` at 21:51, then `connection up`. NetworkManager leaves
+  `bgscan` out for a pinned profile, so there is no background scan and no
+  roam; right for a screen bolted to a wall. Checked in the activation log
+  (`bssid` added, no `bgscan`) and by watching past the five-minute mark.
+  The pin lives only in the Pi's profile: `deploy.sh` does not set it, and
+  `wifi-selfheal.sh` rebuilding the profile would lose it.
+  **Watchdog:** a pinned profile has no second choice, so
+  `pi/wifi-watchdog.sh` step 6 removes the pin once that radio has refused
+  `PIN_GIVEUP` (20) attempts in one outage, about 25 minutes, and logs
+  `PIN REMOVED` with the command to pin again. It does not re-pin. Tests: 7
+  more in `pi/test_wifi_watchdog.py` (21 there, 38 in `pi/`). Installed on
+  the Pi by copying the script only; the app bundle stayed on `5c762f0`.
+  **Left:** (1) Justin looks at the eero app for why its channel 36 radios
+  refuse the Pi (STATUS, Waiting on Me); the Pi cannot see the reason.
+  (2) If the gateway eero is ever replaced, pin to the new radio. (3) The
+  boot at 21:41 logged one undervoltage dip six seconds in (`0x50000`); the
+  power supply item below still stands.
 - **No logs survived the outage** (DONE 2026-09-25, VERIFY at the next reboot) -
   `journalctl --list-boots` showed only the current boot because Raspberry Pi
   OS ships `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`,
@@ -1018,6 +1106,24 @@ Append-only, newest first. Locked product decisions also live in
 `PRD - Smart Displays.md` ("Decisions Made") and `docs/Apple-TV-Display-PRD.md`; this log
 captures decisions made during working sessions.
 
+- **2026-11-14 - The kitchen Pi is pinned to one eero radio and does not roam.**
+  The profile carries `802-11-wireless.bssid 98:ED:7E:13:6E:28` (the gateway
+  eero's 5 GHz radio on channel 100). Unpinned, it scanned every five minutes
+  and left a working connection for the eeros' channel 36 radios, which
+  refused it 404 times in 408. Chosen over locking the band to 2.4 GHz (three
+  radios to choose from, but the kitchen has a microwave and the roam scans
+  would go on) and over a channel lock (the eero moves off channel 100
+  whenever it hears radar). The cost, a single radio, is covered by the
+  watchdog taking the pin off after 20 refused attempts in one outage.
+- **2026-11-13 - The kitchen Pi's Wi-Fi watchdog reconnects; it never reboots.**
+  When the Pi has been off Wi-Fi for two one-minute checks, the watchdog runs
+  `nmcli connection up` and keeps trying every minute, with the radio off and
+  on before every fifth attempt. Chosen over a reboot as the last resort: a
+  reboot did not fix the 2026-11-13 outage (the first handshake of the new
+  boot failed the same way), and a boot loop on the underpowered Pi is how
+  the Wi-Fi profile was truncated on 2026-10-20. It was installed on the Pi
+  by copying its three files, not with `deploy.sh pi`, so the kitchen's app
+  bundle stayed on build `5c762f0`.
 - **2026-11-13 - Aquarium round 4 picks (Justin, overnight).** Fish 1.3x and many
   more kinds. The old album leaves in a green net every time (the bury and the
   crayfish drag are gone). Fine natural gravel, not sand. The snail (song
@@ -1617,6 +1723,46 @@ captures decisions made during working sessions.
 
 Newest first.
 
+- **2026-11-17 - Immich upgraded to v3.4.1 on the NAS, hub first.** Immich
+  v3 removed `assets` from album responses and face boxes from asset
+  `people`, which the photo build (`code/scripts/lib/immich.mjs`,
+  `build-photo-manifest.mjs`) and the Countdown Art sync
+  (`frameserver/lib/countdownArt.mjs`) read, so upgrading first would have
+  built every album empty. Both now page `POST /api/search/metadata` with
+  `albumIds` and read `GET /api/faces?id=` (faces assigned to a person, as
+  before), and fail loudly on an unexpected response shape; three new hub
+  tests cover the paging (667/667). Deployed to the hub and proven on v2 (a
+  full rebuild matched the 2026-11-03 manifest exactly, apart from 7 photos
+  added since), then the NAS: `compose.yaml` image tags `release` to `v3`
+  (backup `compose.yaml.bak-20261117-v2.7.5` beside it; the nightly 02:00
+  database dump was the data backup), pulled and restarted, v3.4.1 up in
+  about 70 s. The rebuild on v3 was identical to the one on v2: 2,562
+  photos, 17 albums, 348 art, 1,444 with faces, zero changed fields;
+  Countdown Art synced 15 items without error. Kept on purpose: the legacy
+  upload mount `/usr/src/app/upload` (v3.4.1 still detects it), VectorChord
+  0.3.0 (supported range >=0.3), the original ML models
+  (`MACHINE_LEARNING_MODEL_REVISION` unset). v3 search also returns hidden
+  assets (Live Photo video halves); the build drops them as non-images. Also
+  set up: `ssh nas` (user `nikolausj`, the Mac's existing key); Docker there
+  needs Justin's sudo password.
+- **2026-11-14 - Kitchen Pi pinned to one eero radio.** The kitchen showed no
+  photos and no Sonos at about 21:30: it had been falling off Wi-Fi all day
+  (27 watchdog heals, 139 minutes offline), each time by roaming to a channel
+  36 eero radio that would not take it. The profile is now pinned to the
+  radio that works, which also switches the five-minute background scan off,
+  and the watchdog removes the pin if that radio refuses 20 attempts running.
+  Applied on the Pi at 21:51 and the watchdog script copied over by hand;
+  committed on `feature/music-videos`. Detail: Shared / infrastructure, "Kitchen Pi drops off Wi-Fi
+  every five minutes".
+- **2026-11-13 - Kitchen Wi-Fi watchdog.** The kitchen fell off Wi-Fi at 03:06
+  when the eero restarted, NetworkManager stopped retrying 90 s later, and two
+  restarts were needed to get it back. `pi/wifi-watchdog.sh` on a one-minute
+  timer now re-ups the Wi-Fi profile once the Pi has been off for two checks,
+  and keeps trying. Installed on the Pi by hand at 09:06 (the three watchdog
+  files only; the app bundle on the Pi was not touched) and wired into
+  `deploy.sh pi`; committed on `feature/music-videos`. Proved by dropping the Pi's Wi-Fi on purpose:
+  back by itself in 137 s. Detail: Shared / infrastructure,
+  "Kitchen Pi strands itself off Wi-Fi after a failed handshake".
 - **2026-10-31 - Apple TV Photos: center button toggles the music presence, and
   a bare full-bleed mode** (`feature/music-videos`; installed on the Living
   Room TV at 13:19; not committed). On the
@@ -2170,6 +2316,22 @@ Newest first.
 
 ## Housekeeping / Ops
 
+- **2026-11-17 - Branches older than the Immich v3 fix must not deploy the
+  hub** (until each has merged `main`) - Immich is v3.4.1 since 2026-11-17
+  and only commit `169fd7d` (on `main`) reads it correctly. A
+  `./deploy.sh hub` or `all` from a branch without it ships the old photo
+  build and Countdown Art sync, and the next rebuild empties every album.
+  Missing it: `feature/aquarium` and all `aq4/*` (Aquarium also changes hub
+  files, so it is the likeliest to deploy the hub), `chore/living-room-apple-tv-swap`,
+  `feature/music-videos`, and older branches (`git branch --no-contains 169fd7d`).
+  Before a hub deploy: `git merge-base --is-ancestor 169fd7d HEAD && echo ok`;
+  if it fails, merge `main` first.
+- **2026-11-14 - The kitchen's album selection names two albums the manifest
+  no longer has** (seen in passing, not acted on) - `selectedAlbumIds` for
+  `kitchen` on the hub lists four ids; `2026` (294 photos) and `Wizarding
+  World` (83) resolve, `3d79e6ff-...` and `a826b0ff-...` match none of the 17
+  albums in the manifest. The kitchen therefore cycles 377 photos. Either
+  pick the albums again on the dashboard or leave it if two is what is wanted.
 - **2026-10-29 - Sonos service held a stale address for the Family Room
   Playbar for six days.** The Playbar moved from 192.168.4.67 to .64 on
   2026-10-23 17:21 UTC (DHCP) and `node-sonos-http-api` on the NUC kept the

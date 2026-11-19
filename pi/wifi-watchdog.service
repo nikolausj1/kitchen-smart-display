@@ -1,0 +1,20 @@
+# Bring the kitchen Pi's Wi-Fi back when NetworkManager has stopped trying
+# (one shot; run every minute by wifi-watchdog.timer). Installed by deploy to
+# /etc/systemd/system/. A healthy run writes nothing: LogLevelMax drops
+# systemd's own Starting/Finished lines for this unit, and the script only
+# logs transitions (at notice). Read them with `journalctl -t wifi-watchdog`
+# or /home/pi/wifi-watchdog.log. See pi/wifi-watchdog.sh.
+[Unit]
+Description=Reconnect kitchen Wi-Fi if NetworkManager gave up on it
+After=NetworkManager.service wifi-selfheal.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/pi/wifi-watchdog.sh
+# Worst case in one run: radio off/on (about 10 s) plus the 90 s activation
+# wait. A run that long simply makes the next check a little late.
+TimeoutStartSec=180
+LogLevelMax=notice
+# A failed attempt exits 1 so `systemctl status` shows it; that is not a
+# reason for systemd to shout once a minute while the eero is down.
+SuccessExitStatus=1

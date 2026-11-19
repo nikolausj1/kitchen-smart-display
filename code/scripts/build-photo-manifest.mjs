@@ -53,7 +53,7 @@ import { dirname, join, resolve, extname } from 'node:path'
 import { LocationCache } from './lib/locationCache.mjs'
 import { loadCustomPlaces } from './lib/customPlaces.mjs'
 import { createResolver } from './lib/locationResolver.mjs'
-import { listAlbums, listAlbumAssets, getAsset, downloadPreview, downloadOriginal } from './lib/immich.mjs'
+import { listAlbums, listAlbumAssets, getAssetFaces, downloadPreview, downloadOriginal } from './lib/immich.mjs'
 
 const pexec = promisify(execFile)
 
@@ -149,34 +149,31 @@ async function resolveLocation(lat, lon) {
   return { name: r?.name || null, source: r?.source || null }
 }
 
-// Pull face bounding boxes out of an Immich asset detail response.
-// Returns an array of { cx, cy, w, h } normalized 0..1 in the face's own
-// reference frame (which is the same frame across all faces on one asset).
-// Filters to faces whose area is at least 2% of the image so background
-// strangers don't drag the crop sideways.
-function extractFaces(assetDetail) {
+// Turn Immich face boxes (from getAssetFaces) into an array of
+// { cx, cy, w, h } normalized 0..1 in the face's own reference frame (which
+// is the same frame across all faces on one asset). Filters to faces whose
+// area is at least 2% of the image so background strangers don't drag the
+// crop sideways.
+function extractFaces(immichFaces) {
   const out = []
-  const people = assetDetail?.people || []
-  for (const p of people) {
-    for (const f of p.faces || []) {
-      const iw = Number(f.imageWidth) || 0
-      const ih = Number(f.imageHeight) || 0
-      if (!iw || !ih) continue
-      const x1 = Number(f.boundingBoxX1)
-      const y1 = Number(f.boundingBoxY1)
-      const x2 = Number(f.boundingBoxX2)
-      const y2 = Number(f.boundingBoxY2)
-      const w = (x2 - x1) / iw
-      const h = (y2 - y1) / ih
-      if (!(w > 0) || !(h > 0)) continue
-      if (w * h < 0.02) continue // skip tiny background faces
-      out.push({
-        cx: ((x1 + x2) / 2) / iw,
-        cy: ((y1 + y2) / 2) / ih,
-        w,
-        h,
-      })
-    }
+  for (const f of immichFaces || []) {
+    const iw = Number(f.imageWidth) || 0
+    const ih = Number(f.imageHeight) || 0
+    if (!iw || !ih) continue
+    const x1 = Number(f.boundingBoxX1)
+    const y1 = Number(f.boundingBoxY1)
+    const x2 = Number(f.boundingBoxX2)
+    const y2 = Number(f.boundingBoxY2)
+    const w = (x2 - x1) / iw
+    const h = (y2 - y1) / ih
+    if (!(w > 0) || !(h > 0)) continue
+    if (w * h < 0.02) continue // skip tiny background faces
+    out.push({
+      cx: ((x1 + x2) / 2) / iw,
+      cy: ((y1 + y2) / 2) / ih,
+      w,
+      h,
+    })
   }
   return out
 }
@@ -339,14 +336,13 @@ async function processImmich() {
     }
     keepFiles.add(filename)
 
-    // Fetch full asset detail to get people[].faces[] geometry, which the
-    // album-list endpoint omits. Cheap on LAN. Skipped for art: face boxes on
-    // painted figures would drag the kitchen's smart crop around a canvas.
+    // Fetch face geometry per asset (the album listing has none). Cheap on
+    // LAN. Skipped for art: face boxes on painted figures would drag the
+    // kitchen's smart crop around a canvas.
     let faces = []
     if (!isArt) {
       try {
-        const detail = await getAsset({ baseUrl: immichUrl, apiKey: immichKey, assetId: asset.id })
-        faces = extractFaces(detail)
+        faces = extractFaces(await getAssetFaces({ baseUrl: immichUrl, apiKey: immichKey, assetId: asset.id }))
       } catch (e) {
         console.warn(`  [${i}/${all.length}] ! face fetch failed for ${asset.id}: ${e.message}`)
       }

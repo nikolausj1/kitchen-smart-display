@@ -4,12 +4,13 @@
 // the network and writes files into a synced directory; it is intentionally
 // NOT exercised here (no network, per the test-suite rules). This file covers
 // its pure building blocks: the keyword list built from a file name and an
-// Immich description, and the per-asset -> index-entry mapping (artEntry),
-// which only inspects the asset object it is given.
+// Immich description, the per-asset -> index-entry mapping (artEntry),
+// which only inspects the asset object it is given, and the album paging
+// (albumAssets) against a stubbed fetch.
 
-import { describe, it } from 'node:test'
+import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { artKeywords, artEntry, artUrl, ART_EXTS } from '../lib/countdownArt.mjs'
+import { albumAssets, artKeywords, artEntry, artUrl, ART_EXTS } from '../lib/countdownArt.mjs'
 
 const UUID = '550e8400-e29b-41d4-a716-446655440000'
 
@@ -102,5 +103,51 @@ describe('artEntry', () => {
 describe('artUrl', () => {
   it('URL-encodes the file name under /countdown-art/', () => {
     assert.equal(artUrl('some file (1).png'), '/countdown-art/some%20file%20(1).png')
+  })
+})
+
+// albumAssets pages POST /api/search/metadata, which replaced the album
+// response's `assets` field (removed in Immich v3). fetch is stubbed; nothing
+// leaves the process.
+describe('albumAssets', () => {
+  const realFetch = globalThis.fetch
+  afterEach(() => { globalThis.fetch = realFetch })
+
+  function stub(pages) {
+    const calls = []
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body)
+      calls.push({ url, method: init.method, body, headers: init.headers })
+      const page = pages[body.page - 1]
+      return new Response(JSON.stringify(page), { status: 200 })
+    }
+    return calls
+  }
+
+  it('follows nextPage until it runs out and returns every item in order', async () => {
+    const calls = stub([
+      { assets: { items: [{ id: 'a' }, { id: 'b' }], nextPage: '2' } },
+      { assets: { items: [{ id: 'c' }], nextPage: null } },
+    ])
+    const got = await albumAssets('http://immich', 'album-1', 'key')
+    assert.deepEqual(got.map((a) => a.id), ['a', 'b', 'c'])
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0].url, 'http://immich/api/search/metadata')
+    assert.equal(calls[0].method, 'POST')
+    assert.deepEqual(calls[0].body, { albumIds: ['album-1'], page: 1, size: 1000, withExif: true })
+    assert.equal(calls[1].body.page, 2)
+    assert.equal(calls[0].headers['x-api-key'], 'key')
+    assert.equal(calls[0].headers['Content-Type'], 'application/json')
+  })
+
+  it('stops on a nextPage that does not move forward', async () => {
+    const calls = stub([{ assets: { items: [{ id: 'a' }], nextPage: '1' } }])
+    assert.deepEqual((await albumAssets('http://immich', 'x', 'k')).map((a) => a.id), ['a'])
+    assert.equal(calls.length, 1)
+  })
+
+  it('throws instead of returning an empty album when the shape is wrong', async () => {
+    stub([{ items: [] }])
+    await assert.rejects(albumAssets('http://immich', 'x', 'k'), /no assets\.items/)
   })
 })
