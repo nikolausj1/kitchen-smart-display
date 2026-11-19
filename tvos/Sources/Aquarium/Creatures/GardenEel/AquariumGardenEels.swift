@@ -45,8 +45,14 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
         var look: Float = 0, lookWant: Float = 0
         var joints: [SIMD3<Float>] = []
         var hiddenUntil: Double = 0
+        /// Round 5: after a knock, when the fright clock lets this one come back up (nil: no knock hold).
+        var knockRelease: Double?
     }
     var eels: [E] = []
+    var lastKnock: Double = -1
+    /// How many eels are down their burrows (nothing but, at most, the head tip showing): for the render tool.
+    public var burrowedCount: Int { eels.filter { $0.out < 1.0 * k }.count }
+    public var eelCount: Int { eels.count }
     var simTime: Double = 0
     var bindFrames: [simd_float3x3] = []
     var bindPivots: [SIMD3<Float>] = []
@@ -257,7 +263,9 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
             eels[i].duckAt = -1
             eels[i].nextLunge = rng.range(2, 12)
             eels[i].hiddenUntil = 0
+            eels[i].knockRelease = nil
         }
+        lastKnock = -1
     }
 
     public func update(context: AquariumContext) {
@@ -296,6 +304,17 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
     func step(_ ctx: AquariumContext, h: Float) {
         let now = simTime
         let solids = world.movingSolids()
+        // round 5: a knock ducks the whole colony (the wave from the struck glass, a few hundred ms across) and keeps
+        // every eel down until its own fright clock lets go, so they rise one by one
+        for d in ctx.disturbances where d.glassTap != nil && d.time > lastKnock && d.time <= now {
+            lastKnock = d.time
+            guard let sc = world.scene, let g = d.glassTap else { continue }
+            for i in eels.indices {
+                let id = Int(truncatingIfNeeded: seed) &* 32 &+ i
+                eels[i].knockRelease = sc.frightRelease(id: id, boldness: AquariumScene.boldness(id: id)) ?? (now + 7)
+                eels[i].duckAt = d.time + Double(simd_distance(eels[i].burrow, g.knock) / max(50, g.sweepSpeed))
+            }
+        }
         for i in eels.indices {
             var e = eels[i]
             e.t -= h
@@ -319,7 +338,11 @@ public final class AquariumGardenEels: AquariumAnimals, AquariumCritterFollow {
                 e.out = max(0, e.out - h * max(10 * k, e.out * 7))
                 if e.out <= 0.01 { e.mode = .hidden; e.out = 0 }
             case .hidden:
-                if now >= e.hiddenUntil && !covered && th.level < 0.32 {
+                if let r = e.knockRelease {
+                    // held down, whatever the neighbours do, until the fright clock lets this one up
+                    e.hiddenUntil = max(e.hiddenUntil, r)
+                    if now >= r && !covered { e.knockRelease = nil; e.mode = .peek; e.t = rng.range(1.2, 2.8); e.wantOut = 2.1 * k }
+                } else if now >= e.hiddenUntil && !covered && th.level < 0.32 {
                     e.mode = .peek; e.t = rng.range(1.2, 2.8)
                     e.wantOut = 2.1 * k
                     if log { print(String(format: "eel %d: peeks at %.2f", i, now)) }

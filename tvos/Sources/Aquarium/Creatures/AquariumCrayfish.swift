@@ -77,6 +77,11 @@ public final class AquariumCrayfish: AquariumAnimals {
         var lastDisturb: Double = -1
         var calmSince: Double = 0
         var hideUntil: Double = 0
+        /// Round 5: the scene time the fright clock lets it leave the den after a knock (nil: no knock hold).
+        var knockRelease: Double?
+        var flipBoost: Float = 1       // thrust multiplier: a knock flips harder, straight at cover
+        /// Round 5: cover to run to instead of the den (a den the camera can still see into; nil: the den).
+        var knockSpot: SIMD3<Float>?
         var pickT: Float = -1, pickSide = 0, picksLeft = 0, pickSpot = SIMD3<Float>.zero
         var antennae: [[SIMD3<Float>]] = []
         var antennaePrev: [[SIMD3<Float>]] = []
@@ -393,16 +398,31 @@ public final class AquariumCrayfish: AquariumAnimals {
         for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
             s.lastDisturb = d.time
             let knock = d.glassTap != nil
-            let d = d.felt(at: s.pos)   // tap the glass (AquariumTapGlass.swift): a soft knock only freezes it
+            let d = d.felt(at: s.pos)   // tap the glass (AquariumTapGlass.swift)
             let dist = simd_length(d.position - s.pos)
             // the wave reaches it (2 m/s) after the event; stronger and nearer is scarier
-            let fear = d.strength * max(0, 1 - dist / 95)
+            // round 5: a knock is always a full scare (no soft-tap freeze): tail-flip home, stay until the fright clock lets go
+            var fear = d.strength * max(0, 1 - dist / 95)
+            if knock { fear = 1 }
             s.calmSince = simTime
             if fear < 0.12 { continue }
-            if s.mode == .den { s.hideUntil = max(s.hideUntil, simTime + Double(rng.range(28, 44))); continue }
+            if knock, let sc = scene {
+                let rel = sc.frightRelease(id: Int(truncatingIfNeeded: seed), boldness: AquariumScene.boldness(id: Int(truncatingIfNeeded: seed))) ?? (simTime + 7)
+                s.knockRelease = rel
+                s.calmSince = rel - 18      // the usual 18 s calm wait is the clock's job now
+                s.knockSpot = nil
+                if !den.cave, !sc.hiddenFromCouch(den.inside + SIMD3(0, 3 * k, 0)),
+                   let sp = sc.hideSpot(from: s.pos, aboveSand: 0...3, reach: 70, claim: Int(truncatingIfNeeded: seed)) {
+                    s.knockSpot = SIMD3(sp.position.x, sand(sp.position.x, sp.position.z), sp.position.z)
+                }
+            }
+            if s.mode == .den {
+                s.hideUntil = knock ? max(s.hideUntil, s.knockRelease ?? 0) : max(s.hideUntil, simTime + Double(rng.range(28, 44)))
+                continue
+            }
             if case .haul = s.mode { endHaul(outOfView: false) }
             if s.mode == .haulGrip || s.mode == .haulApproach { endHaul(outOfView: false) }
-            if fear < 0.3 && (dist > 30 || knock) {
+            if fear < 0.3 && dist > 30 && !knock {
                 // far off: freeze with claws up for a moment, then go home
                 s.faceTarget = d.position; s.clawRaiseT = 0.8; s.clawSpreadT = 0.7
                 s.hideUntil = simTime + Double(rng.range(20, 30))
@@ -416,10 +436,20 @@ public final class AquariumCrayfish: AquariumAnimals {
             var toDen = den.mouth - s.pos; toDen.y = 0
             if simd_length(toDen) > 1 { toDen = simd_normalize(toDen); if simd_dot(toDen, away) > -0.2 { away = simd_normalize(away * 0.6 + toDen * 0.4) } }
             s.flipDir = away
+            s.flipBoost = 1
             s.flipsLeft = Int(3 + min(2, fear * 3)) + (rng.unit() < 0.4 ? 1 : 0)
+            if knock {
+                // straight at cover (it swims backwards, the flip carries it tail first), hard, as many flips as the distance needs
+                let goal = s.knockSpot ?? den.inside
+                var to = goal - s.pos; to.y = 0
+                let dist = simd_length(to)
+                if dist > 1 { s.flipDir = to / dist }
+                s.flipBoost = 1.7
+                s.flipsLeft = max(2, min(7, Int((dist / (10 * k.squareRoot())).rounded(.up))))
+            }
             s.flipT = -rng.range(0.04, 0.12)     // latency
             s.flipPeriod = rng.range(0.22, 0.29)
-            s.hideUntil = simTime + Double(rng.range(32, 50))
+            s.hideUntil = knock ? (s.knockRelease ?? simTime + 7) : simTime + Double(rng.range(32, 50))
             setMode(.flip)
         }
         // round 4: the net coming down close is the classic startle: the tail-flip away from the hoop
@@ -431,7 +461,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                 if s.mode == .haulGrip || s.mode == .haulApproach { endHaul(outOfView: false) }
                 var away = s.pos - n.hoopCenter; away.y = 0
                 if simd_length(away) < 1e-3 { away = -forward }
-                s.flipDir = simd_normalize(away)
+                s.flipDir = simd_normalize(away); s.flipBoost = 1
                 s.flipsLeft = Int(rng.range(3, 6))
                 s.flipT = -rng.range(0.04, 0.1)
                 s.flipPeriod = rng.range(0.22, 0.28)
@@ -472,8 +502,11 @@ public final class AquariumCrayfish: AquariumAnimals {
             denHere = false
             approachingDen = true
             defer { approachingDen = false }
-            walkToward(den.cave ? den.mouth + den.facing * 1 : den.inside, speed: 7.5 * k.squareRoot(), arrive: 3) {
-                self.s.faceTarget = nil; self.setMode(.den)
+            // (after a knock it runs flat out, and to real cover if the den is in view)
+            walkToward(s.knockSpot ?? (den.cave ? den.mouth + den.facing * 1 : den.inside), speed: (s.knockRelease != nil ? 26 : 7.5) * k.squareRoot(), arrive: 3) {
+                self.s.faceTarget = nil
+                if self.s.knockSpot != nil || (self.s.knockRelease != nil && !self.den.cave) { self.denHere = true }   // (held where it stands: that is the hidden spot)
+                self.setMode(.den)
             }
             if log && Int(s.modeT * 20) % 60 == 0 { say(String(format: "flee: at (%.1f %.1f %.1f) den mouth (%.1f %.1f %.1f)", s.pos.x, s.pos.y, s.pos.z, den.mouth.x, den.mouth.y, den.mouth.z)) }
             // cannot get home (blocked, or too far): press down where it is, claws up, and wait it out
@@ -482,7 +515,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             return
         case .den:
             settleInDen()
-            if now > s.hideUntil, now - s.calmSince > 18 { setMode(.emerge); s.goal = emergeGoal() }
+            if now > s.hideUntil, now - s.calmSince > 18 { s.knockSpot = nil; s.knockRelease = nil; denHere = false; setMode(.emerge); s.goal = emergeGoal() }
             // hiding in the open in front of the album on show (the new sleeve landed behind it): once things calm,
             // it creeps off to one side instead (integration, round 3: one album in view)
             else if denHere, s.modeT > 8, now - lastArtCheck > 1, ({ lastArtCheck = now; return true })(), inFrontOfArt(s.pos) {
@@ -653,10 +686,11 @@ public final class AquariumCrayfish: AquariumAnimals {
             s.yawRate = ang * 2
             let d = simd_dot(toIn, -faceOut)
             // round 4: it stops a few cm short of the back (head and claws in the mouth, legs clear of the walls)
-            s.vf = d > 3.5 * k ? -2.4 * k.squareRoot() : 0
+            s.vf = d > (s.knockRelease != nil ? 2.5 : 3.5) * k ? -(s.knockRelease != nil ? 14 : 2.4) * k.squareRoot() : 0
         } else {
             var toIn = den.inside - s.pos; toIn.y = 0
-            if simd_length(toIn) > 2 { steerTo(den.inside, speed: 3); return }
+            // (held after a knock: it settles within 3 cm of the back and stays put, not nosing about the rock)
+            if simd_length(toIn) > (s.knockRelease != nil ? 3 : 2) { steerTo(den.inside, speed: s.knockRelease != nil ? 6 : 3); return }
             let ang = angleDiff(atan2(-den.facing.z, den.facing.x), s.yaw)
             s.yawRate = max(-1, min(1, ang * 2)); s.vf = 0
         }
@@ -871,16 +905,25 @@ public final class AquariumCrayfish: AquariumAnimals {
             if amp > 0 && u < 0.33 {
                 // thrust: tail first, a little up
                 let fade = 1 - Float(n) * 0.12
-                s.vel += (backDir * 520 + SIMD3(0, 95, 0)) * k.squareRoot() * fade * h
+                s.vel += (backDir * 520 * s.flipBoost + SIMD3(0, 95, 0)) * k.squareRoot() * fade * h
                 // face away from where it is going (it swims backwards)
                 let want = atan2(backDir.z, -backDir.x)
                 s.yaw += angleDiff(want, s.yaw) * min(1, h * 10)
                 if !s.airborne || u < 0.05 { kickSilt() }
             }
-            if n >= s.flipsLeft && s.pos.y <= ground(s.pos.x, s.pos.z) + 1.9 * k + 0.05 && simd_length(s.vel) < 6 {
+            // (or wedged against stone or wood in the air for 1.2 s after its last flip: it lands where it is, so a knock still gets it home)
+            if n >= s.flipsLeft && ((s.pos.y <= ground(s.pos.x, s.pos.z) + 1.9 * k + 0.05 && simd_length(s.vel) < 6) || s.flipT > Float(s.flipsLeft) * P + 1.2) {
                 // landed: on its feet, run home
+                s.vel = .zero; s.airborne = false
                 for i in 0..<8 { var f = flatWorld(rest[i], pos: s.pos, yaw: s.yaw); f.y = ground(f.x, f.z); s.legs[i].foot = f; s.legs[i].swing = false }
                 s.vf = 0
+                // after a knock the flip carried it tail first at the cave and it faces out: straight in, no walk round
+                if s.knockRelease != nil, den.cave, s.knockSpot == nil, simd_length(SIMD2(s.pos.x - den.inside.x, s.pos.z - den.inside.z)) < 30 {
+                    denHere = false; setMode(.den); return
+                }
+                if s.knockRelease != nil, !den.cave, s.knockSpot == nil, simd_length(SIMD2(s.pos.x - den.inside.x, s.pos.z - den.inside.z)) < 12 {
+                    denHere = true; setMode(.den); return
+                }
                 setMode(.flee); s.modeT = 0.3
                 return
             }

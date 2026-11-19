@@ -60,6 +60,12 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
     private var flare: Float = 0.4, droop: Float = 0.2
     private var ripple: Float = 0
     private var shimmy: Float = 0
+    // tap the glass (AquariumHide.swift): bolt to cover, hold by the shared clock, then back to patrolling
+    private var taps = FishTapWatch()
+    private var hide: FishHide
+    private var shade: FishShade?
+    private var lastMurkT: Double = 0
+    private let field: FishObstacleField
     public static let step: Double = 1.0 / 120.0
 
     public init?(scene: AquariumScene, scale: Float, start: SIMD3<Float> = SIMD3(20, 55, -20), label: String = "fish.betta") {
@@ -67,6 +73,8 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
         guard let tp = FishTemplate.make(sp, method: .mesh, scene: scene) else { return nil }
         species = sp; self.scene = scene; template = tp; self.start = start
         baseRandom = scene.random.fork(label); rng = baseRandom
+        hide = FishHide(label: label)
+        field = FishObstacleField(scene: scene)
         let (n, g) = tp.instance(lengthCM: sp.lengthCM)
         fishNode = n; geometry = g; masks = tp.uniformMasks
         motor = FishMotor(species: sp, length: sp.lengthCM, position: start, yaw: 0.3, rng: baseRandom.fork("motor"))
@@ -79,6 +87,7 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
         fishNode.addChildNode(fn)
         node.addChildNode(fishNode)
         node.name = label
+        shade = FishShade(node: fishNode)
         reset()
     }
 
@@ -87,13 +96,17 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
         motor = FishMotor(species: species, length: species.lengthCM, position: start, yaw: 0.3, rng: baseRandom.fork("motor"))
         act = .patrol; actLeft = rng.range(8, 14); goal = start; face = nil
         lat = 0; latV = 0; sweep = 0; sweepV = 0; flare = 0.4; droop = 0.2; ripple = 0; shimmy = 0
+        taps.reset(); hide.end(); hide.murk = 0; lastMurkT = 0
     }
 
     public func update(context: AquariumContext) {
         if context.time + 1e-6 < simTime { reset() }
         let h = Float(Self.step)
+        taps.ingest(context.disturbances)
         while simTime + Self.step <= context.time + 1e-7 {
-            if stepIndex % 4 == 0 { think(h * 4) }
+            if let d = taps.next(at: simTime, position: motor.pos) { knocked(d) }
+            if hide.active && !hide.holding(scene: scene, at: simTime) { release() }
+            if stepIndex % 4 == 0 && !hide.active { think(h * 4) }
             var it = FishIntent()
             let to = goal - motor.pos, d = simd_length(to)
             it.direction = d > 1e-3 ? to / d : motor.forward
@@ -106,10 +119,20 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
                 if let f = face { it.direction = simd_normalize(f - motor.pos + SIMD3(0, 0.001, 0)) }
             }
             motor.gapeBias = act == .flare ? 0.5 : 0
+            if hide.active { it = hide.intent(for: motor) }
             motor.step(h, intent: it, flow: .zero)
+            if hide.active { hide.drive(&motor, h) }
+            if hide.active {
+                // the long fins are a body's width out: keep rock and stems off it on the dash
+                var p = motor.pos, v = motor.vel
+                field.resolve(position: &p, velocity: &v, radius: motor.L * 0.3)
+                motor.pos = p; motor.vel = v
+            }
             stepFins(h)
             simTime += Self.step; stepIndex += 1
         }
+        hide.stepMurk(position: motor.pos, scene: scene, dt: Float(simTime - lastMurkT)); lastMurkT = simTime
+        shade?.set(hide.murk)
         fishNode.simdPosition = motor.pos
         fishNode.simdOrientation = simd_quatf(angle: motor.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: motor.pitch, axis: SIMD3(0, 0, 1))
             * simd_quatf(angle: motor.roll + shimmy, axis: SIMD3(1, 0, 0))
@@ -142,6 +165,22 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
         droop += (droopT - droop) * min(1, h * 0.6)
         ripple += h * 2 * .pi * (0.45 + 0.4 * flare + 0.3 * speed)
         shimmy = act == .flare ? 0.12 * sin(Float(simTime) * 9) * flare : shimmy * 0.95
+    }
+
+    /// A knock reached it: a C-start away and a dash into cover the couch cannot see, fins clamped (the rest pose).
+    private func knocked(_ d: AquariumDisturbance) {
+        guard let sc = scene else { return }
+        if !hide.active || !hide.arrived(motor.pos, within: motor.L) {
+            hide.start(scene: sc, from: motor.pos, band: 4...40, reach: 85, bodyLength: motor.L, at: simTime)
+            motor.startle(awayYaw: hide.awayYaw(from: motor.pos), strength: 1)
+        }
+        act = .rest; face = nil; shimmy = 0
+    }
+
+    /// The shared clock says it may come out: patrol again from where it is.
+    private func release() {
+        hide.end()
+        act = .patrol; actLeft = rng.range(0.5, 3); face = nil; goal = motor.pos
     }
 
     private func think(_ dt: Float) {

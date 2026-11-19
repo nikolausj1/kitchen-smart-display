@@ -462,6 +462,8 @@ public final class AquariumScene {
             defer { AquariumFilterFlow.bakedPlume = nil }
             pb.build(medium: medium)
             plantBed = pb
+            // round 5: the reef's retractors stay shut on the shared fright clock (AquariumHide.swift)
+            pb.reef?.frightClock = { [unowned self] id, b in self.frightRelease(id: id, boldness: b) }
             plants = pb; attach(pb, replacing: nil)
             let eq = AquariumEquipment(composition: c, tank: tank, flow: f, random: random,
                                        sandHeight: { [sand] x, z in sand.height(x: x, z: z) })

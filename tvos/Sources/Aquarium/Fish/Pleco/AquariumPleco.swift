@@ -88,6 +88,12 @@ public final class AquariumPleco: AquariumAnimals {
     private var rockSpots: [Surface] = []
     private var seen = Set<String>()
     private var external: [AquariumDisturbance] = []
+    // tap the glass (AquariumHide.swift): it always dives to a low hidden spot and stays by the shared fright clock
+    private let fid: Int
+    private var tapHide = false
+    private var tapPending: Double?
+    private var quick = false            // a bolt: a short lift and settle
+    private var liftDur: Float = 0.35, settleDur: Float = 0.6
 
     /// Round 4 (extras): the oral disc's contact point while it clings to the front glass and rasps (nil otherwise),
     /// for the glass algae (`AquariumGlassGrazer`, adopted in AquariumGlassFilm.swift).
@@ -106,6 +112,7 @@ public final class AquariumPleco: AquariumAnimals {
         self.tank = scene.tank
         self.marks = lm
         self.lengthCM = 12 * scale
+        fid = FishPanic.id(seed)
         rng = scene.random.fork(seed)
         rng0 = rng
         let m = SCNMaterial()
@@ -333,6 +340,7 @@ public final class AquariumPleco: AquariumAnimals {
         creepWait = rng.range(1, 3)
         creepLeft = 0
         hideUntil = -1; calmUntil = -1
+        tapHide = false; tapPending = nil; quick = false; liftDur = 0.35; settleDur = 0.6
         coveredT = 0
         external = []
         seen = []
@@ -352,6 +360,7 @@ public final class AquariumPleco: AquariumAnimals {
         while simTime + Self.step <= context.time + 1e-7 {
             external.sort { $0.time < $1.time }
             while let d = external.first, d.time <= simTime + Self.step { external.removeFirst(); react(to: d) }
+            if let t = tapPending, t <= simTime { tapPending = nil; tapBolt() }
             if let t = forcedMoves.first, t <= simTime {
                 forcedMoves.removeFirst()
                 // (look development, round 4: AQ_PLECO_ROCK=1 sends a forced move to a stone, to see it side on)
@@ -369,6 +378,7 @@ public final class AquariumPleco: AquariumAnimals {
     }
 
     private func react(to d: AquariumDisturbance) {
+        if d.glassTap != nil { tapPending = d.felt(at: pos).time + 0.06; return }   // round 5: always a full scare
         let d = d.felt(at: pos)   // tap the glass (AquariumTapGlass.swift)
         let r = simd_length(d.position - pos)
         let reach = (35 + 50 * d.strength) * sqrt(lengthCM / 12)
@@ -385,11 +395,44 @@ public final class AquariumPleco: AquariumAnimals {
         }
     }
 
+    /// A knock reached it: dive to a low spot the couch cannot see (a stone's foot, a thicket, the cave), whatever it was
+    /// doing and wherever it is, and keep still until the shared fright clock lets it out.
+    private func tapBolt() {
+        guard let sc = scene else { return }
+        let L = lengthCM
+        if let r = sc.frightRelease(id: fid, boldness: AquariumScene.boldness(id: fid)) { calmUntil = max(calmUntil, r) }
+        // already tucked away (a second knock): stay put, the clock has restarted
+        if tapHide && mode == .cling && !surface.glass && sc.hiddenFromCouch(pos + up * (0.15 * L)) { return }
+        tapHide = true
+        creepLeft = 0
+        rasping = false
+        var dest: Surface?
+        if let s = sc.hideSpot(from: pos, aboveSand: 0...6, reach: 90, claim: fid) {
+            let sand = sc.sandHeight(x: s.position.x, z: s.position.z)
+            dest = Surface(point: SIMD3(s.position.x, max(sand + 0.3, s.position.y - 0.15 * L), s.position.z), normal: SIMD3(0, 1, 0), glass: false)
+        }
+        // its own stone, if that hides it and is no further than the open spot
+        if let r = pickRock(awayFrom: sc.fright?.tap.knock, low: true), sc.hiddenFromCouch(r.point + r.normal * (0.15 * L)) {
+            if dest == nil || simd_length(r.point - pos) < simd_length(dest!.point - pos) + 10 { dest = r }
+        }
+        if dest == nil {
+            let kx = sc.fright?.tap.knock.x ?? 0
+            let x = (kx > 0 ? -1 : 1) * (tank.width / 2 - 12), z = -tank.depth + 8
+            dest = Surface(point: SIMD3(x, sc.sandHeight(x: x, z: z) + 0.3, z), normal: SIMD3(0, 1, 0), glass: false)
+        }
+        // from mid-swim: lift off from where it is
+        surface.point = pos
+        if mode != .cling { surface.normal = up }
+        quick = true; liftDur = 0.18; settleDur = 0.3
+        letGo(to: dest, danger: sc.fright?.tap.knock, fast: true)
+    }
+
     private func letGo(to dest: Surface?, danger: SIMD3<Float>? = nil, fast: Bool = false) {
         var to = dest ?? pickGlass(awayFrom: danger)
         if to.glass && coversSleeve(to.point), let r = pickRock(awayFrom: danger, low: false) { to = r }   // all glass taken by albums
         fromSurface = surface
         target = to
+        creepLeft = 0       // (a creep that began the same step must not carry on from the old spot after the swim)
         mode = .lift
         liftT = 0
         let L = lengthCM
@@ -417,8 +460,8 @@ public final class AquariumPleco: AquariumAnimals {
         let top = tank.waterline - 0.5 * L
         c1.y = min(c1.y, top); c2.y = min(c2.y, top)
         path = (a, c1, c2, dEnd)
-        let speed = (fast ? 2.6 : 1.1) * L / sqrt(L / 12)     // body lengths per second, dynamically similar
-        pathDur = max(0.8, bezLength() / speed)
+        let speed = (quick ? 6.5 : (fast ? 2.6 : 1.1)) * L / sqrt(L / 12)     // body lengths per second, dynamically similar
+        pathDur = max(quick ? 0.3 : 0.8, bezLength() / speed)
         pathT = 0
         rasping = false
     }
@@ -445,6 +488,10 @@ public final class AquariumPleco: AquariumAnimals {
             finScull += (0 - finScull) * min(1, h * 3)
             stayLeft -= h
             if simTime > calmUntil { rasping = true }
+            // the shared fright clock lets it out: back to the glass like any pleco that has finished a rest
+            if tapHide && !(scene?.isFrightened(id: fid, boldness: AquariumScene.boldness(id: fid), at: simTime) ?? false) {
+                tapHide = false; calmUntil = simTime; stayLeft = 0; hideUntil = -1
+            }
             // the idle tail: now and then a slow fan to one side and back
             tailIdle += h
             bend = 0.05 * sin(tailIdle * 0.5 / ts) * max(0, sin(tailIdle * 0.13))
@@ -529,12 +576,12 @@ public final class AquariumPleco: AquariumAnimals {
             waveAmp += (0.13 - waveAmp) * min(1, h * 8)
             wavePhase += 2 * .pi * 3.2 / ts * h
             finScull = 1
-            let u = min(1, liftT / 0.35)
+            let u = min(1, liftT / liftDur)
             pos = (fromSurface?.point ?? pos) + (path.0 - (fromSurface?.point ?? pos)) * u
             let tan0 = simd_normalize(path.1 - path.0 + SIMD3(0, 1e-4, 0))
             fwd = simd_normalize(fwd + (tan0 - fwd) * min(1, h * 5))
             up = simd_normalize(up + (SIMD3(0, 1, 0) - up) * min(1, h * 3))
-            if liftT >= 0.35 { mode = .swim }
+            if liftT >= liftDur { mode = .swim }
         case .swim:
             pathT += h / pathDur
             let t = min(1, pathT)
@@ -554,7 +601,7 @@ public final class AquariumPleco: AquariumAnimals {
             // onto the new surface: belly down, the disc grips, fins flatten
             liftT += h
             guard let to = target else { mode = .cling; break }
-            let u = min(1, liftT / 0.6)
+            let u = min(1, liftT / settleDur)
             let e = u * u * (3 - 2 * u)
             pos = path.3 + (to.point - path.3) * e
             vel = .zero
@@ -569,6 +616,7 @@ public final class AquariumPleco: AquariumAnimals {
                 surface = to
                 surface.point = pos
                 glassTop = max(34, pos.y + 3)
+                quick = false; liftDur = 0.35; settleDur = 0.6
                 mode = .cling
                 creepWait = rng.range(1.5, 4)
                 (fwd, up) = basis(for: surface, heading: heading)

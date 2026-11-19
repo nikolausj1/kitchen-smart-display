@@ -54,6 +54,8 @@ public final class AquariumPuffer: AquariumAnimals {
         case startled(from: SIMD3<Float>, puffAfter: Bool)
         case puffing
         case approach(goal: SIMD3<Float>)
+        /// Round 5 (tap the glass, AquariumHide.swift): bolted to a spot the couch cannot see, held by the fright clock.
+        case hide(spot: SIMD3<Float>)
     }
 
     struct POI {
@@ -78,6 +80,12 @@ public final class AquariumPuffer: AquariumAnimals {
         var focus: SIMD3<Float>?
         var nextPuff: Double = 300
         var pendingStartle: (time: Double, from: SIMD3<Float>, strength: Float)?
+        /// Round 5: a knock on the glass that has not reached it yet (scene time), and whether it will puff in cover.
+        var pendingTap: Double?
+        var tapPuff = false
+        var hideInMurk = false
+        var hideMurk: Float = 0
+        var bolt: FishBolt?
         var cruiseDir: Float = 1
         var peckLeft: Float = 0
         var lastPOI = -1
@@ -118,6 +126,7 @@ public final class AquariumPuffer: AquariumAnimals {
     public var inspectCap: Float = 13
 
     private let templates: [PufferTemplate]
+    private let label: String
     private let tank: AquariumTankSpec
     private weak var scene: AquariumScene?
     private let baseRandom: AquariumRandom
@@ -156,6 +165,7 @@ public final class AquariumPuffer: AquariumAnimals {
         self.scene = scene
         self.count = count
         self.start = start
+        self.label = label
         baseRandom = scene.random.fork(label)
         rng = baseRandom
         var t = [PufferTemplate]()
@@ -275,7 +285,9 @@ public final class AquariumPuffer: AquariumAnimals {
         for i in fish.indices {
             if fish[i].visit.isAway { continue }
             let m = fish[i].motor
-            let d = d.felt(at: m.pos)   // tap the glass (AquariumTapGlass.swift)
+            // round 5: a knock is a full scare for everyone: it bolts for cover (and may puff there)
+            if d.glassTap != nil { fish[i].pendingTap = d.felt(at: m.pos).time + Double(0.05 + 0.1 * rng.unit()); continue }
+            let d = d.felt(at: m.pos)
             let r = simd_length(m.pos - d.position)
             let reach = 22 + 45 * d.strength
             if r > reach { continue }
@@ -315,6 +327,8 @@ public final class AquariumPuffer: AquariumAnimals {
                 }
                 fish[i].motor.step(h, cmd: fish[i].cmd, flow: lineup == nil ? flow : .zero,
                                    eyeSH: fish[i].template.eyeSH, eyeZ: fish[i].template.eyeZ)
+                // round 5: bolting to cover, the position follows the scripted dash (the motor only animates the swim)
+                if var b = fish[i].bolt { let r = b.advance(h); fish[i].motor.pos = r.pos; fish[i].motor.vel = r.vel; fish[i].bolt = b }
                 if let c = netCatch, c.fish == i, c.stage != .marked { netStep(h); continue }
                 if let lu = lineup, i < lu.count { fish[i].motor.pos = lu[i]; fish[i].motor.vel = .zero }
                 if fish[i].ghost > 0 {
@@ -326,7 +340,7 @@ public final class AquariumPuffer: AquariumAnimals {
                     fish[i].motor.pos.z = max(-tank.depth + 0.5 * L, min(-0.3 * L, fish[i].motor.pos.z))
                     fish[i].motor.pos.y = max(6, min(tank.waterline - 0.3 * L, fish[i].motor.pos.y))
                 } else {
-                    constrain(&fish[i].motor)
+                    constrain(&fish[i].motor, squeeze: fish[i].bolt != nil)
                     let L = fish[i].motor.L
                     let wantsToMove = fish[i].cmd.target.map { simd_length($0 - fish[i].motor.pos) > 0.3 * L } ?? false
                     if simd_length(fish[i].motor.pos - fish[i].anchor) > 0.6 || !wantsToMove || fish[i].motor.puffing {
@@ -361,7 +375,7 @@ public final class AquariumPuffer: AquariumAnimals {
         var c = SIMD3<Float>.zero
         var present = 0
         for f in fish {
-            f.shade?.set(f.visit.murk)
+            f.shade?.set(max(f.visit.murk, f.hideMurk))
             if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
             if f.visit.isAway { continue }
             present += 1
@@ -399,11 +413,11 @@ public final class AquariumPuffer: AquariumAnimals {
         return String(describing: fish[i].act).components(separatedBy: "(").first ?? ""
     }
 
-    private func constrain(_ m: inout PufferMotor) {
+    private func constrain(_ m: inout PufferMotor, squeeze: Bool = false) {
         let rB = m.L * (0.2 + 0.2 * m.inflate)
         let half = m.L * 0.5
         let xMax = tank.width / 2 - half
-        let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L * 0.16 + rB
+        let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L * 0.16 + rB * (squeeze ? 0.5 : 1)
         let top = tank.waterline - m.L * 0.15 - rB
         func clampAxis(_ v: inout Float, _ lo: Float, _ hi: Float, _ vel: inout Float) {
             if v < lo { v = lo; if vel < 0 { vel = 0 } }
@@ -415,7 +429,7 @@ public final class AquariumPuffer: AquariumAnimals {
         // never inside a sleeve (resting or falling) either
         if let fl = field {
             var p = m.pos, v = m.vel
-            fl.resolve(position: &p, velocity: &v, radius: m.L * 0.22 + rB * 0.5)
+            fl.resolve(position: &p, velocity: &v, radius: (m.L * 0.22 + rB * 0.5) * (squeeze ? 0.45 : 1))
             m.pos = p; m.vel = v
         }
         // round 3: nor through the pleco
@@ -423,7 +437,8 @@ public final class AquariumPuffer: AquariumAnimals {
         // never inside the hardscape: slide out along the gradient
         if let hs = scene?.hardscape {
             let d = hs.distance(to: m.pos)
-            let need = m.L * 0.22 + rB * 0.5
+            // (in cover after a knock it may squeeze up against the rock: that is where it hides)
+            let need = (m.L * 0.22 + rB * 0.5) * (squeeze ? 0.45 : 1)
             if d < need {
                 let e: Float = 0.6
                 let g = SIMD3(hs.distance(to: m.pos + SIMD3(e, 0, 0)) - d, hs.distance(to: m.pos + SIMD3(0, e, 0)) - d,
@@ -575,6 +590,9 @@ public final class AquariumPuffer: AquariumAnimals {
         let L = m.L
         f.actLeft -= dt
         f.actTime += dt
+        var hidingNow = false
+        if case .hide = f.act { hidingNow = true }
+        FishPanic.murkStep(&f.hideMurk, hiding: hidingNow, inMurk: f.hideInMurk, atBack: m.pos.z < -tank.depth + 0.8 * L + 10, dt: dt)
         var cmd = PufferCommand()
         cmd.speed = spec.cruiseBL * L
 
@@ -590,16 +608,40 @@ public final class AquariumPuffer: AquariumAnimals {
             return
         }
 
+        // round 5, tap the glass: it bolts to a spot the couch cannot see, puffs there (mostly), and stays by the fright
+        // clock; a second knock while it hides restarts the clock and it stays put
+        if let pt = f.pendingTap, pt <= now, let sc = scene {
+            f.pendingTap = nil
+            let id = FishPanic.id(label) &+ i &* 7919
+            var tucked = false
+            if case .hide(let s0) = f.act, simd_length(s0 - m.pos) < 0.7 * L { tucked = true }
+            if !tucked {
+                let cv = FishPanic.cover(sc, from: m.pos, band: 8...48, reach: 120, claim: id, length: L, tall: false, inset: 0.6 * L, clearance: 0.32 * L)
+                let spot = cv.spot
+                f.hideInMurk = cv.murk
+                f.act = .hide(spot: spot)
+                f.bolt = FishBolt(from: m.pos, to: spot)
+                // the C-start: swung most of the way round to the way out at once
+                f.motor.yaw = aqWrap(m.yaw + 0.7 * aqWrap(atan2(-(spot.z - m.pos.z), spot.x - m.pos.x) - m.yaw))
+                f.actTime = 0
+                f.motor.alert = 1
+                f.tapPuff = rng.unit() < 0.7
+                f.focus = sc.fright?.tap.knock
+            }
+            f.actLeft = 60
+        }
         // puffs: forced (look development), unprompted (random spacing), or after a startle
+        var hiding = false
+        if case .hide = f.act { hiding = true }
         let forced = forcedPuffs.contains { $0 <= now && $0 > now - Double(dt) * 1.01 }
-        if forced || (now >= f.nextPuff && !m.puffing) {
+        if (forced || (now >= f.nextPuff && !m.puffing)) && !hiding {
             if !m.puffing { f.motor.startPuff(); f.act = .puffing; f.actLeft = 60 }
             f.nextPuff = now + Double(rng.range(spec.puffInterval.lowerBound, spec.puffInterval.upperBound))
         }
         // a pending startle
         if let ps = f.pendingStartle, ps.time <= now {
             f.pendingStartle = nil
-            if !m.puffing {
+            if !m.puffing && !hiding {
                 let near = simd_length(ps.from - m.pos) < 30
                 let chance = spec.puffOnStartle * min(1, ps.strength) * (near ? 1 : 0.4)
                 f.act = .startled(from: ps.from, puffAfter: rng.unit() < chance)
@@ -620,6 +662,7 @@ public final class AquariumPuffer: AquariumAnimals {
         if let pi = pendingSleeveInspect, pi.time <= now, !m.puffing {
             var busy = false
             if case .startled = f.act { busy = true }
+            if hiding { busy = true }
             if !busy {
                 pendingSleeveInspect = nil
                 f.act = .inspect(poi: pi.poi, stage: 0); f.actLeft = 8; f.actTime = 0; f.lastPOI = pi.poi; f.inspectStart = now
@@ -649,6 +692,21 @@ public final class AquariumPuffer: AquariumAnimals {
             cmd.lookRight = from; cmd.lookLeft = from
             if puffAfter && f.actTime > 0.45 && !m.puffing { f.motor.startPuff(); f.act = .puffing; f.actLeft = 60 }
             if f.actLeft <= 0 { nextAct(&f, after: f.act) }
+        case .hide(let spot):
+            // dash to the spot in tail bursts, then hold there facing out; the clock says when to come out
+            let to = spot - m.pos, d = simd_length(to)
+            cmd.target = spot
+            cmd.speed = d > 0.3 * L ? min(3 * L, 0.5 * L + d * 2) : 0.15 * L
+            cmd.burst = (f.bolt.map { !$0.done } ?? false) && !m.puffing
+            cmd.allowBack = false
+            cmd.faceYaw = d < 0.5 * L ? -Float.pi / 2 : nil
+            cmd.lookRight = f.focus; cmd.lookLeft = f.focus
+            if f.tapPuff && d < 0.4 * L && !m.puffing { f.motor.startPuff(); f.tapPuff = false }
+            if !(scene?.isFrightened(id: FishPanic.id(label) &+ i &* 7919, boldness: AquariumScene.boldness(id: FishPanic.id(label) &+ i &* 7919), at: now) ?? false) {
+                // out again: if still puffed up, wait for the deflation, then its ordinary life
+                f.bolt = nil
+                if m.puffing { f.act = .puffing; f.actLeft = 60 } else { nextAct(&f, after: f.act) }
+            }
         case .approach(let goal):
             cmd.target = goal
             cmd.speed = spec.cruiseBL * L * 0.9
@@ -756,6 +814,8 @@ public final class AquariumPuffer: AquariumAnimals {
             cmd.lookRight = p; cmd.lookLeft = p
             if f.actLeft <= 0 || simd_length(toP) > 50 { nextAct(&f, after: f.act) }
         }
+        // (round 5: in cover it follows none of the territory rules below)
+        if case .hide = f.act { f.cmd = cmd; fish[i] = f; return }
         // room from the angelfish on the TV (FishSociety.screen): a goal that would put it on top of one is
         // moved aside, and if one sits over it while it holds station for a few seconds it moves on
         if let so = society, !so.angelfish.isEmpty, !m.puffing {

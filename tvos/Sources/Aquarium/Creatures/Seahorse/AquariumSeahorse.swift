@@ -39,7 +39,7 @@ public final class AquariumSeahorse: AquariumAnimals {
     var finBones: [Int] = []
     var pecBones: [Int] = []
 
-    enum Mode: String { case hold, swim, link }
+    enum Mode: String { case hold, swim, link, hide }
     struct H {
         let root: SCNNode
         let model: SCNNode
@@ -68,6 +68,9 @@ public final class AquariumSeahorse: AquariumAnimals {
         var partner = -1
         var linkPoint = SIMD3<Float>.zero
         var lastDisturb: Double = -1
+        /// Round 5: after a knock, when the fright clock lets it leave cover, and the cover it tucks into.
+        var knockRelease: Double?
+        var hideTo = SIMD3<Float>.zero
         var curl: Float = 0.8
         var tail: [SIMD3<Float>] = []  // world joint positions (NT + 1)
         var finPhase: Float = 0
@@ -301,6 +304,18 @@ public final class AquariumSeahorse: AquariumAnimals {
             var s = horses[i]
             s.t -= h
             s.finPhase += h
+            // round 5: a knock sends it into real cover (a hidden spot, deep in plants or stone) until the fright clock lets go
+            for d in ctx.disturbances where d.glassTap != nil && d.time > s.lastDisturb && d.time <= now {
+                s.lastDisturb = d.time
+                guard let sc = world.scene else { continue }
+                let id = Int(truncatingIfNeeded: seed) &* 16 &+ i
+                s.knockRelease = sc.frightRelease(id: id, boldness: AquariumScene.boldness(id: id)) ?? (now + 7)
+                if let sp = sc.hideSpot(from: s.pos, aboveSand: 4...26, reach: 110, claim: id) { s.hideTo = sp.position }
+                else { s.hideTo = SIMD3(s.pos.x > 0 ? -58 : 58, world.sand(s.pos.x, -48) + 8 * k, -48) }   // nothing in reach: the back corner
+                if s.mode == .link { s.mode = .swim; s.grip = 0; if s.partner >= 0 { horses[s.partner].partner = -1 }; s.partner = -1 }
+                s.mode = .hide; s.greet = 0; s.hurry = true
+                s.fear = 1
+            }
             // threats: the net, the album, a big fish, a startle
             let th = world.threat(at: s.pos, reach: 24 * k, fishReach: 7 * k, disturbances: ctx.disturbances, now: now, fishMin: 2.5)
             if th.level > s.fear { s.fear = th.level } else { s.fear = max(0, s.fear - h * 0.12) }
@@ -314,6 +329,25 @@ public final class AquariumSeahorse: AquariumAnimals {
                 if s.mode == .link { s.mode = .swim; s.t = 0; s.grip = 0; if s.partner >= 0 { horses[s.partner].partner = -1 }; s.partner = -1 }
             }
             switch s.mode {
+            case .hide:
+                // quick drift on the fin to cover, then tucked in, tail curled, dark, until released
+                s.grip = max(0, s.grip - h / 0.5)
+                var d = s.hideTo - s.pos
+                let dist = simd_length(d)
+                d = dist > 1e-3 ? d / dist : .zero
+                let wantV = d * min(14 * k, dist * 1.5 + 1)
+                s.vel += (wantV - s.vel) * min(1, h * 3)
+                s.pos += s.vel * h
+                if dist > 2 * k { s.yawWant = atan2(-d.z, d.x) }
+                let lean = SIMD2<Float>(-s.vel.x, s.vel.z) * 0.035 / k
+                s.tilt += (lean - s.tilt) * min(1, h * 2); s.tiltVel = .zero
+                s.curl = 0.95
+                s.fear = max(s.fear, 0.9)
+                if let r = s.knockRelease, now >= r {
+                    s.knockRelease = nil; s.fear = 0.5
+                    if let a = pickAnchor(for: i, near: s.pos, minD: 0, maxD: 90) ?? pickAnchor(for: i, near: nil, minD: 0, maxD: 400) { s.anchor = a.0; s.anchorF = a.1 }
+                    s.mode = .swim; s.hurry = false
+                }
             case .hold:
                 s.grip = min(1, s.grip + h / 1.2)
                 let ap = grass.point(blade: s.anchor, at: s.anchorF)

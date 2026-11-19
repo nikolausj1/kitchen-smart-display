@@ -22,7 +22,7 @@ public final class AquariumShrimp: AquariumAnimals {
     public private(set) var triangleCount = 0
     public var log = ProcessInfo.processInfo.environment["AQ_SHRIMP_LOG"] != nil
 
-    enum Mode { case pick, shuffle, swim, flick, sink }
+    enum Mode { case pick, shuffle, swim, flick, sink, scurry, hold }
     struct S {
         let root: SCNNode
         let bones: [SCNNode]
@@ -39,6 +39,9 @@ public final class AquariumShrimp: AquariumAnimals {
         var swimmeret: Float = 0
         var antPhase: Float = 0
         var lastDisturb: Double = -1
+        /// Round 5: after a knock, when the fright clock lets it leave cover, and the cover it runs to.
+        var knockRelease: Double?
+        var hideTo = SIMD3<Float>.zero
     }
     var shrimp: [S] = []
     var simTime: Double = 0
@@ -171,9 +174,21 @@ public final class AquariumShrimp: AquariumAnimals {
             // a startle in reach: the backward flick
             for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
                 s.lastDisturb = d.time
+                let knock = d.glassTap != nil
                 let d = d.felt(at: s.pos)   // tap the glass (AquariumTapGlass.swift)
                 let dist = simd_length(d.position - s.pos)
-                if d.strength * max(0, 1 - dist / 70) > 0.15 && s.mode != .flick {
+                if knock, let sc = scene {
+                    // round 5: flick, then scurry to a low hidden spot and stay until the fright clock lets go
+                    let id = Int(truncatingIfNeeded: seed) &* 16 &+ i
+                    s.knockRelease = sc.frightRelease(id: id, boldness: AquariumScene.boldness(id: id)) ?? (simTime + 7)
+                    if let sp = sc.hideSpot(from: s.pos, aboveSand: 0...3, reach: 80, claim: id) {
+                        s.hideTo = SIMD3(sp.position.x, sand(sp.position.x, sp.position.z) + 0.3, sp.position.z)
+                    } else {
+                        s.hideTo = SIMD3(s.pos.x, sand(s.pos.x, s.pos.z) + 0.3, s.pos.z)    // nothing in reach: sinks where it is
+                    }
+                    if s.mode == .hold || s.mode == .scurry { s.mode = .scurry; s.from = s.pos; s.to = s.hideTo; s.dur = simd_length(s.to - s.from) / (16 * k.squareRoot()) + 0.3; s.u = 0; continue }
+                }
+                if (knock || d.strength * max(0, 1 - dist / 70) > 0.15) && s.mode != .flick {
                     let back = SIMD3<Float>(-cos(s.yaw), 0, sin(s.yaw))
                     s.vel = back * rng.range(38, 55) * k.squareRoot() + SIMD3(0, rng.range(6, 14), 0)
                     s.mode = .flick; s.t = 0.35; s.curl = 1
@@ -236,7 +251,31 @@ public final class AquariumShrimp: AquariumAnimals {
                 s.pos += s.vel * h
                 s.curl = max(0, s.curl - h * 2.5)
                 s.pitch = 0.3
-                if s.t <= 0 { s.mode = .sink; s.t = rng.range(1.5, 3) }
+                if s.t <= 0 {
+                    if s.knockRelease != nil {
+                        s.mode = .scurry; s.from = s.pos; s.to = s.hideTo; s.u = 0
+                        s.dur = simd_length(s.to - s.from) / (16 * k.squareRoot()) + 0.3
+                    } else { s.mode = .sink; s.t = rng.range(1.5, 3) }
+                }
+            case .scurry:
+                // a low dash along the sand to cover (legs and swimmerets going)
+                s.u += h / s.dur
+                let u = min(1, s.u)
+                var np = s.from + (s.to - s.from) * (u * u * (3 - 2 * u))
+                np.y = max(np.y, sand(np.x, np.z) + 0.3)
+                let d = np - s.pos
+                if simd_length(SIMD2(d.x, d.z)) > 0.01 { s.yaw += angleDiff(atan2(-d.z, d.x), s.yaw) * min(1, h * 8) }
+                s.pitch *= 0.9
+                s.pos = np
+                s.swimmeret = 1
+                s.pickPhase += h * 6
+                s.up = simd_normalize(s.up * 0.9 + SIMD3(0, 0.1, 0))
+                if u >= 1 { s.mode = .hold }
+            case .hold:
+                // tucked in cover (still, antennae twitching) until released, then back to the nearest perch
+                s.swimmeret = max(0, s.swimmeret - h * 2)
+                s.pickPhase += h * 0.4
+                if simTime >= (s.knockRelease ?? 0) { s.knockRelease = nil; s.mode = .sink; s.t = 0 }
             case .sink:
                 s.pos.y -= 2.2 * h
                 s.swimmeret = 0.6
@@ -252,11 +291,11 @@ public final class AquariumShrimp: AquariumAnimals {
             }
             // never inside the glass or the hardscape
             s.pos.x = min(70, max(-70, s.pos.x)); s.pos.z = min(-1.5, max(-53, s.pos.z))
-            if let hs = scene?.hardscape as? AquariumScape, s.mode == .flick || s.mode == .sink {
+            if let hs = scene?.hardscape as? AquariumScape, s.mode == .flick || s.mode == .sink || s.mode == .scurry || s.mode == .hold {
                 let d = hs.distance(to: s.pos)
                 if d < 0.6 { s.pos += hs.normal(at: s.pos) * (0.6 - d) }
             }
-            if s.mode == .swim || s.mode == .flick, let sc = scene { sc.plantPushers.append(AquariumPlantPusher(position: s.pos, radius: 3 * k, velocity: s.vel)) }
+            if s.mode == .swim || s.mode == .flick || s.mode == .scurry, let sc = scene { sc.plantPushers.append(AquariumPlantPusher(position: s.pos, radius: 3 * k, velocity: s.vel)) }
             shrimp[i] = s
         }
     }
@@ -315,7 +354,7 @@ public final class AquariumShrimp: AquariumAnimals {
             b[1 + j].simdTransform = mat(R, piv)
         }
         // legs: front two pairs pick (down to the surface, up to the mouth, alternating), the rest stand or trail
-        let swimming = s.mode == .swim || s.mode == .flick || s.mode == .sink
+        let swimming = s.mode == .swim || s.mode == .flick || s.mode == .sink || s.mode == .scurry
         for (li, hip) in legHips.enumerated() {
             let pair = li / 2, sg: Float = li % 2 == 0 ? -1 : 1
             let (bu, bl) = legBones[li]

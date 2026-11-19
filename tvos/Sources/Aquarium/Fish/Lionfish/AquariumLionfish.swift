@@ -55,6 +55,11 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     private var spread: Float = 0.7
     private var swing: Float = 0
     private var gape: Float = 0
+    // tap the glass (AquariumHide.swift): bolt to cover, hold by the shared clock, then back to hovering
+    private var taps = FishTapWatch()
+    private var hide: FishHide
+    private var shade: FishShade?
+    private var lastMurkT: Double = 0
     public static let step: Double = 1.0 / 120.0
 
     public init?(scene: AquariumScene, scale: Float, start: SIMD3<Float> = SIMD3(-20, 42, -12), label: String = "fish.lionfish") {
@@ -62,6 +67,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         guard let tp = FishTemplate.make(sp, method: .mesh, scene: scene) else { return nil }
         species = sp; self.scene = scene; template = tp; self.start = start
         baseRandom = scene.random.fork(label); rng = baseRandom
+        hide = FishHide(label: label)
         let (n, g) = tp.instance(lengthCM: sp.lengthCM)
         fishNode = n; geometry = g; masks = tp.uniformMasks
         motor = FishMotor(species: sp, length: sp.lengthCM, position: start, yaw: 0.4, rng: baseRandom.fork("motor"))
@@ -75,6 +81,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         fishNode.addChildNode(fn)
         node.addChildNode(fishNode)
         node.name = label
+        shade = FishShade(node: fishNode)
         reset()
     }
 
@@ -83,13 +90,17 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         motor = FishMotor(species: species, length: species.lengthCM, position: start, yaw: 0.4, rng: baseRandom.fork("motor"))
         act = .hover; actLeft = rng.range(8, 16); goal = start; prey = nil
         fanPhase = 0; spread = 0.7; swing = 0; gape = 0
+        taps.reset(); hide.end(); hide.murk = 0; lastMurkT = 0
     }
 
     public func update(context: AquariumContext) {
         if context.time + 1e-6 < simTime { reset() }
         let h = Float(Self.step)
+        taps.ingest(context.disturbances)
         while simTime + Self.step <= context.time + 1e-7 {
-            if stepIndex % 4 == 0 { think(h * 4) }
+            if let d = taps.next(at: simTime, position: motor.pos) { knocked(d) }
+            if hide.active && !hide.holding(scene: scene, at: simTime) { release() }
+            if stepIndex % 4 == 0 && !hide.active { think(h * 4) }
             var it = FishIntent()
             let to = goal - motor.pos, d = simd_length(to)
             it.direction = d > 1e-3 ? to / d : motor.forward
@@ -104,7 +115,9 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                 it.direction = simd_normalize(it.direction + SIMD3(0, -0.1, 0))
             }
             motor.gapeBias = gape
+            if hide.active { it = hide.intent(for: motor) }
             motor.step(h, intent: it, flow: .zero)
+            if hide.active { hide.drive(&motor, h) }
             if let hs = scene?.hardscape {
                 // out of the rock along its field's gradient (straight up had carried it over the towers to the surface)
                 let r = motor.L * 0.3, dd = hs.distance(to: motor.pos)
@@ -119,13 +132,14 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                 }
             }
             if let t = scene?.tank {
-                let half = motor.L * 0.6
-                motor.pos.y = min(t.waterline - motor.L * 0.7, max(half + 4, motor.pos.y))
+                // (while it hides it may squeeze in closer to the walls and the floor: the fans are folded)
+                let half = motor.L * (hide.active ? 0.35 : 0.6)
+                motor.pos.y = min(t.waterline - motor.L * 0.7, max(half + (hide.active ? 2 : 4), motor.pos.y))
                 motor.pos.x = min(t.width / 2 - half, max(-t.width / 2 + half, motor.pos.x))
                 motor.pos.z = min(-half * 0.6, max(-t.depth + half, motor.pos.z))
             }
             // fins: a slow flutter travelling across the fan; spread and swing ease toward the act's pose
-            let spreadT: Float = act == .herd ? 1.0 : (act == .lunge ? 0.3 : 0.88)   // (held open most of the time)
+            let spreadT: Float = act == .herd ? 1.0 : (act == .lunge || hide.active ? 0.3 : 0.88)   // (held open most of the time, folded while it bolts)
             let swingT: Float = act == .herd ? 0.35 : (act == .lunge ? -0.4 : 0)
             spread += (spreadT - spread) * min(1, h * (act == .lunge ? 8 : 1.2))
             swing += (swingT - swing) * min(1, h * (act == .lunge ? 8 : 1.0))
@@ -133,6 +147,8 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             gape += ((act == .lunge ? 1 : 0) - gape) * min(1, h * 12)
             simTime += Self.step; stepIndex += 1
         }
+        hide.stepMurk(position: motor.pos, scene: scene, dt: Float(simTime - lastMurkT)); lastMurkT = simTime
+        shade?.set(hide.murk)
         fishNode.simdPosition = motor.pos
         fishNode.simdOrientation = simd_quatf(angle: motor.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: motor.pitch, axis: SIMD3(0, 0, 1))
             * simd_quatf(angle: motor.roll, axis: SIMD3(1, 0, 0))
@@ -141,6 +157,22 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         society?.schools[species.id] = [FishBody(position: motor.pos, velocity: motor.vel, forward: motor.forward,
                                                  radius: motor.L * 0.7, threat: act == .lunge ? 1 : 0.3)]
         scene?.pushPlants(at: motor.pos, radius: motor.L * 0.6, velocity: motor.vel)
+    }
+
+    /// A knock reached it: a C-start away and a dash into cover the couch cannot see, fans folded back.
+    private func knocked(_ d: AquariumDisturbance) {
+        guard let sc = scene else { return }
+        if !hide.active || !hide.arrived(motor.pos, within: motor.L) {
+            hide.start(scene: sc, from: motor.pos, band: 13...45, reach: 90, bodyLength: motor.L, inset: 0.35 * motor.L, minY: 0.35 * motor.L + 2, at: simTime)
+            motor.startle(awayYaw: hide.awayYaw(from: motor.pos), strength: 1)
+        }
+        act = .rest; prey = nil
+    }
+
+    /// The shared clock says it may come out: hover and drift on from where it is.
+    private func release() {
+        hide.end()
+        act = .hover; actLeft = rng.range(4, 9); goal = motor.pos; prey = nil
     }
 
     private func think(_ dt: Float) {

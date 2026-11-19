@@ -43,6 +43,12 @@ public final class AquariumGouramiPair: AquariumAnimals {
         var home = SIMD3<Float>.zero
         var cover = SIMD3<Float>.zero
         var pendingFlee: (time: Double, cover: SIMD3<Float>, strength: Float)?
+        /// Round 5 (tap the glass, AquariumHide.swift): a knock on its way to it, and the hold in cover by the fright clock.
+        var pendingTap: (time: Double, cover: FishCover)?
+        var hideInMurk = false
+        var hideMurk: Float = 0
+        var tapHide = false
+        var bolt: FishBolt?
         var feelerSeed: UInt32 = 0
         var intent = FishIntent()
         /// Round 4: its visit (AquariumPopulation) and its shade in the murk.
@@ -55,6 +61,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
     private let baseRandom: AquariumRandom
     private var rng: AquariumRandom
     private let count: Int
+    private let label: String
     private var fish: [Fish] = []
     private var netWatch = FishNetWatch()
     private var nipSeen: Double = -1
@@ -84,6 +91,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
         tank = scene.tank
         self.scene = scene
         self.count = count
+        self.label = label
         baseRandom = scene.random.fork(label)
         rng = baseRandom
         var t = [FishTemplate]()
@@ -134,12 +142,30 @@ public final class AquariumGouramiPair: AquariumAnimals {
         for i in fish.indices {
             if fish[i].visit.isAway { continue }
             let m = fish[i].motor
-            let d = d.felt(at: m.pos)   // tap the glass (AquariumTapGlass.swift)
+            // round 5: a knock is a full scare for every fish: cover it can really hide in, whatever the distance
+            if d.glassTap != nil {
+                let df = d.felt(at: m.pos)
+                fish[i].pendingTap = (df.time + Double(0.05 + 0.1 * rng.unit()), tapCover(i, knock: d.glassTap!.knock))
+                continue
+            }
+            let d = d.felt(at: m.pos)
             let r = simd_length(m.pos - d.position)
             if r > reach { continue }
             let lat = Double(0.07 + 0.1 * rng.unit() + r / 300)
             fish[i].pendingFlee = (d.time + lat, coverAway(from: d.position, me: m.pos, salt: i), max(0.4, min(1, d.strength * (1.2 - r / reach))))
         }
+    }
+
+    private func fid(_ i: Int) -> Int { FishPanic.id(label) &+ i &* 7919 }
+
+    /// Where fish i hides from a knock: its usual plant cover if the couch cannot see a fish there, else the nearest
+    /// spot the hide map knows (behind plants, wood or rock).
+    private func tapCover(_ i: Int, knock: SIMD3<Float>) -> FishCover {
+        let m = fish[i].motor
+        guard let sc = scene else { return FishCover(spot: m.pos, murk: false) }
+        let lo = m.L + 5      // (its floor)
+        return FishPanic.cover(sc, from: m.pos, band: lo...max(lo + 10, 61), reach: 120, claim: fid(i), length: m.L, tall: false,
+                               inset: 0.6 * m.L, clearance: 0.3 * m.L)
     }
 
     private func coverAway(from danger: SIMD3<Float>, me: SIMD3<Float>, salt: Int) -> SIMD3<Float> {
@@ -197,9 +223,28 @@ public final class AquariumGouramiPair: AquariumAnimals {
                     it.speed = 2.6 * fish[i].motor.L; it.urgency = 1; it.gait = .scull
                     fish[i].intent = it
                 }
+                if let p = fish[i].pendingTap, p.time <= simTime {
+                    fish[i].pendingTap = nil
+                    if fish[i].act != .flee && fish[i].act != .hide { fish[i].home = fish[i].motor.pos }
+                    fish[i].cover = p.cover.spot
+                    fish[i].hideInMurk = p.cover.murk
+                    fish[i].act = .flee; fish[i].actLeft = 6; fish[i].actTime = 0
+                    fish[i].tapHide = true
+                    fish[i].bolt = FishBolt(from: fish[i].motor.pos, to: p.cover.spot)
+                    fish[i].fear = max(fish[i].fear, 0.6)
+                    fish[i].faceYaw = nil; fish[i].touchPoint = nil
+                    fish[i].motor.scull.dartRequest = 1
+                    FishPanic.kick(&fish[i].motor, toward: p.cover.spot - fish[i].motor.pos)
+                    fish[i].motor.scull.gape = 0
+                    var it = FishIntent()
+                    it.direction = simd_normalize(p.cover.spot - fish[i].motor.pos + SIMD3(0, 1e-3, 0))
+                    it.speed = 3.4 * fish[i].motor.L; it.urgency = 1; it.gait = .scull
+                    fish[i].intent = it
+                }
                 if fish[i].visit.isAway { continue }   // round 4: out at the back, not simulated
                 fish[i].motor.scull.faceYaw = fish[i].faceYaw
                 fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
+                if var b = fish[i].bolt { b.drive(&fish[i].motor, h); fish[i].bolt = b }
                 if let c = netCatch, c.fish == i { netStep(h); continue }
                 constrain(&fish[i].motor, gulping: fish[i].act == .gulp)
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
@@ -214,7 +259,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
         var bodies: [FishBody] = []
         var present = 0
         for f in fish {
-            f.shade?.set(f.visit.murk)
+            f.shade?.set(max(f.visit.murk, f.hideMurk))
             if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
             if f.visit.isAway { continue }
             present += 1
@@ -297,6 +342,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
             f.actLeft -= dt
             f.actTime += dt
             f.fear *= exp(-dt / 16)
+            FishPanic.murkStep(&f.hideMurk, hiding: f.tapHide, inMurk: f.hideInMurk, atBack: me.pos.z < -tank.depth + 0.8 * L + 10, dt: dt)
             f.gulpWait -= dt
             var it = FishIntent()
             it.gait = .scull
@@ -311,14 +357,23 @@ public final class AquariumGouramiPair: AquariumAnimals {
             case .flee:
                 let to = f.cover - me.pos
                 it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
-                it.speed = min(2.2 * L, simd_length(to) * 0.8 + 0.3 * L); it.urgency = 0.8
+                it.speed = f.tapHide ? min(3.4 * L, simd_length(to) * 1.5 + 0.3 * L) : min(2.2 * L, simd_length(to) * 0.8 + 0.3 * L)
+                it.urgency = f.tapHide ? 1 : 0.8
                 f.motor.scull.ventReach = 0.5          // feelers swept back
+                // a bolting fish darts again (a few real tail beats) until it is there, as it would
+                if f.tapHide && simd_length(to) > 8 && stepIndex % 48 == 0 { f.motor.scull.dartRequest = 0.8 }
+                if f.tapHide, let b = f.bolt, !b.done { it.speed = 4 * L }
                 if simd_length(to) < 6 || f.actLeft <= 0 { f.act = .hide; f.actLeft = rng.range(12, 20) * (0.6 + 0.5 * f.fear) }
             case .hide:
                 let to = f.cover - me.pos
                 it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
                 it.speed = min(0.2 * L, simd_length(to) * 0.3)
                 f.faceYaw = me.pos.x > 0 ? Float.pi * 0.85 : Float.pi * 0.15
+                // round 5: after a knock it stays until the shared fright clock lets it out (then the usual creep back)
+                if f.tapHide {
+                    if scene?.isFrightened(id: fid(i), boldness: AquariumScene.boldness(id: fid(i)), at: simTime) ?? false { f.actLeft = max(f.actLeft, 1) }
+                    else { f.tapHide = false; f.bolt = nil; f.actLeft = 0 }
+                }
                 if f.actLeft <= 0 {
                     f.act = .creep; f.actLeft = rng.range(4, 7)
                     let step = f.home - me.pos
@@ -451,9 +506,15 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 if f.act == .touch { f.act = .hover; f.touchPoint = nil; f.actLeft = rng.range(2, 4) }
                 f.target = me.pos + ex.dir * (ex.depth + 6)
             }
+            // round 5: a fish bolting to cover, or holding there, ignores the territory pushes and the detours (the walls
+            // still push; wood and rock stop it in `field.resolve`): they drove it out of its cover across the tank
+            let bolting = f.tapHide && (f.act == .flee || f.act == .hide)
+            if bolting { push = avoidWalls(me) }
             var want = it.direction * max(0.2, it.speed / max(L, 1e-3)) + push
-            want = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: want, length: L,
-                               radius: L * 0.3, range: 0.6 * L, side: i % 2 == 0 ? 1 : -1, fallingRange: 30)
+            if !bolting {
+                want = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: want, length: L,
+                                   radius: L * 0.3, range: 0.6 * L, side: i % 2 == 0 ? 1 : -1, fallingRange: 30)
+            }
             let bent = simd_length(want - it.direction * max(0.2, it.speed / max(L, 1e-3)))
             if bent > 1e-4 {
                 it.direction = simd_normalize(want + SIMD3(0, 1e-5, 0))

@@ -817,6 +817,7 @@ if let secs = opt.fishSolidCheck, let soc = show?.cast?.society {
 }
 if let secs = opt.reactCheck {
     FishProfiler.enabled = true
+    if !opt.taps.isEmpty { print(aq.hideMapSummary()) }
     var t = 0.0, next = 0.0
     var worstHS: Float = 1e3, worstSleeve: Float = 1e3, worstStem: Float = 1e3
     var stemHits = 0
@@ -836,13 +837,18 @@ if let secs = opt.reactCheck {
         let d = ps.map { simd_length(SIMD2($0.x - c.x, $0.z - c.z)) }
         return String(format: "mean %5.1f min %5.1f near<25 %2d", d.reduce(0, +) / Float(d.count), d.min()!, d.filter { $0 < 25 }.count)
     }
+    var tapCostMax = 0.0, calmCostMax = 0.0
     while t <= secs {
         while let d = pendingDisturb.first, d.0 <= t {
             pendingDisturb.removeFirst()
             aq.disturb(AquariumDisturbance(position: SIMD3(d.1, d.2, d.3), strength: d.4, time: d.0))
         }
         feedTaps(t)
+        let u0 = DispatchTime.now().uptimeNanoseconds
         aq.update(time: t)
+        let uMs = Double(DispatchTime.now().uptimeNanoseconds - u0) / 1e6
+        // round 5: the knock's cost (every animal picks cover at once): the slowest update near a tap vs elsewhere
+        if opt.taps.contains(where: { t >= $0.0 && t < $0.0 + 2 }) { tapCostMax = max(tapCostMax, uMs) } else if t > 3 { calmCostMax = max(calmCostMax, uMs) }
         FishProfiler.frame()
         let all = (school?.positions ?? []) + (angels?.positions ?? []) + (puffer?.positions ?? [])
         for p in all {
@@ -892,9 +898,35 @@ if let secs = opt.reactCheck {
             if !ps.isEmpty {
                 let n = Float(ps.count)
                 let mx = ps.map(\.x).reduce(0, +) / n, mz = ps.map(\.z).reduce(0, +) / n, my = ps.map(\.y).reduce(0, +) / n
-                let hid = ps.filter { $0.y < 22 || $0.z < -40 }.count
+                let hid = ps.filter { aq.hiddenFromCouch($0) }.count   // round 5: really out of sight (rock or plants)
                 print(String(format: "tap-check t=%5.1f fish %d  mean x %6.1f  z %6.1f  y %5.1f  hiding %d", t, ps.count, mx, mz, my, hid))
             }
+            // round 5: the rest of the tank (crew, soft bodies, critters, the reef), hidden/total by what the camera cannot see
+            var parts: [String] = [], hidAll = 0, totAll = 0
+            func tally(_ name: String, _ ps: [SIMD3<Float>]) {
+                guard !ps.isEmpty else { return }
+                let h = ps.filter { aq.hiddenFromCouch($0) }.count
+                hidAll += h; totAll += ps.count; parts.append("\(name) \(h)/\(ps.count)")
+            }
+            func counted(_ name: String, _ h: Int, _ n: Int) { hidAll += h; totAll += n; parts.append("\(name) \(h)/\(n)") }
+            for a in aq.animals {
+                switch a {
+                case let c as AquariumCrayfish: tally("crayfish", [c.position])
+                case let c as AquariumCorydoras: tally("cory", c.positions)
+                case let c as AquariumShrimp: tally("shrimp", c.positions)
+                case let c as AquariumOctopus: counted("octopus", c.inDen || aq.hiddenFromCouch(c.position) ? 1 : 0, 1)
+                case let c as AquariumCuttlefish: tally("cuttle", [c.position])
+                case let c as AquariumSeahorse: tally("seahorse", c.positions)
+                case let c as AquariumAxolotl: tally("axolotl", [c.headPosition])
+                case let c as AquariumMantisShrimp: counted("mantis", c.inBurrow ? 1 : 0, 1)
+                case let c as AquariumGardenEels: counted("eels", c.burrowedCount, c.eelCount)
+                case let c as AquariumSnail: parts.append("snail \(c.isClamped ? "clamped" : "out")")
+                case let c as AquariumNudibranchs: parts.append("nudi \(c.positions.count)")
+                default: break
+                }
+            }
+            if let r = aq.plantBed?.reef, r.retractorCount > 0 { counted("reef", r.heldShutCount, r.retractorCount) }
+            if !parts.isEmpty { print(String(format: "tap-crew  t=%5.1f hidden %d/%d  ", t, hidAll, totAll) + parts.joined(separator: "  ")) }
         }
         if t >= next - 1e-6 {
             let c = aq.sleeveObstacles.last.map { $0.center }
@@ -924,6 +956,7 @@ if let secs = opt.reactCheck {
                  Double(artBy[0]) / Double(max(1, frames)) * 60, Double(artBy[1]) / Double(max(1, frames)) * 60, Double(artBy[2]) / Double(max(1, frames)) * 60, Double(artBy[3]) / Double(max(1, frames)) * 60))
     if !nearLongestAll.isEmpty { print("puffer: longest stay within 20 cm of each new resting sleeve: " + nearLongestAll.map { String(format: "%.1f s", $0) }.joined(separator: ", ")) }
     print(String(format: "closest any fish got: hardscape %.2f cm, sleeve %.2f cm, firm stem %.2f cm (centre of body; %d fish-frames within 0.5 cm of a stem)", worstHS, worstSleeve, worstStem, stemHits))
+    if !opt.taps.isEmpty { print(String(format: "tap-cost: slowest update within 2 s of a knock %.1f ms, elsewhere %.1f ms", tapCostMax, calmCostMax)) }
     exit(0)
 }
 let renderer = SCNRenderer(device: device, options: nil)

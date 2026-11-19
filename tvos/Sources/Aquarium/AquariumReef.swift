@@ -50,6 +50,9 @@ public final class AquariumReef {
         var r: Float = 0
         var memory: Float = 0
         var hold: Float = 0
+        /// Round 5 (tap the glass): the last knock this creature felt, and the scene time the fright clock lets it open again.
+        var lastKnock: Double = -1
+        var knockRelease: Double?
         var toward = SIMD3<Float>.zero
         let holdDur: Float, openDur: Float
         let phase: Float
@@ -93,6 +96,12 @@ public final class AquariumReef {
     /// Every creature's kind and centre (true cm), for `--zoom urchinN|wormN|starfishN,scale`.
     public var creatureCentres: [(kind: String, centre: SIMD3<Float>)] { creatures.map { ("\($0.kind)", $0.centre + $0.up * $0.size * 1.5) } }
     weak var scape: AquariumScape?
+    /// Round 5: the scene's fright clock (`AquariumScene.frightRelease(id:boldness:)`), set by the scene that owns the plant bed:
+    /// `reef.frightClock = { [unowned scene] in scene.frightRelease(id: $0, boldness: $1) }`. Without it a knock holds 7 s.
+    public var frightClock: ((_ id: Int, _ boldness: Float) -> TimeInterval?)?
+    /// How many of the retracting creatures (anemones, feather dusters, urchins, zoanthids) are held shut by a knock right now.
+    public var heldShutCount: Int { creatures.filter { $0.kind != .starfish && ($0.knockRelease ?? 0) > simTime }.count }
+    public var retractorCount: Int { creatures.filter { $0.kind != .starfish }.count }
     private let comp: AquariumComposition
     private let tank: AquariumTankSpec
     private let flow: AquariumFilterFlow
@@ -823,7 +832,7 @@ public final class AquariumReef {
         swayFans(time: time)
         if simTime < 0 || time < simTime - 1e-6 {
             simTime = 0
-            for (c, s0) in zip(creatures, stateAtZero) { c.r = s0.0; c.memory = s0.1; c.hold = s0.2; c.toward = .zero }
+            for (c, s0) in zip(creatures, stateAtZero) { c.r = s0.0; c.memory = s0.1; c.hold = s0.2; c.toward = .zero; c.lastKnock = -1; c.knockRelease = nil }
         }
         let h: Float = 1.0 / 30
         while simTime + Double(h) <= time + 1e-9 {
@@ -863,7 +872,16 @@ public final class AquariumReef {
     }
 
     private func step(_ h: Float, at time: Double, disturbances: [AquariumDisturbance], pushers: [AquariumPlantPusher]) {
-        for c in creatures where c.kind != .starfish {
+        for (ci, c) in creatures.enumerated() where c.kind != .starfish {
+            // round 5: a knock shuts every one of them when the wave reaches it and holds it shut until the fright clock lets go
+            for d in disturbances where d.time > c.lastKnock {
+                guard let g = d.glassTap else { continue }
+                if time >= d.time + Double(simd_distance(c.centre, g.knock) / max(50, g.sweepSpeed)) + Double(c.latency) {
+                    c.lastKnock = d.time
+                    c.knockRelease = frightClock?(1000 + ci, AquariumScene.boldness(id: 1000 + ci)) ?? (d.time + 7)
+                }
+            }
+            let held = (c.knockRelease ?? 0) > time
             // stimulus: a disturbance arriving now (pressure wave ~2 m/s plus the animal's latency), a body close by
             var stim: Float = 0
             var dirSum = SIMD3<Float>.zero
@@ -899,8 +917,8 @@ public final class AquariumReef {
                 if stim > 0.45 { c.hold = max(c.hold, c.holdDur * 0.8) }
                 c.hold = max(0, c.hold - h)
                 var target = min(1, c.memory * 1.9) + 0.02 * (1 + sin(Float(time) * 0.21 + c.phase * 6))
-                if c.hold > 0 { target = 1 }
-                if c.pulse > 0 { target = max(target, 0.42 * (0.5 + 0.5 * sin(Float(time) * 2 * .pi / c.pulse + c.phase * 6.28))) }
+                if c.hold > 0 || held { target = 1 }
+                if c.pulse > 0 && !held { target = max(target, 0.42 * (0.5 + 0.5 * sin(Float(time) * 2 * .pi / c.pulse + c.phase * 6.28))) }
                 let k: Float = target > c.r ? 2.2 : c.openK
                 c.r += (target - c.r) * min(1, k * h)
             case .worm:
@@ -908,9 +926,9 @@ public final class AquariumReef {
                 // flinch that opens again within a second or two
                 if stim > 0.35 { c.hold = c.holdDur }
                 c.memory = max(c.memory * exp(-h / 0.7), stim > 0.35 ? 0 : min(0.6, stim * 1.8))
-                if c.hold > 0 {
+                if c.hold > 0 || held {
                     c.r += (1 - c.r) * min(1, 18 * h)
-                    c.hold -= h
+                    if !held { c.hold -= h }
                 } else if c.r < c.memory {
                     c.r += (c.memory - c.r) * min(1, 18 * h)
                 } else {
@@ -918,14 +936,15 @@ public final class AquariumReef {
                 }
             case .urchin:
                 if simd_length(dirSum) > 0.05 { c.toward = simd_normalize(dirSum) * min(1, simd_length(dirSum) * 2) }
-                c.toward *= exp(-h / 9)
+                // held by a knock: the spines stay laid over, full, until released (then the usual slow ease)
+                if held, simd_length(c.toward) > 0.05 { c.toward = simd_normalize(c.toward) } else { c.toward *= exp(-h / 9) }
                 c.r = simd_length(c.toward)
             case .zoanthid:
                 // shut fast on a close stimulus, hold, reopen slowly (each polyp's own threshold is in the shader)
                 c.memory = max(c.memory * exp(-h / 1.2), stim)
                 if stim > 0.4 { c.hold = max(c.hold, c.holdDur) }
                 c.hold = max(0, c.hold - h)
-                let target: Float = c.hold > 0 ? 1 : min(1, c.memory * 2)
+                let target: Float = c.hold > 0 || held ? 1 : min(1, c.memory * 2)
                 c.r += (target - c.r) * min(1, (target > c.r ? 4 : c.openK) * h)
             case .starfish: break
             }

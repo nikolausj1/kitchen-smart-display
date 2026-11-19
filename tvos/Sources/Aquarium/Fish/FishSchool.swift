@@ -115,6 +115,16 @@ public final class AquariumFishSchool: AquariumAnimals {
         var ghostDir = SIMD3<Float>(0, 1, 0)
         var hang: Float = 0
         var hangWait: Float = 20
+        /// Tap the glass, round 5: boldness 0...1 (from fearTau), its cover after the last knock, and whether it is
+        /// still holding there (the scene's fright clock lets it out; the spot stays as the home of its wary return).
+        var boldness: Float = 0.5
+        var hideSpot: SIMD3<Float>?
+        /// A big fish with no spot that hides its whole body retreats into the murk at the back and fades there.
+        var hideInMurk = false
+        var hideMurk: Float = 0
+        var hideHold = false
+        /// A big fish's scripted dash to cover (FishPanic.swift): position follows the curve, the motor animates the swim.
+        var bolt: FishBolt?
     }
 
     private let templates: [FishTemplate]
@@ -125,6 +135,9 @@ public final class AquariumFishSchool: AquariumAnimals {
     private let baseRandom: AquariumRandom
     private let count: Int
     private let start: SIMD3<Float>
+    /// Unique to this school instance (its label and species, hashed), so hide claims and fright clocks of different
+    /// schools never collide; the fish index is added to it. Deterministic across runs.
+    private let hideSalt: Int
     private var fish: [Fish] = []
     private var rng: AquariumRandom
     private var simTime: Double = 0
@@ -186,6 +199,9 @@ public final class AquariumFishSchool: AquariumAnimals {
         self.count = count
         self.start = center
         K = species.sizeScale
+        var hsh: UInt64 = 0xcbf2_9ce4_8422_2325
+        for b in (label + "/" + species.id).utf8 { hsh = (hsh ^ UInt64(b)) &* 0x100_0000_01b3 }
+        hideSalt = Int(truncatingIfNeeded: hsh >> 40) &* 1024
         baseRandom = scene.random.fork(label)
         rng = baseRandom
         var t = [FishTemplate]()
@@ -238,7 +254,10 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.dartWait = rng.range(2, 14)
             // boldness: a few bold fish get over a fright in seconds, the shy ones take most of a minute
             // (round 3: a wider spread, so two or three bold scouts peek out within 10 to 15 s, most are back by a minute)
-            f.fearTau = 2.2 + 16 * pow(rng.unit(), 2.0)
+            let bu = rng.unit()
+            f.fearTau = 2.2 + 16 * pow(bu, 2.0)
+            // tap the glass: the same boldness as a 0...1 number for the scene's fright clock (a tenth are the scouts)
+            f.boldness = 1 - bu
             f.side = rng.unit() < 0.5 ? 1 : -1
             f.peckWait = rng.range(6, 40)
             f.yawnWait = rng.range(40, 220)
@@ -265,14 +284,16 @@ public final class AquariumFishSchool: AquariumAnimals {
     public func react(to d: AquariumDisturbance) {
         let reach = (25 + 60 * d.strength) * sqrt(K)
         var any = false
+        let tap = d.glassTap
+        let glass = tap != nil && scene?.fright != nil
         for i in fish.indices {
             if fish[i].visit.isAway { continue }
             let m = fish[i].motor
             let d = d.felt(at: m.pos)   // tap the glass (AquariumTapGlass.swift): the whole tank flinches
             let r = simd_length(m.pos - d.position)
-            if r > reach { continue }
+            if r > reach && !glass { continue }
             any = true
-            let k = 1 - r / reach
+            let k = max(0, 1 - r / reach)
             // latency: a Mauthner reflex is fast; neighbours copy the movement a beat later
             let lat = Double(0.012 + 0.03 * rng.unit() + r / 320)
             var away = d.position - m.pos
@@ -286,8 +307,13 @@ public final class AquariumFishSchool: AquariumAnimals {
             fish[i].fear = max(fish[i].fear, min(1, d.strength * (0.6 + 0.6 * k)))
             fish[i].errand = .none
             fish[i].motor.gapeBias = 0; fish[i].motor.rollBias = 0
+            if glass { chooseCover(i, tap: tap!) }
         }
-        if any && d.strength >= alarm * 0.5 {
+        if glass && any {
+            // a knock: no school-wide refuge in open water; every fish heads for its own cover (thinkFish). The scouts
+            // look at the glass once their fright is over.
+            curiosity = SIMD3(d.position.x, min(d.position.y, 30), max(-30, min(-12, d.position.z + 6)))
+        } else if any && d.strength >= alarm * 0.5 {
             alarm = max(alarm, min(1, d.strength * 1.1))
             alarmPoint = d.position
             // shelter on the far side of the tank from the scare, low, toward the back plants
@@ -299,6 +325,108 @@ public final class AquariumFishSchool: AquariumAnimals {
             curiosity = SIMD3(d.position.x, min(d.position.y, 30), max(-30, min(-12, d.position.z + 6)))
             goal = refuge; goalAge = 0
         }
+    }
+
+    /// Tap the glass, round 5: pick this fish's own cover (a spot hidden from the couch, near it, deep, away from the
+    /// knock; the claim spreads the school over several spots) and start holding. With nothing hidden in reach it
+    /// bolts for the far back corner, low (the old behaviour).
+    private func chooseCover(_ i: Int, tap: AquariumGlassTap) {
+        let m = fish[i].motor
+        let band = species.depthBand
+        let bottom = band.lowerBound < 10
+        let lo: Float = bottom ? 1.5 : max(1.5, band.lowerBound * 0.4)
+        let hi: Float = min(62, max(band.upperBound, band.lowerBound + 14) + 4)
+        if species.lengthCM > 12, let sc = scene {
+            // a big fish (the discus): the shared reachable-spot scorer (the body fits, a clear way, nose and tail hidden
+            // too) and a scripted dash, since the gaits of a sculling disc are too slow to get under cover in a second
+            let L = m.L
+            let cv = FishPanic.cover(sc, from: m.pos, band: 1.5...55, reach: 120, claim: hideSalt &+ i, length: L, tall: true,
+                                     inset: 0.5 * L, minY: 0, clearance: 0.25 * L)
+            fish[i].hideSpot = cv.spot
+            fish[i].hideInMurk = cv.murk
+            fish[i].pendingStartle = nil
+            FishPanic.kick(&fish[i].motor, toward: fish[i].hideSpot! - m.pos)
+            fish[i].bolt = FishBolt(from: m.pos, to: fish[i].hideSpot!)
+            fish[i].hideHold = true
+            fish[i].dartLeft = 0; fish[i].hang = 0; fish[i].feedSpeed = 0; fish[i].chaseLeft = 0
+            return
+        }
+        if let spot = scene?.hideSpot(from: m.pos, aboveSand: lo...hi, reach: Self.hideReach, claim: hideSalt &+ i) {
+            fish[i].hideSpot = spot.position
+        } else {
+            let farX: Float = tap.knock.x > 1 ? -1 : (tap.knock.x < -1 ? 1 : (m.pos.x < 0 ? -1 : 1))
+            let ground = sandHeight?(farX * (tank.width / 2 - 12), -tank.depth + 8) ?? 3
+            fish[i].hideSpot = SIMD3(farX * (tank.width / 2 - 12 * K) + rng.range(-8, 8), max(ground + 3, band.lowerBound * 0.5), -tank.depth + 8 * K + rng.range(0, 6))
+        }
+        fish[i].hideHold = true
+        fish[i].dartLeft = 0; fish[i].hang = 0; fish[i].feedSpeed = 0; fish[i].chaseLeft = 0
+    }
+
+    /// Tap the glass, round 5: one fish's hiding. Returns true while it owns this fish's intent (the dash to cover, the
+    /// hold there). The scene's fright clock says when it may leave; then its fear drops to 0.5 and decays on its own
+    /// clock, the usual wary return (the bold, released first, are the scouts).
+    private static let hideDash: Float = 0.9      // dash speed, in escape speeds
+    private static let hideBrakeK: Float = 2       // hover braking: speed per cm to go
+    private static let hideReach: Float = 80       // cm a fish will swim to cover
+    private func hideIntent(_ i: Int, _ me: FishMotor, dt: Float, into intent: inout FishIntent) -> Bool {
+        FishPanic.murkStep(&fish[i].hideMurk, hiding: fish[i].hideHold, inMurk: fish[i].hideInMurk, atBack: me.pos.z < -tank.depth + 0.8 * me.L + 10, dt: dt)
+        if !fish[i].hideHold && fish[i].fear < 0.2 { fish[i].hideSpot = nil }   // calm again: the cover is forgotten
+        guard fish[i].hideHold, let spot = fish[i].hideSpot, let sc = scene else { return false }
+        // (the knock reaches the brain up to one step before its own time: isFrightened is false for that instant,
+        // which is not a release)
+        if let r = sc.frightRelease(id: hideSalt &+ i, boldness: fish[i].boldness), simTime >= r {
+            fish[i].hideHold = false; fish[i].bolt = nil
+            fish[i].fear = max(fish[i].fear, 0.5)
+            return false
+        }
+        // the C-start first (a sculling species never runs the escape clock down, so it does not wait for it)
+        if (fish[i].bolt == nil && fish[i].pendingStartle != nil) || (fish[i].bolt == nil && species.gait != .scull && (fish[i].motor.escape?.t ?? 1) < 0.15) { return false }
+        let sp = species, L = me.L
+        fish[i].fear = 1
+        fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0; fish[i].feedSpeed = 0
+        let to = spot - me.pos
+        let d = simd_length(to)
+        var want = d > 1e-3 ? to / d : me.forward
+        // (a burst-and-coast fish cannot stop on a point: it overshot the cover and circled it, so the last stretch is a
+        // hover that brakes onto the spot)
+        if let b = fish[i].bolt, !b.done {
+            intent.direction = want
+            intent.speed = 4 * L
+            intent.urgency = 1
+            intent.gait = sp.gait == .scull ? .scull : .burstCoast
+            if sp.gait == .scull && stepIndex % 24 == 0 { fish[i].motor.scull.dartRequest = 0.8 }
+            return true
+        }
+        let brake = min(4 * L + 6, 36)
+        if d > brake {
+            // the dash: wood and rock and firm stems are steered round, but leaves part, so near the spot (often inside a
+            // plant clump) the straight line wins
+            var desire = want
+            desire += avoid(me) * 0.8
+            desire = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: desire, length: L,
+                                 radius: L * 0.3, range: 7 * K, side: fish[i].side)
+            if let nv = netNow { netAvoid(nv, i, &desire) }
+            want = simd_length(desire) > 1e-4 ? simd_normalize(desire) : want
+            intent.direction = want
+            // about 14 body lengths a second: a 4.5 cm tetra 60 cm/s, the cover 40 to 80 cm away in a second or so
+            intent.speed = sp.escapeSpeedBL * Self.hideDash * L
+            intent.urgency = 1
+            intent.gait = sp.gait == .scull ? .scull : .burstCoast
+            // a sculling disc (the discus) rows slowly: a real tail dart every second or so gets it under way
+            if sp.gait == .scull && stepIndex % 24 == 0 && simd_dot(me.vel, want) < 0.5 * sp.escapeSpeedBL * L { fish[i].motor.scull.dartRequest = 0.8 }
+        } else {
+            // in cover: hovering nearly still, tight to it
+            if L > 12 && d > 0.5 * L {   // a big fish still weaves round wood and rock on the last stretch
+                let st = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: want, length: L,
+                                     radius: L * 0.3, range: 7 * K, side: fish[i].side)
+                if simd_length(st) > 1e-4 { want = simd_normalize(st) }
+            }
+            intent.direction = want
+            intent.speed = min(Self.hideBrakeK * d, 6 * L) + 0.05 * L
+            intent.urgency = 1
+            intent.gait = sp.gait == .scull ? .scull : .hover
+        }
+        return true
     }
 
     // MARK: update
@@ -372,6 +500,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                     }
                 }
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
+                if var b = fish[i].bolt { b.drive(&fish[i].motor, h); fish[i].bolt = b.done ? nil : b }
             }
             if species.lengthCM > 12 { separateBig() }
             FishProfiler.add(.tetraMotor, since: tm)
@@ -402,13 +531,13 @@ public final class AquariumFishSchool: AquariumAnimals {
                 // (a fish in the net is drawn by its own node: netPublish puts it in the scene)
                 let caught = netCatch.map { $0.fish == fi && $0.stage != .marked } ?? false
                 if species.scull != nil {
-                    batch?.set(fi, uniforms: m.scullUniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway || caught,
+                    batch?.set(fi, uniforms: m.scullUniforms, position: m.pos, orientation: q, length: m.L, murk: max(f.visit.murk, f.hideMurk), hidden: f.visit.isAway || caught,
                                scull: m.scull.finUniform, vent: m.scull.ventUniform)
                 } else {
-                    batch?.set(fi, uniforms: m.uniforms, position: m.pos, orientation: q, length: m.L, murk: f.visit.murk, hidden: f.visit.isAway || caught)
+                    batch?.set(fi, uniforms: m.uniforms, position: m.pos, orientation: q, length: m.L, murk: max(f.visit.murk, f.hideMurk), hidden: f.visit.isAway || caught)
                 }
             }
-            if !batched { f.shade?.set(f.visit.murk) }
+            if !batched { f.shade?.set(max(f.visit.murk, f.hideMurk)) }
             if f.node.isHidden != f.visit.isAway { f.node.isHidden = f.visit.isAway }
             if f.visit.isAway { continue }
             let m = f.motor
@@ -569,6 +698,11 @@ public final class AquariumFishSchool: AquariumAnimals {
         let L = me.L
         let visitSteer = fish[i].visit.steer(position: me.pos, dt: dt, backZ: -tank.depth, cruiseBL: sp.cruiseBL * 1.1)
         if let ff = flowField { fish[i].flow = ff.flow(at: me.pos, time: simTime) }
+        // tap the glass: a hiding fish ignores the school, the feeding and the darting
+        if visitSteer == nil {
+            var hi = FishIntent()
+            if hideIntent(i, me, dt: dt, into: &hi) { fish[i].intent = hi; return }
+        }
         let R = sp.schoolRadiusBL * L * (1 + 0.4 * alarm)
         let R2 = R * R
         // nearest k neighbours within R (no allocation: insertion into a short sorted list)
@@ -621,7 +755,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         // a frightened fish holds back toward the refuge; once over it, it goes to look (scouts first)
         var scoutBoost: Float = 1
         if fear > 0.2 {
-            desire += simd_normalize(refuge - me.pos + SIMD3(0, 0.001, 0)) * min(1.4, fear * 1.8)
+            desire += simd_normalize((fish[i].hideSpot ?? refuge) - me.pos + SIMD3(0, 0.001, 0)) * min(1.4, fear * 1.8)
         } else if let c = curiosity, alarm < 0.7 {
             // round 3: a fish over its fright goes to look on its own, even while the others still hide (a
             // scout); it creeps, stops short of the thing, and its fear can flare up again (a start)

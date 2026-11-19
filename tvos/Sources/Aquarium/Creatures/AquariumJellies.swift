@@ -59,7 +59,10 @@ public final class AquariumJellies: AquariumAnimals {
         var amp: Float = 1
         var tumble = SIMD3<Float>.zero         // angular velocity from a bump
         var home = SIMD3<Float>.zero           // its own part of the tank (they spread out instead of herding)
+        var knockAt: Double = -1               // round 5: when the knock's wave reaches it (-1: none pending)
+        var knockPulse: Float = 0              // 1 right after, easing out: a harder contraction
     }
+    var lastKnock: Double = -1
     var js: [Jelly] = []
 
     /// - Parameters: count: jellies (8 to 14 at the TV preset). kind: moon jellies or sea nettles.
@@ -145,6 +148,7 @@ public final class AquariumJellies: AquariumAnimals {
         }
         rng = r
         simTime = 0
+        lastKnock = -1
         started = true
     }
 
@@ -178,8 +182,21 @@ public final class AquariumJellies: AquariumAnimals {
         let t = ctx.tank
         let sleeves = scene?.sleeveObstacles ?? []
         let net = scene?.net
+        // round 5: jellies cannot hide; a knock gives each one a hard contraction when the wave reaches it, and a slight sink
+        for d in ctx.disturbances where d.glassTap != nil && d.time > lastKnock && d.time <= simTime {
+            lastKnock = d.time
+            guard let g = d.glassTap else { continue }
+            for i in js.indices { js[i].knockAt = d.time + Double(simd_distance(js[i].p, g.knock) / max(50, g.sweepSpeed)) }
+        }
         for i in js.indices {
             var j = js[i]
+            if j.knockAt >= 0 && simTime >= j.knockAt {
+                j.knockAt = -1; j.knockPulse = 1
+                j.phase = 0                                  // a new contraction starts now
+                j.v += j.axis * 9 / j.size.squareRoot()      // and the burst it gives
+                j.v.y -= 5                                   // then it sinks a little, as a startled jelly does
+            }
+            j.knockPulse = max(0, j.knockPulse - h * 0.8)
             let R = baseR * j.size
             // pulse: the rate eases toward what the jelly needs (faster when low or pushed)
             var needUp: Float = 0
@@ -195,7 +212,7 @@ public final class AquariumJellies: AquariumAnimals {
             let contracting = q < 0.22
             if contracting {
                 let k = sin(q / 0.22 * .pi)
-                j.v += j.axis * (kind == .moon ? 22 : 18) * k * h * j.amp / j.size.squareRoot()
+                j.v += j.axis * (kind == .moon ? 22 : 18) * k * h * j.amp * (1 + 1.2 * j.knockPulse) / j.size.squareRoot()
             }
             _ = prevPhase
             // drag (a jelly coasts only briefly), slight negative buoyancy, the current
@@ -325,7 +342,7 @@ public final class AquariumJellies: AquariumAnimals {
             // the velocity in the bell's frame (unscaled geometry units) for the trailing tentacles
             let vl = q.inverse.act(j.v) / j.size
             let m = mats[i]
-            m.setValue(NSValue(scnVector4: SCNVector4(j.phase, j.amp, kind == .moon ? 0.045 : 0.012, baseR * 0.09)), forKey: "aq_jp")
+            m.setValue(NSValue(scnVector4: SCNVector4(j.phase, j.amp * (1 + 0.3 * j.knockPulse), kind == .moon ? 0.045 : 0.012, baseR * 0.09)), forKey: "aq_jp")
             m.setValue(NSValue(scnVector4: SCNVector4(vl.x, vl.y, vl.z, Float(simTime.truncatingRemainder(dividingBy: 1000)))), forKey: "aq_jv")
             // the backlight's colour drifts slowly across the tank (cool blue-white to violet to cyan), so each bell's
             // rim catches a slightly different, changing colour

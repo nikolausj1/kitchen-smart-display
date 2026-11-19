@@ -16,8 +16,10 @@ import simd
 //     the feather dusters pull in, and everyone comes back warily over the next 20 to 60 s by boldness;
 //   - a faint ring of fine ripples runs out over the surface from the struck pane, and the tall plants shiver as
 //     the vibration passes them;
-//   - habituation: a knock soon after another gets a weaker flinch (down to 30 percent), but every knock tops the
-//     fright up again, so a run of knocks keeps everyone in cover.
+//   - round 5 (AquariumHide.swift): every knock is a full scare, whatever its strength (the sensor cannot tell a light
+//     tap from a firm one, and a light tap should do it). Every animal bolts into cover, holds 6 to 8 s, the bold peek
+//     out first and the rest follow over 20 to 30 s. A knock while they hide restarts the clock (no habituation: it
+//     was in round 4, and a run of knocks made the reaction too weak to see).
 //
 // Deterministic: the knock happens at the scene time given (or at the last update's time), and the plant shiver is
 // a function of scene time. The app calls it on the render thread before the frame's update (AquariumDirector).
@@ -28,6 +30,9 @@ struct AquariumTapGlassState {
     var knocks: [Knock] = []
     /// The tall stems that shiver (chosen once, the first time a knock needs them).
     var shiverStems: [AquariumStemObstacle]?
+    /// Round 5: the last knock (the fright clock) and the hide map (AquariumHide.swift).
+    var fright: AquariumFright?
+    var hideMap = AquariumHideMap()
 }
 
 extension AquariumScene {
@@ -41,15 +46,14 @@ extension AquariumScene {
     @discardableResult
     public func tapGlass(side: AquariumGlassSide, strength: Float, at time: TimeInterval? = nil) -> Float {
         let now = time ?? lastUpdateTime ?? 0
-        let s0 = max(0, min(1, strength))
-        guard s0 > 0.01 else { return 0 }
-        // habituation: recent knocks, each fading over about 20 s, damp the flinch (never below 30 percent)
+        guard strength > 0.01 else { return 0 }
+        // round 5: every knock is a full scare (no strength grading, no habituation; see the header)
+        let s0: Float = 1
+        let felt: Float = 1
         tapGlassState.knocks.removeAll { now - $0.time > 120 || $0.time > now }
-        var h: Float = 0
-        for k in tapGlassState.knocks { h += k.strength * exp(-Float(now - k.time) / 20) }
-        let felt = s0 * max(0.3, 1 / (1 + 1.5 * h))
         let tap = AquariumScene.glassTap(side: side, tank: tank)
         tapGlassState.knocks.append(.init(time: now, strength: s0, tap: tap))
+        startFright(time: now, tap: tap)
         var d = AquariumDisturbance(position: tap.knock, strength: felt, time: now)
         d.glassTap = tap
         disturb(d)
@@ -80,6 +84,7 @@ extension AquariumScene {
     /// Per update, before the plants: the tall stems shiver as the vibration passes them (a short alternating push
     /// held for a quarter second; the plant springs ring it down).
     func stepTapGlass(time: TimeInterval) {
+        stepHideMap()
         guard let last = tapGlassState.knocks.last, time - last.time < 1.2, time >= last.time else { return }
         if tapGlassState.shiverStems == nil {
             let stems = stemObstacles.filter { $0.height > 12 }.sorted { $0.height > $1.height }

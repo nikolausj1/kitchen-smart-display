@@ -30,6 +30,9 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
         var excursion: Float = 0
         var excursionWait: Float = 8
         let female: Bool
+        /// Tap the glass (AquariumHide.swift): it has bolted into the anemone and stays by the shared fright clock.
+        var tapHide = false
+        let frightID: Int
     }
     private var fish: [Fish] = []
     private weak var scene: AquariumScene?
@@ -40,13 +43,14 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
     private var simTime: Double = 0
     private var stepIndex = 0
     private var hide: Float = 0
+    private let label: String
     private var seen: Set<String> = []
     private var external: [AquariumDisturbance] = []
     public static let step: Double = 1.0 / 120.0
 
     public init?(scene: AquariumScene, species: FishSpecies, label: String = "fish.clownfish") {
         guard let tp = FishTemplate.make(species, method: .mesh, scene: scene) else { return nil }
-        self.scene = scene; self.species = species; template = tp
+        self.scene = scene; self.species = species; template = tp; self.label = label
         baseRandom = scene.random.fork(label); rng = baseRandom
         node.name = label
         reset()
@@ -72,7 +76,8 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
             node.addChildNode(n)
             let p = h.position + SIMD3(rng.range(-0.5, 0.5), 0.3, rng.range(-0.5, 0.5)) * h.radius
             var f = Fish(motor: FishMotor(species: species, length: L, position: p, yaw: rng.range(-3, 3), rng: rng.fork("clown\(i)")),
-                         node: n, geometry: g, masks: template.uniformMasks, female: female)
+                         node: n, geometry: g, masks: template.uniformMasks, female: female,
+                         frightID: FishPanic.id(label) &+ i &* 7919)
             f.excursionWait = rng.range(5, 18)
             fish.append(f)
         }
@@ -91,8 +96,20 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
             external.sort { $0.time < $1.time }
             while let d = external.first, d.time <= simTime + Self.step {
                 external.removeFirst()
-                let d = d.felt(at: host.position)   // tap the glass (AquariumTapGlass.swift)
+                if d.glassTap != nil {
+                    // round 5: a knock sends both into the anemone at once; each comes out by the shared fright clock
+                    for i in fish.indices where !fish[i].tapHide {
+                        fish[i].tapHide = true
+                        let to = host.position - fish[i].motor.pos
+                        fish[i].motor.startle(awayYaw: atan2(-to.z, to.x), strength: 1)
+                    }
+                    continue
+                }
+                let d = d.felt(at: host.position)
                 if simd_length(d.position - host.position) < 60 + 50 * d.strength { hide = max(hide, 10 + 8 * d.strength) }
+            }
+            for i in fish.indices where fish[i].tapHide && !(scene?.isFrightened(id: fish[i].frightID, boldness: AquariumScene.boldness(id: fish[i].frightID), at: simTime) ?? false) {
+                fish[i].tapHide = false
             }
             if stepIndex % 4 == 0 { think(h * 4) }
             for i in fish.indices {
@@ -154,7 +171,7 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
             fish[i].retarget -= dt
             fish[i].excursionWait -= dt
             let L = fish[i].motor.L
-            if hide > 0 {
+            if hide > 0 || fish[i].tapHide {
                 // down among the tentacles
                 fish[i].target = hst.position + SIMD3(rng.range(-0.25, 0.25), 0.08, rng.range(-0.25, 0.25)) * hst.radius
                 fish[i].excursion = 0
@@ -194,10 +211,11 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
         let d = simd_length(to)
         it.direction = d > 1e-3 ? to / d : m.forward
         let L = m.L
-        if fish[i].excursion > 0 || hide > 0 {
-            it.speed = min(species.cruiseBL * 3 * L, d * 2.5)
-            it.gait = .burstCoast
-            it.urgency = hide > 0 ? 0.8 : 0.3
+        if fish[i].excursion > 0 || hide > 0 || fish[i].tapHide {
+            // (a knock: a real bolt, two to three body lengths a second, then it settles down in the tentacles)
+            it.speed = fish[i].tapHide ? min(4 * L, d * 4) : min(species.cruiseBL * 3 * L, d * 2.5)
+            it.gait = fish[i].tapHide && d < 0.5 * L ? .hover : .burstCoast
+            it.urgency = fish[i].tapHide ? 1 : (hide > 0 ? 0.8 : 0.3)
         } else {
             // the waddle: slow, pectoral-driven, the nose often into the anemone
             it.speed = min(species.cruiseBL * L, d * 1.5)

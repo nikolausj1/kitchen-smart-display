@@ -30,12 +30,16 @@ public final class AquariumNudibranchs: AquariumAnimals {
         var up = SIMD3<Float>(0, 1, 0)
         var fwd = SIMD3<Float>(1, 0, 0)
         var speed: Float = 0.4
+        var crawl: Float = 0.4         // its own crawl speed (speed is 0 while frozen)
         var turn: Float = 0
         var turnT: Float = 0
         var size: Float = 1
         var phase: Float = 0
+        /// Round 5: after a knock, the scene time the fright clock lets it crawl again (it just stops; a slug cannot hide).
+        var frozenUntil: Double = -1
     }
     var slugs: [Slug] = []
+    var lastKnock: Double = -1
 
     public init(scene: AquariumScene, count: Int = 3, seed: UInt64 = 97) {
         self.scene = scene
@@ -112,13 +116,14 @@ public final class AquariumNudibranchs: AquariumAnimals {
             s.up = grad(s.p + SIMD3(0, 0.5, 0))
             let a = r.range(0, 6.28)
             s.fwd = simd_normalize(SIMD3(cos(a), 0, sin(a)) - s.up * simd_dot(SIMD3(cos(a), 0, sin(a)), s.up) + SIMD3(1e-4, 0, 0))
-            s.speed = r.range(0.3, 0.55)
+            s.speed = r.range(0.3, 0.55); s.crawl = s.speed
             s.size = r.range(0.85, 1.15)
             s.phase = r.range(0, 10)
             slugs.append(s)
         }
         rng = r
         simTime = 0
+        lastKnock = -1
         started = true
     }
 
@@ -136,8 +141,17 @@ public final class AquariumNudibranchs: AquariumAnimals {
 
     func step(_ ctx: AquariumContext) {
         let t = ctx.tank
+        for d in ctx.disturbances where d.glassTap != nil && d.time > lastKnock && d.time <= simTime {
+            lastKnock = d.time
+            guard let sc = scene else { continue }
+            for i in slugs.indices {
+                let id = Int(truncatingIfNeeded: seed) &* 16 &+ i
+                slugs[i].frozenUntil = sc.frightRelease(id: id, boldness: AquariumScene.boldness(id: id)) ?? (d.time + 7)
+            }
+        }
         for i in slugs.indices {
             var s = slugs[i]
+            s.speed = simTime < s.frozenUntil ? 0 : s.crawl
             s.turnT -= h
             if s.turnT <= 0 { var r = rng; s.turn = r.range(-0.25, 0.25); s.turnT = r.range(3, 9); rng = r }
             // turn about the surface normal; look ahead: if the surface drops away or walls up sharply, turn harder

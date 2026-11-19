@@ -55,6 +55,12 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
 
     enum Mode: String { case den, emerge, forage, walk, tidy, cock, strike, recoil, home, flee }
     var mode = Mode.den
+    /// Round 5: after a knock, the scene time the fright clock lets it leave the burrow (nil: no knock hold), and the last knock seen.
+    var knockRelease: Double?
+    var lastKnock: Double = -1
+    /// Sunk into the burrow (only the eyes show): for the render tool's hidden count.
+    public var position: SIMD3<Float> { pos }
+    public var inBurrow: Bool { mode == .den && sink > 0.9 }
     var t: Float = 0
     var pos = SIMD3<Float>.zero, vel = SIMD3<Float>.zero
     var yaw: Float = 0, pitch: Float = 0
@@ -386,6 +392,7 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
         rng = (world.scene?.random ?? AquariumRandom(seed: seed)).fork("mantis.\(seed)")
         simTime = 0
         mode = .den; t = rng.range(6, 16)
+        knockRelease = nil; lastKnock = -1
         pos = burrow; vel = .zero
         yaw = burrowDir + rng.range(-0.3, 0.3)
         sink = 1
@@ -426,6 +433,14 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
         let solids = world.movingSolids()
         // danger: run home (only the big things frighten it)
         let th = world.threat(at: pos + SIMD3(0, 2, 0), reach: 20 * k, fishReach: 9 * k, disturbances: ctx.disturbances, now: now, fishMin: 4)
+        // round 5: a knock sends it into the burrow at once and keeps it there until the fright clock lets go
+        for d in ctx.disturbances where d.glassTap != nil && d.time > lastKnock && d.time <= now {
+            lastKnock = d.time
+            guard let sc = world.scene else { continue }
+            let id = Int(truncatingIfNeeded: seed)
+            knockRelease = sc.frightRelease(id: id, boldness: AquariumScene.boldness(id: id)) ?? (now + 7)
+            if mode != .den { setMode(.flee, 14); goal = burrow }
+        }
         if th.level > 0.55 && mode != .den && mode != .flee && sink < 0.9 { setMode(.flee, 6); goal = burrow }
         // covered (the album on the burrow): it stays in, out of sight
         let covered = solids.contains { $0.distance(to: burrow + SIMD3(0, 2 * k, 0)) < 2.5 * k }
@@ -433,7 +448,9 @@ public final class AquariumMantisShrimp: AquariumAnimals, AquariumCritterFollow 
         switch mode {
         case .den:
             sink = min(1, sink + h * 0.8)
-            if t <= 0 && !covered && th.level < 0.2 {
+            if let r = knockRelease {
+                if now >= r { knockRelease = nil; if !covered { setMode(.emerge, 2.2) } else { t = 0 } }
+            } else if t <= 0 && !covered && th.level < 0.2 {
                 setMode(.emerge, 2.2)
             }
             if sink > 0.9 && (yawWant == nil || rng.unit() < h / 6) { yawWant = burrowDir + rng.range(-0.5, 0.5) }

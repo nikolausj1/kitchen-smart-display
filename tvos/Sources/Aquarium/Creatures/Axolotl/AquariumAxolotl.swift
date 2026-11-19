@@ -41,7 +41,7 @@ public final class AquariumAxolotl: AquariumAnimals, AquariumCritterFollow, Aqua
     let root = SCNNode()
     let model = SCNNode()
 
-    enum Mode: String { case walk, pause, rise, gulp, sink, lunge, dash }
+    enum Mode: String { case walk, pause, rise, gulp, sink, lunge, dash, hide }
     var mode = Mode.pause
     var t: Float = 0
     var joints: [SIMD3<Float>] = []        // world joints, head first (NB + 1)
@@ -57,6 +57,11 @@ public final class AquariumAxolotl: AquariumAnimals, AquariumCritterFollow, Aqua
     var legFold: Float = 0
     var simTime: Double = 0
     var lastDisturb: Double = -1
+    /// Round 5: after a knock, when the fright clock lets it leave cover, and the cover it dashes to.
+    var knockRelease: Double?
+    var hideReached = false
+    /// The head, for the render tool's hidden count.
+    public var headPosition: SIMD3<Float> { joints.isEmpty ? .zero : joints[0] }
 
     init?(scene: AquariumScene, scale: Float, seed: UInt64, world: CritterWorld) {
         guard let a = CreatureAsset.load("axolotl"), let sp = a.rig["spine"] as? [[Double]], sp.count >= 10 else { return nil }
@@ -209,6 +214,7 @@ public final class AquariumAxolotl: AquariumAnimals, AquariumCritterFollow, Aqua
         speed = 0; legFold = 0; gape = 0; flick = 0
         for i in legs.indices { legs[i].swing = -1; legs[i].foot = .zero }
         lastDisturb = -1
+        knockRelease = nil; hideReached = false
     }
 
     func pickSpot() -> SIMD3<Float>? {
@@ -236,6 +242,7 @@ public final class AquariumAxolotl: AquariumAnimals, AquariumCritterFollow, Aqua
                       velocity: SIMD3(cos(heading), 0, -sin(heading)) * speed)
     }
 
+    func floorYAt(_ p: SIMD3<Float>) -> Float { world.ground(p.x, p.z, from: p.y + 3).y + 1.25 * k }
     func say(_ s: String) { if log { print(String(format: "axolotl %.1f: ", simTime) + s) } }
     func setMode(_ m: Mode, _ d: Float) { mode = m; t = d; say(m.rawValue) }
 
@@ -245,7 +252,18 @@ public final class AquariumAxolotl: AquariumAnimals, AquariumCritterFollow, Aqua
         let solids = world.movingSolids()
         var head = joints[0]
         let th = world.threat(at: head, reach: 22 * k, fishReach: 4 * k, disturbances: ctx.disturbances, now: now, fishMin: 3)
-        if th.level > 0.5 && mode != .dash && mode != .gulp {
+        // round 5: a knock sends it to a hidden spot, held until the fright clock lets go (then the usual pause)
+        for d in ctx.disturbances where d.glassTap != nil && d.time > lastDisturb && d.time <= now {
+            lastDisturb = d.time
+            guard let sc = world.scene else { continue }
+            let id = Int(truncatingIfNeeded: seed)
+            knockRelease = sc.frightRelease(id: id, boldness: AquariumScene.boldness(id: id)) ?? (now + 7)
+            if let sp = sc.hideSpot(from: head, aboveSand: 0...6, reach: 110, claim: id) { goal = SIMD3(sp.position.x, world.ground(sp.position.x, sp.position.z, from: 30).y + 1.2 * k, sp.position.z) }
+            else { goal = SIMD3(head.x > 0 ? -58 : 58, floorYAt(head), -46) }   // nothing in reach: the far back corner
+            hideReached = false
+            setMode(.hide, 30)
+        }
+        if th.level > 0.5 && mode != .dash && mode != .gulp && mode != .hide {
             let away = head - th.from
             goal = head + simd_normalize(SIMD3(away.x, 0, away.z) + SIMD3(0.01, 0, 0)) * 22 * k
             goal.y = world.ground(goal.x, goal.z, from: 30).y + 1.2 * k
@@ -306,6 +324,19 @@ public final class AquariumAxolotl: AquariumAnimals, AquariumCritterFollow, Aqua
             gape = min(1, gape + h * 8)
             wantY = floorY
             if t <= 0 { setMode(.pause, rng.range(2, 5)); headTurnWant = rng.range(-0.5, 0.5) }
+        case .hide:
+            // dash (legs folded, tail beating) to cover, then lie still until released
+            let d = SIMD3(goal.x - head.x, 0, goal.z - head.z)
+            if !hideReached {
+                heading += critterAngle(atan2(-d.z, d.x), heading) * min(1, h * 5)
+                wantSpeed = 17 * k * min(1, simd_length(d) / (3 * k) + 0.25)
+                legFold = min(1, legFold + h * 4)
+                if simd_length(d) < 1.6 * k { hideReached = true }
+                t = max(t, 5)
+            } else { wantSpeed = 0 }
+            wantY = floorY
+            if let r = knockRelease, now >= r, hideReached { knockRelease = nil; setMode(.pause, rng.range(3, 6)) }
+            else if knockRelease == nil { setMode(.pause, rng.range(3, 6)) }
         case .dash:
             let d = SIMD3(goal.x - head.x, 0, goal.z - head.z)
             heading += critterAngle(atan2(-d.z, d.x), heading) * min(1, h * 4)
@@ -314,8 +345,8 @@ public final class AquariumAxolotl: AquariumAnimals, AquariumCritterFollow, Aqua
             wantY = floorY + 2 * k
             if t <= 0 || simd_length(d) < 2 { setMode(.pause, rng.range(5, 10)) }
         }
-        if mode != .rise && mode != .dash && mode != .sink { legFold += (0 - legFold) * min(1, h * 2) }
-        speed += (wantSpeed - speed) * min(1, h * (mode == .lunge || mode == .dash ? 8 : 1.5))
+        if mode != .rise && mode != .dash && mode != .sink && !(mode == .hide && !hideReached) { legFold += (0 - legFold) * min(1, h * 2) }
+        speed += (wantSpeed - speed) * min(1, h * (mode == .lunge || mode == .dash || mode == .hide ? 8 : 1.5))
         gape = max(0, gape - h * 1.5)
         flick = max(0, flick - h * 2.5)
         nextFlick -= h
@@ -333,7 +364,7 @@ public final class AquariumAxolotl: AquariumAnimals, AquariumCritterFollow, Aqua
         head = world.resolve(head, radius: 1.5 * k, solids: solids)
         joints[0] = head
         // follow the leader, with the swimming wave across the trail
-        let swimming = mode == .rise || mode == .dash || mode == .sink || mode == .gulp
+        let swimming = mode == .rise || mode == .dash || mode == .sink || mode == .gulp || (mode == .hide && !hideReached)
         for i in 1...NB {
             let L = segLen[i - 1] * k
             var d = joints[i] - joints[i - 1]

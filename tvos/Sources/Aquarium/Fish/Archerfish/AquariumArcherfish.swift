@@ -37,6 +37,11 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
         let masks: [FishUniformMask]
         var goal = SIMD3<Float>.zero
         var goalWait: Float = 0
+        // tap the glass (AquariumHide.swift): bolt to cover, hold by the shared clock, then back to the surface
+        var taps = FishTapWatch()
+        var hide: FishHide
+        var shade: FishShade?
+        var lastMurkT: Double = 0
     }
     private var fish: [Fish] = []
     private let count: Int
@@ -58,6 +63,8 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
     private let bugNode: SCNNode
     private let jetNode: SCNNode
     private var jetFrom = SIMD3<Float>.zero
+    private let field: FishObstacleField
+    private let label: String
     /// Look development: force the first shot at this time (s).
     public var forcedShot: Float? { didSet { reset() } }
     public static let step: Double = 1.0 / 120.0
@@ -66,6 +73,8 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
         let sp = FishSpecies.archerfish.scaled(by: scale)
         guard let tp = FishTemplate.make(sp, method: .mesh, scene: scene) else { return nil }
         species = sp; self.scene = scene; template = tp; self.count = count
+        self.label = label
+        field = FishObstacleField(scene: scene)
         baseRandom = scene.random.fork(label); rng = baseRandom
         // the insect: a tiny dark body with two pale wings
         let bug = SCNNode()
@@ -113,7 +122,7 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
             node.addChildNode(n)
             let p = SIMD3<Float>(rng.range(-40, 40), waterline - 0.45 * L, rng.range(-30, -10))
             fish.append(Fish(motor: FishMotor(species: species, length: L, position: p, yaw: rng.range(-3, 3), rng: rng.fork("archer\(i)")),
-                             node: n, geometry: g, masks: template.uniformMasks))
+                             node: n, geometry: g, masks: template.uniformMasks, hide: FishHide(label: label, salt: i + 1), shade: FishShade(node: n)))
         }
         let mask = node.categoryBitMask
         for f in fish { f.node.categoryBitMask = mask }
@@ -122,11 +131,24 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
     public func update(context: AquariumContext) {
         if context.time + 1e-6 < simTime { reset() }
         let h = Float(Self.step)
+        for i in fish.indices { fish[i].taps.ingest(context.disturbances) }
         while simTime + Self.step <= context.time + 1e-7 {
+            for i in fish.indices {
+                if let d = fish[i].taps.next(at: simTime, position: fish[i].motor.pos) { knocked(i, d) }
+                if fish[i].hide.active && !fish[i].hide.holding(scene: scene, at: simTime) { release(i) }
+            }
             stepShot(h)
             if stepIndex % 4 == 0 { think(h * 4) }
+            if stepIndex % 4 == 0 { for i in fish.indices { fish[i].hide.stepMurk(position: fish[i].motor.pos, scene: scene, dt: h * 4) } }
             for i in fish.indices {
-                fish[i].motor.step(h, intent: intent(i), flow: .zero)
+                fish[i].motor.step(h, intent: fish[i].hide.active ? fish[i].hide.intent(for: fish[i].motor) : intent(i), flow: .zero)
+                if fish[i].hide.active { var hd = fish[i].hide; hd.drive(&fish[i].motor, h); fish[i].hide = hd }
+                if fish[i].hide.active {
+                    // rock and stems off its body on the dash
+                    var p = fish[i].motor.pos, v = fish[i].motor.vel
+                    field.resolve(position: &p, velocity: &v, radius: fish[i].motor.L * 0.25)
+                    fish[i].motor.pos = p; fish[i].motor.vel = v
+                }
                 // never above the meniscus
                 let top = waterline - 0.35 * fish[i].motor.L
                 if fish[i].motor.pos.y > top { fish[i].motor.pos.y = top; fish[i].motor.vel.y = min(0, fish[i].motor.vel.y) }
@@ -137,6 +159,7 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
         for f in fish {
             let m = f.motor
             f.node.simdPosition = m.pos
+            f.shade?.set(f.hide.murk)
             f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
             m.uniforms.apply(to: f.geometry, masks: f.masks)
@@ -161,12 +184,29 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
         }
     }
 
+    /// A knock reached fish i: the shot is off (the bug and the jet go), and it bolts for cover the couch cannot see.
+    private func knocked(_ i: Int, _ d: AquariumDisturbance) {
+        guard let sc = scene else { return }
+        if phase != .idle { phase = .idle; phaseT = 0; nextShot = rng.range(60, 120) }
+        if !fish[i].hide.active || !fish[i].hide.arrived(fish[i].motor.pos, within: fish[i].motor.L) {
+            fish[i].hide.start(scene: sc, from: fish[i].motor.pos, band: 8...61, reach: 100, bodyLength: fish[i].motor.L, at: simTime)
+            fish[i].motor.startle(awayYaw: fish[i].hide.awayYaw(from: fish[i].motor.pos), strength: 1)
+        }
+    }
+
+    /// The shared clock says it may come out: back up under the surface, a fresh goal.
+    private func release(_ i: Int) {
+        fish[i].hide.end()
+        fish[i].goalWait = 0
+    }
+
     private func stepShot(_ h: Float) {
         phaseT += h
         switch phase {
         case .idle:
             nextShot -= h
-            if nextShot <= 0 {
+            // (no shot while any fish is in cover after a knock)
+            if nextShot <= 0 && !fish.contains(where: { $0.hide.active }) {
                 // a bug lands on the underside of the frame above the water
                 target = SIMD3(rng.range(-50, 50), waterline + rng.range(3.5, 5.5), rng.range(-30, -8))
                 bug = target; bugV = .zero

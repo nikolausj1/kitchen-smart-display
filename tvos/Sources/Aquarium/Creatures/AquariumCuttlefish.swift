@@ -32,7 +32,7 @@ public final class AquariumCuttlefish: AquariumAnimals {
     static let size: Float = 1.35
     static let eyeLocal: [SIMD3<Float>] = [SIMD3(0.55, 0.1, -1.92), SIMD3(0.55, 0.1, 1.92)]
 
-    enum Mode: String { case hover, cruise, inspect, hunt, strike, retreat }
+    enum Mode: String { case hover, cruise, inspect, hunt, strike, retreat, hide }
     struct State {
         var mode: Mode = .hover
         var modeT: Float = 0
@@ -55,6 +55,8 @@ public final class AquariumCuttlefish: AquariumAnimals {
         var patternT: Float = 0
         var lastDisturb: Double = -1
         var prey: Int = -1
+        /// Round 5: the scene time the fright clock lets it leave cover after a knock.
+        var knockRelease: Double?
     }
     var s = State()
 
@@ -150,11 +152,23 @@ public final class AquariumCuttlefish: AquariumAnimals {
         // startles and the net: back away, blanch, then a burst of zebra
         for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
             s.lastDisturb = d.time
+            if d.glassTap != nil, let sc = scene {
+                // round 5: a knock sends it to real cover at once: skin flash, jet to a hidden spot, hold, then back out
+                let id = Int(truncatingIfNeeded: seed)
+                s.knockRelease = sc.frightRelease(id: id, boldness: AquariumScene.boldness(id: id)) ?? (simTime + 7)
+                if let sp = sc.hideSpot(from: s.p, aboveSand: 8...30, reach: 150, claim: id) { s.target = sp.position }
+                else { s.target = SIMD3(s.p.x > 0 ? -t.width / 2 + 14 : t.width / 2 - 14, 12, -t.depth + 12) }   // no cover: the far back corner, low
+                s.face = nil
+                setMode(.hide, 100)
+                s.skinT = SIMD4(0.95, 0, 0.7, 0)       // the blanch and zebra flash
+                s.patternT = 1.2
+                continue
+            }
             let d = d.felt(at: s.p)   // tap the glass (AquariumTapGlass.swift)
             let f = d.strength * max(0, 1 - simd_length(d.position - s.p) / 80)
             if f > 0.25 { s.face = d.position; s.target = s.p + simd_normalize(s.p - d.position + SIMD3(0, 0.01, 0)) * 25; setMode(.retreat, 5); s.skinT = SIMD4(0.9, 0, 0, 0) }
         }
-        if let n = scene?.net, simd_length(n.hoopCenter - s.p) < 45, s.mode != .retreat {
+        if let n = scene?.net, simd_length(n.hoopCenter - s.p) < 45, s.mode != .retreat, s.mode != .hide {
             s.face = n.hoopCenter
             var away = s.p - n.hoopCenter; away.y *= 0.3
             s.target = s.p + simd_normalize(away + SIMD3(0, 0, 0.01)) * 30
@@ -165,9 +179,9 @@ public final class AquariumCuttlefish: AquariumAnimals {
         var to = s.target - s.p
         to.x = max(-40, min(40, to.x))
         let dist = simd_length(to)
-        let maxV: Float = s.mode == .retreat ? 9 : (s.mode == .hunt ? 2 : 4)
+        let maxV: Float = s.mode == .hide ? 26 : s.mode == .retreat ? 9 : (s.mode == .hunt ? 2 : 4)
         let want = dist > 0.5 ? to / dist * min(maxV, dist * 0.6) : .zero
-        s.v += (want - s.v) * min(1, h * 0.9)
+        s.v += (want - s.v) * min(1, h * (s.mode == .hide ? 3.5 : 0.9))
         // keep off stone and the glass
         if sdf(s.p) < 8 { let e: Float = 0.5
             let g = SIMD3<Float>(sdf(s.p + SIMD3(e, 0, 0)) - sdf(s.p - SIMD3(e, 0, 0)), sdf(s.p + SIMD3(0, e, 0)) - sdf(s.p - SIMD3(0, e, 0)), sdf(s.p + SIMD3(0, 0, e)) - sdf(s.p - SIMD3(0, 0, e)))
@@ -201,6 +215,7 @@ public final class AquariumCuttlefish: AquariumAnimals {
             switch s.mode {
             case .hunt, .strike: s.skinT = SIMD4(0.1, 0.2, 0, 1)
             case .retreat: break
+            case .hide: s.skinT = SIMD4(0.1, 0.9, 0, 0)    // dark mottle once it is in cover
             case .inspect: s.skinT = r.unit() < 0.5 ? SIMD4(0.5, 0.3, 0, 0.3) : SIMD4(0.1, 0.4, 0.8, 0)
             default:
                 let k = r.unit()
@@ -256,6 +271,9 @@ public final class AquariumCuttlefish: AquariumAnimals {
             if s.modeT > s.modeDur { setMode(.hover, 6) }
         case .strike:
             if s.modeT > s.modeDur { setMode(.hover, rng.range(6, 10)); s.patternT = 0 }
+        case .hide:
+            // hold in cover until the fright clock lets it out, then the usual hover
+            if simTime >= (s.knockRelease ?? 0) { s.knockRelease = nil; s.face = nil; setMode(.hover, rng.range(4, 8)); s.patternT = 0 }
         case .retreat:
             if s.modeT > s.modeDur { s.face = nil; setMode(.hover, rng.range(4, 8)); s.patternT = 0 }
         }

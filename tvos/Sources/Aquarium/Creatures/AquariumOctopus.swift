@@ -23,6 +23,8 @@ public final class AquariumOctopus: AquariumAnimals {
     public private(set) var triangleCount = 0
     /// What the render tool follows.
     public var position: SIMD3<Float> { s.crown + s.up * 2 }
+    /// Deep in its den (shrunk right in): for the render tool's hidden count.
+    public var inDen: Bool { s.mode == .den && s.hide > 0.8 }
     public var modeName: String { s.mode.rawValue }
     /// Integration: where the den is, if the tank publishes one (the reef's `scene.octopusDen`): mouth (the opening
     /// the eyes look out of) and inside (deeper in). Read once, at build.
@@ -91,6 +93,8 @@ public final class AquariumOctopus: AquariumAnimals {
         var calm: Float = 0
         var jetDir = SIMD3<Float>(0, 0, -1)
         var look = SIMD3<Float>(0, 30, 10)
+        /// Round 5: the scene time the fright clock lets it out of the den after a knock (nil: no knock hold).
+        var knockRelease: Double?
         var hide: Float = 0.5                          // in the den: 0 at the mouth ... 1 all the way in
         var touchArm = 0
         var stride: Float = 0
@@ -368,11 +372,18 @@ public final class AquariumOctopus: AquariumAnimals {
     func react(_ ctx: AquariumContext) {
         var fear: Float = 0
         var from = SIMD3<Float>.zero
+        var knocked = false
         for d in ctx.disturbances where d.time > s.lastDisturb && d.time <= simTime {
             s.lastDisturb = d.time
+            let isKnock = d.glassTap != nil
             let d = d.felt(at: s.crown)   // tap the glass (AquariumTapGlass.swift)
             let dist = simd_length(d.position - s.crown)
-            let f = d.strength * max(0, 1 - dist / 90)
+            // round 5: a knock is a full scare wherever it is: jet straight home and hold until the fright clock lets go
+            let f = isKnock ? 1 : d.strength * max(0, 1 - dist / 90)
+            if isKnock, let sc = scene {
+                knocked = true
+                s.knockRelease = sc.frightRelease(id: Int(truncatingIfNeeded: seed), boldness: AquariumScene.boldness(id: Int(truncatingIfNeeded: seed))) ?? (simTime + 7)
+            }
             if f > fear { fear = f; from = d.position }
         }
         if let n = scene?.net, n.phase != .leaving {
@@ -393,8 +404,14 @@ public final class AquariumOctopus: AquariumAnimals {
                 if simd_length(away) < 0.1 { away = -forward }
                 s.jetDir = simd_normalize(simd_normalize(away) + SIMD3(0, 0.55, 0))
                 s.vel = s.jetDir * 46
+                if knocked {
+                    // aim the jet at the den, a little up, harder than a splash startle (it covers the open sand fast)
+                    var toDen = den.mouth - s.crown; toDen.y = 0
+                    if simd_length(toDen) > 1 { s.jetDir = simd_normalize(simd_normalize(toDen) * 0.8 + simd_normalize(away) * 0.2 + SIMD3(0, 0.35, 0)) }
+                    s.vel = s.jetDir * 70
+                }
                 s.paleT = 0.95; s.papillaeT = 0; s.mottleT = 0; s.waveT = 0
-                setMode(.jet, dur: rng.range(0.9, 1.4))
+                setMode(.jet, dur: knocked ? rng.range(1.3, 1.7) : rng.range(0.9, 1.4))
             } else {
                 s.paleT = 0.5   // a blanch, and on with it
             }
@@ -407,6 +424,12 @@ public final class AquariumOctopus: AquariumAnimals {
         switch s.mode {
         case .den:
             s.paleT = 0; s.mottleT = 0.15; s.papillaeT = 0.55; s.waveT = 0
+            if let r = s.knockRelease {
+                // held in the den (deep, pale) until the fright clock lets this one out, then the usual wary peek
+                s.hide = 1; s.paleT = 0.45
+                if simTime > r { s.knockRelease = nil; s.calm = 12; setMode(.peek, dur: rng.range(6, 12)) }
+                break
+            }
             if s.calm > 8 { s.hide += (0.45 - s.hide) * 0.01 }
             if s.modeT > s.modeDur && s.calm > 12 { setMode(.peek, dur: rng.range(6, 12)) }
         case .peek:
@@ -457,7 +480,10 @@ public final class AquariumOctopus: AquariumAnimals {
                 setMode(.crawl, dur: 60)
             }
         case .jet:
-            if s.modeT > s.modeDur { setMode(.parachute, dur: 6) }
+            // after a knock there is no drifting down: it runs for the den
+            if s.modeT > s.modeDur {
+                if s.knockRelease != nil { goHome(); setMode(.flee, dur: 40) } else { setMode(.parachute, dur: 6) }
+            }
         case .parachute:
             let g = ground(s.crown.x, s.crown.z)
             if s.crown.y < g + 1.6 || s.modeT > s.modeDur { goHome(); s.goalKind = 4; setMode(.flee, dur: 40) }
@@ -635,7 +661,7 @@ public final class AquariumOctopus: AquariumAnimals {
             let md = simd_normalize(-den.open * 0.8 + SIMD3(0, 0.6, 0))
             s.mantleDir = simd_normalize(s.mantleDir + (md - s.mantleDir) * min(1, h * 1.5))
         case .crawl, .flee:
-            let speedBase: Float = s.mode == .flee ? 9 : 5
+            let speedBase: Float = s.mode == .flee ? (s.knockRelease != nil ? 24 : 9) : 5
             var d = s.goal - s.crown; d.y = 0
             let dist = simd_length(d)
             if dist > 0.01 {

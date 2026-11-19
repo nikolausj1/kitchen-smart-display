@@ -56,6 +56,8 @@ public final class AquariumSnail: AquariumAnimals {
     var withdraw: Float = 0
     var alarm: Float = 0
     var clampUntil: Double = -1
+    /// Pulled into its shell right now (for the render tool's tap-crew line).
+    public var isClamped: Bool { simTime < clampUntil }
     var lastDisturb: Double = -1
     var wavePhase: Float = 0
     var pulsePhase: Float = 0
@@ -238,6 +240,13 @@ public final class AquariumSnail: AquariumAnimals {
             // a knock on the glass is felt through the glass it clings to (AquariumTapGlass.swift)
             var d = d0.felt(at: position)
             if d0.glassTap != nil && simd_length(d0.position - position) < 30 { d.strength = max(d.strength, 0.45) }
+            if d0.glassTap != nil, let sc = scene {
+                // round 5: it must not move (it is the progress bar): it pulls into its shell for the whole fright, then comes out
+                let id = Int(truncatingIfNeeded: seed)
+                let rel = sc.frightRelease(id: id, boldness: AquariumScene.boldness(id: id)) ?? (d0.time + 7)
+                clampUntil = max(clampUntil, rel)
+                continue
+            }
             if d.strength > 0.3 { clampUntil = max(clampUntil, d.time + 0.4 + Double(d.strength) * 4.5) }
             else if d.strength > 0.05 { alarm = 1 }
         }

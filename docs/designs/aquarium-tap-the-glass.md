@@ -1,8 +1,8 @@
 ---
 title: "Aquarium: tap the glass"
 created: 2026-11-13
-modified: 2026-11-13
-version: 1.0
+modified: 2026-11-18
+version: 2.0
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [design, aquarium, apple-tv, frameserver, home-assistant, zigbee, sensor]
 ---
@@ -13,9 +13,12 @@ Justin's idea: "'Do not tap the glass' is interesting. Could we add a zigbee
 vibration sensor to the back of the TV, so that when I knock the side of it
 (gently) it scares all the fish away."
 
-It is built. Knock on the living room TV and the fish bolt, hide, and come
-back slowly. Only three things are left: buy the sensor, pair it, and deploy
-the hub (plus add one automation). The checklist is at the end.
+Status 2026-11-18: the sensor is on the back of the living room Frame TV, the
+Home Assistant command and automation are live, and the hub is deployed with
+the tap route. Round 5 (below) changed what the tank does: every animal bolts
+into cover and stays hidden, so a knock is obvious from the couch. The round 5
+TV build is reviewed in rendered clips; see "Status" at the end for what is
+installed.
 
 ## End to end
 
@@ -30,42 +33,60 @@ knock on the TV frame
   -> the tank: every animal startles, nearest first
 ```
 
-## What the tank does
+## What the tank does (round 5: everyone hides)
 
-`AquariumScene.tapGlass(side:strength:)` in
-`tvos/Sources/Aquarium/AquariumTapGlass.swift`. Side is left, right, front or
-unknown (unknown means the middle of the front glass). Strength is 0 to 1.
+Justin, 2026-11-18, after the first live knocks: "I think the fish need to all go
+and hide when I knock the glass so that it's very obvious what happens. They hide
+really fast like they are scared and finding shelter. Then they slowly come back
+out." Round 4's reaction (a flinch, the school bolting to open water on the far
+side, habituation down to 30 percent) was too mild to see.
 
-- It raises one ordinary disturbance, with a new `glassTap` field set. The
-  existing startle machinery does the rest. Each animal asks
-  `d.felt(at: itsPosition)`, which turns the knock into a point startle just
-  behind that animal, on the knock's side. So every animal is in reach and
-  turns away from the struck pane.
-- The flinch sweeps out from the knock at 4.2 m/s. The far end of the tank
-  reacts about 0.35 s after the near end, like a shockwave.
-- Tetras C-start away and the school bolts for its refuge on the far side.
-  Angelfish and gouramis dart into tall cover. The pleco lets go and dives to
-  a low stone (a soft knock only makes it clamp down if it is far). The puffer
-  startles and may puff. The crayfish tail-flips (a soft knock only freezes
-  it). Corydoras scatter low, shrimp flick backwards, the snail clamps,
-  anemones and feather dusters pull in.
-- A faint ring of fine ripples runs over the surface from the struck pane.
-  The tallest plants shiver as the vibration passes them.
-- Habituation: a knock soon after another feels weaker, down to 30 percent.
-  Each knock still tops the fright up, so a run of knocks keeps the fish in
-  cover. Memory fades over about 20 s.
-- The return is the existing wary return. Bold tetras peek out within
-  seconds and the school is back in 15 to 20 s. The gouramis hide 12 to 20 s
-  and creep back; the pleco stays down 25 to 50 s; the crayfish 30 to 50 s.
+The rules, decided with Justin:
 
-Try it offline:
+- Every knock is a full scare. The sensor cannot tell a light tap from a firm
+  one, and a light tap should do it. No habituation.
+- Every animal bolts into real cover at once: behind plants, rock, wood, into the
+  cave. Out of sight within about 1 to 1.5 s.
+- Everyone holds 6 to 8 s. Then the boldest (two or three) peek out, and the rest
+  follow over the next 20 to 30 s, the shyest last.
+- A knock while they hide restarts the clock.
+- The snail (the song progress bar on a side pane) does not move: it clamps into
+  its shell for the hold.
+
+How it is built:
+
+- `tvos/Sources/Aquarium/AquariumHide.swift` holds the two shared pieces. The
+  fright clock (`AquariumScene.fright`, `frightRelease(id:boldness:)`,
+  `isFrightened`) gives every animal the time it may leave cover, a pure
+  function of the knock and the animal's id and boldness, so a render replays
+  the same. The hide map (`hideSpot`, `hiddenFromCouch`) is a grid of points the
+  couch camera cannot see, hidden by the hardscape or by plant stems and plant
+  cover clumps (not by reef animals, which pull in, nor urchin spines). It is
+  built a little each frame from the start (6 to 15 ms in all on the Mac) and
+  has 300 to 1300 spots in most tanks; Jellyfish and River Rock have few, and
+  their animals fall back to the far back corner, low.
+- `tapGlass` still raises one disturbance (the C-starts, the plant shiver and
+  the surface ripples as before) and now also starts the fright clock.
+- Each animal type picks its cover and holds: schools spread over many spots
+  (`FishSchool.swift`); big or slow fish use a scripted dash to a spot that hides
+  the whole body (`Fish/FishPanic.swift`); the crayfish tail-flips toward its den
+  and backs in; the octopus jets to its den; the pleco, corydoras, shrimp,
+  seahorses, axolotl and cuttlefish run to low hidden spots; the mantis shrimp
+  and garden eels go down their burrows; the clownfish tuck into their anemone;
+  the reef's anemones, feather dusters and zoanthids stay shut until released;
+  jellies give one hard pulse and sink a little; nudibranchs freeze.
+
+Try it offline (`R` is the `aquarium-render` binary built with
+`swift build -c release --package-path tvos --product aquarium-render`):
 
 ```
-R=/tmp/aq4-tap-spm/release/aquarium-render
-$R --cast --quality tv --size 1920x1080 --clip 0 18 --tap 6,left,0.35 --out tap-soft-left.mp4
-$R --cast --quality tv --size 1920x1080 --clip 0 40 --tap 6,right,1 --out tap-hard-right.mp4
-$R --cast --react-check 80 --tap 15,left,1      # prints a tap-check line per second
+$R --tank "Jungle" --quality tv --size 1280x720 --clip 5 40 --tap 10,right,1 --out jungle.mp4
+$R --tank "Coral Reef" --react-check 50 --tap 10,right,1    # tap-check / tap-crew: hidden counts per second
 ```
+
+`--react-check` with a tap prints the hide map's size and, once a second,
+`tap-check` (fish hidden from the couch) and `tap-crew` (creatures hidden, the
+snail clamped or out, the reef shut).
 
 ## The hub
 
@@ -167,99 +188,43 @@ Sonos sub. Ways to deal with it, in order:
    below; set the entity and the volume to taste).
 4. Move the sensor away from the speakers, toward the edge you knock.
 
-## Home Assistant
+## Home Assistant (live since 2026-11-18)
 
-Do this by hand. Nothing has been created in Home Assistant.
+The sensor is `binary_sensor.vibration1`, an Aqara DJT11LM
+(`lumi.vibration.aq1`) on ZHA, on the back of the Frame TV near its right edge.
+(Its HA area is "family_room": the same room as the living room TV.)
 
-First the REST command, in `configuration.yaml` (restart Home Assistant once
-after adding it):
+- The hub call is a package, `/homeassistant/packages/aquarium_tap.yaml`
+  (Home Assistant loads every file in `packages/`, so `configuration.yaml` is
+  untouched). It defines `rest_command.aquarium_tap`, a POST to
+  `http://192.168.4.61:8095/api/aquarium/tap` with `side` (default right) and
+  `strength` (default 0.7).
+- The automation is "Aquarium: tap the glass" (`automation.aquarium_tap_the_glass`),
+  created through the HA API. Two triggers: `vibration.detected` on the binary
+  sensor, and the raw `zha_event` from the sensor's IEEE
+  (`00:15:8d:00:8d:0b:05:5b`). The ZHA event is the one that matters: the binary
+  sensor stays on about 70 s after a report, so it cannot fire again for a run of
+  knocks, while the ZHA event fires on each. Action: `rest_command.aquarium_tap`
+  with `side: right`, `strength: 0.7`, then a 3 s delay (`mode: single`, so
+  repeats inside 3 s are dropped). The hub also merges reports within 250 ms.
+- Sensitivity: ZHA shows no setting for this sensor. It was set to high by
+  writing the attribute Zigbee2MQTT uses: Basic cluster (0), attribute `0xFF0D`,
+  value 1, manufacturer code `0x115F`, through `zha.set_zigbee_cluster_attribute`
+  while the sensor's button was pressed to wake it. HA gave no confirmation and
+  the sensor was asleep for a read-back, so whether it took is shown only by
+  light taps registering.
+- First live test, 2026-11-18 17:01: 25 taps reached the hub in about two
+  minutes, nearly all through the ZHA event, with the TV listening.
 
-```yaml
-rest_command:
-  aquarium_tap:
-    url: "http://192.168.4.61:8095/api/aquarium/tap"
-    method: POST
-    content_type: "application/json"
-    payload: '{"side": "{{ side | default(''unknown'') }}", "strength": {{ strength | default(0.7) }}}'
-    timeout: 2
-```
+## Status
 
-The IP is the NUC's reserved address. `nuc.local` also works if Home Assistant
-resolves mDNS.
-
-Then the automation. Option A is for Zigbee2MQTT. It listens to the MQTT
-message itself, which is the fastest path and fires on every report. Change
-the topic to your device's friendly name.
-
-```yaml
-alias: "Aquarium: tap the glass"
-description: "A knock on the living room TV scares the Aquarium's fish."
-mode: single
-max_exceeded: silent
-triggers:
-  - trigger: mqtt
-    topic: "zigbee2mqtt/Living Room TV Vibration"
-    value_template: "{{ value_json.action }}"
-    payload: "vibration"
-conditions:
-  # optional: skip while the living room speaker plays loud (set your entity)
-  - condition: template
-    value_template: >
-      {{ not (is_state('media_player.living_room', 'playing')
-              and (state_attr('media_player.living_room', 'volume_level') | float(0)) > 0.35) }}
-actions:
-  - action: rest_command.aquarium_tap
-    data:
-      side: left
-      strength: 0.7
-  # cooldown: knocks in the next 3 s are dropped (mode: single)
-  - delay:
-      seconds: 3
-```
-
-Option B is for ZHA (or a Zigbee2MQTT entity). It triggers on the vibration
-binary sensor turning on. It only fires again after the sensor resets, so in
-Zigbee2MQTT set the device's `vibration_timeout` low (for example 2 s).
-
-```yaml
-alias: "Aquarium: tap the glass"
-mode: single
-max_exceeded: silent
-triggers:
-  - trigger: state
-    entity_id: binary_sensor.living_room_tv_vibration
-    to: "on"
-actions:
-  - action: rest_command.aquarium_tap
-    data:
-      side: left
-      strength: 0.7
-  - delay:
-      seconds: 3
-```
-
-Two sensors (real sides): give each trigger an `id` (`left`, `right`) and send
-`side: "{{ trigger.id }}"`.
-
-Strength: start with a fixed 0.7. Zigbee2MQTT also reports a `strength`
-number per vibration. Its scale is not well documented, so watch a few knocks
-in the log before mapping it, for example
-`strength: "{{ [ (trigger.payload_json.strength | float(0)) / 50, 1 ] | min }}"`.
-
-## Checklist for Justin
-
-1. Buy an Aqara Vibration Sensor (DJT11LM, or the T1).
-2. Pair it with your Zigbee integration. Name it, for example "Living Room TV
-   Vibration". In Zigbee2MQTT set sensitivity to medium (press its button to
-   apply).
-3. Stick it on the back of the TV near the edge you will knock.
-4. Add the `rest_command` above to `configuration.yaml` and restart Home
-   Assistant.
-5. Add the automation (option A or B). Set the topic or entity, and the side.
-6. Deploy the hub from the branch that has this (`./deploy.sh hub`). The Apple
-   TV app build that has this must be on the TV too (it ships with the
-   Aquarium round 4 install).
-7. Try it: put the Aquarium on, knock once gently. Then try a hard knock, and
-   three quick knocks (the third one should be weaker but keep them hidden).
-   To check the path without knocking, Settings, "Tap the Glass".
-8. If music sets it off, see "Music from the TV or the Sonos" above.
+- Done: sensor paired and mounted; hub deployed from `feature/aquarium` with
+  `main` merged in (647b473); HA package, automation and sensitivity write; the
+  path checked end to end with live taps.
+- Round 5 (everyone hides): built and reviewed in rendered clips
+  (`_review/aquarium-tap-hide/`); the big-fish pass (discus, angelfish, tang,
+  lionfish, puffer fully out of sight) follows Justin's review of draft 2.
+- Open: install the round 5 build on the living room Apple TV and try real taps;
+  confirm light taps register (the sensitivity write); a backwards seek past an
+  earlier knock in the render tool uses the later knock's clock (the TV only runs
+  forward, so it cannot happen there).

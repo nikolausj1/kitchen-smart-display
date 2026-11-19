@@ -42,6 +42,9 @@ public final class AquariumCorydoras: AquariumAnimals {
         var fear: Float = 0
         var offset = SIMD3<Float>.zero
         var puff: Float = 0
+        /// Round 5: after a knock, when the fright clock lets it leave cover, and the cover it dashes to.
+        var knockRelease: Double?
+        var hideTo = SIMD3<Float>.zero
     }
     enum Mode { case forage, rest, airUp, airGulp, airDown, flee, hide }
     var fish: [Cory] = []
@@ -56,6 +59,7 @@ public final class AquariumCorydoras: AquariumAnimals {
     let pecPivot = SIMD3<Float>(2.6, -0.9, 0.9)
     let dorsalPivot = SIMD3<Float>(1.2, 2.0, 0)
     public var count: Int { fish.count }
+    public var positions: [SIMD3<Float>] { fish.map(\.pos) }
     public var centroid: SIMD3<Float> { fish.reduce(SIMD3<Float>.zero) { $0 + $1.pos } / Float(max(1, fish.count)) }
     public private(set) var triangleCount = 0
     public var log = ProcessInfo.processInfo.environment["AQ_CORY_LOG"] != nil
@@ -147,6 +151,16 @@ public final class AquariumCorydoras: AquariumAnimals {
         for d in ctx.disturbances where d.time > lastDisturb && d.time <= now {
             lastDisturb = d.time
             for i in fish.indices {
+                if d.glassTap != nil, let sc = scene {
+                    // round 5: dash low to a hidden spot, hold until the fright clock lets go (even from an air dash)
+                    let id = Int(truncatingIfNeeded: seed) &* 16 &+ i
+                    fish[i].knockRelease = sc.frightRelease(id: id, boldness: AquariumScene.boldness(id: id)) ?? (now + 7)
+                    if let sp = sc.hideSpot(from: fish[i].pos, aboveSand: 0...5, reach: 110, claim: id) { fish[i].hideTo = sp.position }
+                    else { fish[i].hideTo = SIMD3(fish[i].pos.x > 0 ? -60 : 60, 0, -46) }   // nothing in reach: the far back corner
+                    fish[i].mode = .flee; fish[i].t = 1; fish[i].fear = 1
+                    fish[i].vel = SIMD3(fish[i].vel.x, 0, fish[i].vel.z)
+                    continue
+                }
                 let d = d.felt(at: fish[i].pos)   // tap the glass (AquariumTapGlass.swift)
                 let dist = simd_length(fish[i].pos - d.position)
                 let fear = d.strength * max(0, 1 - dist / 80)
@@ -287,6 +301,14 @@ public final class AquariumCorydoras: AquariumAnimals {
                 f.vel.y += (-32 * kk.squareRoot() - f.vel.y) * min(1, h * 4)
                 let floorY = sand(f.pos.x, f.pos.z) + 1.4 * kk
                 if f.pos.y < floorY + 3 { f.mode = .forage; f.t = rng.range(1, 2); f.hop = 0 }
+            case .flee where f.knockRelease != nil:
+                // the dash to cover (a low hop-run, tail beating hard)
+                var to = f.hideTo - f.pos; to.y = 0
+                let d = simd_length(to)
+                want = d > 0.3 ? to / d * min(30 * kk.squareRoot(), d * 5) : .zero
+                pitchT = 0
+                wantY = max(1.5 * kk, f.hideTo.y - sand(f.hideTo.x, f.hideTo.z))   // (a spot a few cm up, under a ledge, lifts it)
+                if d < 1.2 || f.t < -6 { f.mode = .hide; f.vel *= 0.3 }
             case .flee:
                 want = SIMD3(f.vel.x, 0, f.vel.z)
                 pitchT = 0
@@ -296,7 +318,12 @@ public final class AquariumCorydoras: AquariumAnimals {
                 want = .zero
                 pitchT = -0.05
                 wantY = 1.1 * kk
-                if f.t <= 0 { f.mode = .forage; f.fear = 0; f.t = rng.range(0.3, 1) }
+                if let r = f.knockRelease {
+                    wantY = max(1.1 * kk, f.hideTo.y - sand(f.hideTo.x, f.hideTo.z))
+                    // held in cover (tucked down, still) until the fright clock lets this one out
+                    f.t = 1
+                    if now >= r { f.knockRelease = nil; f.mode = .forage; f.fear = 0.5; f.t = rng.range(0.3, 1) }
+                } else if f.t <= 0 { f.mode = .forage; f.fear = 0; f.t = rng.range(0.3, 1) }
             }
             // separation from the others
             for j in fish.indices where j != i {
@@ -306,7 +333,7 @@ public final class AquariumCorydoras: AquariumAnimals {
             }
             // horizontal motion: hops accelerate with tail beats, stops brake on the fins
             let horiz = SIMD3(f.vel.x, 0, f.vel.z)
-            let k: Float = f.mode == .flee ? 1.5 : (f.hop > 0 ? 5 : 3.5)
+            let k: Float = f.mode == .flee ? (f.knockRelease != nil ? 5 : 1.5) : (f.hop > 0 ? 5 : 3.5)
             var nv = horiz + (want - horiz) * min(1, h * k)
             // obstacles: stone and wood, the glass, the sleeves (and the crayfish, a moving box)
             var np = f.pos + (nv + SIMD3(0, f.vel.y, 0)) * h
