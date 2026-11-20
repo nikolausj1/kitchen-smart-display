@@ -344,6 +344,7 @@ public final class AquariumMoodController {
             scene.scene.rootNode.enumerateHierarchy { n, _ in
                 guard (n.name ?? "").hasPrefix("sand"), let mats = n.geometry?.materials else { return }
                 for mat in mats {
+                    if mat.value(forKey: "aq_ownSubstrate") != nil { continue }   // round 6: the reef sand keeps its own colour
                     if water.grainScale != 1, let v = mat.value(forKey: "gv_param") as? NSValue {
                         var g = v.scnVector4Value
                         // SCNVector4's components are CGFloat on macOS and Float on tvOS

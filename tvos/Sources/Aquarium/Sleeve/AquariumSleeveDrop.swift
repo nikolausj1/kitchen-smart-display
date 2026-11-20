@@ -2305,6 +2305,7 @@ final class AquariumSandDents {
         m.setValue(NSNumber(value: step), forKey: "sl_dentStep")
         m.setValue(SCNMaterialProperty(contents: t), forKey: "sl_dents2")
         m.setValue(NSValue(scnVector4: rect), forKey: "sl_dentRect2")
+        sand.bindDents(t, rect: rect)   // round 6: the gravel's stone layer rides the dents too
         upload()
     }
 

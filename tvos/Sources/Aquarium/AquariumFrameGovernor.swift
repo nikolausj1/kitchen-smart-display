@@ -137,6 +137,7 @@ extension AquariumScene {
         for (i, m) in sideMirrors.enumerated() { m.refreshInterval = mirrorEvery; m.refreshPhase = AquariumScene.sidePhase(index: i, interval: mirrorEvery) }
         surfaceMirror?.refreshInterval = mirrorEvery
         water.thinShafts(tier >= 2)
+        sand.applyPerformanceTier(tier)   // round 6: the gravel's stone layer (mirrors, shadows, back half)
         let s = CGFloat(base.shadowMapSize) / (tier >= 2 ? 2 : 1)
         if lighting.key.shadowMapSize.width != s {
             lighting.key.shadowMapSize = CGSize(width: s, height: s)
