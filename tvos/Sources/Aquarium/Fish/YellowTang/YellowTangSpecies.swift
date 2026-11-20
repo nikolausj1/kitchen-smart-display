@@ -17,6 +17,7 @@ extension FishSpecies {
         s.eyeLook = FishEyeLook(inner: SIMD3(0.35, 0.32, 0.26), outer: SIMD3(0.12, 0.1, 0.09), pupil: 0.22)
         // yellow under the actinic blue goes olive without some response of its own
         s.meshSkinGlow = 0.45
+        s.eyeScale = 0.82   // (pass 3: the built eye a little smaller: the big round one read as a cartoon)
         return s
     }
 }
