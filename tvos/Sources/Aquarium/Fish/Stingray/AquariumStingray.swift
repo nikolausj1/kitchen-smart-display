@@ -102,6 +102,7 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
     var flicksDone = 0
     var lastQ = simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
     var bank: Float = 0
+    var blockedT: Float = 0
     var wantReplan = false
     var lastPlan: Double = -10
 
@@ -500,16 +501,16 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
             let want = atan2(-d.y, d.x)
             let err = critterAngle(want, heading)
             let last = path.count == 1
-            wantSpeed = cruise * (0.5 + 0.5 * max(0, cos(err))) * (last ? min(1, dist / (10 * k) + 0.25) : 1)
-            let rMin = 2.1 * R0 * k
-            let cap = max(0.08, speed / rMin)
+            wantSpeed = cruise * (0.6 + 0.4 * max(0, cos(err))) * (last ? min(1, dist / (10 * k) + 0.35) : 1)
+            let rMin = 1.6 * R0 * k
+            let cap = max(0.3, speed / rMin) * (blockedT > 0.6 ? 2 : 1)
             wantYawRate = max(-cap, min(cap, err * 1.4))
             return last && dist < 4 * k
         }
         switch mode {
         case .glide:
             if path.isEmpty && now - lastPlan > 0.5 { path = plan(to: pickGoal()); lastPlan = now }
-            if follow(8.5 * k) {
+            if follow(13 * k) {
                 path = []
                 let r = rng.unit()
                 if (now - lastClimb > 70 && r < 0.35) || AquariumStingray.forceClimb.map({ now > $0 && lastClimb < 0 }) ?? false, let g = glassSpot() {
@@ -580,6 +581,11 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         var np = pos + fwd * (reverse ? -speed : speed) * h
         // stay on the planned room (with a margin it may cross while it re-plans) and off everything solid
         np = keepClear(np, solids: solids)
+        // held against something (the planned room's edge, a stone, an album): it rippled on the spot before; now it
+        // turns harder and plans again
+        let moved = simd_length(np - pos)
+        if speed > 1.5 * k && moved < 0.35 * speed * h { blockedT += h } else { blockedT = max(0, blockedT - h) }
+        if blockedT > 1.2 { if mode == .glide { path = [] } else { wantReplan = true }; blockedT = 0.7 }
         pos = np
         if wantReplan && now - lastPlan > 0.5 {
             wantReplan = false; lastPlan = now
@@ -613,6 +619,12 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
 
         solvePose(h: h, snap: false)
         stepTail(h: h, solids: solids, gliding: !resting)
+        if AQMotionLog.on && Int((simTime * 30).rounded()) % 10 == 0 {
+            let sc = world.scene
+            let bed = sc?.sandHeight(x: pos.x, z: pos.y) ?? 0
+            AQMotionLog.write(simTime, "stingray", String(format: "%@ speed %.1f yawRate %.2f amp %.2f freq %.2f clear %.2f bank %.2f k %.2f",
+                                                          mode.rawValue, speed, yawRate, (amp.x + amp.y) / 2, f, y0 - bed, bank, k), SIMD3(pos.x, y0, pos.y))
+        }
 
         eyeTimer -= h
         if eyeTimer <= 0 {
