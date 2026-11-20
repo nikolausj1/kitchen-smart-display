@@ -20,6 +20,7 @@ extension FishSpecies {
         s.dartEvery = 4...10; s.dartSpeed = 1.6
         s.eyeLook = FishEyeLook(inner: SIMD3(0.95, 0.55, 0.3), outer: SIMD3(0.55, 0.25, 0.4), pupil: 0.15)
         s.meshFinOpacity = 0.85
+        s.meshSkinGlow = 0.15   // (overnight, reeffish: its orange maze stays orange under the actinic blue)
         return s
     }
 }
