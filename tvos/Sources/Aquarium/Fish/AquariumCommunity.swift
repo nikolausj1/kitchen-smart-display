@@ -385,6 +385,15 @@ public protocol AquariumVisitorGroup: AnyObject {
     func beginArriving(_ i: Int, door: SIMD3<Float>, toward: SIMD3<Float>)
     /// Away at once (the starting line-up).
     func setAway(_ i: Int)
+    /// Overnight motion pass: where fish i is (nil: unknown) and how long the fish are (cm), so its door can be the
+    /// cover nearest it and big enough to hide it whole.
+    func visitorPosition(_ i: Int) -> SIMD3<Float>?
+    var visitorLength: Float { get }
+}
+
+extension AquariumVisitorGroup {
+    public func visitorPosition(_ i: Int) -> SIMD3<Float>? { nil }
+    public var visitorLength: Float { 8 }
 }
 
 /// One fish's visit (embedded per fish by each brain).
@@ -403,43 +412,46 @@ public struct FishVisit {
 
     /// Advance the murk and give the steering (direction, speed in body lengths per second) while leaving or
     /// arriving; nil while present or away. `backZ` is the back glass (true cm, negative).
-    public mutating func steer(position p: SIMD3<Float>, dt: Float, backZ: Float, cruiseBL: Float) -> (dir: SIMD3<Float>, speedBL: Float)? {
+    public mutating func steer(position p: SIMD3<Float>, dt: Float, backZ: Float, cruiseBL: Float, hidden: Bool = true) -> (dir: SIMD3<Float>, speedBL: Float)? {
         switch state {
         case .present, .away: return nil
         case .leaving:
+            // Overnight motion pass: the door is a spot behind real cover (AquariumScene.exitSpot: rock, wood or a plant
+            // clump hides the whole body from the couch). The fish swims in behind it, slowing, and only once it has
+            // been there a moment is it away. Nothing fades and nothing shrinks: it is simply out of sight.
             clock += dt
-            // tail-on to the camera while it is still well forward: straight back first, then across to the door
-            let aim = p.z > backZ + 22 ? SIMD3(p.x * 0.55 + door.x * 0.45, door.y, door.z) : door
-            var to = aim - p
-            if simd_length(SIMD2(to.x, to.z)) < 8 {
-                // at the door: keep swimming along the back glass (never hovering in place while it fades)
-                door.x += (door.x > 0 ? -1 : 1) * 18
-                to = door - p
-            }
-            // deep enough at the back, the murk closes over it; a fish that cannot get there fades anyway
-            let deep = max(0, min(1, (backZ + 16 - p.z) / 12))
-            murk = min(1, murk + dt * (deep * 0.42 + (clock > 22 ? 0.25 : 0)))
-            if murk >= 1 { state = .away }
-            return (simd_normalize(to + SIMD3(0, 1e-4, 0)), cruiseBL * (1.0 + 0.2 * murk))
+            let to = door - p
+            let d = simd_length(to)
+            // (close to the spot and, when the caller can tell, really out of sight there)
+            if d < max(5, bodyL) && hidden { atDoor += dt } else { atDoor = max(0, atDoor - dt) }
+            if atDoor > 0.5 { state = .away; murk = 1 }
+            // it never got there (a school pushed it about, the way was shut): it gives up and stays, in view
+            if clock > 50 && state == .leaving { state = .present; clock = 0 }
+            let slow = min(1, d / max(6, 2.5 * bodyL)) * 0.85 + 0.15
+            return (simd_normalize(to + SIMD3(0, 1e-4, 0)), cruiseBL * slow)
         case .arriving:
             clock += dt
             let to = toward - p
-            murk = max(0, murk - dt * (clock < 1.5 ? 0.15 : 0.32))
-            if murk <= 0 && (simd_length(to) < 12 || clock > 9) { state = .present }
-            return (simd_normalize(to + SIMD3(0, 1e-4, 0)), cruiseBL * 0.95)
+            murk = 0
+            if simd_length(to) < 12 || clock > 9 { state = .present }
+            // out from behind the cover at an easy pace, picking up speed
+            return (simd_normalize(to + SIMD3(0, 1e-4, 0)), cruiseBL * min(0.95, 0.45 + 0.25 * clock))
         }
     }
+    /// The visiting fish's length (cm): how close to the door counts as behind its cover.
+    public var bodyL: Float = 5
+    var atDoor: Float = 0
 
     public mutating func leave(door: SIMD3<Float>) {
         guard state == .present || state == .arriving else { return }
-        state = .leaving; self.door = door; clock = 0
+        state = .leaving; self.door = door; clock = 0; atDoor = 0
     }
     public mutating func arrive(door: SIMD3<Float>, toward: SIMD3<Float>) {
         state = .arriving; self.door = door; self.toward = toward; clock = 0; murk = Self.arrivalMurk
     }
-    /// How dark an arriving fish starts (1: out of the murk at a black door; lower: it comes out from behind a plant,
-    /// already hidden by it, so it needs little fading). Set by the population manager before each arrival.
-    public static var arrivalMurk: Float = 1
+    /// How dark an arriving fish starts. Overnight motion pass: 0. Every arrival starts behind cover the couch cannot
+    /// see through, so it needs no fading at all.
+    public static var arrivalMurk: Float = 0
     public mutating func goAway() { state = .away; murk = 1 }
 }
 
@@ -471,20 +483,17 @@ public final class FishShade {
     /// of the lit plants and the film, darker than anything else at the back). The fish dims to about a third
     /// (with the medium's haze in front of it, about the tone of the back of the tank), and only the last part
     /// of the way, when it is already that dim, does it thin out.
-    public static var darkest: Float = 0.24
+    /// Overnight motion pass (Justin: "fish are just kind of disappearing in the back by getting smaller"): the shade
+    /// only darkens a little now (a fish in the shade of cover); it never shrinks the fish or thins it out. Leaving and
+    /// arriving happen behind real cover instead (FishVisit, AquariumScene.exitSpot).
+    public static var darkest: Float = 0.6
     public func set(_ murk: Float) {
         guard abs(murk - last) > 0.004 || (murk == 0 && last != 0) || (murk == 1 && last != 1) else { return }
         last = murk
         func ss(_ a: Float, _ b: Float, _ x: Float) -> Float { let t = max(0, min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-        let k = 1 - (1 - Self.darkest) * ss(0, 0.75, murk)
+        let k = 1 - (1 - Self.darkest) * ss(0, 1, murk)
         for (m, b) in mats { m.multiply.contents = AQColor.aq(Double(b.x * k), Double(b.y * k), Double(b.z * k)) }
-        // the depth cue: it shrinks into the haze as it goes (cheap, reads as distance), and only once it is small,
-        // dim and in front of the black film does the last of it thin out
-        if let n = node {
-            if baseScale == nil { baseScale = n.simdScale }
-            n.simdScale = baseScale! * (1 - 0.42 * ss(0.1, 0.95, murk))
-            n.opacity = CGFloat(1 - ss(0.78, 1, murk))
-        }
+        if let n = node, n.opacity != 1 { n.opacity = 1 }
     }
 }
 
@@ -499,6 +508,7 @@ public final class AquariumPopulation: AquariumAnimals {
         var wantLeft: Float
     }
     private var groups: [Group] = []
+    private var lastDoor = SIMD3<Float>.zero
     private weak var scene: AquariumScene?
     private let baseRandom: AquariumRandom
     private var rng: AquariumRandom
@@ -547,6 +557,10 @@ public final class AquariumPopulation: AquariumAnimals {
         let m = groups[g].member
         let hi = min(m.inView.upperBound, groups[g].fish.visitorCount)
         let lo = min(m.inView.lowerBound, hi)
+        // overnight motion pass (Justin: "there's no reason to make those large fish go away if nothing is gonna come in
+        // to replace them"): a big fish (weight 4 and up: angelfish, discus, puffer, gouramis) stays in the tank; only the
+        // governor's shed may still send it behind cover
+        if m.whole && m.weight >= 4 { _ = rng.unit(); return hi }
         if m.whole { return rng.unit() < (start ? max(m.presence, 0.8) : m.presence) ? hi : lo }
         let mid = Float(lo + hi) * 0.5, half = Float(hi - lo) * 0.5
         return max(lo, min(hi, Int((mid + half * (rng.unit() * 2 - 1)).rounded())))
@@ -582,7 +596,8 @@ public final class AquariumPopulation: AquariumAnimals {
     private func wantNow(_ g: Int) -> Int {
         let m = groups[g].member
         guard shed > 0 else { return groups[g].want }
-        if m.whole { return shed >= 0.7 && m.weight >= 4 ? min(m.inView.lowerBound, groups[g].want) : groups[g].want }
+        // (overnight motion pass: the big fish are not shed either; a few draw calls, and the tank looks emptied without them)
+        if m.whole { return groups[g].want }
         return max(min(m.inView.lowerBound, 2), Int(Float(groups[g].want) * (1 - 0.6 * shed)))
     }
     private func overShed() -> Bool { groups.indices.contains { inView($0) > wantNow($0) } }
@@ -639,27 +654,37 @@ public final class AquariumPopulation: AquariumAnimals {
         let g = best, m = groups[g].member, f = groups[g].fish
         let n = m.whole ? abs(wantNow(g) - inView(g))
                         : min(abs(wantNow(g) - inView(g)), m.groupSize.lowerBound + Int(rng.unit() * Float(m.groupSize.count)))
-        var door = pickDoor(for: m)
+        // overnight motion pass: every door is real cover (rock, wood, a plant clump) that hides the whole fish from the
+        // couch; a tank with none in this member's water has no traffic for it (nobody fades out in open water)
+        let band = Self.inWater(m.band, scene?.tank.waterline ?? 73)
         if wantNow(g) > inView(g) {
-            // round 4: arrivals come out from behind a plant at the back when there is one in their water (it hides
-            // them, so they barely need the murk); otherwise out of the murk at a black door
-            FishVisit.arrivalMurk = 1
-            if let c = coverDoor(for: m) { door = c; FishVisit.arrivalMurk = 0.3 }
-            defer { FishVisit.arrivalMurk = 1 }
+            guard let door = scene?.exitSpot(near: nil, band: band, length: f.visitorLength, random: &rng) else { return }
+            lastDoor = door
             let away = (0..<f.visitorCount).filter { f.visitState($0) == .away }
             let toward = pickToward(from: door, member: m)
             for (k, i) in away.prefix(n).enumerated() {
-                let jitter = SIMD3<Float>(Float(k % 3) * 3 - 3, Float(k / 3) * 2.5, 0)
+                // (small, and backward into the cover rather than out toward the glass: the start must stay hidden)
+                let jitter = SIMD3<Float>(Float(k % 3) - 1, Float((k / 3) % 3) * 1.2 - 1.2, -min(4, Float(k) * 0.8))
                 f.beginArriving(i, door: door + jitter, toward: toward + jitter * 1.5)
             }
             log.append(String(format: "t=%.0f %@ +%d (in view %d, want %d)", now, m.species, min(n, away.count), inView(g), groups[g].want))
         } else {
-            let here = (0..<f.visitorCount).filter { f.visitState($0) == .present }
-            // the ones nearest the back go (a school's tail peels off toward the dark)
-            for i in here.suffix(n) { f.beginLeaving(i, door: door) }
+            var here = (0..<f.visitorCount).filter { f.visitState($0) == .present }
+            let ps = here.compactMap { f.visitorPosition($0) }
+            let near: SIMD3<Float>? = ps.isEmpty ? nil : ps.reduce(SIMD3<Float>.zero, +) / Float(ps.count)
+            guard let door = scene?.exitSpot(near: near, band: band, length: f.visitorLength, random: &rng) else { return }
+            lastDoor = door
+            // the ones nearest that cover go (a school's edge peels off into the plants)
+            if !ps.isEmpty {
+                here.sort { simd_length((f.visitorPosition($0) ?? door) - door) < simd_length((f.visitorPosition($1) ?? door) - door) }
+                for i in here.prefix(n) { f.beginLeaving(i, door: door) }
+            } else {
+                for i in here.suffix(n) { f.beginLeaving(i, door: door) }
+            }
             log.append(String(format: "t=%.0f %@ -%d (in view %d, want %d)", now, m.species, min(n, here.count), inView(g), groups[g].want))
         }
         if ProcessInfo.processInfo.environment["AQ_POP_LOG"] != nil, let l = log.last { print("population: " + l) }
+        if AQMotionLog.on, let l = log.last { AQMotionLog.write(now, "population", l, lastDoor) }
     }
 
     /// A point at the back glass the member's fish leave by or come from: in its water, away from the

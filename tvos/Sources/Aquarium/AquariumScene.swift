@@ -298,6 +298,8 @@ public final class AquariumScene {
         /// front glass (cm) the parallax reaches before it fades out.
         public var gravelParallaxSteps = 14
         public var gravelParallaxReach: Float = 80
+        /// Round 6 (ground): the gravel's top layer as real stones from the front glass back this far (cm; 0 none).
+        public var gravelPebbleReach: Float = 55
         /// Round 4 (species stream): the fish's level of detail. 0 the full generated meshes; 1 the cheaper meshes and
         /// atlases shipped for the A15 (`fish.json` `mesh.tv`), where a species has one.
         public var fishLOD = 0
@@ -358,6 +360,7 @@ public final class AquariumScene {
             q.maxTextureSize = 1024   // round 4 memory: the 2048 fish maps decode at 1024 (no visible change at 1080p)
             q.plantPushers = 4; q.reefDensity = 0.75
             q.gravelParallaxSteps = 8; q.gravelParallaxReach = 15   // gravel: parallax on the front 15 cm only
+            q.gravelPebbleReach = 40   // round 6: real stones on the front 40 cm (about 45 k stones, ~0.9 M triangles)
             q.fishLOD = 1
             q.appleTVPreset = true
             q.bubbleBudget = 480   // a faster Apple TV arrives soon: kept generous
@@ -404,6 +407,7 @@ public final class AquariumScene {
 
         // The aquascape: the layout shapes the sand, the hardscape rests on it and darkens it.
         var comp: AquariumComposition?
+        sand.style = AquariumSand.style(for: options.layout)   // round 6: before the scape (the reef's ripples are in its heights)
         if options.scape {
             let c = AquariumComposition(choice: options.layout, stone: options.stone, random: random)
             sand.mounds = c.mounds
@@ -417,8 +421,7 @@ public final class AquariumScene {
             scape = hs
             comp = c
         }
-        sand.style = AquariumSand.style(for: options.layout)   // round 4: coral sand (reef), black floor (jellies), dark sand (creek)
-        sand.configure(parallaxSteps: quality.gravelParallaxSteps, reach: quality.gravelParallaxReach)
+        sand.configure(parallaxSteps: quality.gravelParallaxSteps, reach: quality.gravelParallaxReach, pebbleReach: quality.gravelPebbleReach)
         sand.build()
         sand.applyMedium(medium)   // round 4: the gravel's surface modifiers go in with the medium's fragment
         waterRoot.addChildNode(sand.node)

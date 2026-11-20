@@ -101,9 +101,9 @@ final class FishBatch {
         func put(_ v: SIMD4<Float>) { data[o] = v.x; data[o + 1] = v.y; data[o + 2] = v.z; data[o + 3] = v.w; o += 4 }
         put(u.wave); put(u.bend); put(u.fins); put(u.life); put(u.eye); put(u.look)
         put(q.vector)
-        // the depth cue at the doors, as FishShade: shrinks into the haze, then gone
-        func ss(_ a: Float, _ b: Float, _ x: Float) -> Float { let t = max(0, min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-        let scale = hidden ? 0 : length * (1 - 0.42 * ss(0.1, 0.95, murk)) * (1 - ss(0.85, 1, murk))
+        // overnight motion pass: never shrunk or thinned out (a fish leaves behind real cover, FishVisit); `hidden`
+        // collapses it only while it is away, out of sight
+        let scale = hidden ? 0 : length
         put(SIMD4(position.x, position.y, position.z, scale))
         put(SIMD4(murk, u.flash, 0, 0))
         put(scull); put(vent)   // (sculling species: the tall fins' springs and the ventral filaments)
@@ -193,8 +193,8 @@ final class FishBatch {
         s += """
 
         {
-            // the murk at the doors: dims to about a quarter, as FishShade
-            float fk = 1.0 - 0.76 * smoothstep(0.0, 0.75, fsb_m.x);
+            // a little shade (as FishShade: never more than to 60 percent)
+            float fk = 1.0 - 0.4 * smoothstep(0.0, 1.0, fsb_m.x);
             _surface.diffuse.rgb *= fk;
         }
         """

@@ -29,6 +29,11 @@ public struct FishIntent {
     public var gait: FishGait = .burstCoast
     /// 0 relaxed ... 1 fleeing: shorter coasts, harder kicks.
     public var urgency: Float = 0
+    /// Overnight motion pass: a steeper nose-up or nose-down than the species' cruising limit (a peck at the sand
+    /// tips the head down), nil for the species' own.
+    public var pitchLimit: Float? = nil
+    /// Overnight motion pass: backing off on the pectorals (cm/s) while hovering, without turning round.
+    public var back: Float = 0
 }
 
 struct FishEscape {
@@ -148,7 +153,8 @@ public struct FishMotor {
         // ---- desired heading
         let d = simd_length(intent.direction) > 1e-5 ? simd_normalize(intent.direction) : fwd
         let wantYaw = atan2(-d.z, d.x)
-        let wantPitch = max(-sp.pitchMax, min(sp.pitchMax, asin(max(-1, min(1, d.y)))))
+        let pMax = intent.pitchLimit ?? sp.pitchMax
+        let wantPitch = max(-pMax, min(pMax, asin(max(-1, min(1, d.y)))))
         let err = aqWrap(wantYaw - yaw)
 
         // ---- C-start escape overrides steering and drive
@@ -226,7 +232,9 @@ public struct FishMotor {
             yawRate += (want - yawRate) * min(1, h * (drive > 0.4 ? 16 : 7))
         }
         yaw = aqWrap(yaw + yawRate * h)
-        let pitchCap = 0.12 + (sp.pitchMax - 0.12) * min(1, max(0, vf) / (2.5 * L))
+        // (a hovering fish tips its nose with the pectorals and needs no speed for it: picking at the sand it points its
+        // head down at the spot instead of sinking level like a lift)
+        let pitchCap = intent.gait == .hover && intent.pitchLimit != nil ? pMax : 0.12 + (pMax - 0.12) * min(1, max(0, vf) / (2.5 * L))
         let wp = max(-pitchCap, min(pitchCap, wantPitch))
         pitchRate += ((wp - pitch) * 3 - pitchRate) * min(1, h * 6)
         pitch += pitchRate * h
@@ -252,7 +260,7 @@ public struct FishMotor {
             // fins brake and scull toward the wanted point
             vf *= exp(-h * 2.5)
             lateral *= exp(-h * 3)
-            vel = fwd * vf + lateral + d * intent.speed * h * 3
+            vel = fwd * vf + lateral + d * intent.speed * h * 3 - fwd * intent.back * h * 3
         } else {
             lateral *= exp(-h / sp.slipTau)
             vel = fwd * vf + lateral

@@ -12,6 +12,15 @@ Writes to tvos/Resources/Aquarium/textures/:
   gravel_hao.jpg     R height (0 deepest void, 1 highest crown, over 3.6 mm), G ambient occlusion, B roughness
 
   python3 scripts/aquarium/gen_gravel.py [--size 1024] [--seed 4]
+
+Round 6 (overnight, ground): `--sand` writes the reef's fine coral sand instead (a 4 x 4 cm tile, 1024 px):
+  sand_albedo.jpg  aragonite grains 0.25 to 1.3 mm: mostly white and cream, some pale pink and peach (foraminifera,
+                   coralline crumbs), grey, a few black grains, flat shell flakes; the voids grey-blue shadow
+  sand_normal.jpg  tangent-space normal, as the gravel's
+  sand_hao.jpg     R height (over 0.9 mm), G ambient occlusion, B sparkle (the flat, glassy flakes and crystal facets
+                   the shader turns into glints)
+
+  python3 scripts/aquarium/gen_gravel.py --sand [--seed 7]
 """
 import argparse, math, os
 import numpy as np
@@ -22,6 +31,7 @@ ap.add_argument("--size", type=int, default=1024)
 ap.add_argument("--seed", type=int, default=4)
 ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "../../tvos/Resources/Aquarium/textures"))
 ap.add_argument("--preview", default=None)
+ap.add_argument("--sand", action="store_true")
 a = ap.parse_args()
 
 N = a.size
@@ -45,6 +55,107 @@ def blur(img, sigma_px):
     fx, fy = np.meshgrid(f, f)
     g = np.exp(-2 * (math.pi * sigma_px) ** 2 * (fx * fx + fy * fy))
     return np.real(np.fft.ifft2(np.fft.fft2(img) * g))
+
+def srgb_enc(x):
+    x = np.clip(x, 0, 1)
+    return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1 / 2.4) - 0.055)
+
+def gen_sand():
+    """Fine coral sand: the same packed-dome method at a twentieth of the scale, plus flat flakes that sparkle."""
+    tile_mm = 40.0
+    px = tile_mm / N
+    r = np.random.default_rng(a.seed + 1000)
+    lo, hi = -0.35, 0.55
+    hgt = np.full((N, N), lo, dtype=np.float32)
+    gid = np.full((N, N), -1, dtype=np.int32)
+    # (name, display colour, weight, flake)
+    pal = [("white", (0.93, 0.92, 0.88), 0.34, 0), ("cream", (0.88, 0.84, 0.74), 0.22, 0),
+           ("ivory", (0.96, 0.95, 0.92), 0.10, 0), ("pink", (0.90, 0.74, 0.70), 0.07, 0),
+           ("peach", (0.92, 0.80, 0.66), 0.05, 0), ("grey", (0.66, 0.66, 0.64), 0.07, 0),
+           ("black", (0.18, 0.17, 0.17), 0.014, 0), ("red", (0.74, 0.46, 0.42), 0.006, 0),
+           ("shell", (0.95, 0.94, 0.92), 0.09, 1), ("glass", (0.80, 0.82, 0.82), 0.033, 1)]
+    w = np.array([p[2] for p in pal]); w /= w.sum()
+    grains = []
+    cov = 0.0
+    while cov < tile_mm * tile_mm * 2.4:
+        k = int(r.choice(len(pal), p=w))
+        flake = pal[k][3]
+        d = float(np.clip(r.lognormal(math.log(0.62), 0.35), 0.22, 1.5))
+        if flake: d *= r.uniform(1.0, 1.8)
+        asp = r.uniform(0.35, 0.7) if flake else r.uniform(0.6, 1.0)
+        rx, ry = d / 2, d / 2 * asp
+        crown = ry * (r.uniform(0.15, 0.3) if flake else r.uniform(0.5, 0.85))
+        grains.append((r.uniform(0, tile_mm), r.uniform(0, tile_mm), rx, ry, r.uniform(0, math.pi),
+                       -r.uniform(0.0, 0.7) * ry, crown, k, r.uniform(0.85, 1.12), flake,
+                       r.uniform(-0.6, 0.6), r.uniform(-0.6, 0.6)))
+        cov += math.pi * rx * ry
+    tilt = np.zeros((N, N, 2), dtype=np.float32)
+    for i, (x, y, rx, ry, rot, z0, crown, k, shade, flake, tx, ty) in enumerate(grains):
+        R = max(rx, ry) * 1.1
+        x0 = int(math.floor((x - R) / px)); x1 = int(math.ceil((x + R) / px))
+        y0 = int(math.floor((y - R) / px)); y1 = int(math.ceil((y + R) / px))
+        xs = np.arange(x0, x1 + 1); ys = np.arange(y0, y1 + 1)
+        gx, gy = np.meshgrid((xs + 0.5) * px - x, (ys + 0.5) * px - y)
+        c, s_ = math.cos(rot), math.sin(rot)
+        lx = c * gx + s_ * gy; ly = -s_ * gx + c * gy
+        dn = np.sqrt((lx / rx) ** 2 + (ly / ry) ** 2)
+        if flake:
+            # a flat, tilted plate: a plane with a rounded rim
+            h = z0 + crown + (tx * gx + ty * gy) * 0.5 - 0.04 * np.power(np.clip(dn, 0, 1), 6)
+        else:
+            h = z0 + crown * np.power(np.clip(1 - np.power(np.clip(dn, 0, 1), 2.4), 0, 1), 0.55)
+        h = np.where(dn < 1, h, -99)
+        ix = xs % N; iy = ys % N
+        sub = hgt[np.ix_(iy, ix)]
+        win = h > sub
+        hgt[np.ix_(iy, ix)] = np.where(win, h, sub)
+        sp = gid[np.ix_(iy, ix)]
+        gid[np.ix_(iy, ix)] = np.where(win, i, sp)
+    valid = gid >= 0
+    ids = np.where(valid, gid, 0)
+    base = np.array([pal[g[7]][1] for g in grains], dtype=np.float32) * np.array([g[8] for g in grains], dtype=np.float32)[:, None]
+    flk = np.array([g[9] for g in grains])
+    kind = np.array([g[7] for g in grains])
+    n1 = periodic_noise(3, a.seed + 1001)
+    col = base[ids] * (1 + 0.05 * n1[..., None])
+    # pink grains: foraminifera are speckled, darker toward the rim
+    hn = np.clip((hgt - lo) / (hi - lo), 0, 1)
+    ao = np.ones((N, N), dtype=np.float32)
+    for sig_mm, kk in [(0.06, 3.0), (0.18, 1.6), (0.45, 0.8)]:
+        b = blur(hgt, sig_mm / px)
+        ao *= np.clip(1 - kk * np.maximum(0, b - hgt), 0, 1)
+    ao = np.clip(ao, 0.08, 1)
+    void = ~valid
+    col = np.where(void[..., None], np.array([0.30, 0.31, 0.32]), col)
+    alb = np.clip(col * (0.45 + 0.55 * ao[..., None]), 0, 1)
+    alb8 = (alb * 255 + 0.5).astype(np.uint8)
+    dx = (np.roll(hgt, -1, 1) - np.roll(hgt, 1, 1)) / (2 * px)
+    dy = (np.roll(hgt, -1, 0) - np.roll(hgt, 1, 0)) / (2 * px)
+    dx = blur(np.clip(dx, -4, 4), 0.6); dy = blur(np.clip(dy, -4, 4), 0.6)
+    nx, ny, nz = -dx, -dy, np.ones_like(dx)
+    ln = np.sqrt(nx * nx + ny * ny + nz * nz)
+    nrm8 = ((np.stack([nx / ln, ny / ln, nz / ln], -1) * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8)
+    # sparkle: the flakes over their whole face, and a few facets on the crowns of the glassy grains
+    tooth = periodic_noise(0.8, a.seed + 1002)
+    spk = np.where(valid & (flk[ids] == 1), 0.65 + 0.35 * np.clip(tooth, -1, 1), 0.0)
+    facet = valid & (flk[ids] == 0) & (tooth > 1.9) & (hn > 0.6)
+    spk = np.where(facet, 0.6, spk)
+    hao8 = (np.clip(np.stack([hn, ao, spk], -1), 0, 1) * 255 + 0.5).astype(np.uint8)
+    os.makedirs(a.out, exist_ok=True)
+    Image.fromarray(alb8).save(os.path.join(a.out, "sand_albedo.jpg"), quality=90)
+    Image.fromarray(nrm8).save(os.path.join(a.out, "sand_normal.jpg"), quality=92, subsampling=0)
+    Image.fromarray(hao8).save(os.path.join(a.out, "sand_hao.jpg"), quality=92, subsampling=0)
+    print("grains", len(grains), "void fraction %.3f" % void.mean())
+    if a.preview:
+        L = np.array([-0.5, -0.5, 0.7]); L /= np.linalg.norm(L)
+        nn = np.stack([nx / ln, ny / ln, nz / ln], -1)
+        lam = np.clip((nn * L).sum(-1), 0, 1)
+        lit = alb * (0.25 + 0.9 * lam[..., None]) + spk[..., None] * np.power(lam, 30)[..., None]
+        Image.fromarray((np.clip(lit, 0, 1) * 255).astype(np.uint8)).save(a.preview, quality=90)
+
+if a.sand:
+    gen_sand()
+    raise SystemExit(0)
 
 # palette of wet river stones (linear-ish display values before sRGB), weight
 PALETTE = [

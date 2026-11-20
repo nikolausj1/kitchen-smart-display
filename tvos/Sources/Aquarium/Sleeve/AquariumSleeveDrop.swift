@@ -179,6 +179,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private var siltTick = 0
     /// Round 4: the net that lifts the old album out (AquariumNet.swift).
     let net: AquariumNet
+    /// Overnight build: the other exit, no net: the album pulled straight out by an invisible grip
+    /// (AquariumSleevePull.swift). Which one takes each old album: `AquariumSleeveExit`.
+    let pull: AquariumSleevePull
     /// The net's share of the last update (ms): its step, its visuals (AQ_SLEEVE_HITCH prints them).
     public private(set) var netStepMs: Double = 0, netVisMs: Double = 0
     /// QA invariants: albums removed while still in view (should stay 0).
@@ -306,6 +309,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         baseSand = AquariumHeightGrid(tank: scene.tank, step: 0.25) { [sand = scene.sand] x, z in sand.baseHeight(x: x, z: z) }
         node.name = "sleeveDrop"
         net = AquariumNet(scene: scene, buildVisuals: buildVisuals)
+        pull = AquariumSleevePull(tank: scene.tank, drops: net.drops)
         node.addChildNode(particles.node)
         node.addChildNode(silt.node)
         let copies = Int(ProcessInfo.processInfo.environment["AQ_SILT_X"] ?? "1") ?? 1
@@ -1978,6 +1982,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         net.ripple = { [weak scene] r in scene?.caustics?.ripples.append(r) }
         net.disturb = { [unowned self, weak scene] p, k in scene?.disturb(AquariumDisturbance(position: p, strength: k, time: TimeInterval(simTime))) }
         net.splash = { [weak scene] sp in scene?.splashes.append(sp) }
+        pull.log = log
+        pull.siltImpact = net.siltImpact
+        pull.siltPuff = net.siltPuff
+        pull.grains = net.grains
+        pull.bubble = net.bubble
+        pull.plume = net.plume
+        pull.disturb = net.disturb
+        pull.splash = net.splash
         if asynchronous && buildVisuals { scene.prepare(net.waterNode); scene.prepare(net.airNode) }
         // round 4: every variant this component draws later goes in the scene's warm-up registry (drawn for the
         // first seconds under the bed, by the view and the mirrors): the net (wire, binding, bag in and above the
@@ -2009,15 +2021,16 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Starts the net for the old album when it is at rest.
     private func gateOpen(for s: Sleeve) -> Bool {
         let standing = sleeves.filter { $0 !== s && ($0.state == .resting || $0.state == .propped || $0.state == .knocked || $0.state == .falling) }
-        if standing.isEmpty && !net.active { return true }
-        if !net.active, let o = standing.last {
+        let exitActive = net.active || pull.active
+        if standing.isEmpty && !exitActive { return true }
+        if !exitActive, let o = standing.last {
             // (one still falling after a quick skip is taken once it is down, or after 12 s whatever it is doing)
             let down = o.state == .resting || o.state == .propped || o.body.asleep || simTime - o.steerStart > 12
             if down { startNet(o) }
             return false
         }
         if !standing.isEmpty { return false }
-        return net.clearForDrop(targetX: s.target?.center.x)
+        return net.clearForDrop(targetX: s.target?.center.x) && pull.clearForDrop(targetX: s.target?.center.x)
     }
 
     private func startNet(_ o: Sleeve) {
@@ -2027,22 +2040,45 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         o.spot = -1
         o.target = nil
         o.body.asleep = true; o.body.v = .zero; o.body.w = .zero
-        net.sand = { [baseSand] x, z in baseSand.height(x, z) }
         let seed = AquariumSleeveSticker.hash(o.track.key) &+ UInt64(o.id) &* 0x9E37 &+ self.seed
-        net.start(album: o, at: simTime, seed: seed, half: physics.half, thick: physics.thickness)
+        // which exit: the setting (alternate by default: the pull first after launch, then the net, ...); the net
+        // takes it only when its whole visit checks out against this album's pose, else the pull does
+        let want = AquariumSleeveExit.next()
+        if want == .net {
+            net.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
+            net.hard = { [unowned self] p in groundDistance(p) }
+            if net.start(album: o, at: simTime, seed: seed, half: physics.half, thick: physics.thickness) {
+                print(String(format: "Aquarium: album %d leaves in the net t=%.2f", o.id, simTime)); fflush(stdout)
+                return
+            }
+            let u0 = o.body.up, r0 = o.body.right
+            print(String(format: "Aquarium: the net has no clean way to album %d at (%.1f, %.1f, %.1f) up (%.3f, %.3f, %.3f) right (%.3f, %.3f, %.3f) (%@); the pull takes it", o.id, o.body.x.x, o.body.x.y, o.body.x.z, u0.x, u0.y, u0.z, r0.x, r0.y, r0.z, net.refusal)); fflush(stdout)
+        }
+        pull.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
+        pull.hard = { [unowned self] p in groundDistance(p) }
+        pull.start(album: o, at: simTime, seed: seed, half: physics.half, thick: physics.thickness)
+        print(String(format: "Aquarium: album %d leaves by the pull t=%.2f", o.id, simTime)); fflush(stdout)
     }
 
     /// The net's step (its own fixed 120 Hz clock), what it publishes, and the album it has taken.
     private func stepNet(_ t: Float, world: AquariumSleeveWorld) {
-        guard net.active || net.drops.count > 0 else { scene?.net = nil; return }
-        net.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
-        net.hard = { [unowned self] p in groundDistance(p) }
-        net.update(time: t, caught: scene?.netCaughtFish)
-        scene?.net = net.state
+        let pulling = pull.active
+        pull.update(time: t)
+        guard net.active || pulling || net.drops.count > 0 else { scene?.net = nil; return }
+        if net.active || !pulling {
+            net.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
+            net.hard = { [unowned self] p in groundDistance(p) }
+            net.update(time: t, caught: scene?.netCaughtFish)
+        } else {
+            net.stepDrops(time: t)
+        }
+        scene?.net = net.state ?? pull.state
         for s in sleeves where s.state == .netted {
             let b = s.body
             b.immersion = max(0, min(1, (tank.waterline - b.x.y) / physics.half * 0.5 + 0.5))
-            if net.albumOut || !net.active || net.album !== s {
+            let inNet = net.active && net.album === s && !net.albumOut
+            let inPull = pull.active && pull.album === s && !pull.albumOut
+            if !inNet && !inPull {
                 // (QA D11: nothing is removed while it can be seen: the camera sees up to the tank's top rim)
                 var low: Float = 1e3
                 for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] { low = min(low, b.world(SIMD3(u * physics.half, v * physics.half, 0)).y) }
@@ -2050,7 +2086,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // out of the top of the frame (or the visit ended): gone; the visuals loop lets go of its art
                 s.state = .buried
                 if s.hiddenTime < 0 { s.hiddenTime = simTime }
-                if log { print(String(format: "  album %d out of the tank t=%.2f (taken at %.2f, face away at %.2f)", s.id, simTime, s.retireStart, net.albumHiddenTime)) }
+                if log { print(String(format: "  album %d out of the tank t=%.2f (taken at %.2f, out of the water at %.2f)", s.id, simTime, s.retireStart, max(net.albumHiddenTime, pull.albumHiddenTime))) }
             }
         }
     }
@@ -2098,7 +2134,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     /// One-line summary of each sleeve, for checks: state, fall time, lean, where it rests.
     public func summary() -> [String] {
-        let inv = String(format: "invariants: net faults %d, removed in view %d, album grip off the pocket at most %.1f cm", net.invariantFaults, removedInView, net.maxGripGap)
+        let inv = String(format: "invariants: net faults %d, pull faults %d, removed in view %d", net.invariantFaults, pull.invariantFaults, removedInView)
         return [inv] + summaryLines()
     }
 
@@ -2305,6 +2341,7 @@ final class AquariumSandDents {
         m.setValue(NSNumber(value: step), forKey: "sl_dentStep")
         m.setValue(SCNMaterialProperty(contents: t), forKey: "sl_dents2")
         m.setValue(NSValue(scnVector4: rect), forKey: "sl_dentRect2")
+        sand.bindDents(t, rect: rect)   // round 6: the gravel's stone layer rides the dents too
         upload()
     }
 

@@ -56,6 +56,9 @@ public final class AquariumFishSchool: AquariumAnimals {
         case none
         case peck(target: SIMD3<Float>, pecks: Int, clock: Float, left: Float)
         case scratch(target: SIMD3<Float>, phase: Int, clock: Float, side: Float)
+        /// Overnight motion pass (the clown loach): settle on the sand and lie there at an odd angle, often right over on
+        /// a flank, then right itself and go.
+        case rest(target: SIMD3<Float>, roll: Float, clock: Float, dur: Float)
     }
 
     private struct Fish {
@@ -125,6 +128,13 @@ public final class AquariumFishSchool: AquariumAnimals {
         var hideHold = false
         /// A big fish's scripted dash to cover (FishPanic.swift): position follows the curve, the motor animates the swim.
         var bolt: FishBolt?
+        /// Overnight motion pass: how low its centre may sit over the sand (body lengths; a loach lying on its side
+        /// sits lower than an upright fish), and the loach's glass dance (legs left, going up or down, its start delay).
+        var keel: Float = 0.3
+        var keelT: Float = 0.3
+        var danceLegs = 0
+        var danceUp = true
+        var danceDelay: Float = 0
     }
 
     private let templates: [FishTemplate]
@@ -182,6 +192,11 @@ public final class AquariumFishSchool: AquariumAnimals {
     private var stickerChasers: [Int] = []
     private var stickerT: Float = 0
     private var feedBites = 0
+    /// Overnight motion pass: the clown loaches' dash up and down the glass together (where, how high, the next one).
+    private var danceX: Float = 0
+    private var danceTop: Float = 30
+    private var danceWait: Float = 40
+    private var isLoach: Bool { species.id == "clownloach" }
     private var netBrushFish = 0
     private var netAirTime: Float = 0
 
@@ -231,6 +246,8 @@ public final class AquariumFishSchool: AquariumAnimals {
         default: break
         }
         goal = start; goalAge = 0; alarm = 0; curiosity = nil; looking = false
+        // (look development: AQ_LOACH_DANCE=t starts the loaches' first glass dance at scene time t)
+        if isLoach { danceWait = Float(ProcessInfo.processInfo.environment["AQ_LOACH_DANCE"] ?? "") ?? rng.range(30, 90) }
         netCatch = nil; netWasIn = false; netPlanDone = false; netBrush = 0
         seenDisturbances.removeAll(); external.removeAll()
         let heading = rng.range(-Float.pi, Float.pi)
@@ -261,7 +278,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             f.side = rng.unit() < 0.5 ? 1 : -1
             f.peckWait = rng.range(6, 40)
             f.yawnWait = rng.range(40, 220)
-            f.scratchWait = rng.range(50, 240)
+            f.scratchWait = species.id == "clownloach" ? rng.range(12, 40) : rng.range(50, 240)
             f.shade = FishShade(node: n)
             f.aggroWait = rng.range(8, 40)
             f.tempo = 0.8 + 0.4 * rng.unit()
@@ -475,12 +492,13 @@ public final class AquariumFishSchool: AquariumAnimals {
                 }
                 // (the flow is sampled when the fish thinks, 30 times a second: it changes slowly)
                 fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
-                constrain(&fish[i].motor)
+                fish[i].keel += (fish[i].keelT - fish[i].keel) * min(1, h * 1.5)
+                constrain(&fish[i].motor, keel: fish[i].keel)
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 field.resolve(position: &mp, velocity: &mv, radius: fish[i].motor.L * 0.28)
                 society?.resolveSolids(&mp, &mv, radius: fish[i].motor.L * 0.25)
                 if let nv = netNow { netResolve(nv, i, &mp, &mv) }
-                bodyResolve(&mp, &mv, forward: fish[i].motor.forward, L: fish[i].motor.L)
+                bodyResolve(&mp, &mv, forward: fish[i].motor.forward, L: fish[i].motor.L, keel: fish[i].keel)
                 // round 4: wedged (under a ledge, pressed between a stone and the sand, still trying to swim): after 2.5 s
                 // it slips out along the roomiest way for a second without collisions, as the angelfish and the puffer do
                 let Lf = fish[i].motor.L
@@ -584,10 +602,10 @@ public final class AquariumFishSchool: AquariumAnimals {
     /// Each fish's fear (0...1), for look development of the return.
     public var fears: [Float] { fish.map { $0.fear } }
 
-    private func constrain(_ m: inout FishMotor) {
+    private func constrain(_ m: inout FishMotor, keel: Float = 0.3) {
         let half = m.L * 0.55
         let xMax = tank.width / 2 - half
-        let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L * 0.3
+        let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L * keel
         let top = tank.waterline - m.L * 0.4
         func clampAxis(_ v: inout Float, _ lo: Float, _ hi: Float, _ vel: inout Float) {
             if v < lo { v = lo; if vel < 0 { vel = 0 } }
@@ -620,6 +638,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         }
         var maxFear: Float = 0
         for i in 0..<n { fish[i].fear *= exp(-dt / fish[i].fearTau); maxFear = max(maxFear, fish[i].fear) }
+        if isLoach { loachDanceThink(dt, maxFear: maxFear) }
         if alarm > 0.45 {
             goal = refuge
         } else if let c = curiosity, alarm < 0.12 && maxFear < 0.15 {
@@ -696,7 +715,13 @@ public final class AquariumFishSchool: AquariumAnimals {
         if fish[i].visit.isAway { return }
         let me = fish[i].motor
         let L = me.L
-        let visitSteer = fish[i].visit.steer(position: me.pos, dt: dt, backZ: -tank.depth, cruiseBL: sp.cruiseBL * 1.1)
+        let vs0 = fish[i].visit.state
+        let nearDoor = fish[i].visit.state == .leaving && simd_length(fish[i].visit.door - me.pos) < max(5, L) + 1
+        let visitSteer = fish[i].visit.steer(position: me.pos, dt: dt, backZ: -tank.depth, cruiseBL: sp.cruiseBL * 1.1,
+                                             hidden: nearDoor ? (scene?.hiddenFromCouch(me.pos) ?? true) : false)
+        if AQMotionLog.on && vs0 != fish[i].visit.state {
+            AQMotionLog.write(simTime, "\(sp.id)\(i)", "visit \(vs0) -> \(fish[i].visit.state) hidden \(scene?.hiddenFromCouch(me.pos) ?? false)", me.pos)
+        }
         if let ff = flowField { fish[i].flow = ff.flow(at: me.pos, time: simTime) }
         // tap the glass: a hiding fish ignores the school, the feeding and the darting
         if visitSteer == nil {
@@ -992,12 +1017,15 @@ public final class AquariumFishSchool: AquariumAnimals {
             fish[i].errand = .none; fish[i].dartLeft = 0; fish[i].hang = 0
         }
         if let vs = visitSteer {
-            intent.speed = max(intent.speed, vs.speedBL * L * fish[i].personal)
+            // (overnight motion pass: the visit's own speed, which eases off as it slips in behind the cover)
+            intent.speed = vs.speedBL * L * fish[i].personal
             intent.gait = sp.gait
+            intent.urgency = 0
             fish[i].errand = .none; fish[i].dartLeft = 0
         } else {
             errands(i, &intent, relaxed: relaxed && mode != .travel, dt: dt)
         }
+        if isLoach { loachDance(i, me, &intent, dt: dt, visiting: visitSteer != nil) }
         if sp.gait == .scull { intent.gait = .scull }   // round 4 (species): a sculling species never switches to the tail gaits
         if nightK > 0 && fish[i].fear < 0.3 && alarm < 0.3 && fish[i].feedSpeed <= 0 {
             // night: nearly still, fins barely moving
@@ -1035,6 +1063,17 @@ public final class AquariumFishSchool: AquariumAnimals {
             guard relaxed else { return }
             fish[i].peckWait -= dt
             fish[i].scratchWait -= dt
+            if isLoach && fish[i].scratchWait <= 0 {
+                // a loach lies down: a patch of sand a body length or two ahead, at its own odd angle
+                fish[i].scratchWait = rng.range(25, 70)
+                let f = me.forward
+                let x = me.pos.x + f.x * 1.5 * L, z = min(-0.5 * L, max(-tank.depth + 0.5 * L, me.pos.z + f.z * 1.5 * L))
+                let side: Float = rng.unit() < 0.5 ? 1 : -1
+                let roll = side * (rng.unit() < 0.6 ? rng.range(1.0, 1.45) : rng.range(0.3, 0.8))
+                fish[i].errand = .rest(target: SIMD3(x, (sandHeight?(x, z) ?? 3), z), roll: roll, clock: 0, dur: rng.range(5, 14))
+                AQMotionLog.write(simTime, "loach\(i)", String(format: "rest roll %.2f", roll), me.pos)
+                return
+            }
             if fish[i].scratchWait <= 0 {
                 fish[i].scratchWait = rng.range(80, 260)
                 if me.pos.y - ground < 22 * K {
@@ -1044,7 +1083,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                                               side: rng.unit() < 0.5 ? 1 : -1)
                 }
             } else if fish[i].peckWait <= 0 {
-                fish[i].peckWait = rng.range(10, 45)
+                fish[i].peckWait = isLoach ? rng.range(2, 9) : rng.range(10, 45)   // (a loach noses the sand all the time)
                 // round 4: a grazer (the blue tang, the mandarin) picks at the rock: the nearest stone or wood surface
                 // within reach, found by stepping down the hardscape's distance field
                 if Self.grazers.contains(species.id), let ob = obstacle {
@@ -1073,7 +1112,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                 } else if me.pos.y - ground < 16 * K {
                     let f = me.forward
                     let x = me.pos.x + f.x * 1.5 * L, z = me.pos.z + f.z * 1.5 * L
-                    fish[i].errand = .peck(target: SIMD3(x, (sandHeight?(x, z) ?? 3) + 0.1, z), pecks: 1 + Int(rng.unit() * 3), clock: 0, left: 7)
+                    fish[i].errand = .peck(target: SIMD3(x, (sandHeight?(x, z) ?? 3) + 0.4, z), pecks: 1 + Int(rng.unit() * 3), clock: 0, left: 7)
                 }
             }
         case .peck(let target, let pecks, var clock, var left):
@@ -1083,21 +1122,35 @@ public final class AquariumFishSchool: AquariumAnimals {
             let d = simd_length(to)
             intent.direction = simd_normalize(to + SIMD3(0, 1e-4, 0))
             intent.urgency = 0
+            // overnight motion pass: the head goes down to the food, the body follows at an angle (no level sinking)
+            intent.pitchLimit = 0.85
             if d > 0.9 * L && clock == 0 {
-                // the approach: slow, nose toward the spot
-                intent.speed = 0.7 * species.cruiseBL * L
-                intent.gait = .burstCoast
+                // the approach: slow, nose toward the spot; the last few body lengths on the fins, head tipped down
+                if d < 3.5 * L {
+                    intent.speed = (0.5 + 0.25 * d / L) * L
+                    intent.gait = .hover
+                } else {
+                    intent.speed = 0.7 * species.cruiseBL * L
+                    intent.gait = .burstCoast
+                }
             } else {
-                // the pecks: a little lunge, mouth open, and a back-off
+                // the pecks: a little lunge, mouth open, and a back-off on the pectorals, facing the spot all the time;
+                // each peck its own length (never a metronome)
                 clock += dt
-                let per = 0.55 * species.timeScale
-                let ph = clock.truncatingRemainder(dividingBy: per) / per
+                func h01(_ k: Int) -> Float { let x = sin(Float(fish[i].id) * 12.9898 + Float(k) * 78.233) * 43758.547; return x - floor(x) }
+                var tAcc: Float = 0, k = 0, per: Float = 0.55 * species.timeScale
+                while k < 8 {
+                    per = 0.55 * species.timeScale * (0.75 + 0.55 * h01(k))
+                    if clock < tAcc + per { break }
+                    tAcc += per; k += 1
+                }
+                let ph = min(1, (clock - tAcc) / per)
                 intent.gait = .hover
                 // a grazer tilts its body to the rock as it picks (the tang turns its flank and head down to the stone)
                 if Self.grazers.contains(species.id) { fish[i].motor.rollBias = 0.55 * (to.x >= 0 ? 1 : -1) }
                 if ph < 0.3 { intent.speed = 1.6 * L; fish[i].motor.gapeBias = 1 }
-                else { intent.direction = -intent.direction; intent.speed = ph < 0.6 ? 0.5 * L : 0; fish[i].motor.gapeBias = 0 }
-                if clock > per * Float(pecks) { left = 0 }
+                else { intent.speed = 0; intent.back = ph < 0.65 ? 0.6 * L : 0; fish[i].motor.gapeBias = 0 }
+                if k >= pecks { left = 0 }
             }
             if left <= 0 || !relaxed {
                 fish[i].errand = .none; fish[i].motor.gapeBias = 0
@@ -1129,7 +1182,106 @@ public final class AquariumFishSchool: AquariumAnimals {
                 if clock > flick * 2 { fish[i].errand = .none; fish[i].motor.rollBias = 0; return }
             }
             fish[i].errand = .scratch(target: target, phase: phase, clock: clock, side: side)
+        case .rest(let target, let roll, var clock, let dur):
+            var tg = target; tg.y = (sandHeight?(target.x, target.z) ?? 3) + 0.16 * L
+            let to = tg - me.pos
+            let d = simd_length(SIMD2(to.x, to.z))
+            if clock == 0 && d > 0.5 * L {
+                // down to the spot, nose first, on the fins
+                intent.direction = simd_normalize(to + SIMD3(0, 1e-4, 0))
+                intent.speed = (0.4 + 0.3 * min(1, d / (2 * L))) * L
+                intent.gait = .hover
+                intent.pitchLimit = 0.6
+                if !relaxed { fish[i].errand = .none; return }
+                fish[i].errand = .rest(target: target, roll: roll, clock: 0, dur: dur)
+                return
+            }
+            clock += dt
+            let settle = min(1, clock / 1.2), rise = max(0, (clock - dur) / 0.8)
+            let k = settle * (1 - min(1, rise))
+            // it lets itself down and tips over (slowly: the fins lower it), lies still but for the gills and a stir of
+            // the fins, then rights itself with a wriggle and goes
+            fish[i].keelT = 0.3 - 0.17 * k
+            fish[i].motor.rollBias = roll * k * k * (3 - 2 * k)
+            intent.direction = simd_normalize(SIMD3(me.forward.x, -0.3 * (1 - k) - 0.02, me.forward.z) + SIMD3(0, 0, 1e-5))
+            intent.speed = 0.05 * L
+            intent.gait = .hover
+            if !relaxed || rise >= 1 {
+                fish[i].errand = .none; fish[i].motor.rollBias = 0; fish[i].keelT = 0.3
+                fish[i].dartLeft = 0.25 * species.timeScale
+                fish[i].dartDir = simd_normalize(me.forward + SIMD3(0, 0.25, 0))
+                return
+            }
+            fish[i].errand = .rest(target: target, roll: roll, clock: clock, dur: dur)
         }
+    }
+
+    // MARK: Overnight motion pass: the clown loaches' glass dance
+
+    /// Every minute or two, when the tank is calm, the loaches go to the front glass together and swim up it and back
+    /// down a few times each, a loose gang, each on its own legs (they turn at the top and the bottom when they get
+    /// there, not on a clock).
+    private func loachDanceThink(_ dt: Float, maxFear: Float) {
+        danceWait -= dt
+        guard danceWait <= 0 else { return }
+        danceWait = rng.range(50, 140)
+        guard alarm < 0.15, maxFear < 0.15 else { return }
+        // a stretch of front glass with no album standing in front of it (they would be climbing between the album and
+        // the glass, out of sight); none free: no dance this time
+        var found = false
+        for _ in 0..<12 {
+            let side: Float = rng.unit() < 0.5 ? -1 : 1
+            let x = side * rng.range(22, tank.width / 2 - 12)
+            let clear = (scene?.sleeveObstacles ?? []).allSatisfy { o in
+                [Float(8), 22, 36].allSatisfy { y in o.distance(to: SIMD3(x, y, -4)) > 14 }
+            }
+            if clear { danceX = x; found = true; break }
+        }
+        guard found else { return }
+        danceTop = min(tank.waterline - 8, rng.range(26, 44))
+        AQMotionLog.write(simTime, "loaches", "glass dance", SIMD3(danceX, danceTop, -3))
+        for i in fish.indices where fish[i].visit.state == .present {
+            fish[i].danceLegs = 3 + Int(rng.unit() * 4)
+            fish[i].danceUp = false          // (first down to the foot of the glass; the legs start there)
+            fish[i].danceDelay = rng.range(0, 2.5)
+            if case .rest = fish[i].errand { fish[i].motor.rollBias = 0; fish[i].keelT = 0.3; fish[i].errand = .none }
+        }
+    }
+
+    private func loachDance(_ i: Int, _ me: FishMotor, _ intent: inout FishIntent, dt: Float, visiting: Bool) {
+        guard fish[i].danceLegs > 0 else { return }
+        if visiting || fish[i].fear > 0.3 || alarm > 0.3 {
+            AQMotionLog.write(simTime, "loach\(i)", String(format: "dance ends: visiting %d fear %.2f alarm %.2f", visiting ? 1 : 0, fish[i].fear, alarm), me.pos)
+            fish[i].danceLegs = 0; return
+        }
+        if fish[i].danceDelay > 0 { fish[i].danceDelay -= dt; return }
+        let L = me.L
+        if case .rest = fish[i].errand { fish[i].motor.rollBias = 0; fish[i].keelT = 0.3 }
+        fish[i].errand = .none; fish[i].hang = 0; fish[i].dartLeft = 0
+        let jx = Float(fish[i].id % 3) * 4 - 4
+        let z: Float = -0.45 * L
+        let sand = sandHeight?(danceX + jx, z - 1) ?? 4
+        // each leg ends a little to one side of where it began, so the fish turns at the top and the bottom
+        let bottom = SIMD3<Float>(danceX + jx - 4, sand + 0.6 * L, z)
+        let top = SIMD3<Float>(danceX + jx + 4, danceTop + Float(fish[i].id % 4) * 2.5, z)
+        let goal = fish[i].danceUp ? top : bottom
+        let to = goal - me.pos
+        if AQMotionLog.on && stepIndex % 40 == 0 {
+            AQMotionLog.write(simTime, "loach\(i)", String(format: "dance %@ legs %d pitch %.2f", fish[i].danceUp ? "up" : "down", fish[i].danceLegs, me.pitch), me.pos)
+        }
+        // a leg ends when it gets to its end on the glass (not on the way over to it)
+        if simd_length(to) < 0.45 * L + 1 && me.pos.z > -1.5 * L {
+            fish[i].danceUp.toggle(); fish[i].danceLegs -= 1
+            if fish[i].danceLegs <= 0 { fish[i].dartLeft = 0.3 * species.timeScale; fish[i].dartDir = simd_normalize(SIMD3(-danceX, -0.5, -20)) }
+            return
+        }
+        // getting to the glass: an easy swim; on the glass: a hard wriggling dash, the body steep against it
+        let onGlass = me.pos.z > -2.5 * L && simd_length(SIMD2(me.pos.x - goal.x, 0)) < 3 * L
+        intent.direction = simd_normalize(to + SIMD3(0, 1e-4, 0))
+        intent.speed = (onGlass ? 2.6 : 1.4) * species.cruiseBL * L
+        intent.gait = .burstCoast
+        intent.urgency = onGlass ? 0.45 : 0.15
+        intent.pitchLimit = onGlass ? 1.25 : 0.7
     }
 
     /// Round 4: where sub-group g sits relative to the school's goal at time t (cm): mostly zero, now and then
@@ -1181,8 +1333,11 @@ public final class AquariumFishSchool: AquariumAnimals {
 extension AquariumFishSchool: AquariumVisitorGroup {
     public var visitorCount: Int { fish.count }
     public func visitState(_ i: Int) -> FishVisitState { fish[i].visit.state }
-    public func beginLeaving(_ i: Int, door: SIMD3<Float>) { fish[i].visit.leave(door: door) }
+    public func beginLeaving(_ i: Int, door: SIMD3<Float>) { fish[i].visit.bodyL = fish[i].motor.L; fish[i].visit.leave(door: door) }
+    public func visitorPosition(_ i: Int) -> SIMD3<Float>? { fish[i].visit.isAway ? nil : fish[i].motor.pos }
+    public var visitorLength: Float { species.lengthCM }
     public func beginArriving(_ i: Int, door: SIMD3<Float>, toward: SIMD3<Float>) {
+        // (it was away, out of sight; the door is a spot hidden behind cover, so it is placed there unseen)
         fish[i].visit.arrive(door: door, toward: toward)
         var m = fish[i].motor
         m.pos = door
@@ -1192,7 +1347,7 @@ extension AquariumFishSchool: AquariumVisitorGroup {
         m.pitch = 0; m.roll = 0
         fish[i].motor = m
         fish[i].fear = 0; fish[i].errand = .none; fish[i].pendingStartle = nil
-        fish[i].shade?.set(1)
+        fish[i].shade?.set(0)
     }
     public func setAway(_ i: Int) {
         fish[i].visit.goAway()
@@ -1684,7 +1839,7 @@ extension AquariumFishSchool {
 // discus) are kept from swimming into each other. `aquarium-render --solid-check s` counts what is left.
 
 extension AquariumFishSchool {
-    fileprivate func bodyResolve(_ p: inout SIMD3<Float>, _ v: inout SIMD3<Float>, forward f: SIMD3<Float>, L: Float) {
+    fileprivate func bodyResolve(_ p: inout SIMD3<Float>, _ v: inout SIMD3<Float>, forward f: SIMD3<Float>, L: Float, keel fishKeel: Float = 0.3) {
         let half = tank.width / 2
         // the centre itself deep in a stone (spawned or pushed there): out along the field, whatever it takes
         if let ob = obstacle {
@@ -1698,7 +1853,7 @@ extension AquariumFishSchool {
             }
         }
         // (a tall disc, the discus, keeps its lower edge off the sand: about half its length below the centre)
-        let keel: Float = species.scull != nil ? 0.58 : 0.3
+        let keel: Float = species.scull != nil ? 0.58 : fishKeel
         if let sh = sandHeight, p.y < sh(p.x, p.z) + keel * L { p.y = sh(p.x, p.z) + keel * L; v.y = max(v.y, 0) }
         for s in [Float(0.47), -0.47] {
             let q = p + f * (s * L)
