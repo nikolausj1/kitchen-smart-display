@@ -372,6 +372,9 @@ final class AquariumNet {
         let u0 = q0.act(Y), n0 = q0.act(SIMD3(0, 0, 1)), r0 = q0.act(SIMD3(1, 0, 0))
         // (a flat album has no top edge to hook: the pull takes it)
         guard u0.y > 0.55, n0.z > 0.05 else { refusal = "flat or facing away"; return false }
+        // (the host anemone's tentacle crown spreads well past its published radius: near it, the pull takes the
+        // album; seen on Night Reef, where the hoop brushed the crown on the spire behind the album)
+        for (ac, ar) in avoid where simd_length(SIMD2(ac.x - c0.x, ac.z - c0.z)) < ar + 45 { refusal = "the host anemone is next to the album"; return false }
         var nn = SIMD3<Float>(n0.x, 0, n0.z); nn = simd_length(nn) > 0.1 ? simd_normalize(nn) : SIMD3(0, 0, 1)
         var rr = SIMD3<Float>(r0.x, 0, r0.z); rr = simd_length(rr) > 0.1 ? simd_normalize(rr) : SIMD3(1, 0, 0)
         nh = nn; rh = rr
@@ -715,13 +718,13 @@ final class AquariumNet {
                     if w.y - sand(w.x, w.z) < r - 0.12 { refusal = String(format: "gravel at t=%.2f", t); return false }
                     if w.y < wl + 2, hard(w) < r - 0.1 { refusal = String(format: "stone or wood at t=%.2f", t); return false }
                     if hitsAlbum(w, r) { refusal = String(format: "the frame through the album at t=%.2f", t); return false }
-                    for (ac, ar) in avoid where simd_length(w - ac) < ar + r + 3 { refusal = String(format: "the host anemone at t=%.2f", t); return false }
+                    for (ac, ar) in avoid where simd_length(w - ac) < ar + r + 10 { refusal = String(format: "the host anemone at t=%.2f", t); return false }
                 }
             }
             // the album off the glass (and off the anemone)
             for (uu, vv) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1), (0, 0), (0, -1), (0, 1), (-1, 0), (1, 0)] {
                 let c = p.ax + p.aq.act(SIMD3(uu * half, vv * half, 0))
-                for (ac, ar) in avoid where simd_length(c - ac) < ar + 3 { refusal = String(format: "album at the host anemone at t=%.2f", t); return false }
+                for (ac, ar) in avoid where simd_length(c - ac) < ar + 10 { refusal = String(format: "album at the host anemone at t=%.2f", t); return false }
                 if c.z > -0.3 || c.z < -tank.depth + 0.3 || abs(c.x) > tank.width / 2 - 0.3 { refusal = String(format: "album at the glass at t=%.2f", t); return false }
             }
             t += 1.0 / 15
