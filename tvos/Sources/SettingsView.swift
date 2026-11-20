@@ -26,6 +26,9 @@ enum SettingsRow: Int, CaseIterable {
     /// a cleaning day resets it). Local only: UserDefaults `aquarium.algaeMax` (Clean 0, Light 0.35, Lived-in 0.7,
     /// Grubby 1). Applies from the next tank build.
     case aquariumAlgae
+    /// Overnight build: how the old album leaves when the next song starts (Alternate, Pull, Net). Local only:
+    /// UserDefaults `aquarium.sleeveExit` (`AquariumSleeveExit`).
+    case aquariumExit
     /// Round 4: "Tap the Glass", try the knock without the vibration sensor: the center button leaves Settings and
     /// knocks once when the tank is back; left/right pick how hard (`aquarium.testTapStrength`, local only).
     case aquariumTapTest
@@ -75,6 +78,7 @@ struct SettingsView: View {
     @AppStorage("aquarium.autoTank") private var aquariumAutoTank = 0
     @AppStorage("aquarium.followClock") private var aquariumFollowClock = false
     @AppStorage("aquarium.testTapStrength") private var aquariumTapStrength = 1
+    @AppStorage("aquarium.sleeveExit") private var aquariumExit = "alternate"
     @EnvironmentObject var tvSettings: TVSettings
     @EnvironmentObject var model: AppModel
     @ObservedObject var nav: SettingsNav
@@ -140,6 +144,9 @@ struct SettingsView: View {
 
                         row(.aquariumAlgae, label: "Glass Algae", W: W,
                             value: AquariumGlassAlgae.levelNames[AquariumGlassAlgae.levelIndex(aquariumAlgae)])
+
+                        row(.aquariumExit, label: "Album Exit", W: W,
+                            value: AquariumSleeveExit.names[AquariumSleeveExit.index(aquariumExit)])
 
                         row(.aquariumTapTest, label: "Tap the Glass", W: W,
                             value: AquariumHost.testTapStrengths[min(2, max(0, aquariumTapStrength))].name)
