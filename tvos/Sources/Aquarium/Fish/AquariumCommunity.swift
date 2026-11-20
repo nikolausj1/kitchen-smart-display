@@ -260,7 +260,12 @@ public struct AquariumCommunity {
         Member(species: "lionfish", role: .resident, count: 1, weight: 8),
         Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.75, band: 18...62, boldness: 0.6, netCatchable: 0),
         Member(species: "mandarin", role: .pair, count: 2, weight: 1, presence: 0.8, band: 3...14, boldness: 0.4, netCatchable: 0),
-    ], maxWeight: 40, minWeight: 2)
+        // overnight (reeffish): "more fish ... cool and exotic": a yellow tang, a small school of blue-green chromis over the
+        // reef and two royal grammas by the rock (all in view all the time: the tank is small and they are the show)
+        Member(species: "yellowtang", role: .resident, count: 1, weight: 4),
+        Member(species: "chromis", role: .resident, count: 7, weight: 1),
+        Member(species: "royalgramma", role: .resident, count: 2, weight: 1),
+    ], maxWeight: 60, minWeight: 2)
 
     /// The default (the most impressive that fits the TV budget).
     public static let standard = southAmerican
@@ -332,6 +337,19 @@ extension AquariumCommunity {
         }
         // the blue tang: a cruiser with its own brain (BlueTang/AquariumBlueTang.swift; as a school of one it hovered)
         out["bluetang"] = { scene, scale, label, _ in AquariumBlueTang(scene: scene, scale: scale, label: label) }
+        // overnight (reeffish): Night Reef's new fish, each a painted skin on a shipped mesh. The yellow tang on the tang's
+        // brain; the chromis and the royal grammas as schools (Chromis/, RoyalGramma/, YellowTang/)
+        out["yellowtang"] = { scene, scale, label, _ in AquariumBlueTang(scene: scene, scale: scale, species: .yellowTang, label: label) }
+        for (id, base) in [("chromis", FishSpecies.chromis), ("royalgramma", FishSpecies.royalGramma)] {
+            out[id] = { scene, scale, label, count in
+                var sp0 = base
+                let wl = scene.tank.waterline
+                if sp0.depthBand.upperBound > wl - 6 { sp0.depthBand = sp0.depthBand.lowerBound...(wl - 6) }
+                let sp = sp0.scaled(by: scale)
+                let c = SIMD3<Float>(id == "chromis" ? 18 : -30, (sp.depthBand.lowerBound + sp.depthBand.upperBound) / 2, -22)
+                return AquariumFishSchool(scene: scene, species: sp, methods: [.mesh], count: count, center: c, label: label)
+            }
+        }
         out["betta"] = { scene, scale, label, _ in
             guard let b = AquariumBetta(scene: scene, scale: scale, label: label) else { return nil }
             betta = b

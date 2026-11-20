@@ -140,6 +140,7 @@ public final class FishTemplate {
             body.metalness.contents = NSNumber(value: 0.08)
             body.normal.intensity = 0.8
             if let t = sp.meshBodyTint { body.multiply.contents = AQColor.aq(CGFloat(t.x), CGFloat(t.y), CGFloat(t.z)) }
+            if sp.meshSkinGlow > 0 { body.emission.contents = alb; body.emission.intensity = CGFloat(sp.meshSkinGlow) }   // reeffish
             mats["body"] = body
             // round 4: the community species ship a fin texture whose alpha fades over the rim (no saw teeth)
             let pecK: Float? = merge && md.groups.count > 2 && !md.groups[2].isEmpty ? min(1, 0.2 / max(0.05, sp.meshFinOpacity)) : nil
@@ -149,6 +150,7 @@ public final class FishTemplate {
                 mats["fins"] = meshFinMaterial(finAlb, c, part: .medianFin, medium: medium, opacity: sp.meshFinOpacity, pecs: pecK)
             }
             if let m = mats["fins"], pecK != nil { m.diffuse.wrapS = .repeat }
+            if sp.meshSkinGlow > 0, let m = mats["fins"] { m.setValue(NSNumber(value: 0.25 + 2 * sp.meshSkinGlow), forKey: "fs_backlit") }   // reeffish: the fins' share
             if !merge { mats["pecs"] = meshFinMaterial(finAlb, c, part: .pectoral, medium: medium, opacity: 0.2) }
             if orm == nil { body.roughness.contents = NSNumber(value: 0.42) }
             // round 4: a built eye over the painted one, so it can look about (Eyes/FishGaze.swift)
@@ -172,6 +174,7 @@ public final class FishTemplate {
                     bm.normal.intensity = 0.8
                     bm.diffuse.wrapS = .repeat; bm.normal.wrapS = .repeat
                     if let t = sp.meshBodyTint { bm.multiply.contents = AQColor.aq(CGFloat(t.x), CGFloat(t.y), CGFloat(t.z)) }
+                    if sp.meshSkinGlow > 0 { bm.emission.contents = alb; bm.emission.intensity = CGFloat(sp.meshSkinGlow); bm.emission.wrapS = .repeat }   // reeffish
                     mats["body"] = bm
                 } else {
                 // only the cap that can show (what stands out of the head plus the turn): 192 triangles an eye, 96 on the TV

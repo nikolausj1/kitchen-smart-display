@@ -45,20 +45,24 @@ public final class AquariumEquipment: AquariumComponent {
     func build(medium: AquariumMedium, device: MTLDevice?) -> SCNNode {
         let glass = AquariumEquipment.glassMaterial()
         var gm = AQMesh()
-        // lily-pipe outflow: down from the rim at the back, a bend, then the flattened lily mouth along the jet
+        let Hw = tank.waterline, top = Hw + 0.25   // overnight (shell): under the water up to here; above it, `buildAir`
+        // lily-pipe outflow: down from the surface at the back, a bend, then the flattened lily mouth along the jet
         let o = comp.outflow, d = simd_normalize(SIMD3(comp.outflowDir.x, 0, comp.outflowDir.z))
         let back = SIMD3<Float>(o.x - d.x * 7, 0, -tank.depth + 1.6)
-        let pipePts = [SIMD3<Float>(back.x, tank.height + 4, back.z), SIMD3(back.x, o.y + 3.5, back.z),
+        let bendTop = Swift.min(o.y + 3.5, Hw - 0.4)
+        let pipePts = [SIMD3<Float>(back.x, top, back.z), SIMD3(back.x, bendTop, back.z),
                        SIMD3(back.x, o.y + 0.6, back.z + 0.4) + d * 1.2, o - d * 2.2]
         gm.append(AquariumEquipment.tube(AQCurve.sample(pipePts, step: 0.6), radius: { _ in 0.8 }, sides: 20))
         gm.append(AquariumEquipment.lilyMouth(at: o - d * 2.4, dir: d, length: 3.6))
-        // intake: straight down from the rim to the strainer
+        // intake: straight down from the surface to the strainer
         let ii = comp.intake
-        gm.append(AquariumEquipment.tube([SIMD3(ii.x, tank.height + 4, ii.z), SIMD3(ii.x, ii.y - 7, ii.z)], radius: { _ in 0.8 }, sides: 20))
-        // heater: a glass tube in the back corner, slightly tilted
+        gm.append(AquariumEquipment.tube([SIMD3(ii.x, top, ii.z), SIMD3(ii.x, ii.y - 7, ii.z)], radius: { _ in 0.8 }, sides: 20))
+        // heater: a glass tube in the back corner, slightly tilted (its top and cap stand out of the water: `buildAir`)
         let h = comp.heater
         let hTop = SIMD3<Float>(h.x, tank.waterline + 3, h.z), hBot = SIMD3<Float>(h.x + 1.5, h.y - 16, h.z + 0.6)
-        gm.append(AquariumEquipment.tube([hTop, hBot], radius: { _ in 1.25 }, sides: 22, capEnd: true))
+        let hAxis = simd_normalize(hBot - hTop)
+        let hWater = hTop + hAxis * ((hTop.y - top) / Swift.max(0.05, -hAxis.y))
+        gm.append(AquariumEquipment.tube([hWater, hBot], radius: { _ in 1.25 }, sides: 22, capEnd: true))
         let gg = gm.geometry()
         gg.materials = [glass]
         let gn = SCNNode(geometry: gg)
@@ -85,7 +89,8 @@ public final class AquariumEquipment: AquariumComponent {
             let c = hTop + axis * (7 + f * (simd_distance(hTop, hBot) - 11))
             om.append(AquariumEquipment.box(centre: c, size: SIMD3(1.4, 0.12, 1.4), color: SIMD3(0.55, 0.38, 0.20)))
         }
-        om.append(AquariumEquipment.tube([hTop + SIMD3(0, 6, 0), hTop + axis * 3.5], radius: { _ in 1.5 }, sides: 20, color: SIMD3(0.04, 0.04, 0.045), capEnd: true))
+        // the cap's foot, under the water (the rest of the cap is above it: `buildAir`)
+        om.append(AquariumEquipment.tube([SIMD3(hTop.x, top, hTop.z), hTop + axis * 3.5], radius: { _ in 1.5 }, sides: 20, color: SIMD3(0.04, 0.04, 0.045), capEnd: true))
         // suction cups on the back glass (heater, intake, outflow)
         for c in [hTop + axis * 10, hTop + axis * 24, SIMD3(ii.x, ii.y + 10, ii.z), SIMD3(ii.x, ii.y + 30, ii.z), SIMD3(back.x, o.y + 6, back.z)] {
             om.append(AquariumEquipment.disc(centre: SIMD3(c.x, c.y, -tank.depth + 0.15), radius: 1.3, color: SIMD3(0.55, 0.62, 0.60)))
@@ -120,9 +125,161 @@ public final class AquariumEquipment: AquariumComponent {
         bubbleNode.castsShadow = false
         node.addChildNode(bubbleNode)
 
-        // the thermometer is outside the front glass: returned for the air root
-        return AquariumEquipment.thermometer(at: comp.thermometer, glass: tank.glass)
+        // the thermometer is outside the front glass, and the hardware above the water is seen through air: returned
+        // for the air root (true cm, unscaled)
+        let air = SCNNode()
+        air.name = "equipment.air"
+        air.addChildNode(thermometerNode(at: comp.thermometer))
+        buildAir(into: air, back: back, hTop: hTop, hAxis: hAxis)
+        return air
     }
+
+    // MARK: - Above the water (overnight, shell)
+
+    /// Materials of the parts above the water (constant-lit, `AquariumTank.airLitFragment` and friends): the scene
+    /// registers them with the tank so they follow the fixture's light.
+    public private(set) var airLitMaterials: [SCNMaterial] = []
+
+    private func airMaterial(base: SIMD3<Float>, metal: Float, rough: Float, direct: Float) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .lambert   // not .constant: a constant material gets no interpolated normal for the modifier (it came out flat)
+        m.diffuse.contents = AQColor.aq(Double(base.x), Double(base.y), Double(base.z))
+        m.shaderModifiers = [.fragment: AquariumTank.airLitFragment]
+        m.setValue(NSValue(scnVector4: SCNVector4(metal, rough, direct, 0)), forKey: "aq_airMat")
+        m.setValue(NSValue(scnVector4: SCNVector4(1, 0.98, 0.95, 0)), forKey: "aq_fixLight")
+        airLitMaterials.append(m)
+        return m
+    }
+
+    /// What of the kit stands out of the water, at its true depth (seen through air, above the surface): the filter's
+    /// glass pipes rising out of the water and hooking over the back pane (the hoses join them behind the tank, out of
+    /// sight), the heater's top and its black cap with the setting dial and its cable over the rim, the airline over
+    /// the back corner. Glass in air is nearly invisible face on and bright at its edges, with the fixture's highlight
+    /// running down the top of each bend.
+    private func buildAir(into air: SCNNode, back: SIMD3<Float>, hTop: SIMD3<Float>, hAxis: SIMD3<Float>) {
+        let H = tank.height, D = tank.depth, g = tank.glass, Hw = tank.waterline
+        let zo = -D - g / 2                 // the middle of the back pane's thickness
+        let start = Hw - 0.35               // a hair under the surface: hidden behind its underside
+        func over(x: Float, z: Float, drop: Float) -> [SIMD3<Float>] {
+            // up out of the water, a U over the back pane's top edge (centred on the pane), down outside it
+            let rad = Swift.max(1.0, z - zo)
+            let y0 = H + 0.9
+            var pts = [SIMD3<Float>(x, start, z), SIMD3(x, H - 1, z), SIMD3(x, y0, z)]
+            for k in 1...7 {
+                let a = Float(k) / 8 * Float.pi
+                pts.append(SIMD3(x, y0 + rad * sin(a), zo + rad * cos(a)))
+            }
+            pts += [SIMD3(x, y0, zo - rad), SIMD3(x, H - drop, zo - rad)]
+            return pts
+        }
+        let glassM = AquariumEquipment.airGlassMaterial()
+        airLitMaterials.append(glassM)
+        var gm = AQMesh()
+        let outX = back.x, inX = comp.intake.x
+        gm.append(AquariumEquipment.tube(AQCurve.sample(over(x: outX, z: back.z, drop: 4), step: 0.4), radius: { _ in 0.8 }, sides: 22))
+        gm.append(AquariumEquipment.tube(AQCurve.sample(over(x: inX, z: comp.intake.z, drop: 4), step: 0.4), radius: { _ in 0.8 }, sides: 22))
+        // the heater's glass above the water, up into the cap
+        let hw = hTop + hAxis * ((hTop.y - start) / Swift.max(0.05, -hAxis.y))
+        gm.append(AquariumEquipment.tube([hw, hTop + SIMD3(0, 1.0, 0)], radius: { _ in 1.25 }, sides: 22))
+        let gg = gm.geometry(); gg.materials = [glassM]
+        let gn = SCNNode(geometry: gg); gn.name = "equipment.air.glass"; gn.renderingOrder = 26
+        air.addChildNode(gn)
+
+        // the hoses on the pipes' ends behind the back pane (only their tops clear the rim)
+        var hm = AQMesh()
+        for (x, z) in [(outX, back.z), (inX, comp.intake.z)] {
+            let zb = zo - Swift.max(1.0, z - zo)
+            hm.append(AquariumEquipment.tube([SIMD3(x, H - 1.2, zb), SIMD3(x, H - 12, zb - 0.6)], radius: { _ in 1.1 }, sides: 18))
+        }
+        let hose = airMaterial(base: SIMD3(0.10, 0.11, 0.11), metal: 0, rough: 0.45, direct: 0.7)
+        let hg = hm.geometry(); hg.materials = [hose]
+        air.addChildNode(SCNNode(geometry: hg))
+
+        // the heater's cap: black gloss plastic, a ribbed dial on top, the cable out of the top and over the rim
+        var cm = AQMesh()
+        let capBot = SIMD3<Float>(hTop.x, start, hTop.z), capTop = hTop + SIMD3(0, 6, 0)
+        cm.append(AquariumEquipment.tube([capBot, capTop - SIMD3(0, 0.6, 0)], radius: { t in 1.5 + 0.08 * t }, sides: 28, color: SIMD3(1, 1, 1)))
+        cm.append(AquariumEquipment.tube([capTop - SIMD3(0, 0.6, 0), capTop], radius: { t in 1.58 - 0.4 * t * t }, sides: 28, color: SIMD3(1, 1, 1), capEnd: true))
+        let capM = airMaterial(base: SIMD3(0.030, 0.030, 0.032), metal: 0, rough: 0.22, direct: 0.9)
+        let cg = cm.geometry(); cg.materials = [capM]
+        air.addChildNode(SCNNode(geometry: cg))
+        var dm = AQMesh()
+        for k in 0..<18 {
+            let a = Float(k) / 18 * 2 * Float.pi
+            dm.append(AquariumEquipment.box(centre: capTop + SIMD3(cos(a) * 0.62, 0.30, sin(a) * 0.62), size: SIMD3(0.16, 0.5, 0.16), color: SIMD3(1, 1, 1)))
+        }
+        dm.append(AquariumEquipment.tube([capTop, capTop + SIMD3(0, 0.55, 0)], radius: { _ in 0.6 }, sides: 20, color: SIMD3(1, 1, 1), capEnd: true))
+        let dialM = airMaterial(base: SIMD3(0.07, 0.07, 0.075), metal: 0, rough: 0.35, direct: 0.9)
+        let dg = dm.geometry(); dg.materials = [dialM]
+        air.addChildNode(SCNNode(geometry: dg))
+        let cable = [capTop + SIMD3(1.1, -0.6, -0.4), capTop + SIMD3(1.9, -0.2, -1.6), SIMD3(hTop.x + 2.4, H + 1.6, zo + 0.6),
+                     SIMD3(hTop.x + 2.6, H + 1.2, zo - 1.4), SIMD3(hTop.x + 2.8, H - 6, zo - 2.2)]
+        var km = AQMesh()
+        km.append(AquariumEquipment.tube(AQCurve.sample(cable, step: 0.4), radius: { _ in 0.28 }, sides: 12))
+        // the airline over the back corner
+        let a = comp.airstone
+        let corner: Float = {
+            let l = -tank.width / 2 + 2.2, r = tank.width / 2 - 2.2
+            let busyL = abs(comp.heater.x - l) < 12 || abs(comp.intake.x - l) < 12
+            let busyR = abs(comp.heater.x - r) < 12 || abs(comp.intake.x - r) < 12
+            if busyL != busyR { return busyL ? r : l }
+            return abs(a.x - l) < abs(a.x - r) ? l : r
+        }()
+        let zb = -D + 0.7
+        let line = [SIMD3<Float>(corner, start, zb), SIMD3(corner, H - 0.5, zb), SIMD3(corner, H + 0.9, zb - 0.3),
+                    SIMD3(corner, H + 1.2, zo), SIMD3(corner, H + 0.6, zo - 1.3), SIMD3(corner, H - 6, zo - 1.6)]
+        let cableM = airMaterial(base: SIMD3(0.018, 0.018, 0.019), metal: 0, rough: 0.5, direct: 0.7)
+        let kg = km.geometry(); kg.materials = [cableM]
+        air.addChildNode(SCNNode(geometry: kg))
+        var lm = AQMesh()
+        lm.append(AquariumEquipment.tube(AQCurve.sample(line, step: 0.4), radius: { _ in 0.32 }, sides: 12))
+        let lineM = airMaterial(base: SIMD3(0.42, 0.47, 0.44), metal: 0, rough: 0.4, direct: 0.8)
+        let lg = lm.geometry(); lg.materials = [lineM]
+        air.addChildNode(SCNNode(geometry: lg))
+    }
+
+    /// Glass in air (overnight, shell): a thin tube nearly invisible face on, its edges bright with the reflection of
+    /// the room and the lit water (Fresnel at grazing angles), a pale green where the light runs through the wall, and
+    /// the fixture's highlight along the top of the bends. Premultiplied, alpha blended.
+    static func airGlassMaterial() -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .lambert   // not .constant: a constant material gets no interpolated normal for the modifier (it came out flat)
+        m.diffuse.contents = AquariumWater.white1x1()
+        m.blendMode = .add        // glass in air brightens its edges and hardly darkens what is behind (alpha came out opaque)
+        m.writesToDepthBuffer = false
+        m.isDoubleSided = false   // the far wall is the same thin glass: one surface of each is enough
+        m.shaderModifiers = [.fragment: airGlassFragment]
+        m.setValue(NSValue(scnVector4: SCNVector4(1, 0.98, 0.95, 0)), forKey: "aq_fixLight")
+        return m
+    }
+
+    static let airGlassFragment = ProcessInfo.processInfo.environment["AQ_AIRDEBUG"] != nil ? "#pragma body\n_output.color = float4(0.5, 0.5, 0.0, 0.5);\n" : airGlassFragmentReal
+    static let airGlassFragmentReal = """
+    #pragma arguments
+    float4 aq_fixLight;
+
+    #pragma transparent
+    #pragma body
+    float3 gN = normalize(_surface.normal);
+    float3 gV = normalize(-_surface.position);
+    float gNV = abs(dot(gN, gV));
+    float gO = 1.0 - gNV;
+    float gF = 0.04 + 0.96 * gO * gO * gO * gO * gO;
+    float3 gw = normalize((scn_frame.inverseViewTransform * float4(gN, 0.0)).xyz);
+    float3 gL = aq_fixLight.rgb;
+    float gLv = max(max(gL.r, gL.g), gL.b);
+    float3 gTint = float3(0.62, 0.86, 0.80);
+    // the walls seen edge on: the light running through the glass, pale green
+    float gEdge = smoothstep(0.55, 0.95, gO);
+    float3 gc = gTint * gEdge * 0.16 * (0.3 + 0.7 * gLv);
+    // reflections: the lit water below on the downward faces, the room level, the fixture overhead as a highlight
+    gc += (float3(0.18, 0.30, 0.30) + gL * 0.2) * gLv * max(0.0, -gw.y) * gF * 1.6;
+    gc += gL * pow(max(0.0, gw.y), 14.0) * 0.9 * (0.4 + gF);
+    gc += float3(0.02) * gF;
+    // mostly additive: glass in air brightens its edges, it hardly darkens what is behind
+    _output.color = float4(gc, 0.0);
+    """
+
 
     // MARK: - The bubbler (round 4, extras)
     //
@@ -235,9 +392,8 @@ public final class AquariumEquipment: AquariumComponent {
             let x = line[2].x + (corner - line[2].x) * Float(k) / Float(n)
             line.append(SIMD3(x, sandHeight(x, zb) - 0.15 + (k % 2 == 0 ? 0.35 : 0), zb))
         }
-        let topY = tank.height + 1.5
-        line += [SIMD3(corner, sandHeight(corner, zb) + 3, zb), SIMD3(corner, topY - 2, zb), SIMD3(corner, topY, zb + 0.5),
-                 SIMD3(corner, topY + 0.8, zb + 2.5), SIMD3(corner, topY - 1, zb + 4.5)]
+        // up the corner to the surface (overnight, shell: the rest, over the rim, is in the air root, `buildAir`)
+        line += [SIMD3(corner, sandHeight(corner, zb) + 3, zb), SIMD3(corner, tank.waterline - 4, zb), SIMD3(corner, tank.waterline + 0.25, zb)]
         om.append(AquariumEquipment.tube(AQCurve.sample(line, step: 0.7), radius: { _ in 0.32 }, sides: 10, color: SIMD3(0.50, 0.56, 0.52)))
         // suction cups on the back glass up the corner
         var y = sandHeight(corner, zb) + 9
@@ -636,50 +792,128 @@ public final class AquariumEquipment: AquariumComponent {
 
     // MARK: - Thermometer
 
-    /// A stick-on LCD strip on the outside of the front glass: 68 to 86 F, the current reading lit green.
-    static func thermometer(at p: SIMD2<Float>, glass: Float) -> SCNNode {
-        let W = 64, H = 448
+    /// The stick-on liquid-crystal strip on the outside of the front glass (overnight, shell), as the real ones are: a
+    /// glossy black film 2 cm by 12.6 cm with rounded corners, white print (the unit, the Celsius column, ticks, a green
+    /// bracket for the tropical range), and liquid-crystal numerals that are nearly invisible until their temperature
+    /// comes: the cell for the water's temperature lit green, the one above it tan and the one below it blue, their
+    /// neighbours fading toward dark red-brown and deep blue. Drawn once at 100 px per cm (about four texels per screen
+    /// pixel at 4K) with mipmaps, so the print is crisp; a constant-lit shader adds the film's gloss. On the glass's outer
+    /// face in the air root, so its parallax against the tank is right.
+    func thermometerNode(at p: SIMD2<Float>) -> SCNNode {
+        let wCM: Float = 2.0, hCM: Float = 12.6
+        let plane = SCNPlane(width: CGFloat(wCM), height: CGFloat(hCM))
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = AquariumEquipment.thermometerImage(widthCM: wCM, heightCM: hCM, reading: 78)
+        m.diffuse.mipFilter = .linear
+        m.diffuse.minificationFilter = .linear
+        m.diffuse.magnificationFilter = .linear
+        m.diffuse.maxAnisotropy = 8
+        m.shaderModifiers = [.fragment: AquariumEquipment.thermometerFragment]
+        m.setValue(NSValue(scnVector4: SCNVector4(1, 0.98, 0.95, 0)), forKey: "aq_fixLight")
+        airLitMaterials.append(m)
+        plane.materials = [m]
+        let n = SCNNode(geometry: plane)
+        n.name = "equipment.thermometer"
+        n.simdPosition = SIMD3(p.x, p.y, tank.glass + 0.015)
+        n.renderingOrder = 30
+        return n
+    }
+
+    static let thermometerFragment = """
+    #pragma arguments
+    float4 aq_fixLight;
+
+    #pragma body
+    float2 tUV = _surface.diffuseTexcoord;
+    float4 tC = _surface.diffuse;
+    if (tC.a < 0.5) discard_fragment();
+    float3 tL = aq_fixLight.rgb;
+    float tLv = max(max(tL.r, tL.g), tL.b);
+    float3 col = tC.rgb / max(tC.a, 1e-3) * (0.50 + 0.50 * tLv);
+    // the film's gloss: a soft, slanting reflection of the lit room, faint everywhere, and the cut edge catching light
+    float tq = (tUV.y + tUV.x * 0.45 - 0.34) / 0.12;
+    float tBand = exp(-tq * tq);
+    col += float3(0.016, 0.017, 0.018) * tBand + float3(0.004, 0.0042, 0.0045);
+    _output.color = float4(col, 1.0);
+    """
+
+    static func thermometerImage(widthCM: Float, heightCM: Float, reading: Int) -> CGImage? {
+        let ppc: CGFloat = 100
+        let W = Int(CGFloat(widthCM) * ppc), H = Int(CGFloat(heightCM) * ppc)
         var px = [UInt8](repeating: 0, count: W * H * 4)
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         px.withUnsafeMutableBytes { buf in
             guard let ctx = CGContext(data: buf.baseAddress, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4, space: cs,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
-            // strip
-            ctx.setFillColor(CGColor(srgbRed: 0.06, green: 0.06, blue: 0.055, alpha: 0.96))
-            ctx.fill(CGRect(x: 2, y: 2, width: W - 4, height: H - 4))
-            ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.85, blue: 0.8, alpha: 0.9))
-            ctx.fill(CGRect(x: 4, y: H - 36, width: W - 8, height: 30))
-            let font = CTFontCreateWithName("Helvetica-Bold" as CFString, 15, nil)
-            let small = CTFontCreateWithName("Helvetica-Bold" as CFString, 12, nil)
-            func text(_ s: String, _ x: CGFloat, _ y: CGFloat, _ f: CTFont, _ c: CGColor) {
-                let attr = [kCTFontAttributeName: f, kCTForegroundColorAttributeName: c] as CFDictionary
+            ctx.setAllowsAntialiasing(true)
+            ctx.setShouldSmoothFonts(true)
+            func cm(_ v: CGFloat) -> CGFloat { v * ppc }
+            let Hc = CGFloat(heightCM), Wc = CGFloat(widthCM)
+            // y measured in cm from the top of the strip
+            func rectTop(_ x: CGFloat, _ yTop: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+                CGRect(x: cm(x), y: cm(Hc - yTop - h), width: cm(w), height: cm(h))
+            }
+            // the film: a hair-thin lighter cut edge round a glossy black body
+            let outer = CGPath(roundedRect: CGRect(x: 0, y: 0, width: W, height: H), cornerWidth: cm(0.18), cornerHeight: cm(0.18), transform: nil)
+            ctx.addPath(outer)
+            ctx.setFillColor(CGColor(srgbRed: 0.20, green: 0.21, blue: 0.21, alpha: 1))
+            ctx.fillPath()
+            let inset = cm(0.03)
+            let inner = CGPath(roundedRect: CGRect(x: inset, y: inset, width: CGFloat(W) - 2 * inset, height: CGFloat(H) - 2 * inset),
+                               cornerWidth: cm(0.15), cornerHeight: cm(0.15), transform: nil)
+            ctx.addPath(inner)
+            ctx.setFillColor(CGColor(srgbRed: 0.040, green: 0.040, blue: 0.044, alpha: 1))
+            ctx.fillPath()
+
+            func font(_ name: String, _ sizeCM: CGFloat) -> CTFont { CTFontCreateWithName(name as CFString, cm(sizeCM), nil) }
+            func draw(_ s: String, _ f: CTFont, _ c: CGColor, centerX: CGFloat, baselineFromTop: CGFloat, kern: CGFloat = 0) {
+                let attr = [kCTFontAttributeName: f, kCTForegroundColorAttributeName: c, kCTKernAttributeName: cm(kern) as NSNumber] as CFDictionary
                 let line = CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, s as CFString, attr)!)
-                ctx.textPosition = CGPoint(x: x, y: y)
+                let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+                ctx.textPosition = CGPoint(x: cm(centerX) - w / 2, y: cm(Hc - baselineFromTop))
                 CTLineDraw(line, ctx)
             }
-            text("F", 25, CGFloat(H - 28), small, CGColor(srgbRed: 0.1, green: 0.1, blue: 0.1, alpha: 1))
+            let print = CGColor(srgbRed: 0.90, green: 0.90, blue: 0.88, alpha: 1)
+            let printDim = CGColor(srgbRed: 0.62, green: 0.62, blue: 0.60, alpha: 1)
+            let lcFont = font("AvenirNext-Bold", 0.62)
+            let printFont = font("AvenirNext-DemiBold", 0.26)
+            let tinyFont = font("AvenirNext-DemiBold", 0.17)
+            // header: the units
+            draw("\u{00B0}F", font("AvenirNext-Bold", 0.40), print, centerX: 0.78, baselineFromTop: 0.82)
+            draw("\u{00B0}C", printFont, printDim, centerX: 1.60, baselineFromTop: 0.78)
+            ctx.setFillColor(CGColor(srgbRed: 0.75, green: 0.75, blue: 0.73, alpha: 1))
+            ctx.fill(rectTop(0.14, 1.02, Wc - 0.28, 0.018))
+            // the cells: 86 at the top to 68
             let temps = stride(from: 86, through: 68, by: -2).map { $0 }
+            let top0: CGFloat = 1.10, cell: CGFloat = 1.035
             for (i, tf) in temps.enumerated() {
-                let y = CGFloat(H - 70 - i * 38)
-                let lit = tf == 78
-                let c = lit ? CGColor(srgbRed: 0.25, green: 0.95, blue: 0.45, alpha: 1)
-                    : (tf == 80 || tf == 76 ? CGColor(srgbRed: 0.45, green: 0.32, blue: 0.12, alpha: 1) : CGColor(srgbRed: 0.22, green: 0.18, blue: 0.10, alpha: 1))
-                text("\(tf)", 14, y, font, c)
+                let yTop = top0 + CGFloat(i) * cell
+                let dlt = tf - reading
+                let lc: CGColor
+                switch dlt {
+                case 0: lc = CGColor(srgbRed: 0.32, green: 0.96, blue: 0.52, alpha: 1)
+                case 2: lc = CGColor(srgbRed: 0.66, green: 0.45, blue: 0.20, alpha: 1)
+                case 4: lc = CGColor(srgbRed: 0.26, green: 0.13, blue: 0.07, alpha: 1)
+                case -2: lc = CGColor(srgbRed: 0.20, green: 0.50, blue: 1.00, alpha: 1)
+                case -4: lc = CGColor(srgbRed: 0.07, green: 0.16, blue: 0.42, alpha: 1)
+                default: lc = CGColor(srgbRed: 0.085, green: 0.080, blue: 0.076, alpha: 1)
+                }
+                draw("\(tf)", lcFont, lc, centerX: 0.74, baselineFromTop: yTop + 0.74)
+                let c = Int((Double(tf) - 32) * 5 / 9 + 0.5)
+                draw("\(c)", printFont, printDim, centerX: 1.62, baselineFromTop: yTop + 0.66)
+                // a printed tick under each cell on the right
+                ctx.setFillColor(CGColor(srgbRed: 0.55, green: 0.55, blue: 0.53, alpha: 1))
+                ctx.fill(rectTop(1.36, yTop + cell - 0.01, 0.50, 0.014))
             }
+            // the tropical range, 74 to 82 F: a printed green bracket down the left edge
+            let iTop = CGFloat(temps.firstIndex(of: 82) ?? 2), iBot = CGFloat(temps.firstIndex(of: 74) ?? 6)
+            ctx.setFillColor(CGColor(srgbRed: 0.20, green: 0.62, blue: 0.34, alpha: 1))
+            ctx.fill(rectTop(0.10, top0 + iTop * cell + 0.12, 0.05, (iBot - iTop + 1) * cell - 0.24))
+            // the foot: a small printed word
+            draw("TROPICAL", tinyFont, printDim, centerX: Wc / 2, baselineFromTop: Hc - 0.32, kern: 0.02)
         }
-        let img = AQBitmap.image(width: W, height: H, rgba: px)
-        let plane = SCNPlane(width: 1.9, height: 13.3)
-        let m = SCNMaterial()
-        m.lightingModel = .constant
-        m.diffuse.contents = img
-        m.blendMode = .alpha
-        m.writesToDepthBuffer = false
-        plane.materials = [m]
-        let n = SCNNode(geometry: plane)
-        n.name = "equipment.thermometer"
-        n.simdPosition = SIMD3(p.x, p.y, glass + 0.02)
-        n.renderingOrder = 30
-        return n
+        return AQBitmap.image(width: W, height: H, rgba: px)
     }
 }
 
