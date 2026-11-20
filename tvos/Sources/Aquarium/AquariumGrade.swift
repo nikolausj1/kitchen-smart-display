@@ -81,7 +81,7 @@ public struct AquariumGrade: Equatable {
         var g = AquariumGrade(name: "brightWater")
         g.key = 1.35; g.bar = 0.9; g.ambient = 0.7
         g.shadowAlpha = 0.88
-        g.haze = SIMD3(0.30, 0.32, 0.35)
+        g.haze = SIMD3(0.20, 0.21, 0.24)   // lead review: drop most of the fog, keep the depth tint (extinction)
         g.sigma = SIMD3(1.15, 1.05, 1.0)
         g.exposure = 0.0; g.whitePoint = 2.6; g.saturation = 1.1; g.contrast = 0.22
         g.bloom = 0.2; g.bloomThreshold = 1.0
@@ -99,8 +99,8 @@ public struct AquariumGrade: Equatable {
         var g = AquariumGrade(name: "nightReef")
         // run 2: the clownfish were still navy under the rock overhangs (lit by the blue surround): more white in the
         // key and a violet, not blue, surround
-        g.key = 1.3; g.keyTint = SIMD3(2.1, 1.5, 1.0)
-        g.bar = 1.5; g.ambient = 1.8; g.ambientTint = SIMD3(1.5, 1.15, 0.9)
+        g.key = 1.3; g.keyTint = SIMD3(2.45, 1.6, 1.0)
+        g.bar = 1.5; g.ambient = 1.8; g.ambientTint = SIMD3(1.75, 1.2, 0.85)
         g.shadowAlpha = 0.8
         g.rockUnderActinic = 0.78
         g.sigma = SIMD3(1.1, 1.1, 1.0)
