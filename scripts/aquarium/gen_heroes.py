@@ -247,6 +247,29 @@ def mouth_line_y(s):
     return MOUTH_TIP[1] + (MOUTH_CORNER[1] - MOUTH_TIP[1]) * (f ** 0.85)
 
 
+def head_relief(S, yL):
+    """Sculpt of the head (cm along the outward normal): the trap-door jaw cleft, the raised gill cover with a step
+    at its free edge, the preopercle ridge, the eye socket."""
+    top, bot = TOP(S), BOT(S)
+    yrel = (yL - bot) / np.maximum(top - bot, 1e-6)
+    d = np.zeros_like(S)
+    # mouth cleft: a groove along the jaw line, the maxilla's lip standing proud above it
+    dm = yL - mouth_line_y(S)
+    inm = smooth(MOUTH_CORNER[0] + 0.012, MOUTH_CORNER[0] - 0.004, S)
+    d += inm * (-0.22 * np.exp(-(dm / 0.0035) ** 2) + 0.10 * np.exp(-((dm - 0.007) / 0.004) ** 2))
+    # gill cover: a plate standing 0.16 cm proud, stepping down at its free edge
+    oper_edge = 0.212 - 0.050 * (2 * yrel - 1) ** 2
+    preop = 0.150 - 0.030 * (2 * yrel - 1) ** 2
+    band = smooth(0.06, 0.16, yrel) * smooth(0.95, 0.85, yrel)
+    d += 0.16 * band * smooth(preop - 0.01, preop + 0.006, S) * smooth(oper_edge + 0.0015, oper_edge - 0.0025, S)
+    d += 0.07 * band * np.exp(-((S - preop) / 0.0035) ** 2)
+    # eye socket: a rim round the eye, the orbit sunk behind it
+    s_eye = 0.074; y_eye = float(TOP(s_eye) - 0.030)
+    de = np.hypot(S - s_eye, yL - y_eye)
+    d += 0.10 * np.exp(-((de - 0.026) / 0.004) ** 2) - 0.08 * np.exp(-((de - 0.034) / 0.005) ** 2)
+    return d * AL / 46.0
+
+
 def build_arowana():
     part = Part("body")
     bones = []
@@ -268,6 +291,10 @@ def build_arowana():
     A = np.linspace(0, 2 * np.pi, na + 1)          # seam duplicated for the UVs
     SS, AA = np.meshgrid(S, A, indexing="ij")
     P = aro_section(SS, AA)
+    N0 = grid_normals(P)
+    axis0 = np.stack([P[..., 0], np.vectorize(aro_mid)(np.clip(SS, 0, S_END)), np.zeros_like(SS)], -1)
+    sg0 = np.sign(np.sum(N0 * (P - axis0), axis=-1, keepdims=True)); sg0[sg0 == 0] = 1
+    P = P + N0 * sg0 * head_relief(SS, P[..., 1] / AL)[..., None]
     N = grid_normals(P)
     # outward: compare with the direction from the axis
     axis = np.stack([P[..., 0], np.vectorize(aro_mid)(np.clip(SS, 0, S_END)), np.zeros_like(SS)], -1)
@@ -496,15 +523,15 @@ def paint_arowana(W=2048, H=1024, seed=11):
     rise = smooth(-1.0, 0.9, ls)
     dome = (1 - np.clip(rho, 0, 1) ** 2) * 0.30
     rim = smooth(0.78, 0.92, rho) * (1 - smooth(0.93, 1.0, rho))
-    tilt = (h1 - 0.5) * 1.3 * lq + (h2 - 0.5) * 0.7 * ls
+    tilt = (h1 - 0.5) * 2.0 * lq + (h2 - 0.5) * 1.1 * ls   # each scale its own mirror angle
     hs = 0.55 * rise + dome + 0.16 * rim + 0.30 * tilt
     ang = np.arctan2(lq, ls + 0.9)
     hs += 0.025 * (0.5 + 0.5 * np.cos(ang * 20)) * smooth(0.3, 0.75, rho)
     height = np.where(scale_zone, hs, 0.0)
 
     # ---- colour: a cool silver field, a gold rim round it, a pink margin, a dark gap line
-    silver = lin((206, 214, 210)); steel = lin((150, 168, 166)); gold = lin((236, 204, 136)); pink = lin((238, 132, 140))
-    rose = lin((212, 92, 108)); bronze = lin((80, 88, 60)); belly = lin((236, 232, 222)); headc = lin((212, 206, 182))
+    silver = lin((178, 186, 180)); steel = lin((96, 108, 104)); gold = lin((214, 186, 122)); pink = lin((214, 112, 120))
+    rose = lin((180, 74, 88)); bronze = lin((70, 76, 56)); belly = lin((236, 234, 226)); headc = lin((176, 172, 150))
     warm = np.clip(0.35 + 0.30 * (h3 - 0.5) + 0.30 * smooth(0.4, 0.85, S), 0, 1)[..., None]
     field = silver * (1 - warm * 0.5) + gold * warm * 0.5
     field = field * (1 - 0.35 * smooth(0.25, -0.9, ls)[..., None]) + steel * 0.35 * smooth(0.25, -0.9, ls)[..., None]
@@ -522,7 +549,7 @@ def paint_arowana(W=2048, H=1024, seed=11):
     colr = colr * (1 - 0.25 * pocket[..., None])
     col = colr * (0.88 + 0.24 * h3[..., None])
     # back and belly
-    backf = smooth(0.20, 0.04, q)[..., None]
+    backf = smooth(0.42, 0.06, q)[..., None] ** 1.3   # olive-grey back fading down the flank
     backn = value_noise((H, W), (6, 24), seed + 1, 4)[..., None]
     col = col * (1 - backf) + bronze * (0.75 + 0.5 * backn) * backf
     bellyf = smooth(0.86, 0.98, q)[..., None]
@@ -537,8 +564,8 @@ def paint_arowana(W=2048, H=1024, seed=11):
     head = ~scale_zone & (S < 0.24)
     hn = value_noise((H, W), (12, 48), seed + 2, 5)
     headcol = headc * (0.88 + 0.24 * hn[..., None])
-    darktop = smooth(0.30, 0.06, q)[..., None]
-    headcol = headcol * (1 - darktop * 0.6) + bronze * darktop * 0.6
+    darktop = smooth(0.50, 0.05, q)[..., None]
+    headcol = headcol * (1 - darktop * 0.8) + bronze * darktop * 0.8
     preop = 0.150 - 0.030 * (2 * yrel - 1) ** 2
     oper = head & (S < oper_edge) & (S > preop - 0.004) & (yrel > 0.10) & (yrel < 0.88)
     membf = smooth(oper_edge - 0.012, oper_edge - 0.006, S) * smooth(oper_edge + 0.004, oper_edge, S) * smooth(0.02, 0.12, yrel) * smooth(0.98, 0.86, yrel)
@@ -590,7 +617,7 @@ def paint_arowana(W=2048, H=1024, seed=11):
     col = col * (0.93 + 0.14 * fine[..., None])
 
     # ---- metalness and roughness
-    metal = np.where(scale_zone, 0.82 - 0.42 * e[..., 0] - 0.30 * pocket, 0.55)
+    metal = np.where(scale_zone, 0.90 - 0.40 * e[..., 0] - 0.45 * pocket, 0.55)
     metal = np.where(head, 0.60 - 0.45 * cleft, metal)
     metal = metal * (1 - 0.55 * backf[..., 0])
     metal = np.where(pore, 0.25, metal)
@@ -611,7 +638,7 @@ def paint_fins(W=1024, H=1024, seed=21, kind="arowana"):
              "pec": ((0.60, 0.42, 1.00, 0.62), 9), "pelvic": ((0.60, 0.62, 1.00, 0.72), 6)}
     yy, xx = np.mgrid[0:H, 0:W]
     U = (xx + 0.5) / W; V = (yy + 0.5) / H
-    gold = lin((214, 178, 104)); pink = lin((230, 118, 130)); rose = lin((196, 78, 98)); dark = lin((120, 60, 64))
+    gold = lin((150, 124, 70)); pink = lin((168, 70, 80)); rose = lin((120, 40, 52)); dark = lin((70, 34, 38))
     for name, (r, nrays) in rects.items():
         inr = (U >= r[0]) & (U < r[2]) & (V >= r[1]) & (V < r[3])
         u = (U - r[0]) / (r[2] - r[0]); v = (V - r[1]) / (r[3] - r[1])   # u along the base, v base -> edge
@@ -629,13 +656,12 @@ def paint_fins(W=1024, H=1024, seed=21, kind="arowana"):
         c = gold * (1 - f) + pink * f
         if name in ("dorsal", "anal", "caudal"):
             c = c * (1 - smooth(0.70, 0.88, v)[..., None] * 0.5) + rose * smooth(0.70, 0.88, v)[..., None] * 0.5
-            c = c * (1 - (smooth(0.78, 0.86, v) * (1 - smooth(0.9, 0.97, v)))[..., None] * 0.35)
         mott = value_noise((H, W), (8, 8), seed + hash(name) % 97, 3)[..., None]
         c = c * (0.88 + 0.24 * mott)
-        c = c * (0.90 + 0.20 * ray[..., None])
-        a = 0.55 + 0.30 * ray + 0.15 * np.clip(1 - v, 0, 1)
+        c = c * (0.62 + 0.55 * ray[..., None])
+        a = 0.42 + 0.50 * ray + 0.10 * np.clip(1 - v, 0, 1)
         # soft outer edge and the rounded corners of the outline
-        a = a * smooth(1.0, 0.90, v) * smooth(0.0, 0.03, u) * smooth(1.0, 0.97, u)
+        a = a * smooth(1.0, 0.96, v) * smooth(0.0, 0.03, u) * smooth(1.0, 0.97, u)
         if name in ("dorsal", "anal"):
             a = a * smooth(0.0, 0.10, u + (1 - v) * 0.2)
         if name == "caudal":
