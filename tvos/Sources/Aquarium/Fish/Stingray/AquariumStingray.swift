@@ -620,7 +620,9 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         let Rk = R0 * k
         let onGlass = climbPitch > 0.02 || mode == .press
         // the room: if the next centre is off it (and it is not at the glass), stay put and re-plan
-        if !onGlass && mode != .backOff, let i = grid.idx(p.x, p.y), !(grid.allowed[i] && grid.comp[i] == grid.main) && grid.dist[i] < Rk * 0.92 {
+        // (a step that takes it toward open bed is always allowed, so a ray pushed off its room by an album walks back)
+        let here = grid.idx(pos.x, pos.y).map { grid.dist[$0] } ?? 0
+        if !onGlass && mode != .backOff, let i = grid.idx(p.x, p.y), !(grid.allowed[i] && grid.comp[i] == grid.main) && grid.dist[i] < Rk * 0.92 && grid.dist[i] < here - 0.01 {
             p = pos
             if !path.isEmpty, mode == .glide || mode == .flee || mode == .toGlass { wantReplan = true }
         }
