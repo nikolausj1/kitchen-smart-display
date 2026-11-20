@@ -133,6 +133,8 @@ final class AquariumNet {
     var sand: (Float, Float) -> Float = { _, _ in 0 }
     /// Distance to wood and stone (the owner's baked field), so the bag drapes over a branch instead of through it.
     var hard: (SIMD3<Float>) -> Float = { _ in 1e3 }
+    /// Soft bodies the visit must keep clear of (the reef's host anemone): centre, radius.
+    var avoid: [(SIMD3<Float>, Float)] = []
     private var tickN = 0
     private var hardSkip = [Int](repeating: 0, count: 512)
     private var clothTick = 0
@@ -713,11 +715,13 @@ final class AquariumNet {
                     if w.y - sand(w.x, w.z) < r - 0.12 { refusal = String(format: "gravel at t=%.2f", t); return false }
                     if w.y < wl + 2, hard(w) < r - 0.1 { refusal = String(format: "stone or wood at t=%.2f", t); return false }
                     if hitsAlbum(w, r) { refusal = String(format: "the frame through the album at t=%.2f", t); return false }
+                    for (ac, ar) in avoid where simd_length(w - ac) < ar + r + 3 { refusal = String(format: "the host anemone at t=%.2f", t); return false }
                 }
             }
-            // the album off the glass
-            for (uu, vv) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] {
+            // the album off the glass (and off the anemone)
+            for (uu, vv) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1), (0, 0), (0, -1), (0, 1), (-1, 0), (1, 0)] {
                 let c = p.ax + p.aq.act(SIMD3(uu * half, vv * half, 0))
+                for (ac, ar) in avoid where simd_length(c - ac) < ar + 3 { refusal = String(format: "album at the host anemone at t=%.2f", t); return false }
                 if c.z > -0.3 || c.z < -tank.depth + 0.3 || abs(c.x) > tank.width / 2 - 0.3 { refusal = String(format: "album at the glass at t=%.2f", t); return false }
             }
             t += 1.0 / 15
