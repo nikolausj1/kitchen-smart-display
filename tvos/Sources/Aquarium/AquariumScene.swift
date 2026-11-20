@@ -368,7 +368,31 @@ public final class AquariumScene {
             q.fishLOD = 1
             q.appleTVPreset = true
             q.bubbleBudget = 480   // a faster Apple TV arrives soon: kept generous
+            q.applyDebugOverrides()
             return q
+        }
+        /// Device measurements (device-2 package): launch-argument overrides of the costly parts, so one build can be
+        /// measured on the TV with relaunches only. `-debug.aq<Name> <value>`; unset keys leave the preset alone.
+        public mutating func applyDebugOverrides() {
+            let d = UserDefaults.standard
+            func i(_ k: String) -> Int? { d.object(forKey: "debug.aq" + k) != nil ? d.integer(forKey: "debug.aq" + k) : nil }
+            func f(_ k: String) -> Float? { d.object(forKey: "debug.aq" + k) != nil ? Float(d.double(forKey: "debug.aq" + k)) : nil }
+            if let v = i("Mirrors") { mirrors = v != 0; surfaceMirror = v != 0 }
+            if let v = i("SideMirrors") { mirrors = v != 0 }
+            if let v = i("MirrorWidth") { mirrorWidth = v }
+            if let v = i("MirrorEvery") { mirrorRefreshInterval = v }
+            if let v = i("MirrorAA") { mirrorSamples = v }
+            if let v = i("Shadow") { shadowMapSize = v }      // 0: the key casts no shadow
+            if let v = i("ShadowTaps") { shadowSamples = v }
+            if let v = i("Shafts") { shafts = v > 0; shaftSheets = max(0, v) }
+            if let v = i("Caustics") { causticSize = v }
+            if let v = f("Pebbles") { gravelPebbleReach = v }   // 0: no gravel stones
+            if let v = i("Particles") { particles = v }
+            if let v = i("AO") { ambientOcclusion = v != 0 }
+            if let v = i("DoF") { depthOfField = v != 0 }
+            if let v = f("Plants") { plantDensity = v }
+            if let v = f("Reef") { reefDensity = v }
+            if let v = i("GravelPOM") { gravelParallaxSteps = v }
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).
         public static var appleTVRound1: Quality { var q = Quality(); q.mirrorWidth = 1920; q.mirrorRefreshInterval = 2; q.causticSize = 512; q.depthOfField = false; q.plantDensity = 0.5; return q }
@@ -484,10 +508,11 @@ public final class AquariumScene {
         waterRoot.addChildNode(water.node)
 
         lighting.build(scene: scene, caustics: quality.causticGobo ? caustics : nil, background: options.background)
+        if quality.shadowMapSize <= 0 { lighting.key.castsShadow = false; lighting.keyClean.castsShadow = false }
         // overnight (shell): SceneKit draws an area light's rectangle; the old bar housing hid it, the new fixture does not
         lighting.bar.drawsArea = false
         // quality: shadow maps and taps (the defaults are what AquariumLighting builds: 4096 / 24, 2048 / 16)
-        if quality.shadowMapSize != 4096 || quality.shadowSamples != 24 {
+        if quality.shadowMapSize > 0 && (quality.shadowMapSize != 4096 || quality.shadowSamples != 24) {
             let s = CGFloat(quality.shadowMapSize)
             lighting.key.shadowMapSize = CGSize(width: s, height: s)
             lighting.key.shadowSampleCount = quality.shadowSamples

@@ -192,6 +192,12 @@ public final class AquariumStage {
         // controller, which takes the camera and the medium as its base; then anisotropic filtering on everything built
         aq.applyGrade(AquariumGrade.for(mood: config.mood, water: config.water, background: options.background))
         aq.applyTextureFiltering(maxAnisotropy: config.quality.anisotropy)
+        // device-2 measurements: `-debug.aqDense 0` takes the reef's dense layers out entirely
+        if UserDefaults.standard.object(forKey: "debug.aqDense") != nil, UserDefaults.standard.integer(forKey: "debug.aqDense") == 0 {
+            var dense: [SCNNode] = []
+            aq.scene.rootNode.enumerateHierarchy { n, _ in if (n.name ?? "").hasSuffix(".dense") { dense.append(n) } }
+            dense.forEach { $0.removeFromParentNode() }
+        }
         if let m = config.mood { stage.mood = AquariumMoodController(scene: aq, mood: m, water: config.water ?? .clear) }
         return stage
     }

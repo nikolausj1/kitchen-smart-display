@@ -28,17 +28,24 @@ import simd
 //   6  + no MSAA, FXAA + dither                                                               GPU, about -0.8 ms Mac
 //   7  + 900p drawable (from 1080p)                                                           GPU
 //   8  + 720p drawable                                                                        GPU
+//   Device-2 (2026-11-20): on the Apple TV 4K (4th gen) the drawable never shrinks; tier 7 freezes the mirror
+//   passes and hides the shafts and motes, tier 8 drops the key's shadows (on the A15 both come with the drawables).
 // Round 4: anti-aliasing goes before resolution (the owner's complaint was jagged edges; a softer picture from a
 // smaller drawable is the last resort). Tiers 0 to 3 are applied by `AquariumScene.applyPerformanceTier` on the
 // render thread between two updates; 4 to 7 are the view (the app's AquariumHost changes `antialiasingMode`, the
 // post pass and `contentScaleFactor` on the main thread; SceneKit rebuilds its targets once, a single slow frame).
 public final class AquariumFrameGovernor {
     public static let maxTier = 8
-    public static let tierNames = ["preset", "mirrors 1/3, AO, DoF", "shafts, shadows", "mirrors 1/4, crew", "fewer fish", "MSAA down", "FXAA only", "900p", "720p"]
+    public static let tierNames = ["preset", "mirrors 1/3, AO, DoF", "shafts, shadows", "mirrors 1/4, crew", "fewer fish", "MSAA down", "FXAA only", "frozen mirrors, no shafts (A15: 900p)", "no shadows (A15: 720p)"]
     /// Tiers up to this one are the scene's (`applyPerformanceTier`); above it the view's.
-    public static let lastSceneTier = 4
+    /// Device-2: on the Apple TV 4K (4th generation) every tier is also a scene tier (7 and 8 cut scene work there
+    /// instead of the drawable, which never drops below 1080p on that box).
+    public static var lastSceneTier: Int { AQDevice.isNewerAppleTV ? maxTier : 4 }
     /// Drawable as a fraction of 3840 pixels across for a tier (nil: the preset's own).
-    public static func renderScale(tier: Int) -> Float? { tier >= 8 ? 1.0 / 3 : (tier >= 7 ? 1600.0 / 3840 : nil) }
+    public static func renderScale(tier: Int) -> Float? {
+        if AQDevice.isNewerAppleTV { return nil }   // device-2: 1080p is the floor on the new box
+        return tier >= 8 ? 1.0 / 3 : (tier >= 7 ? 1600.0 / 3840 : nil)
+    }
     /// The view's anti-aliasing for a tier: MSAA samples and whether the FXAA pass runs (the dither pass is the
     /// preset's own and stays).
     public static func antialiasing(tier: Int, preset: Int, presetFXAA: Bool) -> (msaa: Int, fxaa: Bool) {
@@ -85,10 +92,16 @@ public final class AquariumFrameGovernor {
         self.targetFPS = targetFPS
         downFPS = targetFPS * 0.9
         self.pinned = pinned.map { min(Self.maxTier, max(0, $0)) }
-        tier = self.pinned ?? min(Self.maxTier, max(0, startTier))
+        // device-2: on the Apple TV 4K (4th generation) the governor never goes below the 1080p drawable (tier 6,
+        // FXAA only); 720p is not an acceptable steady state there. `-debug.aqFloor n` overrides it.
+        let fl = UserDefaults.standard.object(forKey: "debug.aqFloor") != nil ? UserDefaults.standard.integer(forKey: "debug.aqFloor") : nil
+        floorTier = min(Self.maxTier, max(0, fl ?? Self.maxTier))
+        tier = self.pinned ?? min(floorTier, max(0, startTier))
         startedLow = self.pinned == nil && tier > 0
     }
     private var startedLow = false
+    /// The lowest tier the governor may step down to (device-2).
+    public let floorTier: Int
     private static let lineBufferOnce: Void = { setvbuf(stdout, nil, _IOLBF, 0) }()
 
     /// Saved tiers are only meaningful for the preset and frame rate they were measured with. Bump this when either
@@ -114,11 +127,11 @@ public final class AquariumFrameGovernor {
         cpuMs = w.reduce(0) { $0 + $1.cpu } / Double(w.count)
         if fps < targetFPS - 0.7 { lastSlow = time }
         guard pinned == nil, time - (start ?? time) >= warmUp else { return nil }
-        if fps < downFPS && tier < Self.maxTier && time - lastChange >= downHold {
+        if fps < downFPS && tier < floorTier && time - lastChange >= downHold {
             // undoing a step up: back off before trying again (10 min, then 20, 40 ...)
             if time - lastUp < 60 { upBlockedUntil = time + upBackoff; upBackoff *= 2 }
             // far over budget (under 22 fps, frames over about 45 ms): two tiers at once
-            tier = min(Self.maxTier, tier + (fps < 22 ? 2 : 1)); lastChange = time
+            tier = min(floorTier, tier + (fps < 22 ? 2 : 1)); lastChange = time
             samples.removeAll(keepingCapacity: true); head = 0   // judge the new tier on its own frames
             return tier
         }
@@ -173,6 +186,17 @@ extension AquariumScene {
             lighting.key.shadowSampleCount = max(4, base.shadowSamples / (tier >= 2 ? 2 : 1))
             lighting.keyClean.shadowSampleCount = max(4, lighting.key.shadowSampleCount * 2 / 3)
         }
+        // device-2 (measured on the Apple TV 4K, 4th gen): tier 7 freezes the mirror passes (the last reflection stays),
+        // hides the light shafts and the motes; tier 8 drops the key light's shadows. On the new box these replace the
+        // smaller drawables; on the A15 they come with them.
+        if tier >= 7 {
+            for m in sideMirrors { m.refreshInterval = 1_000_000 }
+            surfaceMirror?.refreshInterval = 1_000_000
+        }
+        for n in water.node.childNodes where (n.name ?? "").hasPrefix("water.shaft") && tier >= 7 { n.isHidden = true }
+        water.node.childNode(withName: "water.particles", recursively: false)?.isHidden = tier >= 7
+        let shadowsOn = tier < 8 && base.shadowMapSize > 0
+        if lighting.key.castsShadow != shadowsOn { lighting.key.castsShadow = shadowsOn; lighting.keyClean.castsShadow = shadowsOn }
         // overnight render pass: ambient occlusion and depth of field are the top tier's only
         if let cam = cameraNode.camera {
             let ao = CGFloat(base.ambientOcclusion && tier < 1 ? base.aoIntensity : 0)
