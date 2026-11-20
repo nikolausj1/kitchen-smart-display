@@ -16,7 +16,7 @@ import simd
 
 public final class AquariumCritters {
     /// The keys this installer builds.
-    public static let keys: Set<String> = ["seahorse", "gardeneel", "mantis", "axolotl"]
+    public static let keys: Set<String> = ["seahorse", "gardeneel", "mantis", "axolotl", "arowana", "stingray"]   // overnight: the hero fish (Fish/Arowana, Fish/Stingray)
     /// Look development: species and counts added to every install (`AQ_CRITTERS`, the render tool's `--critters`).
     public static var extra: [String: Int] = {
         var out = [String: Int]()
@@ -101,6 +101,14 @@ public final class AquariumCritters {
             return m
         case "axolotl":
             guard let a = AquariumAxolotl(scene: scene, scale: scale, seed: seed &+ 113, world: world) else { return nil }
+            scene.registerWarmup(a.node)
+            return a
+        case "arowana":
+            guard let a = AquariumArowana(scene: scene, scale: scale, seed: seed &+ 131, world: world) else { return nil }
+            scene.registerWarmup(a.node)
+            return a
+        case "stingray":
+            guard let a = AquariumStingray(scene: scene, scale: scale, seed: seed &+ 137, world: world) else { return nil }
             scene.registerWarmup(a.node)
             return a
         default:
