@@ -373,8 +373,10 @@ public final class AquariumScene {
                 // 30 between songs needed the gravel stones off, the plants at 0.2, 512 caustics and a 900p drawable
                 // (tier 6: 29 to 30 fps, p95 33.4 ms; one dip to 27.5 in an album exit). At 1080p it was 24 to 30.
                 q.renderScale = 1600.0 / 3840
-                q.gravelPebbleReach = 0
-                q.plantDensity = 0.2
+                // device-4 (separated, same night): the plants were not the cost (0.5 locks 30); stones on the front 13 cm
+                // cost nothing measurable, at 25 cm Bright Water dropped to 27.5 and stepped to tier 7
+                q.gravelPebbleReach = 13
+                q.plantDensity = 0.5
                 q.causticSize = 512
             }
             q.applyDebugOverrides()
