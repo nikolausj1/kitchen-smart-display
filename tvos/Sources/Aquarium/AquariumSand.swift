@@ -677,7 +677,7 @@ public final class AquariumSand {
                    : (gf_style.x < 2.5 ? float3(0.012, 0.012, 0.014) : float3(0.10, 0.075, 0.05));
         gfA = gf_style.x > 1.5 && gf_style.x < 2.5 ? gfC : gfC * gfG;
         // round 6: the coral sand's own grains against the glass, a little greyer and darker lower down
-        if (gf_style.z > 0.5) { gfA = gf_alb.sample(gfS, gfUv).rgb * float3(0.78, 0.86, 1.0) * mix(1.0, 0.55, gfDeep) * mix(1.0, 0.75, gfVoid); }
+        if (gf_style.z > 0.5) { gfA = gf_alb.sample(gfS, gfUv).rgb * float3(0.70, 0.80, 1.0) * mix(1.05, 0.55, gfDeep) * mix(1.0, 0.75, gfVoid); }
         _surface.diffuse = float4(gfA * _surface.diffuse.rgb, 1.0);
         _surface.normal = normalize(mix(gfNv, _surface.normal, 0.35));
         _surface.emission = float4(gfA * (gf_style.z > 0.5 ? 0.3 : (gf_style.x < 1.5 ? 0.9 : 0.06)), 1.0);   // the white sand against the glass glows with the room
