@@ -82,6 +82,11 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
     /// tentacle bed above the centre.
     public struct HostAnemone { public var position: SIMD3<Float>; public var radius: Float; public var tentacles: Float }
     public var hostAnemone: HostAnemone {
+        // the reef's giant host anemone in detail (the disc, the open crown's radius, the tentacles' length): the fish
+        // live in and just over its crown
+        if let hc = scene?.plantBed?.reef?.hostCrown {
+            return HostAnemone(position: hc.disc, radius: hc.crownRadius * 0.85, tentacles: hc.tentacleLength * 0.75)
+        }
         let pr: (position: SIMD3<Float>, radius: Float)
         if let s = scene, let h = Self.hostProvider?(s) { pr = h }
         else if let c = scene?.plantBed?.reef?.anemoneCrowns.first { pr = (c, 7) }
@@ -255,7 +260,7 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
                 fish[i].excursionWait = rng.range(9, 26)
                 fish[i].excursion = rng.range(1.0, 1.8)
                 let a = rng.range(-Float.pi, Float.pi)
-                var t = hst.position + SIMD3(cos(a), 0, sin(a)) * (hst.radius + rng.range(0.8, 1.8) * L) + up * (ha.tentacles + rng.range(0.3, 1.2) * L)
+                var t = hst.position + SIMD3(cos(a), 0, sin(a)) * (hst.radius * 0.7 + rng.range(0.6, 1.4) * L) + up * (ha.tentacles + rng.range(0.3, 1.0) * L)
                 t.z = min(-L * 0.6, max(-(scene?.tank.depth ?? 60) + L, t.z))
                 if let hs = scene?.hardscape, hs.distance(to: t) < L * 0.6 { t = hst.position + up * (ha.tentacles + 1.6 * L) }
                 fish[i].target = t

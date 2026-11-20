@@ -124,7 +124,7 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
                     let n = rockNormal(p)
                     let q = p - n * d            // on the surface
                     // a face it can come at: not a ceiling underneath, with room in front of it
-                    if n.y > -0.3, hs.distance(to: q + n * L * 0.9) > L * 0.6, q.z < -L * 0.5 { return q }
+                    if n.y > -0.3, hs.distance(to: q + n * L * 0.9) > L * 0.6, q.z < -L * 0.5, !inCrown(q, margin: L * 0.6) { return q }
                     break
                 }
                 p.y -= 1
@@ -154,6 +154,19 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             push += d / l * (1 - l / need) * 1.6
         }
         return push
+    }
+
+    /// The giant host anemone's crown is an obstacle (the clownfish's home), never a bed: a sphere round the tentacle mass.
+    private func inCrown(_ p: SIMD3<Float>, margin: Float) -> Bool {
+        guard let hc = scene?.plantBed?.reef?.hostCrown else { return false }
+        return simd_length(p - hc.centre) < hc.crownRadius + margin
+    }
+    private func crownRoom() -> SIMD3<Float> {
+        guard let hc = scene?.plantBed?.reef?.hostCrown else { return .zero }
+        let d = motor.pos - hc.centre, l = simd_length(d)
+        let need = hc.crownRadius + motor.L * 1.1
+        guard l < need, l > 1e-3 else { return .zero }
+        return d / l * (1 - l / need) * 3
     }
 
     /// Off the glass, the surface and the sand a body length before it gets there.
@@ -211,7 +224,7 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
                 want = field.steer(position: motor.pos, velocity: motor.vel, forward: motor.forward, desire: want,
                                    length: L, radius: 0.3 * L, range: 2.2 * L, side: side)
             }
-            want += fishRoom() + wallRoom()
+            want += fishRoom() + wallRoom() + crownRoom()
             if simd_length(want) < 1e-4 { want = motor.forward }
             want = simd_normalize(want)
             // the heading eases toward the wish (no swing in one frame)
@@ -236,6 +249,11 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             // hard limits: the rock (out along its normal, never up through it) and the glass
             var p = motor.pos, v = motor.vel
             field.resolve(position: &p, velocity: &v, radius: L * 0.27)
+            if let hc = scene?.plantBed?.reef?.hostCrown {
+                // (never into the host's crown: eased out of it, a few body lengths a second at most)
+                let d = p - hc.centre, l = simd_length(d), need = hc.crownRadius * 0.9 + L * 0.3
+                if l < need, l > 1e-3 { p += d / l * min(need - l, 3 * L * h); let vn = simd_dot(v, d / l); if vn < 0 { v -= d / l * vn } }
+            }
             if let t = scene?.tank {
                 let half = L * 0.5
                 p.x = min(t.width / 2 - half, max(-t.width / 2 + half, p.x))
@@ -304,7 +322,7 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
         let x0: Float = motor.pos.x > 0 ? -halfW : halfW
         for _ in 0..<12 {
             goal = SIMD3(x0 * rng.range(0.55, 1), rng.range(species.depthBand.lowerBound, min(species.depthBand.upperBound, wl - 10)), rng.range(-34, -10))
-            if (scene?.hardscape?.distance(to: goal) ?? 99) > L * 1.3 { break }
+            if (scene?.hardscape?.distance(to: goal) ?? 99) > L * 1.3 && !inCrown(goal, margin: L) { break }
         }
         actLeft = rng.range(8, 14)
     }
