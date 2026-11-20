@@ -148,6 +148,10 @@ public struct FishSpecies {
     public var meshFinOpacity: Float = 0.42
     /// Round 4: a tint multiplied over the mesh body's albedo (the rummy-nose's generated silver read as white plastic).
     public var meshBodyTint: SIMD3<Float>?
+    /// Overnight (reeffish): a share of the skin's own albedo added as emission, so a warm-coloured reef fish keeps its
+    /// colour under the blue actinic light (the white channels of a real reef light; orange pigment fluoresces a little).
+    /// 0 off. The murk's `multiply` dims it with the rest of the fish.
+    public var meshSkinGlow: Float = 0
 
     /// Round 4: the built eye laid over the generated mesh's painted one (where `fish.json` has a measured `mesh.eye`),
     /// its look, and how freely the eyes roam (Eyes/FishGaze.swift).
