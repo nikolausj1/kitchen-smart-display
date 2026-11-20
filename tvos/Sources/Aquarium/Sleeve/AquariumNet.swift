@@ -87,6 +87,16 @@ final class AquariumNet {
     /// the bottom bar catches the top edge from above, pulls it upright, then the hoop slides down behind the album
     /// and its bottom bar comes forward under the foot.
     private var behind = false
+    /// Hook and scoop (lead, overnight follow-up): the album rests too close to the front glass for the hoop to get
+    /// round it, so the rim hooks its top edge, tips it off its lean and drags it, hanging from the rim, out to an
+    /// open-water point (`sIdx` picks one), where the hoop slides down behind it and under it.
+    private var scoopOpen = false
+    private var sIdx = 0
+    private var tC: Float = 0
+    private var carryFrom = (B: SIMD3<Float>(repeating: 0), b: Float(1.5))
+    private var carryTo = (B: SIMD3<Float>(repeating: 0), b: Float(1.5))
+    private var relCarry0 = (x: SIMD3<Float>(repeating: 0), q: simd_quatf(angle: 0, axis: SIMD3(0, 1, 0)))
+    private var relHang = (x: SIMD3<Float>(repeating: 0), q: simd_quatf(angle: 0, axis: SIMD3(0, 1, 0)))
     /// The hoop off centre along the album's width (cm, at most 3.4: the album still clears the side bars), so it
     /// keeps off an end wall.
     private var lat: Float = 0
@@ -198,10 +208,14 @@ final class AquariumNet {
         var ok = false
         refusal = ""
         var why: [String] = []
-        for (bh, d) in [(false, first), (false, 0.13), (true, first), (true, 0.12)] {
-            behind = bh; delta = d
+        // 1. scooped where it lies (from the front); 2. hooked out into open water and scooped there, trying the
+        // open-water points nearest first
+        var tries: [(Bool, Float, Int)] = [(false, first, -1), (false, 0.13, -1)]
+        for i in 0..<12 { tries.append((true, first, i)) }
+        for (bh, d, si) in tries {
+            behind = bh; delta = d; scoopOpen = si >= 0; sIdx = max(0, si)
             if plan() && validate() { ok = true; break }
-            why.append((bh ? "from behind: " : "from the front: ") + refusal)
+            if si <= 0 || si == 11 { why.append((scoopOpen ? "hook and scoop: " : "from the front: ") + refusal) }
         }
         refusal = why.joined(separator: "; ")
         if !ok {
@@ -231,7 +245,7 @@ final class AquariumNet {
             Q[i] = P[i]; wet[i] = 99
         }
         if log { print(String(format: "  net: %@, catch plan %d, album %d at (%.1f, %.1f, %.1f), t=%.2f; hook %.2f s, pull %.2f, scoop %.2f, lift %.2f, end %.2f s (hoop lean %.0f deg off the album, top bar %.1f cm over its edge)",
-                              style.rawValue + (behind ? " from behind" : " from the front"), catchPlan.rawValue, s.id, c0.x, c0.y, c0.z, time, tH, tP1, tS1, tL0, tEnd, delta * 180 / .pi, eRock)) }
+                              style.rawValue + (scoopOpen ? " hook and scoop" : " from the front"), catchPlan.rawValue, s.id, c0.x, c0.y, c0.z, time, tH, tP1, tS1, tL0, tEnd, delta * 180 / .pi, eRock)) }
         return true
     }
 
@@ -277,7 +291,7 @@ final class AquariumNet {
         let q = r * q0
         var x = pivot + r.act(c0 - pivot)
         // from behind, the pull also drags its foot a few cm toward the room (off the stone it leaned on)
-        if behind && thetaUp > 0.01 { x += nh * (slide * aqSmoothstep(0.25, 1.0, th / thetaUp)) }
+        if behind && !scoopOpen && thetaUp > 0.01 { x += nh * (slide * aqSmoothstep(0.25, 1.0, th / thetaUp)) }
         var low: Float = 1e3, front: Float = -1e3
         for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] {
             let p = x + q.act(SIMD3(u * half, v * half, 0))
@@ -340,7 +354,7 @@ final class AquariumNet {
         let u = q.act(Y), n = q.act(SIMD3(0, 0, 1))
         let T = x + u * half
         let a = leanOf(q)
-        let B = T + u * (bindR + 0.2 + eLow) - n * 0.15
+        let B = T + u * (bindR + 0.7 + eLow) - n * 0.15
         let b = min(1.62, a + delta * 0.5)
         return (B, b, true)
     }
@@ -371,6 +385,8 @@ final class AquariumNet {
         let a0 = asin(max(-1, min(1, u0.y)))
         // just past upright (2 degrees toward the room): it falls toward the bag, not back onto its stone
         thetaUp = (Float.pi / 2 - a0) + 0.035
+        // (hook and scoop: tipped only part way off its lean before it is drawn out)
+        if scoopOpen { thetaUp = (Float.pi / 2 - a0) * 0.45 }
         // the hook: the top bar over the edge, raised until it is clear of the stone the album leans on
         eRock = -1
         var e: Float = behind ? 0 : 0.8
@@ -396,16 +412,35 @@ final class AquariumNet {
         if !pe.ok { refusal = "front glass at the end of the pull"; return false }
         pullEnd = (pe.B, pe.b)
         albumUp = tipPose(thetaUp)
+        if scoopOpen {
+            // carried from the end of the tip, hanging from the bottom bar by its top edge, to the open-water point
+            carryFrom = pullEnd
+            let qPf = hoopFrame(pullEnd.b)
+            relCarry0 = (qPf.inverse.act(albumUp.x - pullEnd.B), qPf.inverse * albumUp.q)
+            let qUp = simd_quatf(angle: Float.pi / 2 - leanOf(albumUp.q), axis: rh) * albumUp.q
+            let dir: Float = c0.x > 0 ? -1 : 1
+            let dx: Float = [0, 14, 28][sIdx % 3]
+            let dz: Float = [-24, -20, -28, -17][min(3, sIdx / 3)]
+            var ac = SIMD3<Float>(c0.x + dir * dx, 0, dz)
+            ac.y = sand(ac.x, ac.z) + half + 14
+            let bSh: Float = 1.50
+            let qSh = hoopFrame(bSh)
+            let bAt = ac + Y * (half + bindR + 0.3) - nh * 0.4
+            relHang = (qSh.inverse.act(ac - bAt), qSh.inverse * qUp)
+            carryTo = (bAt, bSh)
+            albumUp = (ac, qUp)
+            pullEnd = carryTo
+        }
         let uU = albumUp.q.act(Y), nU = albumUp.q.act(SIMD3(0, 0, 1))
         let foot = albumUp.x - uU * half
         var bs = foot - nU * (thick / 2 + 0.15)
-        bs.y = barSand(bs) + bindR + 0.05
+        if scoopOpen { bs -= uU * (bindR + 0.35) } else { bs.y = barSand(bs) + bindR + 0.05 }
         let bS = leanOf(albumUp.q) - 0.10
         scoopEnd = (bs, bS)
         // (the album's lowest edge rests on the bar)
         var lowY: Float = 1e3
         for (uu, vv) in [(Float(-1), Float(-1)), (1, -1)] { lowY = min(lowY, (albumUp.x + albumUp.q.act(SIMD3(uu * half, vv * half, 0))).y) }
-        liftScoop = max(0, bs.y + bindR + 0.4 - (lowY - thick / 2))
+        liftScoop = scoopOpen ? 0 : max(0, bs.y + bindR + 0.4 - (lowY - thick / 2))
         // the album relative to the hoop at the end of the scoop
         let qS = hoopFrame(bS)
         let cS = bs + qS.act(SIMD3(0, hoopHalf.y, 0))
@@ -430,6 +465,13 @@ final class AquariumNet {
         tS0 = tP1 + 0.25 * k
         tS1 = tS0 + 1.35 * k
         tL0 = tS1 + 0.35 * k
+        if scoopOpen {
+            tP1 = tP0 + 1.0 * k
+            tC = tP1 + 1.9 * k
+            tS0 = tC + 0.2 * k
+            tS1 = tS0 + 1.4 * k
+            tL0 = tS1 + 0.3 * k
+        }
         // off an end wall
         let room = tank.width / 2 - 2.0 - hoopHalf.x * abs(rh.x) - hoopHalf.y * abs(rh.z)
         let cx = c0.x
@@ -544,6 +586,28 @@ final class AquariumNet {
             let q = hoopFrame(bb, yaw: sin(t * 1.1 + wob[8]) * 0.02)
             return Pose(hc: p, hq: q, ax: rest.x, aq: rest.q, attached: false, bottomBar: p - q.act(SIMD3(0, L, 0)))
         }
+        if scoopOpen && t >= tP1 && t < tS0 {
+            // drawn out into open water, hanging from the rim by its top edge: first up off its foot (it pivots on its
+            // bottom edge, then lifts clear), then across and back to the open-water point
+            let u = aqSmoothstep(tP1, tC, t)
+            let B0 = carryFrom.B, B1 = carryFrom.B + Y * 8, B2 = carryTo.B
+            let B = u < 0.3 ? B0 + (B1 - B0) * aqSmoothstep(0, 0.3, u) : B1 + (B2 - B1) * aqSmoothstep(0.3, 1, u)
+            let b = carryFrom.b + (carryTo.b - carryFrom.b) * u
+            let q = hoopFrame(b)
+            let rk = aqSmoothstep(0.05, 0.75, u)
+            let lx = relCarry0.x + (relHang.x - relCarry0.x) * rk
+            let lq = simd_slerp(relCarry0.q, relHang.q, rk)
+            var ax = B + q.act(lx)
+            let aq = q * lq
+            var low: Float = 1e3
+            for (uu, vv) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] {
+                let c = ax + aq.act(SIMD3(uu * half, vv * half, 0))
+                low = min(low, c.y - sand(c.x, c.z) - thick / 2 - 0.1)
+            }
+            if low < 0 { ax.y -= low }
+            let c = B + q.act(SIMD3(0, L, 0)) + wobble(t, 0.12)
+            return Pose(hc: c, hq: q, ax: ax, aq: aq, attached: true, bottomBar: B)
+        }
         if t < tS0 {
             // hooked, then the pull (the hoop draws the top edge forward; the album turns about its foot)
             let pr = max(0, (t - tP0) / (tP1 - tP0))
@@ -570,7 +634,7 @@ final class AquariumNet {
                 let T = albumUp.x + uU * half
                 let B1 = T - nU * gapB + uU * (bindR + 0.4)
                 var B2 = albumUp.x - uU * half - nU * gapB
-                B2.y = barSand(B2) + bindR + 0.05
+                if scoopOpen { B2 -= uU * (bindR + 0.35) } else { B2.y = barSand(B2) + bindR + 0.05 }
                 if s < 0.22 { B = pullEnd.B + (B1 - pullEnd.B) * aqSmoothstep(0, 0.22, s) }
                 else if s < 0.84 { B = B1 + (B2 - B1) * aqSmoothstep(0.22, 0.84, s) }
                 else { B = B2 + (scoopEnd.B - B2) * aqSmoothstep(0.84, 1, s) }
