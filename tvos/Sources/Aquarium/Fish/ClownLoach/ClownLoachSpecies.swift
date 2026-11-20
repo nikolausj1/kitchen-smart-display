@@ -8,7 +8,10 @@ import simd
 extension FishSpecies {
     public static var clownLoach: FishSpecies {
         var s = FishSpecies.communityBase(id: "clownloach", lengthCM: 10)
-        s.waveE0 = 0.14; s.tailAmp = 0.12; s.wavelength = 0.8; s.beatF0 = 2.2; s.beatF1 = 4.5
+        // overnight motion pass (Justin: "the body mechanics and the swimming mechanics ... look very fake"): a loach swims
+        // with a quick wriggle of the whole body, the head swinging too, not a tetra's tail beat: more amplitude from the
+        // head back, a shorter wave, a faster beat
+        s.waveE0 = 0.26; s.tailAmp = 0.16; s.wavelength = 0.72; s.beatF0 = 3.0; s.beatF1 = 5.0
         s.thrustBL = 7; s.glideTau = 0.35
         s.turnBeat = 5; s.turnHover = 0.7
         s.cruiseBL = 0.95

@@ -94,6 +94,19 @@ public final class AquariumPleco: AquariumAnimals {
     private var tapPending: Double?
     private var quick = false            // a bolt: a short lift and settle
     private var liftDur: Float = 0.35, settleDur: Float = 0.6
+    // Overnight motion pass: the swim is paced along the curve's length (it speeds up off the surface, slows on the
+    // way in) and the arrival is a landing, not a placement: it comes in at an angle, mouth first, the disc grips,
+    // the body swings down onto the surface after it, and the tail keeps working for a moment.
+    private var arc: [Float] = []
+    private var pathLen: Float = 1, pathS: Float = 0, pathV: Float = 0, vMax: Float = 1
+    private var landHd = SIMD3<Float>(0, 1, 0)
+    private var landMouth = SIMD3<Float>.zero
+    private var landA0: Float = 0.4
+    private var settleM0 = SIMD3<Float>.zero, settleV0 = SIMD3<Float>.zero, settleA: Float = 0.4, settleUp0 = SIMD3<Float>(0, 1, 0)
+    private var tailT: Float = 0
+    private var settleHd0 = SIMD3<Float>(0, 1, 0)
+    /// How far the oral disc sits ahead of the belly's contact point (true cm).
+    private var discAhead: Float { max(0.2, min(0.46, marks.disc.first ?? 0.36)) * lengthCM }
 
     /// Round 4 (extras): the oral disc's contact point while it clings to the front glass and rasps (nil otherwise),
     /// for the glass algae (`AquariumGlassGrazer`, adopted in AquariumGlassFilm.swift).
@@ -140,6 +153,10 @@ public final class AquariumPleco: AquariumAnimals {
         if let s = start { surface.point = SIMD3(s.x, s.y, AquariumPleco.glassZ) }
         else { surface = pickGlass(awayFrom: nil) }
         startSurface = surface
+        // look development: AQ_PLECO_MOVES="20,45" lets go at those scene times (AQ_PLECO_GLASS=1: to the glass)
+        if let e = ProcessInfo.processInfo.environment["AQ_PLECO_MOVES"] {
+            forcedMoves = e.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }.sorted()
+        }
         reset()
     }
 
@@ -341,6 +358,7 @@ public final class AquariumPleco: AquariumAnimals {
         creepLeft = 0
         hideUntil = -1; calmUntil = -1
         tapHide = false; tapPending = nil; quick = false; liftDur = 0.35; settleDur = 0.6
+        tailT = 0
         coveredT = 0
         external = []
         seen = []
@@ -364,10 +382,14 @@ public final class AquariumPleco: AquariumAnimals {
             if let t = forcedMoves.first, t <= simTime {
                 forcedMoves.removeFirst()
                 // (look development, round 4: AQ_PLECO_ROCK=1 sends a forced move to a stone, to see it side on)
-                let rock = ProcessInfo.processInfo.environment["AQ_PLECO_ROCK"] != nil || rng.unit() < 0.5
+                let env = ProcessInfo.processInfo.environment
+                let rock = env["AQ_PLECO_GLASS"] == nil && (env["AQ_PLECO_ROCK"] != nil || rng.unit() < 0.5)
                 letGo(to: rock ? pickRock(awayFrom: nil, low: false) : nil)
             }
             stepOnce(h, flow: context.flow.flow(at: pos, time: simTime))
+            if AQMotionLog.on && (mode != .cling || tailT > 0) && Int(simTime * 60) % 6 == 0 {
+                AQMotionLog.write(simTime, "pleco", String(format: "%@ cling %.2f speed %.1f", "\(mode)", cling, simd_length(vel)), pos)
+            }
             simTime += Self.step
         }
         apply()
@@ -437,10 +459,22 @@ public final class AquariumPleco: AquariumAnimals {
         liftT = 0
         let L = lengthCM
         let a = pos + surface.normal * (0.35 * L)
-        let dEnd = to.point + to.normal * (0.35 * L)
+        // the landing: the nose's way along the new surface (the way it is travelling, laid onto it; up the glass if
+        // it comes straight at it), the angle it comes in at, and the belly point when the mouth first touches
+        let n = to.normal
+        var hd = (to.point - a) - n * simd_dot(to.point - a, n)
+        if simd_length(hd) < 0.2 * L { hd = SIMD3(0, 1, 0) - n * n.y }
+        if to.glass { hd.y = max(hd.y, 0.45 * simd_length(hd)) }      // on the glass it lands nose up or across, never head down
+        hd = simd_length(hd) > 1e-4 ? simd_normalize(hd) : simd_normalize(simd_cross(n, SIMD3(1, 0, 0)))
+        landHd = hd
+        landA0 = quick ? 0.28 : rng.range(0.36, 0.5)
+        let fwdA = simd_normalize(hd * cos(landA0) - n * sin(landA0))
+        landMouth = to.point + hd * discAhead
+        let dEnd = landMouth - fwdA * discAhead
         let dist = simd_length(dEnd - a)
         var c1 = a + surface.normal * (0.3 * L + 0.15 * dist) + SIMD3(0, 0.1 * dist, 0)
-        var c2 = dEnd + to.normal * (0.3 * L + 0.15 * dist) + SIMD3(0, 0.1 * dist, 0)
+        // (the curve's last tangent is the approach: it comes in along fwdA, head first and slanted into the surface)
+        var c2 = dEnd - fwdA * (0.35 * L + 0.2 * dist) + n * (0.08 * dist)
         // lift the curve over wood, stone and sleeves
         if let hs = scene?.hardscape {
             for _ in 0..<5 {
@@ -463,7 +497,23 @@ public final class AquariumPleco: AquariumAnimals {
         let speed = (quick ? 6.5 : (fast ? 2.6 : 1.1)) * L / sqrt(L / 12)     // body lengths per second, dynamically similar
         pathDur = max(quick ? 0.3 : 0.8, bezLength() / speed)
         pathT = 0
+        // the arc-length table (for pacing by distance) and the speed it reaches between the easy start and the slowing in
+        arc = [0]
+        var prev = path.0
+        for k in 1...32 { let q = bez(path.0, path.1, path.2, path.3, Float(k) / 32); arc.append(arc[k - 1] + simd_length(q - prev)); prev = q }
+        pathLen = max(0.01, arc[32])
+        vMax = speed * 1.15
+        pathS = 0; pathV = 0.15 * vMax
         rasping = false
+    }
+
+    /// The curve parameter at distance `sd` along it (from the arc-length table).
+    private func pathParam(_ sd: Float) -> Float {
+        guard arc.count == 33 else { return min(1, sd / pathLen) }
+        var k = 1
+        while k < 32 && arc[k] < sd { k += 1 }
+        let a = arc[k - 1], b = arc[k]
+        return (Float(k - 1) + (b > a ? max(0, min(1, (sd - a) / (b - a))) : 1)) / 32
     }
 
     private func bez(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
@@ -484,8 +534,17 @@ public final class AquariumPleco: AquariumAnimals {
         switch mode {
         case .cling:
             cling = min(1, cling + h * 2)
-            waveAmp += (0 - waveAmp) * min(1, h * 3)
-            finScull += (0 - finScull) * min(1, h * 3)
+            if tailT > 0 {
+                // just landed: the tail still sweeps a few times, slower and smaller, the pectorals settling flat
+                tailT -= h
+                let k = max(0, tailT) / 1.6
+                waveAmp += (0.06 * k - waveAmp) * min(1, h * 4)
+                wavePhase += 2 * .pi * (0.9 + 1.2 * k) / ts * h
+                finScull += (0.5 * k - finScull) * min(1, h * 3)
+            } else {
+                waveAmp += (0 - waveAmp) * min(1, h * 3)
+                finScull += (0 - finScull) * min(1, h * 3)
+            }
             stayLeft -= h
             if simTime > calmUntil { rasping = true }
             // the shared fright clock lets it out: back to the glass like any pleco that has finished a rest
@@ -577,48 +636,102 @@ public final class AquariumPleco: AquariumAnimals {
             wavePhase += 2 * .pi * 3.2 / ts * h
             finScull = 1
             let u = min(1, liftT / liftDur)
-            pos = (fromSurface?.point ?? pos) + (path.0 - (fromSurface?.point ?? pos)) * u
+            let e = u * u * (3 - 2 * u)
+            pos = (fromSurface?.point ?? pos) + (path.0 - (fromSurface?.point ?? pos)) * e
             let tan0 = simd_normalize(path.1 - path.0 + SIMD3(0, 1e-4, 0))
             fwd = simd_normalize(fwd + (tan0 - fwd) * min(1, h * 5))
             up = simd_normalize(up + (SIMD3(0, 1, 0) - up) * min(1, h * 3))
             if liftT >= liftDur { mode = .swim }
         case .swim:
-            pathT += h / pathDur
-            let t = min(1, pathT)
+            // paced along the curve: eases up to speed off the surface, slows as it comes in (to about half a body
+            // length a second at the touch), the tail working with the speed
+            let remaining = max(0, pathLen - pathS)
+            let vEnd = (quick ? 1.8 : 0.5) * L / ts
+            let acc = vMax / (quick ? 0.12 : 0.55)
+            let dec = max(vMax / 1.4, (vMax * vMax - vEnd * vEnd) / (2 * max(0.01, 0.42 * pathLen)))
+            let vT = min(vMax, (vEnd * vEnd + 2 * dec * remaining).squareRoot())
+            pathV += max(-dec * h * 1.4, min(acc * h, vT - pathV))
+            pathS = min(pathLen, pathS + max(0.05 * vEnd, pathV) * h)
+            let t = pathParam(pathS)
+            pathT = t
             let q = bez(path.0, path.1, path.2, path.3, t)
             vel = (q - pos) / h
             pos = q
-            let tn = simd_normalize(bez(path.0, path.1, path.2, path.3, min(1, t + 0.02)) - q + SIMD3(0, 1e-5, 0))
+            let tn = simd_normalize(bez(path.0, path.1, path.2, path.3, min(1, t + 0.02)) - bez(path.0, path.1, path.2, path.3, max(0, t - 0.005)) + SIMD3(0, 1e-5, 0))
             fwd = simd_normalize(fwd + (tn - fwd) * min(1, h * 6))
-            let wantUp = t > 0.7 ? (target?.normal ?? SIMD3(0, 1, 0)) : SIMD3<Float>(0, 1, 0)
-            up = simd_normalize(up + (wantUp - up) * min(1, h * 3))
-            waveAmp += (0.12 - waveAmp) * min(1, h * 6)
-            wavePhase += 2 * .pi * 3.0 / ts * h
+            // the last third: it rolls its belly toward the surface it is about to take
+            var wantUp = SIMD3<Float>(0, 1, 0)
+            if t > 0.55, let n = target?.normal {
+                let k = min(1, (t - 0.55) / 0.35)
+                let nPerp = n - fwd * simd_dot(n, fwd)
+                if simd_length(nPerp) > 1e-3 { wantUp = simd_normalize(wantUp * (1 - k) + simd_normalize(nPerp) * k + SIMD3(0, 1e-4, 0)) }
+            }
+            up = simd_normalize(up + (wantUp - up) * min(1, h * 4))
+            up = simd_normalize(up - fwd * simd_dot(up, fwd) + SIMD3(0, 1e-5, 0))
+            let effort = min(1, pathV / max(0.01, vMax))
+            waveAmp += ((0.05 + 0.08 * effort) - waveAmp) * min(1, h * 6)
+            wavePhase += 2 * .pi * (1.6 + 1.8 * effort) / ts * h
             bend = -0.6 * simd_dot(simd_cross(fwd, tn), up)
-            finScull = 1
-            if t >= 1 { mode = .settle; liftT = 0 }
+            finScull = 0.6 + 0.4 * (1 - effort)       // the pectorals work harder as it slows to land
+            if pathS >= pathLen - 1e-3 {
+                mode = .settle; liftT = 0
+                settleM0 = pos + fwd * discAhead
+                settleV0 = tn * pathV          // (not the last step's displacement: that step only covers the remainder)
+                settleUp0 = up
+                if let to = target {
+                    let n = to.normal
+                    settleA = max(0.05, min(1.1, asin(max(-1, min(1, -simd_dot(fwd, n))))))
+                    // (the landing starts from the body as it is: its own heading over the surface, and the mouth comes
+                    // down where it points, so nothing jumps on the first step of the landing)
+                    var h0 = fwd - n * simd_dot(fwd, n)
+                    h0 = simd_length(h0) > 1e-3 ? simd_normalize(h0) : landHd
+                    settleHd0 = h0
+                    let mProj = settleM0 - n * simd_dot(settleM0 - to.point, n)
+                    landMouth = mProj + n * 0.0
+                }
+            }
         case .settle:
-            // onto the new surface: belly down, the disc grips, fins flatten
+            // the landing: the mouth reaches the surface and the disc grips (its last bit of way brakes to nothing), then
+            // the body swings down onto the surface about the mouth, a little rock as it beds in, the tail still working
             liftT += h
             guard let to = target else { mode = .cling; break }
-            let u = min(1, liftT / settleDur)
-            let e = u * u * (3 - 2 * u)
-            pos = path.3 + (to.point - path.3) * e
-            vel = .zero
-            heading = simd_normalize(fwd - to.normal * simd_dot(fwd, to.normal) + SIMD3(0, 1e-4, 0))
-            let (f1, u1) = basis(for: to, heading: heading)
-            fwd = simd_normalize(fwd + (f1 - fwd) * min(1, h * 6))
-            up = simd_normalize(up + (u1 - up) * min(1, h * 6))
-            cling = e
-            waveAmp += (0 - waveAmp) * min(1, h * 4)
-            finScull = 1 - e
+            let dur: Float = quick ? 0.45 : 1.3 * ts
+            let u = min(1, liftT / dur)
+            let n = to.normal
+            // the heading swings from the way it came in to its resting heading over the first half
+            let uh = min(1, liftT / dur / 0.5)
+            let hd = simd_normalize(settleHd0 * (1 - uh * uh * (3 - 2 * uh)) + landHd * (uh * uh * (3 - 2 * uh)) + SIMD3(0, 0, 1e-5))
+            // the mouth: from where it is, carrying its speed, onto its spot (a Hermite curve that ends at rest)
+            let ua = min(1, u / 0.3)
+            let h00 = 2 * ua * ua * ua - 3 * ua * ua + 1, h10 = ua * ua * ua - 2 * ua * ua + ua, h01 = -2 * ua * ua * ua + 3 * ua * ua
+            let M = settleM0 * h00 + settleV0 * (0.3 * dur) * h10 + landMouth * h01
+            // the body's angle to the surface: from its approach angle down to flat, easing out, one small rock
+            let ub = max(0, min(1, (u - 0.1) / 0.9))
+            let eb = 1 - (1 - ub) * (1 - ub) * (1 - ub)
+            let ang = settleA * (1 - eb) + 0.06 * settleA * sin(ub * 2 * .pi) * (1 - ub)
+            let prev = pos
+            fwd = simd_normalize(hd * cos(ang) - n * sin(ang))
+            let upIdeal = simd_normalize(n * cos(ang) + hd * sin(ang))
+            let ur = min(1, u / 0.5)
+            up = simd_normalize(settleUp0 * (1 - ur * ur * (3 - 2 * ur)) + upIdeal * (ur * ur * (3 - 2 * ur)) + SIMD3(0, 1e-5, 0))
+            up = simd_normalize(up - fwd * simd_dot(up, fwd) + SIMD3(0, 1e-5, 0))
+            pos = M - fwd * discAhead
+            vel = (pos - prev) / h
+            heading = hd
+            func ss(_ a: Float, _ b: Float, _ x: Float) -> Float { let t = max(0, min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+            cling = ss(0.12, 0.95, u)
+            waveAmp += (0.07 - waveAmp) * min(1, h * 5)
+            wavePhase += 2 * .pi * 2.0 / ts * h
+            bend += (0.1 * sin(wavePhase * 0.5) * (1 - u) - bend) * min(1, h * 6)
+            finScull = 1 - 0.5 * ss(0.3, 1, u)
             if u >= 1 {
                 surface = to
                 surface.point = pos
                 glassTop = max(34, pos.y + 3)
                 quick = false; liftDur = 0.35; settleDur = 0.6
                 mode = .cling
-                creepWait = rng.range(1.5, 4)
+                tailT = 1.6
+                creepWait = rng.range(2.5, 5)
                 (fwd, up) = basis(for: surface, heading: heading)
             }
         }

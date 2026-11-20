@@ -177,6 +177,9 @@ public final class AquariumCrayfish: AquariumAnimals {
     // MARK: - Ground and space
 
     func sand(_ x: Float, _ z: Float) -> Float { sandHeight?(x, z) ?? 2 }
+    /// Overnight motion pass: how far above the bed's height function the underside keeps (cm). The drawn gravel has
+    /// grains standing proud of the height field; with no gap the shell sank among them and flickered behind them.
+    static var groundClearance: Float = 0.35
 
     /// The surface under (x, z): the sand, or the top of a low stone or a log within `reach` above the probe.
     func ground(_ x: Float, _ z: Float, from y0: Float? = nil) -> Float {
@@ -252,7 +255,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                 let d = solid3D(p)
                 if d < r {
                     var n = solidGrad(p)
-                    if s.mode != .flip { n.y = max(0, n.y) }
+                    if s.mode != .flip && !den0 { n.y = max(0, n.y) }   // (in the cave the roof pushes it down, not out)
                     if simd_length(n) < 1e-4 { continue }
                     s.pos += simd_normalize(n) * (r - d)
                     moved = true
@@ -260,8 +263,17 @@ public final class AquariumCrayfish: AquariumAnimals {
             }
             if !moved { break }
         }
-        let c = toWorld(SIMD3(0, -0.6, 0))
-        let lift = sand(c.x, c.z) + 0.2 - c.y
+        // the underside along its whole length (head, carapace, the abdomen to the fan) stays on top of the gravel, not
+        // just the middle: on a slope the head or the tail used to dip into it
+        var lift: Float = 0
+        // (not in a tail flip: the abdomen curls under and the nose rises, so the whole-length probes held it up in the
+        // water, tumbling, long after it should have landed)
+        let under: [SIMD3<Float>] = s.mode == .flip ? [SIMD3(0, -0.6, 0)]
+            : [SIMD3(5.5, -0.75, 0), SIMD3(0, -0.6, 0), SIMD3(-4.5, -0.6, 0), SIMD3(-8.5, -0.5, 0), SIMD3(-11.5, -0.45, 0)]
+        for b in under {
+            let c = toWorld(b)
+            lift = max(lift, sand(c.x, c.z) + Self.groundClearance - c.y)
+        }
         if lift > 0 { s.pos.y += lift }
         // last resort: head, claws' reach, sides and the tail fan inside the tank's glass, whatever happened above
         for b in [SIMD3<Float>(11, 0, 3), SIMD3(11, 0, -3), SIMD3(-13, -0.3, 0), SIMD3(0, 0, 4), SIMD3(0, 0, -4)] {
@@ -336,7 +348,9 @@ public final class AquariumCrayfish: AquariumAnimals {
         s = State()
         rng = (scene?.random ?? AquariumRandom(seed: seed)).fork("crayfish.\(seed)")
         s.pos = start; s.yaw = startYaw
-        s.pos.y = ground(start.x, start.z) + rig.rideHeight * k
+        // (overnight motion pass: a start in front of the glass was pulled in over the first seconds)
+        s.pos.z = min(s.pos.z, -9 * k); s.pos.x = max(-tank.width / 2 + 10 * k, min(tank.width / 2 - 10 * k, s.pos.x))
+        s.pos.y = ground(s.pos.x, s.pos.z) + rig.rideHeight * k
         for i in 0..<8 {
             var f = flatWorld(rest[i], pos: s.pos, yaw: s.yaw)
             f.y = ground(f.x, f.z)
@@ -373,7 +387,14 @@ public final class AquariumCrayfish: AquariumAnimals {
         feedHaul(dt: Float(context.dt))
     }
 
-    func say(_ m: String) { if log { print(String(format: "crayfish t=%6.2f %@", simTime, m)) } }
+    func say(_ m: String) {
+        if log { print(String(format: "crayfish t=%6.2f %@", simTime, m)) }
+        if let f = Self.logFile { fputs(String(format: "crayfish t=%6.2f %@\n", simTime, m), f); fflush(f) }
+        AQMotionLog.write(simTime, "crayfish", m, s.pos)
+    }
+    /// Look development (overnight motion pass): AQ_CRAY_LOGFILE=/abs/path appends the behaviour log there (the app's
+    /// stdout is lost in the harness), plus a line a second with the mode and the height over the gravel.
+    static let logFile: UnsafeMutablePointer<FILE>? = ProcessInfo.processInfo.environment["AQ_CRAY_LOGFILE"].flatMap { fopen($0, "a") }
 
     func setMode(_ m: Mode) {
         if s.mode != m { say("\(s.mode.rawValue) -> \(m.rawValue)") }
@@ -384,6 +405,9 @@ public final class AquariumCrayfish: AquariumAnimals {
         s.modeT += h
         s.breath += h
         reactToDisturbances(ctx)
+        if Self.logFile != nil || AQMotionLog.on, Int(simTime * 60) % 30 == 0 {
+            say(String(format: "%@ pos (%.1f %.1f %.1f) over sand %.2f pitch %.2f", s.mode.rawValue, s.pos.x, s.pos.y, s.pos.z, s.pos.y - sand(s.pos.x, s.pos.z), s.pitch))
+        }
         if brain && !frozen { think(ctx) }
         unstick()
         if s.mode == .flip { stepFlip(ctx) } else { stepWalk(ctx) }
@@ -686,7 +710,13 @@ public final class AquariumCrayfish: AquariumAnimals {
             s.yawRate = ang * 2
             let d = simd_dot(toIn, -faceOut)
             // round 4: it stops a few cm short of the back (head and claws in the mouth, legs clear of the walls)
-            s.vf = d > (s.knockRelease != nil ? 2.5 : 3.5) * k ? -(s.knockRelease != nil ? 14 : 2.4) * k.squareRoot() : 0
+            // overnight motion pass: and as soon as the tail fan or the back of the shell meets the rock, wherever the
+            // cave's "inside" point is: backing on into the rock pushed it up the wall and out again, over and over
+            // (Justin: "the lobster still seems to be going behind, like glitching out")
+            let tailRoom = solidObjects(toWorld(SIMD3(-13, 0.4, 0)), sleeves: false)
+            let roofRoom = min(solidObjects(toWorld(SIMD3(-4, 2.2, 0)), sleeves: false), solidObjects(toWorld(SIMD3(1, 2.4, 0)), sleeves: false))
+            let fits = tailRoom > 1.2 * k && roofRoom > 0.8 * k
+            s.vf = fits && d > (s.knockRelease != nil ? 2.5 : 3.5) * k ? -(s.knockRelease != nil ? 14 : 2.4) * k.squareRoot() : 0
         } else {
             var toIn = den.inside - s.pos; toIn.y = 0
             // (held after a knock: it settles within 3 cm of the back and stays put, not nosing about the rock)
@@ -766,6 +796,9 @@ public final class AquariumCrayfish: AquariumAnimals {
 
     // MARK: Walking
 
+    /// Overnight motion pass: in (or backing into) the cave den.
+    var inCave: Bool { s.mode == .den && den.cave && simd_length(SIMD2(s.pos.x - den.mouth.x, s.pos.z - den.mouth.z)) < 16 * k }
+
     func stepWalk(_ ctx: AquariumContext) {
         // turn toward a face target
         if let ft = s.faceTarget, s.mode == .threat || s.mode == .flee || s.mode == .haulRelease {
@@ -837,6 +870,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                 var tg = flatWorld(rest[i], pos: pp, yaw: py)
                 tg.z = min(tg.z, -0.8)   // never through the front glass
                 tg.y = ground(tg.x, tg.z, from: s.pos.y)
+                if inCave { tg.y = min(tg.y, sand(tg.x, tg.z) + 0.8 * k) }   // (in the cave: on its floor, not up its walls)
                 // not against the side of a stone or an album: step beside it
                 var probeF = tg + SIMD3(0, 0.35, 0)
                 if solid3D(probeF, sleeves: !hauling) < 0.3 {
@@ -862,12 +896,14 @@ public final class AquariumCrayfish: AquariumAnimals {
             _ = fz
         }
         let meanY = (fy[0] + fy[1]) / 2
-        let centreG = ground(s.pos.x, s.pos.z, from: s.pos.y)
+        let centreG = inCave ? sand(s.pos.x, s.pos.z) : ground(s.pos.x, s.pos.z, from: s.pos.y)
         var targetY = max(meanY + rig.rideHeight * k, centreG + (rig.rideHeight - 0.4) * k) + 0.3   // round 4: feet stand 3 mm up on the stone tips
         // the steps lift the body a hair at each power stroke; picking dips the front
         targetY += 0.06 * k * sin(s.gait * 4 * .pi)
         if s.mode == .den && den.cave { targetY = min(targetY, centreG + 1.55 * k) }
-        s.pos.y += (targetY - s.pos.y) * min(1, h * 8)
+        // (overnight motion pass: the body rises onto a bank as fast as its legs push it, and only settles slowly; the old
+        // even 8/s lag let the carapace sink into rising ground for a moment and then be pushed out: the jitter)
+        s.pos.y += (targetY - s.pos.y) * min(1, h * (targetY > s.pos.y ? 18 : 7))
         if s.mode != .haul { haulEffort = 0 }
         // heaving on the sleeve: the body leans back and the tail braces with each tug
         let pitchT = atan2(fy[0] - fy[1], 2.6 * k) * 0.8 - (s.mode == .pick ? 0.08 : 0) + s.clawRaise * 0.06 + haulEffort * 0.1
@@ -981,10 +1017,12 @@ public final class AquariumCrayfish: AquariumAnimals {
         s.clawLow += (s.clawLowT - s.clawLow) * rate
         if s.mode == .forage || s.mode == .pause || s.mode == .pick || s.mode == .emerge {
             // the claws are never still: small independent drifts, a nip now and then
-            s.clawOpenT = 0.1 + 0.08 * max(0, sin(t * 0.7 + 1.3)) + (sin(t * 2.9) > 0.97 ? 0.3 : 0)
-            s.clawLowT = s.mode == .pick ? 0.5 : 0.15 + 0.1 * sin(t * 0.31)
+            // (overnight motion pass: smooth noise, not sines: the old nip came every 2.2 s like a clock)
+            func nz(_ r: Float, _ k: Float) -> Float { AQNoise.value(t * r, k, seed: 211) * 2 - 1 }
+            s.clawOpenT = 0.1 + 0.08 * max(0, nz(0.45, 1.3)) + (nz(1.7, 9.1) > 0.82 ? 0.3 : 0)
+            s.clawLowT = s.mode == .pick ? 0.5 : 0.15 + 0.1 * nz(0.2, 4.4)
             s.clawRaiseT = 0
-            s.clawSpreadT = 0.05 + 0.05 * sin(t * 0.23)
+            s.clawSpreadT = 0.05 + 0.05 * nz(0.15, 7.7)
         }
         // picking with the first walking legs
         if s.mode == .pick && s.pickT >= 0 {
@@ -1028,7 +1066,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
         if s.mode == .forage || s.mode == .pause {
             // one antenna reaches back along the flank now and then
-            if sin(t * 0.13 + Float(si) * 3) > 0.92 { yaw = 1.6 }
+            if AQNoise.value(t * 0.09, Float(si) * 5.3 + 2, seed: 223) > 0.86 { yaw = 1.6 }
         }
         return simd_normalize(SIMD3(cos(yaw) * cos(elev), sin(elev), sg * sin(yaw) * cos(elev)))
     }

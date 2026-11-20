@@ -273,7 +273,8 @@ extension FishPanic {
 
     /// The fade while hiding: in the murk it closes over the animal once it is at the back; otherwise none.
     static func murkStep(_ murk: inout Float, hiding: Bool, inMurk: Bool, atBack: Bool, dt: Float) {
-        let target: Float = hiding && inMurk ? (atBack ? 0.85 : 0) : 0
+        // (overnight motion pass: only a little shade at the back glass; a fish never fades out in open water)
+        let target: Float = hiding && inMurk ? (atBack ? 0.35 : 0) : 0
         murk += max(-dt * 0.45, min(dt * 0.5, target - murk))
     }
 }
