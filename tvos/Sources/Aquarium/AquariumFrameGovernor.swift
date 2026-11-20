@@ -137,6 +137,7 @@ extension AquariumScene {
         for (i, m) in sideMirrors.enumerated() { m.refreshInterval = mirrorEvery; m.refreshPhase = AquariumScene.sidePhase(index: i, interval: mirrorEvery) }
         surfaceMirror?.refreshInterval = mirrorEvery
         water.thinShafts(tier >= 2)
+        treasureChest?.applyPerformanceTier(tier)   // overnight: the chest's bubble counts and refraction, top tier only
         let s = CGFloat(base.shadowMapSize) / (tier >= 2 ? 2 : 1)
         if lighting.key.shadowMapSize.width != s {
             lighting.key.shadowMapSize = CGSize(width: s, height: s)
