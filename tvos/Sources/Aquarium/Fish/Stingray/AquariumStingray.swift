@@ -116,11 +116,12 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         var g = Grid()
         // first keep off the low plant clumps too (a disc over them shows the leaves through it); if that leaves too
         // little room, glide over them; if still too little, a smaller ray
-        search: for _ in 0..<4 {
+        search: for _ in 0..<5 {
             for plants in [true, false] {
                 g = AquariumStingray.buildGrid(world: world, scene: scene, discR: R0 * kk * 1.04, plants: plants)
                 let n = g.comp.indices.filter { g.comp[$0] == g.main }.count
-                if n >= (plants ? 60 : 24) { break search }
+                // room to roam, not just to lie: about 0.6 m2 of bed for its centre (a smaller ray if the layout has less)
+                if n >= 150 { break search }
             }
             kk *= 0.86
         }
