@@ -2047,6 +2047,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if want == .net {
             net.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
             net.hard = { [unowned self] p in groundDistance(p) }
+            net.avoid = scene?.hostAnemone.map { [($0.position, $0.radius)] } ?? []
             if net.start(album: o, at: simTime, seed: seed, half: physics.half, thick: physics.thickness) {
                 print(String(format: "Aquarium: album %d leaves in the net t=%.2f", o.id, simTime)); fflush(stdout)
                 return

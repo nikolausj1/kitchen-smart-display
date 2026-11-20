@@ -8,9 +8,9 @@ import Foundation
 /// - `net`: a big rectangular aquarium net scaled to the album scoops it into its bag and lifts it out
 ///   (`AquariumNet`).
 ///
-/// The setting is local to this TV: UserDefaults `aquarium.sleeveExit` = `pull` (default), `alternate` or `net`.
-/// (Overnight hand-in: the pull is the default because the big net had not been seen working on screen by the
-/// deadline; the net stays selectable, and it hands the album to the pull whenever its checked plan fails.)
+/// The setting is local to this TV: UserDefaults `aquarium.sleeveExit` = `alternate` (default), `pull` or `net`.
+/// The net hands the album to the pull whenever its checked plan fails, so `alternate` shows the pull on tanks where
+/// the net finds no clean way.
 /// Launch arguments land in the argument domain and beat the stored value, so `-aquarium.sleeveExit net` forces it
 /// for a test run; the environment `AQ_SLEEVE_EXIT=pull|net|alternate` does the same for the render tool.
 /// `alternate` takes turns per song: the first exit after launch is the pull, the next the net, and so on.
@@ -23,7 +23,7 @@ enum AquariumSleeveExit: String, CaseIterable {
     /// The setting as stored (or forced by a launch argument or the environment).
     static var setting: AquariumSleeveExit {
         if let e = ProcessInfo.processInfo.environment["AQ_SLEEVE_EXIT"].flatMap(AquariumSleeveExit.init(rawValue:)) { return e }
-        return UserDefaults.standard.string(forKey: key).flatMap(AquariumSleeveExit.init(rawValue:)) ?? .pull
+        return UserDefaults.standard.string(forKey: key).flatMap(AquariumSleeveExit.init(rawValue:)) ?? .alternate
     }
 
     /// Exits started since launch (the alternation counts across tank changes).
@@ -42,10 +42,10 @@ enum AquariumSleeveExit: String, CaseIterable {
     /// The Settings row: step through Alternate, Pull, Net.
     static func step(_ dir: Int, wrap: Bool) {
         let all = AquariumSleeveExit.allCases
-        let i = all.firstIndex(of: UserDefaults.standard.string(forKey: key).flatMap(AquariumSleeveExit.init(rawValue:)) ?? .pull) ?? 1
+        let i = all.firstIndex(of: UserDefaults.standard.string(forKey: key).flatMap(AquariumSleeveExit.init(rawValue:)) ?? .alternate) ?? 0
         let j = wrap ? (i + dir + all.count) % all.count : min(all.count - 1, max(0, i + dir))
         UserDefaults.standard.set(all[j].rawValue, forKey: key)
     }
 
-    static func index(_ raw: String) -> Int { AquariumSleeveExit.allCases.firstIndex { $0.rawValue == raw } ?? 1 }
+    static func index(_ raw: String) -> Int { AquariumSleeveExit.allCases.firstIndex { $0.rawValue == raw } ?? 0 }
 }
