@@ -90,3 +90,17 @@ enum AQBitmap {
 
     @inline(__always) static func byte(_ v: Float) -> UInt8 { UInt8(max(0, min(255, (v * 255).rounded()))) }
 }
+
+/// Which box this is (overnight render pass): the Apple TV 4K (4th generation) and later get the costlier preset
+/// choices that cannot change at runtime (the caustic texture size, the mote count). Same test as the app's
+/// `AquariumHost.firstLaunchTier`: `AppleTV14,x` (A15) and older are the old box; anything that is not an Apple TV
+/// (the simulator, the Mac tool) counts as newer.
+enum AQDevice {
+    static let isNewerAppleTV: Bool = {
+        if ProcessInfo.processInfo.environment["AQ_OLD_BOX"] == "1" { return false }
+        var u = utsname(); uname(&u)
+        let id = withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        guard id.hasPrefix("AppleTV"), let major = Int(id.dropFirst(7).split(separator: ",").first ?? "") else { return true }
+        return major > 14
+    }()
+}
