@@ -659,7 +659,7 @@ public struct AquariumTankPreset: Equatable {
                            mood: .midday, water: .milky, seed: 406, treasureChest: true),
         AquariumTankPreset(name: "Cardinal Stream", blurb: "Spiderwood and a dragon-stone cave, the full community, bright midday",
                            layout: .a,
-                           community: AquariumTankCommunity([.init("crayfish", 1), .init("corydoras", 5), .init("shrimp", 6), .init("nerite_snail", 1)],   // (the stingray, Fish/Stingray, stays out until it roams: AQ_CRITTERS=stingray:1 shows it)
+                           community: AquariumTankCommunity([.init("crayfish", 1), .init("corydoras", 5), .init("shrimp", 6), .init("nerite_snail", 1), .init("stingray", 1)],   // stingray: Fish/Stingray (critter key), a juvenile that roams the bed
                                                             named: "cardinalstream"),
                            mood: .midday, seed: 401),
         AquariumTankPreset(name: "Night Reef", blurb: "A darker reef of caves under actinic blue: lionfish, tang, mandarins and the clownfish pair",
