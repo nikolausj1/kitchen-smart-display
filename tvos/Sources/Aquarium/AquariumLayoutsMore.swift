@@ -74,15 +74,28 @@ extension AquariumComposition {
     /// D, the wood arch: two trunks meet high in the middle; a stone under the arch; stems behind.
     mutating func buildD(_ r: inout AquariumRandom) {
         let P = Self.P
+        // Hardscape round 2: two separate pieces of driftwood leaning in from each foot and crossing near the top
+        // (the left one behind, the right one in front), not one hoop: thick buried butts tapering to broken tips,
+        // a fork off each, two broken stubs, the low side arms and the root kept where the anubias and the side
+        // sleeves expect them. Own random stream; `r` advances exactly as the old arch did (plants unchanged).
+        for n in [6, 6, 3, 3, 3, 3, 3, 3] { for _ in 0..<((n - 1) * 2) { _ = r.gauss() } }
+        var w = AquariumRandom(seed: 406_2)
         wood = [
-            AQBranchSpec(points: Self.arm([P(-50, 5, -31), P(-49, 18, -30), P(-46, 36, -32), P(-39, 53, -35), P(-21, 64, -38), P(-4, 67, -39)], wander: 1.0, &r), r0: 4.6, r1: 2.3, flare: true),
-            AQBranchSpec(points: Self.arm([P(47, 5, -34), P(45, 20, -33), P(41, 37, -35), P(32, 54, -37), P(12, 64, -39), P(-4, 67, -39)], wander: 1.0, &r), r0: 4.2, r1: 2.1, flare: true),
-            AQBranchSpec(points: Self.arm([P(-6, 64, -39), P(-20, 70, -43), P(-36, 73, -46)], wander: 1.6, &r), r0: 2.0, r1: 0.6),
-            AQBranchSpec(points: Self.arm([P(-2, 64, -39), P(14, 71, -45), P(30, 74, -48)], wander: 1.6, &r), r0: 1.8, r1: 0.5),
-            AQBranchSpec(points: Self.arm([P(-46, 17, -31), P(-56, 26, -41), P(-64, 38, -47)], wander: 1.4, &r), r0: 2.1, r1: 0.6),
-            AQBranchSpec(points: Self.arm([P(43, 19, -34), P(53, 31, -44), P(61, 45, -48)], wander: 1.4, &r), r0: 1.9, r1: 0.5),
-            AQBranchSpec(points: Self.arm([P(-50, 6, -32), P(-60, 7, -41), P(-68, 8, -49)], wander: 0.8, &r), r0: 1.9, r1: 0.7),
-            AQBranchSpec(points: Self.arm([P(-30, 50, -35), P(-26, 62, -47), P(-20, 72, -51)], wander: 1.2, &r), r0: 1.4, r1: 0.4)
+            // 0: the big piece, butt buried at the left foot, leaning right and twisting up past the middle, tip snapped
+            AQBranchSpec(points: Self.arm([P(-53, 1, -29), P(-49, 15, -30), P(-45, 31, -33), P(-36, 47, -37), P(-21, 59, -41), P(-1, 65, -44), P(17, 68, -46)], wander: 1.6, &w), r0: 5.2, r1: 0.9, flare: true),
+            // 1: a slimmer piece from the right foot, leaning left, crossing in front of the big one near the top
+            AQBranchSpec(points: Self.arm([P(50, 1, -37), P(47, 14, -36), P(42, 30, -35), P(32, 46, -34), P(17, 58, -33), P(-1, 64, -32), P(-19, 66, -33)], wander: 1.4, &w), r0: 3.9, r1: 0.7, flare: true),
+            // 2: the fork off the big piece, up and back to the left
+            AQBranchSpec(points: Self.arm([P(-41, 39, -35), P(-50, 52, -41), P(-57, 64, -46)], wander: 1.4, &w), r0: 2.3, r1: 0.5),
+            // 3: the fork off the right piece, up and back to the right
+            AQBranchSpec(points: Self.arm([P(38, 37, -35), P(49, 49, -42), P(58, 60, -47)], wander: 1.4, &w), r0: 1.9, r1: 0.45),
+            // 4 to 6: the low side arms and the root along the gravel (anubias on these)
+            AQBranchSpec(points: Self.arm([P(-46, 17, -31), P(-56, 26, -41), P(-64, 38, -47)], wander: 1.4, &w), r0: 2.1, r1: 0.6),
+            AQBranchSpec(points: Self.arm([P(46, 18, -36), P(54, 30, -44), P(61, 45, -48)], wander: 1.4, &w), r0: 1.9, r1: 0.5),
+            AQBranchSpec(points: Self.arm([P(-50, 6, -32), P(-60, 7, -41), P(-68, 8, -49)], wander: 0.8, &w), r0: 1.9, r1: 0.7),
+            // 7, 8: broken stubs pointing up and back (old side branches that snapped off)
+            AQBranchSpec(points: Self.arm([P(-29, 53, -39), P(-26, 59, -45), P(-24, 63, -48)], wander: 0.6, &w), r0: 1.5, r1: 1.0),
+            AQBranchSpec(points: Self.arm([P(24, 53, -34), P(27, 58, -40), P(29, 61, -43)], wander: 0.6, &w), r0: 1.3, r1: 0.85)
         ]
         anubiasOnWood = [4, 5, 6]
         rocks = [
