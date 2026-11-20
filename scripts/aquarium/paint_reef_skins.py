@@ -143,6 +143,17 @@ def paint_yellowtang(s, h, z, part, info):
     c += (ll * 0.08 * (part == 0))[..., None]
     # snout a touch paler, darker at the throat
     c *= (1 - 0.1 * smooth(0.02, -0.04, h - bot - 0.02) * (part == 0))[..., None]
+    # (pass 3) broad shading so the yellow is not one fill: a duskier back and tail base, a warmer cheek
+    c *= (0.93 + 0.1 * noise2(s * 12, h * 12, 31))[..., None]
+    c *= (1 - 0.08 * smooth(0.5, 0.78, s) * (part == 0))[..., None]
+    # a small real mouth at the snout tip (a dark slit)
+    hn = (h - bot) / np.maximum(top - bot, 1e-3)
+    mouth = np.exp(-(((s - 0.008) / 0.009) ** 2 + ((hn - 0.45) / 0.05) ** 2))
+    c *= (1 - 0.75 * mouth * (part == 0))[..., None]
+    # fins: slightly darker, ochre margins
+    fin = part == 1
+    margin = smooth(0.03, 0.055, np.maximum(h - top, bot - h))
+    c[fin] = (c * (1 - 0.35 * margin[..., None]))[fin]
     return np.clip(c, 0, 1)
 
 
@@ -322,6 +333,22 @@ def side_preview(folder, albedo, mesh_file, out, size=900):
     Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).save(out)
 
 
+def flatten_head_normals(folder, mesh_file, normal_name):
+    """The generated tang mesh baked a cartoon smile (a curved crease under the eye) into its normal map: blur it away
+    over the head, so only the gentle forms stay."""
+    img = Image.open(folder / normal_name).convert("RGB")
+    W, H = img.size
+    pos, nrm, uv, groups = read_mesh(folder / mesh_file)
+    P, part = uv_raster(pos, uv, groups, W, H)
+    s = 0.5 - P[..., 0]
+    w = (1 - smooth(0.26, 0.36, s)) * (part == 0)
+    w = np.asarray(Image.fromarray((w * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(4)), np.float32) / 255
+    a = np.asarray(img, np.float32)
+    flat = np.asarray(img.filter(ImageFilter.GaussianBlur(W / 40)), np.float32)
+    out = a * (1 - w[..., None]) + flat * w[..., None]
+    Image.fromarray(out.clip(0, 255).astype(np.uint8)).save(folder / normal_name, quality=92)
+
+
 def build(sid):
     base, painter, _ = SPECIES[sid]
     src, dst = FISH / base, FISH / sid
@@ -340,6 +367,8 @@ def build(sid):
         alb, fin = paint_atlas(base, mesh_file, W, H, painter, info, alb_name, fin_name)
         alb.save(dst / alb_name, quality=90)
         fin.save(dst / fin_name, optimize=True)
+    if sid == "yellowtang":
+        flatten_head_normals(dst, m["file"], m["normal"])
     fj["species"] = sid
     if base != sid:
         fj["paintedFrom"] = base
