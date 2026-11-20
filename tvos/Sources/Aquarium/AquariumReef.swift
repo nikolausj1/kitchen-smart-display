@@ -739,8 +739,8 @@ public final class AquariumReef {
         }
         for i in stride(from: 0, to: ico.f.count, by: 3) { m.tri(base + ico.f[i], base + ico.f[i + 1], base + ico.f[i + 2]) }
         let rich = density >= 0.9
-        let nsCore = Int(170 * max(0.75, density))
-        let nsDense = Int(120 * max(0.75, density))
+        let nsCore = Int(140 * max(0.75, density))
+        let nsDense = Int(100 * max(0.75, density))
         let sides = 6
         let hsRings: [Float] = [0, 0.08, 0.22, 0.42, 0.64, 0.84, 0.95]
         func spine(_ into: inout AQMesh, n0: SIMD3<Float>, lengthK: Float, widthK: Float) {
@@ -748,7 +748,7 @@ public final class AquariumReef {
             let root = testPoint(n0) * 0.96
             let low = aqSmoothstep(0.15, -0.45, n0.y)
             let L = s * rng.range(6.5, 12) * (1 - 0.8 * low) * lengthK * (rng.unit() < 0.1 ? 0.55 : 1)
-            let w: Float = 0.13 * s * widthK * rng.range(0.85, 1.15)
+            let w: Float = 0.19 * s * widthK * rng.range(0.85, 1.15)
             let side = simd_normalize(simd_cross(d, abs(d.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0)))
             let bin = simd_cross(d, side)
             let ph = rng.unit()
@@ -756,7 +756,7 @@ public final class AquariumReef {
             var rows = [UInt32]()
             for h in hsRings {
                 rows.append(UInt32(into.vertexCount))
-                let rad = w * (1 - 0.6 * h)
+                let rad = w * (1 - 0.5 * h)
                 // black-violet, a faint paler band near the root (juvenile banding all but gone), tips a touch paler
                 let c = SIMD3<Float>(0.030, 0.016, 0.045) * tone * (1 + 0.6 * aqSmoothstep(0.7, 1, h)) + SIMD3<Float>(0.02, 0.012, 0.03) * aqSmoothstep(0.1, 0.0, abs(h - 0.12))
                 for k in 0..<sides {
@@ -1202,7 +1202,7 @@ enum AQReefShaders {
                 float4 urV = scn_node.modelViewTransform * float4(P, 1.0);
                 float urVH = scn_frame.viewportSize.y > 1.0 ? scn_frame.viewportSize.y : 1080.0;
                 float urPx = 2.0 * max(1.0, -urV.z) / (max(0.1, scn_frame.projectionTransform[1][1]) * urVH);
-                float urWant = 0.6 * urPx;
+                float urWant = 0.75 * urPx;
                 if (urR < urWant && h < 0.99) { P += _geometry.normal * (urWant - urR); }
             }
             float3 root = float3(rt.x, am.y, rt.y);
