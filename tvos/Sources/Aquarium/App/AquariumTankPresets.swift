@@ -642,64 +642,31 @@ public struct AquariumTankPreset: Equatable {
     /// component that builds them adds its key (e.g. "jelly", "octopus") so tanks of only those animals are offered.
     public static var otherAnimals: Set<String> = Set(AquariumSoftBodies.builders.keys).union(["jelly"])
 
-    /// Every tank, in swipe order.
+    /// Every tank, in swipe order (Justin's review, 2026-11-20: three tanks kept, the other nine taken out of the app;
+    /// their layouts, moods, water styles and animals stay in the code for later tanks). To add a species to one of
+    /// these tanks, see "The three tanks of the swipe" in `AquariumCommunity.swift`: fish go in the tank's named
+    /// community there; soft-bodied animals and critters (octopus, cuttlefish, jellies, garden eels) go in the roster
+    /// below.
     public static let catalog: [AquariumTankPreset] = [
-        AquariumTankPreset(name: "Cardinal Stream", blurb: "Spiderwood and a dragon-stone cave, the full community, bright midday",
-                           layout: .a, community: AquariumTankCommunity(AquariumTankCommunity.classic.members, named: "southamerican"), mood: .midday, seed: 401),
-        AquariumTankPreset(name: "Blackwater Creek", blurb: "Roots and fallen branches in tea-stained water, dappled amber light",
-                           layout: .f, stone: .dragon,
-                           community: AquariumTankCommunity([.init("cardinal_tetra", 30, groupSize: 30), .init("discus", 3), .init("corydoras", 6),
-                                                             .init("bristlenose_pleco", 1), .init("nerite_snail", 1)]),
-                           mood: .blackwater, water: .tea, seed: 409, treasureChest: true),
-        AquariumTankPreset(name: "Coral Reef", blurb: "Live rock arches and caves, anemones everywhere, a big host anemone for the clownfish",
-                           layout: .i, stone: .dragon,
-                           community: AquariumTankCommunity([.init("clownfish", 2), .init("bluetang", 1), .init("chromis", 8, groupSize: 8),
-                                                             .init("octopus", 1), .init("nudibranch", 3), .init("shrimp", 4), .init("nerite_snail", 1),
-                                                             .init("seahorse", 3), .init("gardeneel", 8), .init("mantis", 1)], named: "reef"),
-                           mood: .reef, water: .marine, seed: 412),
-        AquariumTankPreset(name: "Stone Garden", blurb: "An iwagumi: pale stones on an open carpet, bright clean light, one big school",
-                           layout: .k, stone: .seiryu,
-                           community: AquariumTankCommunity([.init("cardinal_tetra", 45, groupSize: 45), .init("rummynose_tetra", 20), .init("otocinclus", 4),
-                                                             .init("shrimp", 8), .init("nerite_snail", 1)], named: "bigschool"),
-                           mood: .bright, seed: 402),
-        AquariumTankPreset(name: "Jungle", blurb: "Under a dense canopy: tall plants on every side, shade and flecks of sun",
-                           layout: .h,
-                           community: AquariumTankCommunity([.init("angelfish", 2), .init("pearl_gourami", 2), .init("cardinal_tetra", 20),
-                                                             .init("crayfish", 1), .init("shrimp", 8), .init("nerite_snail", 1)], named: "asian"),
-                           mood: .canopy, water: .green, seed: 410),
-        AquariumTankPreset(name: "Night Reef", blurb: "A darker reef of caves under actinic blue: lionfish, tangs and mandarins",
-                           layout: .i, stone: .dragon,
-                           community: AquariumTankCommunity([.init("octopus", 1), .init("nerite_snail", 1)], named: "reefbig"),
-                           mood: .actinic, water: .marine, seed: 414),
-        AquariumTankPreset(name: "Mangrove", blurb: "Arching roots in brackish water, archerfish watching the air above",
-                           layout: .d, stone: .dragon,
-                           community: AquariumTankCommunity([.init("nerite_snail", 1)], named: "archers"),
-                           mood: .afternoon, water: .green, seed: 415),
-        AquariumTankPreset(name: "Jellyfish", blurb: "Open blue water over a dark floor, jellyfish drifting in a slow circle",
-                           layout: .j, stone: .seiryu,
-                           community: AquariumTankCommunity([.init("jelly", 14), .init("nerite_snail", 1)]),
-                           mood: .jelly, water: .openWater, seed: 413),
-        AquariumTankPreset(name: "River Rock", blurb: "Water-worn cobbles in a strong current, bright ripples, almost no plants",
-                           layout: .g, stone: .seiryu,
-                           community: AquariumTankCommunity([.init("zebra_danio", 22, groupSize: 6), .init("clown_loach", 4),   // QA: the preset keys (fishKeys), not the fish keys: River Rock had no fish
-                                                      .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: nil),
-                           mood: .midday, water: .river, seed: 411),
-        AquariumTankPreset(name: "Twilight Ledge", blurb: "The ledge and its cave in a low amber sun, long shafts from one side",
-                           layout: .e, stone: .dragon,
-                           community: AquariumTankCommunity([.init("puffer", 1), .init("cardinal_tetra", 14), .init("bristlenose_pleco", 1),
-                                                             .init("crayfish", 1), .init("corydoras", 5), .init("nerite_snail", 1)], named: "centrepiece"),
-                           mood: .lowSun, seed: 404, treasureChest: true),
-        AquariumTankPreset(name: "Moon Pool", blurb: "Three dark stones in blue moonlight, the fish resting low",
-                           layout: .c, stone: .dragon,
-                           community: AquariumTankCommunity([.init("cardinal_tetra", 30), .init("angelfish", 2), .init("shrimp", 8),
-                                                             .init("nerite_snail", 1)], named: "quiet"),
-                           mood: .moonCorner, seed: 405),
         AquariumTankPreset(name: "Bright Water", blurb: "The wood arch against a lit backdrop, the day after a water change",
                            layout: .d, stone: .seiryu, background: .frosted,
-                           community: AquariumTankCommunity([.init("cardinal_tetra", 28), .init("harlequin_rasbora", 16), .init("pearl_gourami", 2),
-                                                             .init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)], named: "barbs"),
+                           community: AquariumTankCommunity([.init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)],
+                                                            named: "brightwater"),
                            mood: .midday, water: .milky, seed: 406, treasureChest: true),
+        AquariumTankPreset(name: "Cardinal Stream", blurb: "Spiderwood and a dragon-stone cave, the full community, bright midday",
+                           layout: .a,
+                           community: AquariumTankCommunity([.init("crayfish", 1), .init("corydoras", 5), .init("shrimp", 6), .init("nerite_snail", 1)],
+                                                            named: "cardinalstream"),
+                           mood: .midday, seed: 401),
+        AquariumTankPreset(name: "Night Reef", blurb: "A darker reef of caves under actinic blue: lionfish, tang, mandarins and the clownfish pair",
+                           layout: .i, stone: .dragon,
+                           // (no octopus, Justin 2026-11-20: "the way it moves its arms does not look believable"; no seahorses)
+                           community: AquariumTankCommunity([.init("nerite_snail", 1)], named: "nightreef"),
+                           mood: .actinic, water: .marine, seed: 414),
     ]
+
+    /// The tank everything falls back to (a stored name of a tank that is no longer in the app).
+    public static let fallbackName = "Bright Water"
 
     public static func named(_ s: String) -> AquariumTankPreset? {
         let k = s.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "-", with: "")
@@ -707,8 +674,12 @@ public struct AquariumTankPreset: Equatable {
         return all.first { $0.name.lowercased().replacingOccurrences(of: " ", with: "") == k }
     }
 
-    /// Index of a preset by name (nil: unknown, e.g. a name saved by an older build).
-    public static func index(of name: String?) -> Int? { name.flatMap { n in all.firstIndex { $0.name == n } } }
+    /// Index of a preset by name. nil or "" (nothing chosen: a different tank each day) gives nil; a name that is not
+    /// in the app any more (saved by an older build, e.g. "Coral Reef") gives Bright Water's index.
+    public static func index(of name: String?) -> Int? {
+        guard let n = name, !n.isEmpty else { return nil }
+        return all.firstIndex { $0.name == n } ?? all.firstIndex { $0.name == fallbackName } ?? 0
+    }
 
     /// The preset `step` places from `index`, wrapping.
     public static func step(_ index: Int, by step: Int) -> Int {
