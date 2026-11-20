@@ -512,9 +512,9 @@ public final class AquariumMoodController {
         lit.bar.color = AQColor.aq(CGFloat(m.barColor.x), CGFloat(m.barColor.y), CGFloat(m.barColor.z))
         lit.bar.intensity = CGFloat(900 * m.bar * L * G.bar)
         scene.scene.lightingEnvironment.intensity = CGFloat(2.4 * m.ambient * (0.08 + 0.92 * L) * G.ambient)
-        if m.ambientTint != envTint {
-            envTint = m.ambientTint
-            scene.scene.lightingEnvironment.contents = AquariumLighting.environment(background: scene.options.background, tint: m.ambientTint)
+        if m.ambientTint * G.ambientTint != envTint {
+            envTint = m.ambientTint * G.ambientTint
+            scene.scene.lightingEnvironment.contents = AquariumLighting.environment(background: scene.options.background, tint: envTint)
         }
         // shafts: the gain thinShafts set (doubled on the governor's thin tier) times the mood and level
         let sheets = scene.water.node.childNodes.filter { ($0.name ?? "").hasPrefix("water.shaft") }

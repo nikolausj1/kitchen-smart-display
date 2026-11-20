@@ -24,6 +24,8 @@ public struct AquariumGrade: Equatable {
     public var keyTint = SIMD3<Float>(1, 1, 1)
     public var bar: Float = 1
     public var ambient: Float = 1
+    /// Per-channel tint on the surround (multiplies the mood's tint; the tinted surround is a cached image).
+    public var ambientTint = SIMD3<Float>(1, 1, 1)
     /// How much of the key a shadow takes away (SceneKit `shadowColor` alpha; 1 a full shadow).
     public var shadowAlpha: Float = 0.72
     /// The live rock's brightness under actinic light (the mood controller darkens it so the glow carries).
@@ -95,8 +97,10 @@ public struct AquariumGrade: Equatable {
     /// the water stays blue, warm colours read).
     public static var nightReef: AquariumGrade {
         var g = AquariumGrade(name: "nightReef")
-        g.key = 1.35; g.keyTint = SIMD3(1.75, 1.35, 1.0)
-        g.bar = 1.5; g.ambient = 1.9
+        // run 2: the clownfish were still navy under the rock overhangs (lit by the blue surround): more white in the
+        // key and a violet, not blue, surround
+        g.key = 1.3; g.keyTint = SIMD3(2.1, 1.5, 1.0)
+        g.bar = 1.5; g.ambient = 1.8; g.ambientTint = SIMD3(1.5, 1.15, 0.9)
         g.shadowAlpha = 0.8
         g.rockUnderActinic = 0.78
         g.sigma = SIMD3(1.1, 1.1, 1.0)
