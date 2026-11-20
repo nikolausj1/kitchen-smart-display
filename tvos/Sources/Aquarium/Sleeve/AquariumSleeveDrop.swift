@@ -2051,7 +2051,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 print(String(format: "Aquarium: album %d leaves in the net t=%.2f", o.id, simTime)); fflush(stdout)
                 return
             }
-            print(String(format: "Aquarium: the net has no clean way to album %d (%@); the pull takes it", o.id, net.refusal)); fflush(stdout)
+            let u0 = o.body.up, r0 = o.body.right
+            print(String(format: "Aquarium: the net has no clean way to album %d at (%.1f, %.1f, %.1f) up (%.3f, %.3f, %.3f) right (%.3f, %.3f, %.3f) (%@); the pull takes it", o.id, o.body.x.x, o.body.x.y, o.body.x.z, u0.x, u0.y, u0.z, r0.x, r0.y, r0.z, net.refusal)); fflush(stdout)
         }
         pull.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
         pull.hard = { [unowned self] p in groundDistance(p) }

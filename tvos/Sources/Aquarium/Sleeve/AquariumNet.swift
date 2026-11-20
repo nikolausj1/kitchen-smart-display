@@ -262,8 +262,11 @@ final class AquariumNet {
         let Yh = -f * cos(b) + Y * sin(b)
         let Zh = -f * sin(b) - Y * cos(b)
         let X = simd_cross(Yh, Zh)
-        return simd_quatf(simd_float3x3(columns: (X, Yh, Zh)))
+        let q = simd_quatf(simd_float3x3(columns: (X, Yh, Zh)))
+        // turned in its own plane with the album's roll (it rests with one corner a little lower on the gravel)
+        return roll == 0 ? q : simd_quatf(angle: roll, axis: Zh) * q
     }
+    private var roll: Float = 0
 
     /// The handle's direction (hoop local): out of the top bar, leaning toward the bag side by the neck's bend.
     var handleLocal: SIMD3<Float> { SIMD3(0, cos(neck), -sin(neck)) }
@@ -320,7 +323,7 @@ final class AquariumNet {
             bGlass = c >= 1 ? 0 : (c <= -1 ? .pi : acos(c))
         }
         let b = max(a - delta, bGlass)
-        let ok = b <= a - 0.06
+        let ok = b <= a - 0.02
         let bxz = ht0 + nh * (L * cos(b))
         let sB = barSand(bxz)
         let eG = (sB + bindR + 0.3 + L * sin(b)) - ht0.y
@@ -357,6 +360,13 @@ final class AquariumNet {
         var rr = SIMD3<Float>(r0.x, 0, r0.z); rr = simd_length(rr) > 0.1 ? simd_normalize(rr) : SIMD3(1, 0, 0)
         nh = nn; rh = rr
         tipAxis = rh
+        roll = 0
+        do {
+            let X = hoopFrame(1.2).act(SIMD3(1, 0, 0)), Zh = hoopFrame(1.2).act(SIMD3(0, 0, 1))
+            var r = r0 - Zh * simd_dot(r0, Zh)
+            if simd_dot(r, X) < 0 { r = -r }
+            if simd_length(r) > 0.1 { r = simd_normalize(r); roll = max(-0.2, min(0.2, atan2(simd_dot(simd_cross(X, r), Zh), simd_dot(X, r)))) }
+        }
         pivot = c0 - u0 * half
         let a0 = asin(max(-1, min(1, u0.y)))
         // just past upright (2 degrees toward the room): it falls toward the bag, not back onto its stone
