@@ -36,9 +36,29 @@ public final class AquariumScene {
 
     /// Camera distance from the front glass (cm).
     public let viewDistance: Float = 350
-    /// The frame's height at the front glass over the tank's height (`AquariumOptions.framing`, `AQ_FRAMING`; 1 is
-    /// the old edge-to-edge framing). Everything that crops by the main camera's NDC (the mirror bands) divides by it.
+    /// The frame's height at the front glass's inner face (z = 0) over the tank's height. Overnight (shell): by default
+    /// the frame is fitted so the left and right edges of a 16:9 picture fall just inside the outer faces of the end
+    /// panes and the bottom edge just inside the bottom pane's lower face (`AquariumScene.fillFraming`): glass to the
+    /// very edge, no black border. `AQ_FRAMING` (or a positive `AquariumOptions.framing`) gives the old centred framing
+    /// at that ratio (1 the round 1 to 3 edge-to-edge water, 1.07 the round 4 pulled-back one).
     public let framing: Float
+    /// Height of the camera (cm above the tank floor). The fill framing puts it a little under the tank's middle so the
+    /// bottom pane's edge is the last thing at the bottom; the centred framing keeps it at the middle.
+    public let cameraHeight: Float
+    /// Half the frame's height at z = 0 (cm).
+    public var frameHalfHeight: Float { tank.height * framing / 2 }
+
+    /// The fill framing (overnight, shell): (framing, camera height). The picture's side edges sit `inset` cm inside the
+    /// end panes' outer faces and its bottom edge `inset` cm above the bottom pane's lower face, both measured on the
+    /// front pane's outer face (z = glass): the cut edges of the glass are the last thing visible on those three sides.
+    static func fillFraming(tank: AquariumTankSpec, viewDistance D: Float, inset: Float = 0.05) -> (framing: Float, height: Float) {
+        let g = tank.glass
+        let hwOuter = tank.width / 2 + g - inset            // half width at z = g
+        let hhOuter = hwOuter * 9 / 16
+        let hh0 = hhOuter * D / (D - g)                     // half height at z = 0
+        let camY = -(g - inset) + hhOuter
+        return (2 * hh0 / tank.height, camY)
+    }
 
     // Extension points (see AquariumExtensionPoints.swift). Set them before the first update.
     public var flowField: AquariumFlowField
@@ -335,7 +355,12 @@ public final class AquariumScene {
                 options: AquariumOptions = AquariumOptions()) {
         self.options = options
         self.seed = seed
-        framing = max(0.8, min(1.5, Float(ProcessInfo.processInfo.environment["AQ_FRAMING"] ?? "") ?? options.framing))
+        if let f = Float(ProcessInfo.processInfo.environment["AQ_FRAMING"] ?? "") ?? (options.framing > 0 ? options.framing : nil) {
+            framing = max(0.8, min(1.5, f)); cameraHeight = tank.height / 2
+        } else {
+            let fill = AquariumScene.fillFraming(tank: tank, viewDistance: 350)   // = viewDistance (self is not ready yet)
+            framing = fill.framing; cameraHeight = fill.height
+        }
         baseQuality = quality
         self.tank = tank
         self.random = AquariumRandom(seed: seed)
@@ -391,10 +416,12 @@ public final class AquariumScene {
         if let d = device, quality.mirrors {
             let D = viewDistance, zs = tank.apparentDepthScale
             let back = D / (D + tank.depth * zs)
+            // NDC x of the end pane's front edge (1 / framing when the tank's aspect is 16:9)
+            let edge = (tank.width / 2) / (tank.height * framing / 2 * 16 / 9)
             for sgn: Float in [-1, 1] {
                 if let m = AquariumSurfaceMirror(device: d, scene: scene, axis: .x, plane: sgn * tank.width / 2,
-                                                 width: quality.mirrorWidth, bandCenter: sgn * (1 + back) / 2 / framing,
-                                                 bandHalf: (1 - back) / 2 / framing + 0.02,
+                                                 width: quality.mirrorWidth, bandCenter: sgn * (1 + back) / 2 * edge,
+                                                 bandHalf: (1 - back) / 2 * edge + 0.02,
                                                  categoryMask: AquariumScene.reflectedCategory | AquariumScene.surfaceCategory,
                                                  samples: quality.mirrorSamples, shared: mirrorShared) {
                     m.refreshInterval = quality.mirrorRefreshInterval
@@ -418,9 +445,9 @@ public final class AquariumScene {
         water.shaftGain = options.background == .black ? 0.0055 : 0.010
         if let d = device, quality.surfaceMirror {
             let D = viewDistance, zs = tank.apparentDepthScale
-            let half = tank.height / 2
-            let front = (tank.waterline - half) / half / framing
-            let back = (tank.waterline - half) * D / (D + tank.depth * zs) / half / framing
+            let hh = tank.height * framing / 2, cy = cameraHeight
+            let front = (tank.waterline - cy) / hh
+            let back = (tank.waterline - cy) * D / (D + tank.depth * zs) / hh
             surfaceMirror = AquariumSurfaceMirror(device: d, scene: scene, axis: .y, plane: tank.waterline, width: quality.mirrorWidth,
                                                   bandCenter: (front + back) / 2, bandHalf: (front - back) / 2 + 0.035,
                                                   categoryMask: AquariumScene.reflectedCategory, samples: quality.mirrorSamples, shared: mirrorShared)
@@ -470,6 +497,8 @@ public final class AquariumScene {
             eq.bubbleBudget = quality.bubbleBudget
             eq.scene = self
             let thermo = eq.build(medium: medium, device: device)
+            thermo.enumerateHierarchy { n, _ in n.castsShadow = false }
+            for m in eq.airLitMaterials { tankGlass.registerAirLit(m) }
             airRoot.addChildNode(thermo)
             waterRoot.addChildNode(eq.node)
             eq.node.enumerateHierarchy { n, _ in n.categoryBitMask |= 1 | AquariumScene.reflectedCategory }
@@ -533,7 +562,7 @@ public final class AquariumScene {
         }
         cameraNode.camera = cam
         cameraNode.name = "camera"
-        cameraNode.simdPosition = SIMD3(0, tank.height / 2, viewDistance)
+        cameraNode.simdPosition = SIMD3(0, cameraHeight, viewDistance)
         scene.rootNode.addChildNode(cameraNode)
     }
 
@@ -603,6 +632,7 @@ public final class AquariumScene {
             glassFilm?.setLight(Float(lighting.key.intensity / baseKeyIntensity))
             tankGlass.setWallLight(Float(lighting.key.intensity / baseKeyIntensity))
         }
+        pushFixtureLight()
         mark("glass")
         equipment?.update(context: ctx)
         mark("equipment")
@@ -632,6 +662,18 @@ public final class AquariumScene {
         if sideVP { tankGlass.updateMirrors() }
         mark("mirrors")
         endFrame(time)
+    }
+
+    /// Overnight (shell): the light fixture, the glass edges and everything else above the water follow the bar light
+    /// (the mood's colour and the level), as the wall light does. Cheap: a colour read; materials only when it changes.
+    private func pushFixtureLight() {
+        var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
+        #if os(macOS)
+        (lighting.bar.color as? AQColor)?.usingColorSpace(.sRGB)?.getRed(&r, green: &g, blue: &b, alpha: &a)
+        #else
+        _ = (lighting.bar.color as? AQColor)?.getRed(&r, green: &g, blue: &b, alpha: &a)
+        #endif
+        tankGlass.setFixtureLight(color: SIMD3(Float(r), Float(g), Float(b)), level: Float(lighting.bar.intensity / 900))
     }
 
     private func attach(_ c: AquariumComponent?, replacing old: AquariumComponent?) {
