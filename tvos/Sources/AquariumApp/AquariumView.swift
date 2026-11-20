@@ -194,6 +194,11 @@ final class AquariumHost: ObservableObject {
         quality = q
         baseRenderScale = q.renderScale
         let pin = d.object(forKey: "debug.aquariumTier") != nil ? d.integer(forKey: "debug.aquariumTier") : nil
+        // device package: forget a held tier from an older preset (schema), or on request (`-debug.aquariumResetTier YES`)
+        if d.integer(forKey: "aquarium.governorSchema") != AquariumFrameGovernor.savedTierSchema || d.bool(forKey: "debug.aquariumResetTier") {
+            d.removeObject(forKey: AquariumDirector.savedTierKey)
+            d.set(AquariumFrameGovernor.savedTierSchema, forKey: "aquarium.governorSchema")
+        }
         // the last stable tier from an earlier launch (local to this TV; `aquarium.governorTier`)
         director.governor = AquariumFrameGovernor(targetFPS: Double(q.framesPerSecond), pinned: pin,
                                                   startTier: d.object(forKey: AquariumDirector.savedTierKey) != nil
