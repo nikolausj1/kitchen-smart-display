@@ -22,8 +22,11 @@ final class AquariumTank {
         airNode.name = "tank.air"
         let W = tank.width, D = tank.depth, Hw = tank.waterline
 
-        // Background film behind the back glass: matte black, or frosted light blue lit from behind.
-        let film = SCNPlane(width: CGFloat(W + 4), height: CGFloat(tank.height + 2))
+        // Background film behind the back glass: matte black, or frosted light blue lit from behind. Overnight (shell): in
+        // the water it stops a little over the waterline (above the water the back pane is seen through air, at its true
+        // depth: `buildAboveWater` puts the rest of the film there). The image keeps its old mapping.
+        let filmTop = Hw + 2, filmBottom: Float = -1
+        let film = SCNPlane(width: CGFloat(W + 4), height: CGFloat(filmTop - filmBottom))
         let fm = SCNMaterial()
         switch background {
         case .black:
@@ -33,13 +36,16 @@ final class AquariumTank {
         case .frosted:
             fm.lightingModel = .constant
             fm.diffuse.contents = AquariumTank.frostedImage(random: random)
+            fm.diffuse.contentsTransform = AquariumTank.filmTransform(top: filmTop, bottom: filmBottom, fullTop: tank.height + 1, fullBottom: -1)
         }
         medium.apply(to: fm)
         film.materials = [fm]
         let fn = SCNNode(geometry: film)
         fn.name = "tank.backFilm"
-        fn.simdPosition = SIMD3(0, tank.height / 2, -D - tank.glass)
+        fn.simdPosition = SIMD3(0, (filmTop + filmBottom) / 2, -D - tank.glass)
         waterNode.addChildNode(fn)
+        self.background = background
+        self.random = random
 
         // Side panes: mirrors (AquariumSurfaceMirror per pane, sampled through its matrix).
         for (i, sgn) in [Float(-1), 1].enumerated() where i < mirrors.count {
@@ -65,7 +71,7 @@ final class AquariumTank {
         // this size are built: with the wider framing the front corners are in view, and black reads as a real seam.
         let sil = SCNMaterial()
         sil.lightingModel = .physicallyBased
-        sil.diffuse.contents = AQColor.aq(0.018, 0.019, 0.020)
+        sil.diffuse.contents = AQColor.aq(0.30, 0.33, 0.32)   // clear silicone (was black: it read as a border)
         sil.roughness.contents = NSNumber(value: 0.3)
         sil.isDoubleSided = true
         medium.apply(to: sil)
@@ -80,10 +86,10 @@ final class AquariumTank {
             n.simdScale = SIMD3(sx, 1, sz)
             waterNode.addChildNode(n)
         }
-        // bottom back seam line peeking above the sand at the back corners is hidden; top edges are out of frame.
 
-        // Meniscus on the inside of the front glass: the surface curls up the glass in a thin bright
-        // line with a darker rim under it.
+        // The waterline on the front glass, seen from a little below (overnight, shell): the meniscus is a narrow
+        // silver line where the surface curls up the glass (it reflects the bright surface totally), a hair of dark
+        // under it where the curl turns the light away, and the clear glass above.
         let men = SCNPlane(width: CGFloat(W), height: 0.9)
         let mm = SCNMaterial()
         mm.lightingModel = .constant
@@ -98,6 +104,7 @@ final class AquariumTank {
         mn.simdPosition = SIMD3(0, Hw + 0.05, -0.08)
         mn.renderingOrder = 20
         waterNode.addChildNode(mn)
+        meniscusMaterial = mm
 
         // Round 4 (extras): the meniscus on the end panes too, so the waterline reads all round the glass.
         for sgn in [Float(-1), 1] {
@@ -125,43 +132,364 @@ final class AquariumTank {
         mineral.renderingOrder = 21
         airNode.addChildNode(mineral)
 
-        // The room wall behind the tank (only seen in the strip above the water) and the light bar.
+        // The room behind and above the tank (only seen over the back pane and past the top corners): a dim wall, out of
+        // focus, a shelf's soft shadow line, a picture's edge, the fixture's pool of light (`addWallLight`).
         let wall = SCNPlane(width: 900, height: 400)
         let wm = SCNMaterial()
         wm.lightingModel = .constant
-        wm.diffuse.contents = AquariumTank.wallImage()
+        wm.diffuse.contents = AquariumTank.wallImage(random: random)
         wall.materials = [wm]
+        wallMaterial = wm
         let wn = SCNNode(geometry: wall)
         wn.name = "room.wall"
         wn.simdPosition = SIMD3(0, 120, -D - 25)
         airNode.addChildNode(wn)
 
         if ProcessInfo.processInfo.environment["AQ_SHELL_OFF"] == nil { buildShell() }
+        buildAboveWater()
+        buildFixture()
+        airNode.enumerateHierarchy { n, _ in n.castsShadow = false }
+    }
 
-        // LED bar: slim aluminium housing on two feet on the side panes, diffuser glowing underneath.
-        let bar = SCNNode()
-        bar.name = "tank.lightBar"
-        let housing = SCNBox(width: CGFloat(W * 0.94), height: 1.4, length: 9, chamferRadius: 0.4)
-        let alu = SCNMaterial()
-        alu.lightingModel = .physicallyBased
-        alu.diffuse.contents = AQColor.aq(0.16, 0.17, 0.18)
-        alu.metalness.contents = NSNumber(value: 0.85)
-        alu.roughness.contents = NSNumber(value: 0.35)
-        housing.materials = [alu]
-        let hn = SCNNode(geometry: housing)
-        hn.simdPosition = SIMD3(0, tank.height + 2.6, -D * 0.45)
-        bar.addChildNode(hn)
-        let diff = SCNPlane(width: CGFloat(W * 0.92), height: 7)
-        let dm = SCNMaterial()
-        dm.lightingModel = .constant
-        dm.diffuse.contents = AQColor.aq(1, 0.985, 0.95)
-        dm.diffuse.intensity = 6
-        diff.materials = [dm]
-        let dn = SCNNode(geometry: diff)
-        dn.simdEulerAngles = SIMD3(Float.pi / 2, 0, 0)
-        dn.simdPosition = SIMD3(0, tank.height + 1.85, -D * 0.45)
-        bar.addChildNode(dn)
-        airNode.addChildNode(bar)
+    private var background: AquariumBackground = .black
+    private var random = AquariumRandom(seed: 1)
+    private var meniscusMaterial: SCNMaterial?
+    private var wallMaterial: SCNMaterial?
+
+    /// The film's image mapping for a plane cut from `bottom` to `top` out of the full `fullBottom ... fullTop` one.
+    static func filmTransform(top: Float, bottom: Float, fullTop: Float, fullBottom: Float) -> SCNMatrix4 {
+        let full = fullTop - fullBottom
+        let s = (top - bottom) / full, o = (fullTop - top) / full
+        return SCNMatrix4(simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, s, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(0, o, 0, 1))))
+    }
+
+    // MARK: - Constant-lit things in the air that follow the tank light (overnight, shell)
+
+    /// Materials above the water whose light is the fixture's (`aq_fixLight`: the bar's colour times its level relative
+    /// to the build's, w how blue it is). Pushed by `setFixtureLight` when the mood or the level changes.
+    private(set) var airLitMaterials: [SCNMaterial] = []
+    private var lastFixLight = SIMD4<Float>(-1, -1, -1, -1)
+    func registerAirLit(_ m: SCNMaterial) {
+        airLitMaterials.append(m)
+        if lastFixLight.x >= 0 { m.setValue(NSValue(scnVector4: SCNVector4(lastFixLight)), forKey: "aq_fixLight") }
+        else { m.setValue(NSValue(scnVector4: SCNVector4(1, 0.98, 0.95, 0)), forKey: "aq_fixLight") }
+    }
+
+    /// The bar's colour (linear-ish, 0 ... 1) and its level (1 at the build's intensity).
+    func setFixtureLight(color: SIMD3<Float>, level: Float) {
+        let mx = Swift.max(color.x, Swift.max(color.y, color.z), 1e-3)
+        let blue = Swift.max(0, Swift.min(1, (color.z - Swift.max(color.x, color.y)) / mx * 1.5))
+        let v = SIMD4<Float>(color * level, blue)
+        guard simd_reduce_max(simd_abs(v - lastFixLight)) > 0.004 else { return }
+        lastFixLight = v
+        let nv = NSValue(scnVector4: SCNVector4(v))
+        for m in airLitMaterials { m.setValue(nv, forKey: "aq_fixLight") }
+        // the room is lit mostly by the tank: darker and tinted with it under a dim or blue light
+        let lv = Swift.max(v.x, Swift.max(v.y, v.z))
+        let t = simd_mix(SIMD3<Float>(repeating: 1), color / mx, SIMD3(repeating: 0.5)) * (0.30 + 0.70 * Swift.min(1.2, lv))
+        wallMaterial?.multiply.contents = AQColor.aq(Double(t.x), Double(t.y), Double(t.z))
+    }
+
+    /// A constant-lit material shaded as a real object hanging over a lit tank (`airLitFragment`): `metal` 0 or 1,
+    /// `rough` 0 ... 1, `direct` how much the fixture's light falls on it (0 for the fixture itself), `base` its colour.
+    func airLit(base: SIMD3<Float>, metal: Float, rough: Float, direct: Float, useVertexColor: Bool = false) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .lambert   // not .constant: a constant material gets no interpolated normal for the modifier (it came out flat)
+        m.diffuse.contents = useVertexColor ? AQColor.white : AQColor.aq(Double(base.x), Double(base.y), Double(base.z))
+        m.isDoubleSided = false
+        m.shaderModifiers = [.fragment: AquariumTank.airLitFragment]
+        m.setValue(NSValue(scnVector4: SCNVector4(metal, rough, direct, 0)), forKey: "aq_airMat")
+        registerAirLit(m)
+        return m
+    }
+
+    /// The light of things above the water. No SceneKit lights reach them (the key and the bar are the light under the
+    /// water); they are lit as they would be in the room: the dim room, the tank glowing up at them from below (the
+    /// strongest light on anything over a lit tank), the fixture's spill from above, and in the reflection the bright
+    /// water below, the dark room level with the eye and the dim ceiling. Physically based in form (Schlick Fresnel,
+    /// metal tinting its reflection, roughness widening the reflected horizon), crisp at any resolution.
+    static let airLitFragment = ProcessInfo.processInfo.environment["AQ_AIRDEBUG"] != nil ? airLitDebug : airLitFragmentReal
+    static let airLitDebug = """
+    #pragma arguments
+    float4 aq_fixLight;
+    float4 aq_airMat;
+
+    #pragma body
+    _output.color = float4(abs(normalize(_surface.normal)) * 0.5 + float3(0.5, 0.0, 0.5) * aq_airMat.x, 1.0);
+    """
+    static let airLitFragmentReal = """
+    #pragma arguments
+    float4 aq_fixLight;
+    float4 aq_airMat;
+
+    #pragma body
+    float3 aN = normalize(_surface.normal);
+    float3 aV = normalize(-_surface.position);
+    float3 aNw = normalize((scn_frame.inverseViewTransform * float4(aN, 0.0)).xyz);
+    float3 aVw = normalize((scn_frame.inverseViewTransform * float4(aV, 0.0)).xyz);
+    float3 aR = reflect(-aVw, aNw);
+    float3 aBase = _surface.diffuse.rgb;
+    float aMetal = aq_airMat.x, aRough = max(0.04, aq_airMat.y), aDirect = aq_airMat.z;
+    float3 aL = aq_fixLight.rgb;
+    float aLv = max(max(aL.r, aL.g), aL.b);
+    float3 aTank = (float3(0.06, 0.11, 0.11) + aL * 0.07) * (0.25 + 0.75 * aLv);
+    float3 aRoom = float3(0.018, 0.016, 0.014);
+    float3 aCeil = float3(0.008, 0.008, 0.009) + aL * 0.012;
+    float aDown = smoothstep(0.03, 0.22 + aRough * 0.35, -aR.y);
+    float aUp = smoothstep(0.05, 0.55 + aRough * 0.3, aR.y);
+    float3 aEnv = mix(mix(aRoom, aTank, aDown), aCeil, aUp);
+    // the fixture overhead as a long bright source (only for things it lights; the fixture does not see itself)
+    float aSpecPow = mix(90.0, 6.0, aRough);
+    aEnv += aL * pow(max(0.0, aR.y), aSpecPow) * (2.0 - aRough * 1.6) * aDirect;
+    float aNV = clamp(dot(aN, aV), 0.0, 1.0);
+    float3 aF0 = mix(float3(0.04), aBase, aMetal);
+    float aOneMinus = 1.0 - aNV;
+    float aF5 = aOneMinus * aOneMinus * aOneMinus * aOneMinus * aOneMinus;
+    float3 aF = aF0 + (float3(1.0) - aF0) * aF5 * (1.0 - aRough * 0.7);
+    float3 aIrr = aRoom * 1.6 + aTank * (0.12 + 0.75 * max(0.0, -aNw.y)) + aL * 0.30 * max(0.0, aNw.y) * aDirect;
+    float3 aCol = aBase * (1.0 - aMetal) * aIrr + aF * aEnv;
+    _output.color = float4(aCol, 1.0);
+    """
+
+    // MARK: - Above the water (overnight, shell)
+
+    /// What is seen through the front pane above the waterline, all at true depth in the air root: the rest of the back
+    /// film and the back pane's top edge, the end panes standing above the water (glass at a grazing angle: mostly the
+    /// reflection of the dim inside, their top arris catching the fixture), and their top edges.
+    private func buildAboveWater() {
+        let W = tank.width, H = tank.height, D = tank.depth, g = tank.glass, Hw = tank.waterline
+        // the back film above the water, on the back pane's outer face
+        let fp = SCNPlane(width: CGFloat(W + 2 * g), height: CGFloat(H - Hw + 1))
+        let fm = SCNMaterial()
+        fm.lightingModel = .constant
+        switch background {
+        case .black:
+            fm.diffuse.contents = AQColor.aq(0.006, 0.007, 0.008)
+        case .frosted:
+            fm.diffuse.contents = AquariumTank.frostedImage(random: random)
+            fm.diffuse.contentsTransform = AquariumTank.filmTransform(top: H, bottom: Hw - 1, fullTop: H + 1, fullBottom: -1)
+            fm.diffuse.intensity = 1.08   // no water between: a touch brighter and whiter than through it
+        }
+        fp.materials = [fm]
+        let fn = SCNNode(geometry: fp)
+        fn.name = "tank.backFilm.air"
+        fn.simdPosition = SIMD3(0, (H + Hw - 1) / 2, -D - g - 0.02)
+        airNode.addChildNode(fn)
+
+        // the back pane's top edge: a fine bright line (the top face seen by total reflection from inside the glass)
+        let bt = SCNPlane(width: CGFloat(W), height: 0.32)
+        let btm = AquariumTank.shellMaterial(kind: 2, size: SIMD2(W, 0.32), extra: SIMD4(g, 0, 0, 0))
+        registerAirLit(btm)
+        bt.materials = [btm]
+        let btn = SCNNode(geometry: bt)
+        btn.name = "tank.edge.backTop"
+        btn.simdPosition = SIMD3(0, H - 0.12, -D + 0.01)
+        btn.renderingOrder = 24
+        airNode.addChildNode(btn)
+
+        // the end panes above the water
+        let filmCol: SIMD3<Float> = background == .frosted ? SIMD3(0.42, 0.58, 0.70) : SIMD3(0.010, 0.012, 0.014)
+        for sgn in [Float(-1), 1] {
+            let p = SCNPlane(width: CGFloat(D), height: CGFloat(H - Hw + 0.4))
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.diffuse.contents = AquariumWater.white1x1()
+            m.shaderModifiers = [.fragment: AquariumTank.paneAboveFragment]
+            m.setValue(NSValue(scnVector4: SCNVector4(D, H, Hw, 0)), forKey: "aq_paneA")
+            m.setValue(NSValue(scnVector3: SCNVector3(filmCol)), forKey: "aq_paneFilm")
+            registerAirLit(m)
+            p.materials = [m]
+            let n = SCNNode(geometry: p)
+            n.name = sgn < 0 ? "tank.sideGlass.left.air" : "tank.sideGlass.right.air"
+            n.simdEulerAngles = SIMD3(0, sgn < 0 ? Float.pi / 2 : -Float.pi / 2, 0)
+            n.simdPosition = SIMD3(sgn * W / 2, (H + Hw - 0.4) / 2, -D / 2)
+            airNode.addChildNode(n)
+        }
+    }
+
+    /// An end pane above the water, seen from the front at a grazing angle (world position in true cm).
+    static let paneAboveFragment = """
+    #pragma arguments
+    float4 aq_fixLight;
+    float4 aq_paneA;
+    float3 aq_paneFilm;
+
+    #pragma body
+    """ + "\n" + AQShaders.worldPos + "\n" + """
+    float pD = aq_paneA.x, pH = aq_paneA.y, pW = aq_paneA.z;
+    float back = clamp(-aq_wp.z / pD, 0.0, 1.0);
+    float down = pH - aq_wp.y;                       // cm under the top edge
+    float3 L = aq_fixLight.rgb;
+    float lv = max(max(L.r, L.g), L.b);
+    // the reflection of the back strip and of the dim air over the water, brighter toward the back (more grazing)
+    float3 col = aq_paneFilm * (0.035 + 0.06 * back) + float3(0.006, 0.009, 0.009) * lv;
+    // the fixture's glow reflected high on the pane, the water's glow low on it
+    col += L * 0.035 * exp(-down / 1.2);
+    col += float3(0.03, 0.06, 0.06) * lv * exp(-(aq_wp.y - pW) / 0.7);
+    // the top arris and light piped along the pane, glowing at its front edge
+    float te = (down - 0.10) / 0.06;
+    float3 glass = float3(0.50, 0.86, 0.78) * mix(float3(1.0), L / max(1e-3, lv), 0.55);
+    col += glass * lv * (0.55 * exp(-te * te) + 0.10 * exp(aq_wp.z / 0.7) + 0.05 * exp(-(pD + aq_wp.z) / 0.7));
+    _output.color = float4(col, 1.0);
+    """
+
+    // MARK: - The light (overnight, shell)
+
+    /// A rimless tank's LED light as it is really fitted: a slim anodised aluminium body over the middle of the tank,
+    /// 1.2 cm above the rim on two brackets that clip over the end panes' top edges, a recessed panel of lensed
+    /// emitters underneath, and the power lead leaving the back of the body and dropping behind the tank. The camera is
+    /// below the rim, so only the lower edge of the body shows at the top of the picture (its front face, the bright
+    /// lower chamfer reflecting the lit water, the emitters glowing in the recess), the brackets on the glass and the
+    /// lead over the back pane. Under the reef moods the white channels go down and royal-blue and violet emitters
+    /// carry the light. Constant-lit shaders; a few thousand triangles; a fraction of a percent of the frame.
+    private func buildFixture() {
+        let W = tank.width, H = tank.height, D = tank.depth, g = tank.glass
+        let L: Float = W - 18, depth: Float = 7.6, thick: Float = 1.6
+        let zc = -D / 2, yb = H + 1.2
+        let root = SCNNode()
+        root.name = "tank.fixture"
+        root.simdPosition = SIMD3(0, yb, zc)
+
+        let alu = airLit(base: SIMD3(0.20, 0.21, 0.23), metal: 1, rough: 0.42, direct: 0)   // dark grey anodised
+        let aluLit = airLit(base: SIMD3(0.20, 0.21, 0.23), metal: 1, rough: 0.40, direct: 0.6)
+        let plastic = airLit(base: SIMD3(0.025, 0.025, 0.027), metal: 0, rough: 0.35, direct: 0.8)
+        let rubber = airLit(base: SIMD3(0.015, 0.015, 0.016), metal: 0, rough: 0.6, direct: 0.6)
+
+        // the body: a rounded-rectangle extrusion along x, local origin at the middle of its underside
+        let body = AquariumTank.extrusion(length: L, depth: depth, height: thick, rTop: 0.45, rBottom: 0.22)
+        body.materials = [alu]
+        let bn = SCNNode(geometry: body)
+        bn.name = "tank.fixture.body"
+        root.addChildNode(bn)
+
+        // the emitter panel, recessed a hair into the underside
+        let panel = SCNPlane(width: CGFloat(L - 2.4), height: CGFloat(depth - 1.4))
+        let pm = SCNMaterial()
+        pm.lightingModel = .constant
+        pm.diffuse.contents = AquariumWater.white1x1()
+        pm.shaderModifiers = [.fragment: AquariumTank.emitterFragment]
+        pm.setValue(NSValue(scnVector4: SCNVector4(L - 2.4, depth - 1.4, 0, 0)), forKey: "aq_fixPanel")
+        registerAirLit(pm)
+        panel.materials = [pm]
+        let pn = SCNNode(geometry: panel)
+        pn.name = "tank.fixture.emitters"
+        pn.simdEulerAngles = SIMD3(Float.pi / 2, 0, 0)   // facing down
+        pn.simdPosition = SIMD3(0, -0.02, 0)
+        root.addChildNode(pn)
+
+        // brackets: an arm under each end of the body out to the end pane, a foot down to a clip over the glass
+        var am = AQMesh(), cm = AQMesh()
+        let white = SIMD3<Float>(1, 1, 1)
+        for sgn in [Float(-1), 1] {
+            let xg = sgn * (W / 2 + g / 2)            // over the end pane's top edge
+            let xin = sgn * (L / 2 - 4)
+            let armY: Float = -0.18                     // under the body
+            let ax0 = Swift.min(xin, xg + sgn * 0.45), ax1 = Swift.max(xin, xg + sgn * 0.45)
+            am.append(AquariumEquipment.box(centre: SIMD3((ax0 + ax1) / 2, armY, 0), size: SIMD3(ax1 - ax0, 0.34, 1.1), color: white))
+            // the foot: from the arm down to the clip's top
+            let clipTop = H + 0.42 - yb
+            am.append(AquariumEquipment.box(centre: SIMD3(xg, (armY + clipTop) / 2, 0), size: SIMD3(0.9, armY - clipTop + 0.34, 1.1), color: white))
+            // the clip: a black U over the glass, a rubber pad each side
+            let span = g + 0.5
+            cm.append(AquariumEquipment.box(centre: SIMD3(xg, clipTop - 0.21, 0), size: SIMD3(span + 0.5, 0.42, 2.2), color: white))
+            for side in [Float(-1), 1] {
+                cm.append(AquariumEquipment.box(centre: SIMD3(xg + side * (span / 2 + 0.12), clipTop - 0.42 - 0.8, 0), size: SIMD3(0.24, 1.6, 2.2), color: white))
+            }
+        }
+        let ag = am.geometry(); ag.materials = [aluLit]
+        let an = SCNNode(geometry: ag); an.name = "tank.fixture.brackets"; root.addChildNode(an)
+        let cg = cm.geometry(); cg.materials = [plastic]
+        let cn = SCNNode(geometry: cg); cn.name = "tank.fixture.clips"; root.addChildNode(cn)
+
+        // the power lead: out of a strain-relief boot at the back of the right end, back over the back pane, down behind
+        var lm = AQMesh()
+        let x0 = L / 2 - 6
+        let lead = [SIMD3<Float>(x0, 0.7, -depth / 2 - 0.4), SIMD3(x0 + 0.4, 0.9, -depth / 2 - 4), SIMD3(x0 + 1.2, 0.3, -depth / 2 - 13),
+                    SIMD3(x0 + 2.0, -1.4, -D / 2 - g - 2.2), SIMD3(x0 + 2.6, -5.0, -D / 2 - g - 3.0), SIMD3(x0 + 3.0, -20, -D / 2 - g - 3.4)]
+        lm.append(AquariumEquipment.tube(AQCurve.sample(lead, step: 0.5), radius: { _ in 0.24 }, sides: 12, color: white))
+        lm.append(AquariumEquipment.tube([SIMD3(x0, 0.7, -depth / 2 + 0.2), SIMD3(x0, 0.72, -depth / 2 - 1.6)], radius: { t in 0.42 - 0.14 * t }, sides: 14, color: white, capEnd: true))
+        let lg = lm.geometry(); lg.materials = [rubber]
+        let ln = SCNNode(geometry: lg); ln.name = "tank.fixture.lead"; root.addChildNode(ln)
+
+        airNode.addChildNode(root)
+    }
+
+    /// The recessed emitter panel seen from below: rows of lensed emitters on a dark board, each a hot die in a clear
+    /// lens with a soft halo, white and red-green-blue for the planted moods, royal blue, blue and violet (whites nearly
+    /// off) when the light is blue. HDR: the dies are well over white, so the bloom gives them their glare.
+    static let emitterFragment = """
+    #pragma arguments
+    float4 aq_fixLight;
+    float4 aq_fixPanel;
+
+    #pragma body
+    float2 eUV = _surface.diffuseTexcoord;
+    float ex = eUV.x * aq_fixPanel.x, ez = eUV.y * aq_fixPanel.y;
+    float3 eL = aq_fixLight.rgb;
+    float eBlue = aq_fixLight.w;
+    float eLv = max(max(eL.r, eL.g), eL.b);
+    float ePitch = 2.3;
+    float eRow = ez < aq_fixPanel.y * 0.5 ? 0.0 : 1.0;
+    float eOff = eRow * ePitch * 0.5;
+    float eCi = floor((ex + eOff) / ePitch);
+    float2 eD = float2(ex + eOff - (eCi + 0.5) * ePitch, ez - aq_fixPanel.y * (eRow < 0.5 ? 0.30 : 0.70));
+    float eR = length(float2(eD.x, eD.y * 0.30));   // the lenses seen 6 degrees from edge on: their glow spreads along z
+    float eK = fmod(eCi + eRow * 2.0, 4.0);
+    float eC3 = fmod(eCi, 3.0);
+    float3 eW = float3(1.0, 0.95, 0.88);
+    float3 eRGB = eC3 < 1.0 ? float3(1.0, 0.12, 0.06) : (eC3 < 2.0 ? float3(0.18, 1.0, 0.22) : float3(0.12, 0.28, 1.0));
+    float3 eDay = eK < 2.5 ? eW : eRGB * 0.7;
+    float3 eReef = eK < 1.0 ? float3(0.10, 0.22, 1.0) : (eK < 2.0 ? float3(0.12, 0.42, 1.0) : (eK < 3.0 ? float3(0.42, 0.12, 1.0) : eW * 0.10));
+    float3 eCol = mix(eDay, eReef, eBlue);
+    float eLens = 1.0 - smoothstep(0.55, 0.65, eR);
+    float eDie = exp(-eR * eR / (2.0 * 0.075 * 0.075));
+    float eHalo = exp(-eR * eR / (2.0 * 0.30 * 0.30));
+    float3 col = float3(0.016, 0.017, 0.019) + float3(0.035) * eLens;
+    col += eCol * eLv * (eDie * 22.0 + eHalo * 3.0 * eLens);
+    col += mix(eW, float3(0.15, 0.30, 1.0), eBlue) * eLv * 0.22;   // the light scattered in the lens plate
+    _output.color = float4(col, 1.0);
+    """
+
+    /// A rounded-rectangle profile (in z and y; the underside at y 0, `depth` along z centred, `height` up) extruded along x
+    /// over `length` (centred), with flat end caps. uv: x along the length, y round the profile.
+    static func extrusion(length: Float, depth: Float, height: Float, rTop: Float, rBottom: Float) -> SCNGeometry {
+        var prof: [(p: SIMD2<Float>, n: SIMD2<Float>)] = []   // (z, y)
+        let hz = depth / 2
+        func arc(_ c: SIMD2<Float>, _ r: Float, _ a0: Float, _ a1: Float) {
+            let seg = 6
+            for i in 0...seg {
+                let a = a0 + (a1 - a0) * Float(i) / Float(seg)
+                let n = SIMD2<Float>(cos(a), sin(a))
+                prof.append((c + n * r, n))
+            }
+        }
+        // counter-clockwise seen from +x (z to the right, y up): bottom-front, top-front, top-back, bottom-back
+        arc(SIMD2(hz - rBottom, rBottom), rBottom, -Float.pi / 2, 0)
+        arc(SIMD2(hz - rTop, height - rTop), rTop, 0, Float.pi / 2)
+        arc(SIMD2(-hz + rTop, height - rTop), rTop, Float.pi / 2, Float.pi)
+        arc(SIMD2(-hz + rBottom, rBottom), rBottom, Float.pi, 1.5 * Float.pi)
+        var m = AQMesh()
+        let n = prof.count
+        for (i, q) in prof.enumerated() {
+            let v = Float(i) / Float(n)
+            m.add(SIMD3(-length / 2, q.p.y, q.p.x), SIMD3(0, q.n.y, q.n.x), SIMD2(0, v))
+            m.add(SIMD3(length / 2, q.p.y, q.p.x), SIMD3(0, q.n.y, q.n.x), SIMD2(1, v))
+        }
+        for i in 0..<n {
+            let a = UInt32(i * 2), b = UInt32(((i + 1) % n) * 2)
+            // faces outward (counter-clockwise seen from outside)
+            m.quad(a, a + 1, b, b + 1)
+        }
+        for sgn in [Float(-1), 1] {
+            let c = m.add(SIMD3(sgn * length / 2, height / 2, 0), SIMD3(sgn, 0, 0), SIMD2(0.5, 0.5))
+            let base = UInt32(m.vertexCount)
+            for q in prof { m.add(SIMD3(sgn * length / 2, q.p.y, q.p.x), SIMD3(sgn, 0, 0), SIMD2(0.5, 0.5)) }
+            for i in 0..<n {
+                let a = base + UInt32(i), b = base + UInt32((i + 1) % n)
+                if sgn > 0 { m.tri(c, b, a) } else { m.tri(c, a, b) }
+            }
+        }
+        return m.geometry()
     }
 
     // MARK: - The shell seen from the room (round 4, extras)
@@ -184,6 +512,7 @@ final class AquariumTank {
             let w = g + bead
             let p = SCNPlane(width: CGFloat(w), height: CGFloat(H))
             let m = AquariumTank.shellMaterial(kind: 0, size: SIMD2(w, H), extra: SIMD4(g, bead, tank.waterline, sgn))
+            registerAirLit(m)
             p.materials = [m]
             let n = SCNNode(geometry: p)
             n.name = "tank.edge." + (sgn < 0 ? "left" : "right")
@@ -196,13 +525,16 @@ final class AquariumTank {
         let mat: Float = 0.45
         let bw = W + 2 * g, bh = g + mat
         let bp = SCNPlane(width: CGFloat(bw), height: CGFloat(bh))
-        bp.materials = [AquariumTank.shellMaterial(kind: 1, size: SIMD2(bw, bh), extra: SIMD4(g, mat, 0, 0))]
+        let bm = AquariumTank.shellMaterial(kind: 1, size: SIMD2(bw, bh), extra: SIMD4(g, mat, 0, 0))
+        registerAirLit(bm)
+        bp.materials = [bm]
         let bn = SCNNode(geometry: bp)
         bn.name = "tank.edge.bottom"
         bn.simdPosition = SIMD3(0, -bh / 2, zf)
         airNode.addChildNode(bn)
         let tp = SCNPlane(width: CGFloat(bw), height: 0.3)
         let tm = AquariumTank.shellMaterial(kind: 2, size: SIMD2(bw, 0.3), extra: SIMD4(g, 0, 0, 0))
+        registerAirLit(tm)
         tp.materials = [tm]
         let tn = SCNNode(geometry: tp)
         tn.name = "tank.edge.top"
@@ -237,16 +569,25 @@ final class AquariumTank {
         return m
     }
 
+    /// Overnight (shell): low-iron glass (the usual for a rimless tank) seen end on is a pale aqua, not bottle green: the
+    /// edge face shows the light that ran the length of the pane, so it glows, brightest high up near the fixture and
+    /// tinted by it (blue under the reef light); a polished arris each side is a bright hairline; the black silicone sits
+    /// just behind the inner face. Everything scales with the tank light (`aq_fixLight`).
     static let shellFragment = """
     #pragma arguments
     float4 aq_shellA;
     float4 aq_shellB;
+    float4 aq_fixLight;
 
     #pragma body
     float2 shUV = _surface.diffuseTexcoord;
     float shKind = aq_shellA.x;
     float3 shCol = float3(0.0);
     float shA = 1.0;
+    float3 shL = aq_fixLight.rgb;
+    float shLv = max(max(shL.r, shL.g), shL.b);
+    float3 shGlass = float3(0.46, 0.84, 0.76) * mix(float3(1.0), shL / max(1e-3, shLv), 0.55);
+    float shK = 0.30 + 0.70 * shLv;
     if (shKind < 0.5) {
         float g = aq_shellB.x, bead = aq_shellB.y, H = aq_shellA.z;
         float s = shUV.x * aq_shellA.y - bead;          // cm from the inner face of the glass (negative: the bead)
@@ -255,25 +596,26 @@ final class AquariumTank {
         float h0 = fract(sin(yi * 127.1) * 43758.5453), h1 = fract(sin((yi + 1.0) * 127.1) * 43758.5453);
         float wob = mix(h0, h1, fract(y * 3.0));
         float bw = 0.30 + 0.16 * wob + 0.12 * sin(y * 0.21);
-        float lit = 0.25 + 0.75 * exp(-(H - y) / 22.0);  // light piped down from the top of the glass
+        float lit = (0.32 + 0.68 * exp(-(H - y) / 16.0)) * shK;   // light piped down from the top of the glass
         if (s < 0.0) {
             // the squeezed-out bead inside the corner, black, a wet sheen along its edge
             float inBead = smoothstep(-bw - 0.04, -bw + 0.02, s);
-            float sheen = exp(-((s + bw * 0.55) / 0.05) * ((s + bw * 0.55) / 0.05)) * 0.05;
-            shCol = float3(0.010, 0.011, 0.012) + float3(0.6, 0.75, 0.7) * sheen * lit;
+            float sq = (s + bw * 0.55) / 0.05;
+            float sheen = exp(-sq * sq) * 0.05;
+            // clear silicone (overnight, shell: black read as a black border round the picture): a grey, slightly
+            // milky seam with a wet sheen
+            shCol = float3(0.075, 0.090, 0.088) * lit + float3(0.6, 0.75, 0.7) * sheen * 3.0 * lit;
             shA = inBead;
         } else {
             float f = s / g;
-            float3 deep = float3(0.006, 0.020, 0.016);
-            float inner = exp(-((s - 0.03) / 0.03) * ((s - 0.03) / 0.03));
-            float ghost = exp(-((f - 0.55) / 0.08) * ((f - 0.55) / 0.08));
-            float arris = smoothstep(g - 0.16, g - 0.04, s) * (1.0 - smoothstep(g - 0.02, g, s) * 0.5);
-            float grain = 0.85 + 0.3 * fract(sin(floor(y * 6.0) * 91.7) * 43758.5453);
-            shCol = deep * (0.7 + 0.6 * lit)
-                  + float3(0.016, 0.050, 0.038) * inner * lit
-                  + float3(0.008, 0.024, 0.018) * ghost * lit * grain
-                  + float3(0.030, 0.085, 0.062) * arris * lit;
-            shCol *= (y > aq_shellB.z) ? 1.15 : 1.0;      // the waterline, a faint step in the edge's tone
+            float qi = (s - 0.035) / 0.03, qo = (g - s - 0.045) / 0.035, qs = (s - 0.13) / 0.05;
+            float inner = exp(-qi * qi);
+            float outer = exp(-qo * qo);
+            float mid = 0.55 + 0.45 * sin(f * 3.14159);
+            float grain = 0.88 + 0.24 * fract(sin(floor(y * 5.0) * 91.7) * 43758.5453);
+            float under = (y < aq_shellB.z) ? 0.78 : 1.0;   // under the water the edge sees the tank, above it the light
+            shCol = shGlass * (0.34 * mid * grain * under + 0.55 * inner + 0.40 * outer) * lit;
+            shCol *= 1.0 - 0.30 * exp(-qs * qs);           // the silicone behind the inner face greys a band
         }
     } else if (shKind < 1.5) {
         float g = aq_shellB.x;
@@ -282,18 +624,20 @@ final class AquariumTank {
         if (t < g) {
             float f = t / g;
             float n = fract(sin(floor(x * 3.0) * 12.9898) * 43758.5453) * 0.6 + fract(sin(floor(x * 9.0) * 78.233) * 43758.5453) * 0.4;
-            float3 gravel = float3(0.055, 0.045, 0.030) * n * (1.0 - 0.6 * f);
-            float top = exp(-(t / 0.06) * (t / 0.06));
-            float arris = smoothstep(g - 0.14, g - 0.04, t);
-            shCol = float3(0.005, 0.016, 0.012) + gravel * 0.6 + float3(0.025, 0.07, 0.05) * top + float3(0.016, 0.042, 0.032) * arris;
+            float3 gravel = float3(0.060, 0.050, 0.034) * n * (1.0 - 0.6 * f);
+            float qt = t / 0.05, qa = (g - t - 0.045) / 0.035;
+            float top = exp(-qt * qt);
+            float arris = exp(-qa * qa);
+            shCol = (shGlass * (0.07 + 0.30 * top + 0.22 * arris) + gravel * 1.1) * shK;
         } else {
             float edge = 0.04 * fract(sin(floor(x * 2.0) * 39.3468) * 43758.5453);
-            shCol = (t < g + edge) ? float3(0.02, 0.05, 0.04) : float3(0.006, 0.006, 0.006);
+            shCol = (t < g + edge) ? shGlass * 0.04 * shK : float3(0.006, 0.006, 0.006);
         }
     } else {
-        float v = shUV.y;                              // 0 at the top of the 0.3 cm strip
-        float line = exp(-((v - 0.55) / 0.12) * ((v - 0.55) / 0.12));
-        shCol = float3(0.035, 0.08, 0.065) * (0.6 + 0.4 * line);
+        float v = shUV.y;                              // 0 at the top of the strip
+        float q = (v - 0.55) / 0.12;
+        float line = exp(-q * q);
+        shCol = shGlass * (0.10 + 0.22 * line) * shK;
         shA = line;
     }
     // opaque: the bead's ragged edge and the top line are cut out (alpha below 1 came out white here)
@@ -406,21 +750,34 @@ final class AquariumTank {
         return g
     }
 
-    /// The room wall: dim, warm grey, brighter just behind the light bar where its spill lands. Round 4 (extras):
-    /// darker away from behind the tank (the wider framing shows a hint of it beside and below the tank: kept dark).
-    static func wallImage() -> CGImage? {
-        let H = 256, Wd = 128
+    /// The room behind the tank, out of focus (overnight, shell): a dim, warm grey wall, a little lighter just over the
+    /// tank where the fixture's spill lands (the pool itself is `addWallLight`), darker away from it, the soft lower edge
+    /// of a framed picture over the right half catching that light, and a broad, faint mottle. Everything soft (the
+    /// camera is focused 3.5 m away on the glass, the wall is 80 cm further): no feature sharper than about 3 cm.
+    static func wallImage(random: AquariumRandom) -> CGImage? {
+        var r = random.fork("roomwall")
+        let seed = UInt32(truncatingIfNeeded: r.next())
+        let H = 256, Wd = 512
         var px = [UInt8](repeating: 255, count: Wd * H * 4)
+        func soft(_ e0: Float, _ e1: Float, _ x: Float) -> Float { aqSmoothstep(e0, e1, x) }
         for y in 0..<H {
             let wy = 320 - Float(y) / Float(H - 1) * 400       // world y of this row (plane spans -80 ... 320)
-            let glow = exp(-pow((wy - 84) / 14, 2)) * 0.22
             for x in 0..<Wd {
                 let wx = (Float(x) / Float(Wd - 1) - 0.5) * 900  // plane spans -450 ... 450
-                let beside = aqSmoothstep(66, 92, abs(wx))
-                let below = aqSmoothstep(70, 10, wy)
-                let k = (0.20 + glow * (1 - 0.6 * beside)) * (1 - 0.72 * max(beside, below * 0.8))
+                let near = exp(-(wx * wx) / (2 * 110 * 110)) * exp(-pow(max(0, wy - 84) / 60, 2))
+                var k: Float = 0.030 + 0.050 * near   // sRGB bytes (the image is colour managed): a dark room, the tank its main light
+                // a picture frame over the right half: its lower edge at about y 92, from x 8 to 78
+                let inX = soft(4, 12, wx) * (1 - soft(74, 82, wx))
+                let inY = soft(89.5, 94.5, wy)
+                let frame = inX * inY
+                let rim = inX * exp(-pow((wy - 91.5) / 1.6, 2))
+                k = k * (1 - 0.45 * frame) + 0.035 * rim * (0.4 + 0.6 * near)
+                let mott = AQNoise.fbm(wx / 60, wy / 60, octaves: 3, seed: seed) - 0.5
+                k *= 1 + 0.10 * mott
+                // the wall away from the tank falls off
+                k *= 1 - 0.6 * soft(110, 260, abs(wx))
                 let o = (y * Wd + x) * 4
-                px[o] = AQBitmap.byte(k); px[o + 1] = AQBitmap.byte(k * 0.96); px[o + 2] = AQBitmap.byte(k * 0.90)
+                px[o] = AQBitmap.byte(k); px[o + 1] = AQBitmap.byte(k * 0.95); px[o + 2] = AQBitmap.byte(k * 0.88)
             }
         }
         return AQBitmap.image(width: Wd, height: H, rgba: px)

@@ -133,15 +133,20 @@ public final class AquariumGlassAlgae {
                     default: x = W / 2 - 0.5; z = -D + u        // right pane: u runs toward the front
                     }
                     let bed = sandHeight(x, z)
+                    // overnight (shell): where it really grows on a kept tank, and little elsewhere: a faint film in the
+                    // bottom corners (where the flow is weakest), a narrow band along the silicone of the vertical seams,
+                    // a soft band just over the gravel line and a thin line at the waterline; the open glass nearly clean
                     let edgeDist = k == 0 ? min(u, W - u) : min(u, D - u)
-                    let corner = exp(-edgeDist / 7)
-                    let gravel = exp(-max(0, y - bed) / 4.5)
-                    let top = y < tank.waterline ? exp(-(tank.waterline - y) / 5) : (y < tank.waterline + 0.6 ? 0.5 : 0)
-                    let patch = aqSmoothstep(0.32, 0.78, AQNoise.fbm(u / 9 + Float(k) * 31, y / 9, octaves: 4, seed: seed))
-                    let fine = 0.75 + 0.5 * AQNoise.fbm(u / 2.2 + Float(k) * 17, y / 2.2, octaves: 3, seed: seed &+ 7)
-                    var t = (0.18 + 0.82 * patch) * (0.22 + 0.95 * max(corner, gravel, top * 0.85)) * fine
+                    let seam = exp(-edgeDist / 1.6)
+                    let gravel = exp(-max(0, y - bed) / 2.2)
+                    let cornerBottom = exp(-edgeDist / 9) * exp(-max(0, y - bed) / 9)
+                    let wl = y < tank.waterline ? exp(-(tank.waterline - y) / 0.9) : (y < tank.waterline + 0.5 ? 0.6 : 0)
+                    let patch = aqSmoothstep(0.30, 0.80, AQNoise.fbm(u / 7 + Float(k) * 31, y / 7, octaves: 4, seed: seed))
+                    let fine = 0.70 + 0.6 * AQNoise.fbm(u / 1.8 + Float(k) * 17, y / 1.8, octaves: 3, seed: seed &+ 7)
+                    let where_ = max(cornerBottom * 0.95, seam * 0.75, gravel * 0.55, wl * 0.6)
+                    var t = (0.35 + 0.65 * patch) * where_ * fine + 0.025 * patch
                     if k == 0 {
-                        // the magnet cleaner's sweep: the middle of the front stays lighter
+                        // the magnet cleaner's sweep: the middle of the front stays cleanest
                         let mid = exp(-pow(u - W / 2, 2) / pow(W * 0.3, 2)) * aqSmoothstep(bed + 4, bed + 14, y) * (1 - aqSmoothstep(tank.waterline - 9, tank.waterline - 2, y))
                         t *= 1 - 0.6 * mid
                     }
@@ -388,17 +393,17 @@ final class AquariumGlassFilm {
         float2 q = float2(fx, fy);
         float n1 = fract(sin(dot(floor(q * 3.1), float2(12.9898, 78.233)) + fSeed) * 43758.5453);
         float n2 = sin(q.x * 0.37 + sin(q.y * 0.29) * 2.0 + fSeed) * 0.5 + 0.5;
-        float film = dens * (0.55 + 0.45 * n1) * 0.85;
-        float3 green = float3(0.10, 0.16, 0.055), brown = float3(0.14, 0.12, 0.06);
-        float3 ac = mix(green, brown, n2 * 0.8);
+        float film = dens * (0.60 + 0.40 * n1) * 0.55;
+        float3 green = float3(0.085, 0.15, 0.045), brown = float3(0.12, 0.11, 0.055);
+        float3 ac = mix(green, brown, n2 * 0.5);
         // spot algae: hard round dots, more where the film is dense
         float2 cellP = floor(q / 0.7);
         float2 h = fract(sin(float2(dot(cellP, float2(127.1, 311.7)), dot(cellP, float2(269.5, 183.3))) + fSeed) * 43758.5453);
         float2 c = (cellP + 0.2 + 0.6 * h) * 0.7;
         float r = 0.05 + 0.07 * h.y;
-        float dot1 = (h.x < dens * dens * 1.4) ? (1.0 - smoothstep(r * 0.7, r, length(q - c))) : 0.0;
+        float dot1 = (h.x < dens * dens * 0.45) ? (1.0 - smoothstep(r * 0.7, r, length(q - c))) : 0.0;
         fCol = ac * film + float3(0.035, 0.085, 0.025) * dot1 * 0.9;
-        fA = clamp(film + dot1 * 0.85, 0.0, 0.9);
+        fA = clamp(film + dot1 * 0.6, 0.0, 0.6);
     }
     // --- bubbles clinging to the glass under the waterline (more near the top and the ends)
     if (fy < fWL - 0.25) {

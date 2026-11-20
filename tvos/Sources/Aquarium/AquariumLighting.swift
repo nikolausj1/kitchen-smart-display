@@ -121,7 +121,9 @@ final class AquariumLighting {
 
     /// Equirectangular surround seen from inside the water.
     static func environmentImage(background: AquariumBackground = .frosted, tint: SIMD3<Float> = SIMD3(1, 1, 1)) -> CGImage? {
-        let W = 512, H = 256
+        // overnight render pass: 1024 x 512 (the bar's reflection in wet rock and fish was a smudge at 512) and a
+        // crisper diffuser strip with a soft halo, so glossy surfaces show a definite long highlight
+        let W = 1024, H = 512
         var px = [UInt8](repeating: 255, count: W * H * 4)
         for y in 0..<H {
             let v = 1 - (Float(y) + 0.5) / Float(H) * 2     // +1 up .. -1 down
@@ -131,8 +133,10 @@ final class AquariumLighting {
                 var c = v > 0 ? simd_mix(mid, top, SIMD3(repeating: pow(v, 1.6))) : simd_mix(mid, low, SIMD3(repeating: pow(-v, 0.8)))
                 // the bar overhead, long along x
                 let dir = SIMD3<Float>(sqrt(max(0, 1 - v * v)) * cos(u), v, sqrt(max(0, 1 - v * v)) * sin(u))
-                let bar = exp(-pow(dir.z / 0.18, 2)) * aqSmoothstep(0.75, 0.95, v + abs(dir.x) * 0.25)
-                c += SIMD3<Float>(1.0, 0.98, 0.94) * bar * 0.9
+                let up = aqSmoothstep(0.75, 0.95, v + abs(dir.x) * 0.25)
+                let bar = exp(-pow(dir.z / 0.11, 2)) * up
+                let halo = exp(-pow(dir.z / 0.32, 2)) * up
+                c += SIMD3<Float>(1.0, 0.98, 0.94) * (bar * 0.85 + halo * 0.18)
                 // the room, dimly, through the front glass (+z): lifts the faces turned to the viewer
                 let front = max(0, dir.z) * (1 - abs(v))
                 c += SIMD3<Float>(0.30, 0.28, 0.25) * front * front

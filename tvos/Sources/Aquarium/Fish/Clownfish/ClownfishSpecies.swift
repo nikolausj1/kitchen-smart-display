@@ -18,6 +18,13 @@ extension FishSpecies {
         s.dartEvery = 1000...2000
         s.eyeLook = FishEyeLook(inner: SIMD3(1.0, 0.68, 0.25), outer: SIMD3(0.85, 0.42, 0.1), pupil: 0.13)
         s.meshFinOpacity = 0.92
+        // overnight (reeffish): the waddle's tempo (the motor's tail beat is the stroke clock), turns on the spot, a level
+        // body; and enough skin response that the orange and white stay orange and white under the actinic blue (the cast
+        // worker saw them nearly black)
+        s.beatF0 = 3.4; s.beatF1 = 3.0
+        s.turnHover = 1.4
+        s.pitchMax = 0.35
+        s.meshSkinGlow = 0.62
         return s
     }
 }

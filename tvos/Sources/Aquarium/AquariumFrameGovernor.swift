@@ -19,7 +19,8 @@ import simd
 //   0  the preset
 //   1  mirrors refresh every 3rd frame instead of every 2nd        update -1.0 ms mean (the side glass and the
 //                                                                 surface reflections move a little steppier)
-//   2  + half the light-shaft sheets (the rest twice as bright), shadow maps at half size      GPU
+//      + no ambient occlusion, no depth of field (overnight render pass: tier 0 only)          GPU, both passes
+//   2  + half the light-shaft sheets (the rest twice as bright), shadow maps and taps at half   GPU
 //   3  + mirrors every 4th frame, shrimp and corydoras out of the mirror passes                update
 //   4  + fewer fish: the population lets the schools' in-view numbers drift down to half     update + GPU
 //      (`AquariumScene.populationBudget`; they swim off through the doors at the back, no pop)
@@ -33,7 +34,7 @@ import simd
 // post pass and `contentScaleFactor` on the main thread; SceneKit rebuilds its targets once, a single slow frame).
 public final class AquariumFrameGovernor {
     public static let maxTier = 8
-    public static let tierNames = ["preset", "mirrors 1/3", "shafts, shadows", "mirrors 1/4, crew", "fewer fish", "MSAA down", "FXAA only", "900p", "720p"]
+    public static let tierNames = ["preset", "mirrors 1/3, AO, DoF", "shafts, shadows", "mirrors 1/4, crew", "fewer fish", "MSAA down", "FXAA only", "900p", "720p"]
     /// Tiers up to this one are the scene's (`applyPerformanceTier`); above it the view's.
     public static let lastSceneTier = 4
     /// Drawable as a fraction of 3840 pixels across for a tier (nil: the preset's own).
@@ -138,11 +139,21 @@ extension AquariumScene {
         surfaceMirror?.refreshInterval = mirrorEvery
         water.thinShafts(tier >= 2)
         sand.applyPerformanceTier(tier)   // round 6: the gravel's stone layer (mirrors from tier 1, shadows from tier 2)
+        treasureChest?.applyPerformanceTier(tier)   // overnight: the chest's bubble counts and refraction, top tier only
         plantBed?.reef?.applyTier(tier)   // overnight (reef): the dense tentacle and spine layers from tier 2 up
         let s = CGFloat(base.shadowMapSize) / (tier >= 2 ? 2 : 1)
         if lighting.key.shadowMapSize.width != s {
             lighting.key.shadowMapSize = CGSize(width: s, height: s)
             lighting.keyClean.shadowMapSize = CGSize(width: s / 2, height: s / 2)
+            lighting.key.shadowSampleCount = max(4, base.shadowSamples / (tier >= 2 ? 2 : 1))
+            lighting.keyClean.shadowSampleCount = max(4, lighting.key.shadowSampleCount * 2 / 3)
+        }
+        // overnight render pass: ambient occlusion and depth of field are the top tier's only
+        if let cam = cameraNode.camera {
+            let ao = CGFloat(base.ambientOcclusion && tier < 1 ? base.aoIntensity : 0)
+            if cam.screenSpaceAmbientOcclusionIntensity != ao { cam.screenSpaceAmbientOcclusionIntensity = ao }
+            let dof = base.depthOfField && tier < 1
+            if cam.wantsDepthOfField != dof { cam.wantsDepthOfField = dof }
         }
         // the small crew out of the mirror passes (they are a few pixels in a side reflection)
         populationBudget = tier >= 4 ? 0.5 : 1
