@@ -174,7 +174,7 @@ public final class AquariumArowana: AquariumAnimals, AquariumCritterFollow, Aqua
         goal = nextGoal()
         mode = .cruise; modeT = 0
         wavePhase = 0; pecPhase = 0; gape = 0; breath = 0; barbLag = .zero
-        nextSurface = Double(rng.range(18, 45))
+        nextSurface = ProcessInfo.processInfo.environment["AQ_AROWANA_SURFACE"].flatMap(Double.init) ?? Double(rng.range(18, 45))   // look development: force the first nosing-up
         lastDisturb = -1
         lastJoints = bodyJoints()
     }

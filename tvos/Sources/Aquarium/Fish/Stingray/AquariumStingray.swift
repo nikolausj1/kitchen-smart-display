@@ -114,10 +114,14 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         // the size the tank has room for: the cast's scale if the bed holds a 30 cm disc, else smaller
         var kk = scale / 1.3
         var g = Grid()
-        for _ in 0..<4 {
-            g = AquariumStingray.buildGrid(world: world, scene: scene, discR: R0 * kk * 1.04)
-            let n = g.comp.indices.filter { g.comp[$0] == g.main }.count
-            if n >= 24 { break }
+        // first keep off the low plant clumps too (a disc over them shows the leaves through it); if that leaves too
+        // little room, glide over them; if still too little, a smaller ray
+        search: for _ in 0..<4 {
+            for plants in [true, false] {
+                g = AquariumStingray.buildGrid(world: world, scene: scene, discR: R0 * kk * 1.04, plants: plants)
+                let n = g.comp.indices.filter { g.comp[$0] == g.main }.count
+                if n >= (plants ? 60 : 24) { break search }
+            }
             kk *= 0.86
         }
         k = kk
@@ -232,20 +236,24 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         return w + f + dm.x * x * x + dm.y * z * z + dm.z * x * z
     }
     let waves: Float = 1.6
+    /// Look development: `AQ_STINGRAY_CLIMB=t` climbs the glass at the first stop after t seconds.
+    static let forceClimb = ProcessInfo.processInfo.environment["AQ_STINGRAY_CLIMB"].flatMap(Double.init)
 
     // MARK: - The bed grid
 
-    static func buildGrid(world: CritterWorld, scene: AquariumScene, discR: Float) -> Grid {
+    static func buildGrid(world: CritterWorld, scene: AquariumScene, discR: Float, plants: Bool) -> Grid {
         var g = Grid()
         let n = g.nx * g.nz
         var blocked = [Bool](repeating: false, count: n)
         let stems = scene.stemObstacles
+        let low = (scene.plantBed?.coverPoints ?? []).filter { $0.position.y < world.sand($0.position.x, $0.position.z) + 12 }
         for i in 0..<n {
             let c = g.centre(i)
             let s = world.sand(c.x, c.y)
             let b = world.sdf(SIMD3(c.x, s + 1.0, c.y)) < 1.0 || world.sdf(SIMD3(c.x, s + 3.5, c.y)) < 1.2 || world.sdf(SIMD3(c.x, s + 7, c.y)) < 0.8
             let st = stems.contains { simd_length(SIMD2($0.base.x - c.x, $0.base.z - c.y)) < $0.radius + 0.6 && $0.base.y < s + 6 }
-            blocked[i] = b || st
+            let pl = plants && low.contains { simd_length(SIMD2($0.position.x - c.x, $0.position.z - c.y)) < $0.radius * 0.6 }
+            blocked[i] = b || st || pl
         }
         let bl = (0..<n).filter { blocked[$0] }.map { g.centre($0) }
         g.dist = (0..<n).map { i in
@@ -358,14 +366,24 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         var byX: [Int: Int] = [:]
         for i in cells { let ix = i % grid.nx; if byX[ix].map({ i / grid.nx > $0 / grid.nx }) ?? true { byX[ix] = i } }
         var cands: [SIMD2<Float>] = []
+        let Rk = R0 * k
         for (_, i) in byX {
             let c = grid.centre(i)
-            guard c.y > -R0 * k - 6 else { continue }      // the frontmost allowed row must reach the glass
-            if abs(c.x) > 50 { continue }
+            if abs(c.x) > 72 - Rk - 4 { continue }
+            // the straight lane from this cell to the glass, the disc's width, clear of rock and wood (it may glide over
+            // low plants on the way), and room above where it will climb
             var free = true
+            var z = c.y
+            while z < -1.5 && free {
+                for dx: Float in [-0.85, -0.4, 0, 0.4, 0.85] {
+                    let x = c.x + dx * Rk
+                    if world.sdf(SIMD3(x, world.sand(x, z + Rk) + 1.5, min(-1.2, z + Rk * 0.9))) < 1.5 { free = false }
+                }
+                z += 2
+            }
             for dx: Float in [-0.7, 0, 0.7] { for hgt: Float in [6, 14, 22] { for zz: Float in [-3, -9] {
-                let p = SIMD3(c.x + dx * R0 * k, world.sand(c.x, zz) + hgt * k, zz)
-                if world.sdf(p) < 2.5 { free = false }
+                let q = SIMD3(c.x + dx * Rk, world.sand(c.x, zz) + hgt * k, zz)
+                if world.sdf(q) < 2.5 { free = false }
             } } }
             if free { cands.append(c) }
         }
@@ -390,7 +408,7 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         phase = .zero; amp = SIMD2(0.08, 0.08); flick = 0; dust = 0.35; spiracle = 0
         mode = .rest; modeT = 0; modeLen = rng.range(6, 14)
         path = []
-        lastDisturb = -1; lastClimb = Double(-rng.range(0, 60))
+        lastDisturb = -1; lastClimb = AquariumStingray.forceClimb != nil ? -1 : Double(-rng.range(0, 60))
         blockedTemp = []
         silt.reset()
         y0 = world.sand(pos.x, pos.y) + 2
@@ -423,7 +441,8 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         let c = SIMD3(pos.x, y0, pos.y)
         world.publish(center: c + lastQ.act(SIMD3(0, 0.3, 0)), half: SIMD3(R0 * k, 1.6 * k, R0 * k * 0.95), orientation: lastQ,
                       velocity: SIMD3(cos(heading), 0, -sin(heading)) * speed)
-        if speed > 0.5 { world.scene?.pushPlants(at: c, radius: R0 * k * 1.1, velocity: SIMD3(cos(heading), 0, -sin(heading)) * speed) }
+        // the plants under the disc lie flat (pushed always, so they do not stand back up through a resting ray)
+        world.scene?.pushPlants(at: c + SIMD3(0, 2 * k, 0), radius: R0 * k * 1.05, velocity: SIMD3(cos(heading), 0, -sin(heading)) * speed + SIMD3(0, -4, 0))
         if let sc = world.scene { HeroCam.follow("stingray", scene: sc, point: c + SIMD3(0, 3 * k, 0), h: Float(max(context.dt, 1.0 / 60))) }
     }
 
@@ -483,7 +502,7 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
             if follow(8.5 * k) {
                 path = []
                 let r = rng.unit()
-                if now - lastClimb > 70 && r < 0.35, let g = glassSpot() {
+                if (now - lastClimb > 70 && r < 0.35) || AquariumStingray.forceClimb.map({ now > $0 && lastClimb < 0 }) ?? false, let g = glassSpot() {
                     path = plan(to: g); setMode(.toGlass)
                 } else if r < 0.85 { setMode(.settle, 1.6) }
                 else { setMode(.glide) }

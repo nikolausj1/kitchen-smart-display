@@ -504,7 +504,7 @@ def paint_arowana(W=2048, H=1024, seed=11):
 
     # ---- colour: a cool silver field, a gold rim round it, a pink margin, a dark gap line
     silver = lin((206, 214, 210)); steel = lin((150, 168, 166)); gold = lin((236, 204, 136)); pink = lin((238, 132, 140))
-    rose = lin((212, 92, 108)); bronze = lin((80, 88, 60)); belly = lin((236, 232, 222)); headc = lin((226, 200, 150))
+    rose = lin((212, 92, 108)); bronze = lin((80, 88, 60)); belly = lin((236, 232, 222)); headc = lin((212, 206, 182))
     warm = np.clip(0.35 + 0.30 * (h3 - 0.5) + 0.30 * smooth(0.4, 0.85, S), 0, 1)[..., None]
     field = silver * (1 - warm * 0.5) + gold * warm * 0.5
     field = field * (1 - 0.35 * smooth(0.25, -0.9, ls)[..., None]) + steel * 0.35 * smooth(0.25, -0.9, ls)[..., None]
