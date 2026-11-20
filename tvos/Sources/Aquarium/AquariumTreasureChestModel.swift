@@ -431,7 +431,7 @@ extension AquariumTreasureChest {
         float sp = pow(saturate(sin(gT * (0.9 + hsh * 1.6) + hsh * 60.0)), 28.0);
         _output.color.rgb += float3(1.0, 0.86, 0.55) * sp * saturate(gl * 2.5) * 3.0 * aq_glint;
         // the light bouncing round inside the pile (a metal lit only by the dark tank reads grey)
-        _output.color.rgb += _surface.diffuse.rgb * float3(0.20, 0.15, 0.07) * aq_glint;
+        _output.color.rgb += _surface.diffuse.rgb * float3(0.09, 0.065, 0.03) * aq_glint;
     }
     _output.color.rgb = aq_medium(_output.color.rgb, aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
     """].joined(separator: "\n")
