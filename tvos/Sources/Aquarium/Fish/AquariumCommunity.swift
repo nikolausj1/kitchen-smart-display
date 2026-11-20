@@ -217,6 +217,51 @@ public struct AquariumCommunity {
         Member(species: "tetra", role: .schooler, count: 50, inView: 30...46, groupSize: 6...14, boldness: 0.6),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 80, minWeight: 20)
+    // MARK: The three tanks of the swipe (Justin's review, 2026-11-20: Bright Water, Cardinal Stream, Night Reef)
+    //
+    // Each tank has its own community here, named in `AquariumTankPreset.catalog` (`named:`). To add a species to a
+    // tank: (1) its builder in `AquariumCast.speciesBuilders` (a school: its id in `speciesIDs`; an animal with its own
+    // brain: a line in `schoolBuilders()`; a critter: `AquariumCritters.register`), (2) a `Member` line in that tank's
+    // community below. Soft-bodied animals and critters (octopus, cuttlefish, jellies, garden eels) are not fish: they go
+    // in the preset's roster (`AquariumTankCommunity` members) instead. Counts are Mac / Apple TV (`countLean`).
+
+    /// Bright Water (Justin: "too sparse ... a couple more interesting fish"): the barb tank's schools made bigger, with
+    /// a betta as the hero, the pearl gourami pair (from Stone Garden: "the larger fish with the orange bellies") and the
+    /// banded archerfish trio from Mangrove ("white bellies and the black stripes on top") under the surface.
+    public static let brightWater = AquariumCommunity(name: "brightwater", members: [
+        Member(species: "harlequin", role: .schooler, count: 56, countLean: 46, inView: 34...52, groupSize: 6...12, band: 22...46),
+        Member(species: "tigerbarb", role: .schooler, count: 20, countLean: 16, inView: 10...18, groupSize: 3...6, weight: 1.3, band: 14...44, boldness: 0.9),
+        Member(species: "zebradanio", role: .schooler, count: 22, countLean: 18, inView: 12...20, groupSize: 3...6, band: 52...66, boldness: 0.8),
+        Member(species: "betta", role: .loner, count: 1, weight: 2, presence: 0.95, band: 36...62, boldness: 0.85, netCatchable: 0),
+        Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.8, band: 46...64, boldness: 0.4, netCatchable: 0.4),
+        Member(species: "archerfish", role: .resident, count: 3, weight: 3),
+        Member(species: "clownloach", role: .bottom, count: 3, inView: 1...3, groupSize: 1...3, weight: 3, band: 3...12, boldness: 0.6),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 135, minWeight: 50)
+    /// Cardinal Stream (Justin likes how many fish there are): the South American schools as they were, the discus cut to
+    /// two ("we only need two for this size fish tank"), Jungle's clown loaches (the "yellow fish with the orange fins and
+    /// the black stripes") as a pair on the sand, and the puffer as a curious loner.
+    public static let cardinalStream = AquariumCommunity(name: "cardinalstream", members: [
+        Member(species: "tetra", role: .schooler, count: 70, inView: 40...64, groupSize: 6...14, boldness: 0.6),
+        Member(species: "rummynose", role: .schooler, count: 36, inView: 20...34, groupSize: 6...12, weight: 1.1, band: 12...30, boldness: 0.4),
+        Member(species: "discus", role: .pair, count: 2, weight: 8, presence: 0.7, band: 28...52, boldness: 0.3, netCatchable: 0),
+        Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.6, band: 42...60, boldness: 0.4, netCatchable: 0),
+        Member(species: "puffer", role: .loner, count: 1, weight: 8, presence: 0.85, band: 14...40, boldness: 0.9, netCatchable: 0.7),
+        Member(species: "ram", role: .pair, count: 2, weight: 2, presence: 0.8, band: 7...18, boldness: 0.5, netCatchable: 0),
+        Member(species: "clownloach", role: .bottom, count: 2, inView: 1...2, groupSize: 2...2, weight: 3, band: 3...12, boldness: 0.6),
+        Member(species: "hatchet", role: .schooler, count: 10, inView: 5...10, groupSize: 3...5, band: 70...76, boldness: 0.5),
+        Member(species: "pleco", role: .resident, count: 1, weight: 0),
+    ], maxWeight: 165, minWeight: 50)
+    /// Night Reef: the lionfish, the tang and the mandarin pair, with the clownfish pair hosting in the big anemone
+    /// (Justin's call; in a real reef a lionfish would hunt them). No octopus, never seahorses. Later packages add the
+    /// moray, the cuttlefish and a small reef shark here (fish) or in the preset's roster (soft bodies, critters).
+    public static let nightReef = AquariumCommunity(name: "nightreef", members: [
+        Member(species: "clownfish", role: .host, count: 2, weight: 2),
+        Member(species: "lionfish", role: .resident, count: 1, weight: 8),
+        Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.75, band: 18...62, boldness: 0.6, netCatchable: 0),
+        Member(species: "mandarin", role: .pair, count: 2, weight: 1, presence: 0.8, band: 3...14, boldness: 0.4, netCatchable: 0),
+    ], maxWeight: 40, minWeight: 2)
+
     /// The default (the most impressive that fits the TV budget).
     public static let standard = southAmerican
     /// Everyone always in view (the round 3 tank; look development).
@@ -232,6 +277,7 @@ public struct AquariumCommunity {
         "southamerican": southAmerican, "asian": asian, "barbs": barbs, "bigschool": bigSchool, "centrepiece": centrepiece,
         "quiet": quiet, "planted": planted, "everyone": everyone, "shoal": bigSchool, "reef": reef,
         "reefbig": reefBig, "archers": archers,
+        "brightwater": brightWater, "cardinalstream": cardinalStream, "nightreef": nightReef,
     ]
 }
 
