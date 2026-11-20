@@ -490,8 +490,12 @@ public final class AquariumMoodController {
         let lit = scene.lighting
         // The tank light off is not black: the room's light still comes in through the front glass (the
         // surround keeps a little), and the eye adapts (exposure falls only part of the way).
-        lit.key.color = AQColor.aq(CGFloat(m.keyColor.x), CGFloat(m.keyColor.y), CGFloat(m.keyColor.z))
-        lit.key.intensity = CGFloat(1500 * m.key * L)
+        // render pass: the tank's grade scales the key, tints it (normalised; the excess goes into the intensity),
+        // and scales the bar and the surround (AquariumGrade.swift)
+        let G = scene.grade
+        let kc = m.keyColor * G.keyTint, kmx = max(1e-3, kc.max())
+        lit.key.color = AQColor.aq(CGFloat(kc.x / kmx), CGFloat(kc.y / kmx), CGFloat(kc.z / kmx))
+        lit.key.intensity = CGFloat(1500 * m.key * L * G.key * max(1, kmx))
         lit.key.shadowRadius = CGFloat(m.shadowRadius)
         lit.key.gobo?.intensity = CGFloat(m.caustics)
         let sc = simd_mix(SIMD3<Float>(1.0, 0.975, 0.94), m.keyColor, SIMD3(repeating: m.sleeveTint))
@@ -506,8 +510,8 @@ public final class AquariumMoodController {
             }
         }
         lit.bar.color = AQColor.aq(CGFloat(m.barColor.x), CGFloat(m.barColor.y), CGFloat(m.barColor.z))
-        lit.bar.intensity = CGFloat(900 * m.bar * L)
-        scene.scene.lightingEnvironment.intensity = CGFloat(2.4 * m.ambient * (0.08 + 0.92 * L))
+        lit.bar.intensity = CGFloat(900 * m.bar * L * G.bar)
+        scene.scene.lightingEnvironment.intensity = CGFloat(2.4 * m.ambient * (0.08 + 0.92 * L) * G.ambient)
         if m.ambientTint != envTint {
             envTint = m.ambientTint
             scene.scene.lightingEnvironment.contents = AquariumLighting.environment(background: scene.options.background, tint: m.ambientTint)
@@ -535,7 +539,7 @@ public final class AquariumMoodController {
         }
         scene.fishActivity = m.fishActivity
         if let t = water.rockTint, !rockMaterials.isEmpty {
-            let k = CGFloat(m.fluorescence > 2 ? 0.38 : 1)
+            let k = CGFloat(m.fluorescence > 2 ? G.rockUnderActinic : 1)
             for mat in rockMaterials { mat.multiply.contents = AQColor.aq(CGFloat(t.x) * k, CGFloat(t.y) * k, CGFloat(t.z) * k) }
         }
         lastApplied = (m, L)
