@@ -101,6 +101,7 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
     var eyeWant: [SIMD3<Float>] = [SIMD3(0.3, 0.8, 0.5), SIMD3(0.3, 0.8, -0.5)]
     var flicksDone = 0
     var lastQ = simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
+    var bank: Float = 0
     var wantReplan = false
     var lastPlan: Double = -10
 
@@ -112,7 +113,8 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         R0 = a.num("radius") ?? 15
         rng = scene.random.fork("stingray.\(seed)")
         // the size the tank has room for: the cast's scale if the bed holds a 30 cm disc, else smaller
-        var kk = scale / 1.3
+        // (overnight motion pass: a juvenile, about 19 cm across, so it has room to roam the open bed and the front lane)
+        var kk = min(scale / 1.3, 0.64)
         var g = Grid()
         // first keep off the low plant clumps too (a disc over them shows the leaves through it); if that leaves too
         // little room, glide over them; if still too little, a smaller ray
@@ -486,16 +488,23 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         var pitchWant: Float = 0
         var reverse = false
         func follow(_ cruise: Float) -> Bool {
-            // pure pursuit on the path; pivots when the turn is big
-            while let p = path.first, simd_length(p - pos) < 3 * k, path.count > 1 { path.removeFirst() }
+            // overnight motion pass: it travels, it does not pivot. Pure pursuit on the farthest waypoint it can see in a
+            // straight line, so the grid path's corners melt into long arcs; it keeps gliding through a turn (speed never
+            // drops below about half its cruise while it turns) and the turn rate is limited by the speed (a turning circle
+            // of about two disc widths), so every heading change is an arc with way on it.
+            while let p = path.first, simd_length(p - pos) < 6 * k, path.count > 1 { path.removeFirst() }
+            while path.count > 1, lineFree(pos, path[1]) { path.removeFirst() }
             guard let p = path.first else { return true }
             let d = p - pos
             let dist = simd_length(d)
             let want = atan2(-d.y, d.x)
             let err = critterAngle(want, heading)
-            wantYawRate = max(-0.9, min(0.9, err * 1.8))
-            wantSpeed = cruise * pow(max(0, cos(err)), 3) * min(1, dist / (6 * k) + (path.count > 1 ? 1 : 0.15))
-            return path.count == 1 && dist < 2.5 * k
+            let last = path.count == 1
+            wantSpeed = cruise * (0.5 + 0.5 * max(0, cos(err))) * (last ? min(1, dist / (10 * k) + 0.25) : 1)
+            let rMin = 2.1 * R0 * k
+            let cap = max(0.08, speed / rMin)
+            wantYawRate = max(-cap, min(cap, err * 1.4))
+            return last && dist < 4 * k
         }
         switch mode {
         case .glide:
@@ -505,8 +514,8 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
                 let r = rng.unit()
                 if (now - lastClimb > 70 && r < 0.35) || AquariumStingray.forceClimb.map({ now > $0 && lastClimb < 0 }) ?? false, let g = glassSpot() {
                     path = plan(to: g); setMode(.toGlass)
-                } else if r < 0.85 { setMode(.settle, 1.6) }
-                else { setMode(.glide) }
+                } else if r < 0.5 { setMode(.settle, 1.6) }
+                else { path = plan(to: pickGoal()); lastPlan = now }       // and on, a long glide to somewhere else
             }
         case .settle:
             clrWant = 0.05
@@ -582,8 +591,10 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
         let swim = min(1, speed / (8 * k))
         let resting = mode == .rest || mode == .settle
         let onGlass = [.climb, .hold, .descend, .press].contains(mode)
-        let f: Float = resting ? 0.35 : (onGlass ? 0.8 : 0.9 + 0.9 * swim + 1.2 * abs(yawRate))
-        let a0: Float = resting ? 0.07 : (onGlass ? 0.32 : 0.22 + 0.55 * swim + 0.25 * min(1, abs(yawRate)))
+        // (overnight motion pass: the margin wave is the swim: its rate and size follow the speed, so it never slides
+        // without rippling nor ripples on the spot; a turn adds only what the outer side's extra stroke needs)
+        let f: Float = resting ? 0.35 : (onGlass ? 0.8 : 0.45 + 1.4 * swim + 0.5 * abs(yawRate))
+        let a0: Float = resting ? 0.07 : (onGlass ? 0.32 : 0.09 + 0.62 * swim + 0.12 * min(1, abs(yawRate)))
         let turn = max(-1, min(1, yawRate / 0.9))
         let w = 2 * Float.pi * f * (reverse ? -1 : 1)
         phase.x += w * (1 - turn) * h
@@ -726,7 +737,11 @@ public final class AquariumStingray: AquariumAnimals, AquariumCritterFollow, Aqu
             y0 += (need - y0) * min(1, h * 5)
             y0 = max(y0, need - 0.02)
         }
-        lastQ = Q
+        // banks gently into a turn (the inner wing down), more with speed
+        let bankT = max(-0.16, min(0.16, -yawRate * speed / max(1, 8 * k) * 0.35))
+        bank += (bankT - bank) * min(1, h * 2.5)
+        let fwdW = SIMD3<Float>(cos(heading), 0, -sin(heading))
+        lastQ = simd_quatf(angle: bank, axis: fwdW) * Q
     }
 
     func tailBase() -> SIMD3<Float> {
