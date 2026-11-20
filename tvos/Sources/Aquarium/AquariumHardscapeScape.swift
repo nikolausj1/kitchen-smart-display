@@ -23,6 +23,8 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     /// Points on the chosen branches (and the capstone) where anubias rhizomes sit.
     private(set) var anubiasSpots: [(p: SIMD3<Float>, n: SIMD3<Float>)] = []
     public private(set) var triangleCount = 0
+    /// Overnight (reef): the live rock built from `comp.liveRock` (nil elsewhere): its caves, seats and field.
+    private(set) var liveRock: AQLiveRock?
     /// Surface points on the stones (position, outward normal, rock index) for the living decor.
     private(set) var rockAnchors: [(p: SIMD3<Float>, n: SIMD3<Float>, rock: Int)] = []
 
@@ -64,13 +66,33 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
         wn.name = "hardscape.wood"
         node.addChildNode(wn)
 
-        let rg = rockMesh.geometry()
-        rg.materials = [AquariumScape.rockMaterial(stone: comp.stone, medium: medium)]
-        let rn = SCNNode(geometry: rg)
-        rn.name = "hardscape.rocks"
-        node.addChildNode(rn)
+        if rockMesh.triangleCount > 0 {
+            let rg = rockMesh.geometry()
+            rg.materials = [AquariumScape.rockMaterial(stone: comp.stone, medium: medium)]
+            let rn = SCNNode(geometry: rg)
+            rn.name = "hardscape.rocks"
+            node.addChildNode(rn)
+        }
+        // overnight (reef): the Night Reef's live rock, one distance field with caves and holes (AquariumReefRock.swift)
+        if let spec = comp.liveRock {
+            let lr = AQLiveRock(spec: spec, step: 0.9, sandHeight: sandHeight)
+            lr.build()
+            liveRock = lr
+            let g = lr.mesh.geometry()
+            g.materials = [lr.material(medium: medium)]
+            let ln = SCNNode(geometry: g)
+            // (not "hardscape.rocks": the mood controller must not darken it to 0.38 under actinic nor add its coralline)
+            ln.name = "hardscape.liverock"
+            node.addChildNode(ln)
+            triangleCount += lr.mesh.triangleCount
+            let off = comp.rocks.count
+            rockAnchors += lr.anchors.map { ($0.p, $0.n, $0.rock + off) }
+            contacts += lr.footprints
+            if let c = lr.caves.first, c.depth > 0 { cave = (c.mouth, c.inside, c.width, c.height) }
+            print(String(format: "Aquarium: live rock built in %.2f s (%d tris, %d anchors, %d caves)", lr.buildSeconds, lr.mesh.triangleCount, lr.anchors.count, lr.caves.count))
+        }
 
-        if cave.width > 0 { node.addChildNode(caveShade()) }
+        if cave.width > 0 && liveRock == nil { node.addChildNode(caveShade()) }
         bakeGrid()
         resolveLandings()
         print(String(format: "Aquarium: hardscape %@ built in %.2f s (%d tris, %d wood segments, %d rocks)",
@@ -456,6 +478,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             let d = (l - f) * r.radii.min()
             if d < best { best = d }
         }
+        if let lr = liveRock { best = min(best, lr.distance(to: p)) }
         return min(best, propDistance(p))
     }
 
@@ -584,6 +607,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             let d = (l - r.table[tableIndex(q / max(l, 1e-4))]) * r.radii.min()
             if d < best { best = d; name = "rock \(i)" }
         }
+        if let lr = liveRock, lr.distance(to: p) < best { name = "live rock" }
         return name
     }
 
