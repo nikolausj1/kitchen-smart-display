@@ -159,8 +159,8 @@ struct RootView: View {
             }
             .task(id: bootKey) {
                 router.bootIfNeeded(settings: model.settings, sonosPlaying: sonos.state.playing)
-                #if targetEnvironment(simulator)
-                // Sim-only: force a view via `defaults write ... debug.view today|photos|music|settings`
+                // Force a view via `defaults write ... debug.view today|photos|music|settings` (sim) or the launch
+                // argument `-debug.view music` (device measurements, aqdevice.sh; launch arguments are not saved)
                 // so the screenshot loop can verify each view without rebuilding.
                 if let dv = UserDefaults.standard.string(forKey: "debug.view") {
                     switch dv {
@@ -171,7 +171,6 @@ struct RootView: View {
                     default: break
                     }
                 }
-                #endif
             }
             // Resuming a suspended app (the common "TV just woke" path) doesn't
             // re-run boot, so re-check the morning auto-show on every wake.

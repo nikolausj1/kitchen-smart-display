@@ -79,6 +79,9 @@ public final class AquariumFrameGovernor {
     /// UserDefaults), so the TV does not step down again at every launch. The first probe back up waits the full
     /// `upHold` from the start, as after any change.
     public init(targetFPS: Double = 30, pinned: Int? = nil, startTier: Int = 0) {
+        // device package: stdout line-buffered, so the director's 10 s `aquarium perf:` line reaches
+        // `devicectl device process launch --console` (block-buffered it arrived only at exit, i.e. never)
+        _ = Self.lineBufferOnce
         self.targetFPS = targetFPS
         downFPS = targetFPS * 0.9
         self.pinned = pinned.map { min(Self.maxTier, max(0, $0)) }
@@ -86,6 +89,12 @@ public final class AquariumFrameGovernor {
         startedLow = self.pinned == nil && tier > 0
     }
     private var startedLow = false
+    private static let lineBufferOnce: Void = { setvbuf(stdout, nil, _IOLBF, 0) }()
+
+    /// Saved tiers are only meaningful for the preset and frame rate they were measured with. Bump this when either
+    /// changes: the app drops a saved tier from an older schema at launch (device package, 2026-11-20: 2 = the 60 fps
+    /// preset; the living room TV had held tier 8, 720p, from the 30 fps era).
+    public static let savedTierSchema = 2
 
     /// One delivered frame: `time` the render loop's clock (s), `interval` since the previous frame (s), `cpuMs`
     /// the CPU's work for it (update + encode). Returns the new tier when it changed.
@@ -124,8 +133,24 @@ public final class AquariumFrameGovernor {
 
     /// The log line: fps, frame p95, CPU work, tier.
     public func summary(updateMs: Double) -> String {
-        String(format: "fps %.1f, frame p95 %.1f ms, update %.1f ms, cpu %.1f ms, tier %d (%@)%@", fps, frameP95, updateMs, cpuMs,
+        let s = String(format: "fps %.1f, frame p95 %.1f ms, update %.1f ms, cpu %.1f ms, tier %d (%@)%@", fps, frameP95, updateMs, cpuMs,
                tier, Self.tierNames[tier], pinned != nil ? ", pinned" : "")
+        Self.appendPerfFile(s)
+        return s
+    }
+
+    /// Device package: the perf line also goes to `Library/Caches/aquarium-perf.log` (epoch seconds first), which
+    /// `aqdevice.sh` copies back with devicectl. Restarted past 256 KB.
+    static func appendPerfFile(_ s: String) {
+        guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
+        let url = dir.appendingPathComponent("aquarium-perf.log")
+        let data = Data(String(format: "%.0f aquarium perf: %@\n", Date().timeIntervalSince1970, s).utf8)
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int
+        if let size, size < 256 * 1024, let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(data); try? h.close()
+        } else {
+            try? data.write(to: url)
+        }
     }
 }
 

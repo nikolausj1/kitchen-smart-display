@@ -333,7 +333,9 @@ public final class AquariumScene {
             // straight edges (they crawled) nor the sub-pixel blades; MSAA 4x does, for +2.3 ms GPU on the M1 Pro
             // (FXAA +0.16, MSAA 2x +0.9, a 1440p drawable +2.4 and still steppier than MSAA). The frame governor
             // trades it down (4x, 2x, FXAA) before it touches the drawable. Dither pass on (banding).
-            q.antialiasing = 4; q.renderScale = 0.5; q.framesPerSecond = 30
+            q.antialiasing = 4; q.renderScale = 0.5
+            // device package (2026-11-20): the Apple TV 4K (4th generation) runs at 60; the A15 stays at 30
+            q.framesPerSecond = AQDevice.isNewerAppleTV ? 60 : 30
             q.fxaa = false
             q.maxTextureSize = 1024   // round 4 memory: the 2048 fish maps decode at 1024 (no visible change at 1080p)
             q.plantPushers = 4; q.reefDensity = 0.75
