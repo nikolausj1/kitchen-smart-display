@@ -16,7 +16,7 @@ extension FishSpecies {
         s.depthBand = 14...52
         s.eyeLook = FishEyeLook(inner: SIMD3(0.35, 0.32, 0.26), outer: SIMD3(0.12, 0.1, 0.09), pupil: 0.22)
         // yellow under the actinic blue goes olive without some response of its own
-        s.meshSkinGlow = 0.8
+        s.meshSkinGlow = 0.45
         return s
     }
 }

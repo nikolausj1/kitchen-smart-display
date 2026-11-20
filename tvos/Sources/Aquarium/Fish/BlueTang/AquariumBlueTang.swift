@@ -159,12 +159,12 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
     /// The giant host anemone's crown is an obstacle (the clownfish's home), never a bed: a sphere round the tentacle mass.
     private func inCrown(_ p: SIMD3<Float>, margin: Float) -> Bool {
         guard let hc = scene?.plantBed?.reef?.hostCrown else { return false }
-        return simd_length(p - hc.centre) < hc.crownRadius + margin
+        return simd_length(p - hc.centre) < hc.crownRadius + 0.5 * species.lengthCM + margin
     }
     private func crownRoom() -> SIMD3<Float> {
         guard let hc = scene?.plantBed?.reef?.hostCrown else { return .zero }
         let d = motor.pos - hc.centre, l = simd_length(d)
-        let need = hc.crownRadius + motor.L * 1.1
+        let need = hc.crownRadius + motor.L * 1.6
         guard l < need, l > 1e-3 else { return .zero }
         return d / l * (1 - l / need) * 3
     }
@@ -251,7 +251,7 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             field.resolve(position: &p, velocity: &v, radius: L * 0.27)
             if let hc = scene?.plantBed?.reef?.hostCrown {
                 // (never into the host's crown: eased out of it, a few body lengths a second at most)
-                let d = p - hc.centre, l = simd_length(d), need = hc.crownRadius * 0.9 + L * 0.3
+                let d = p - hc.centre, l = simd_length(d), need = hc.crownRadius + L * 0.5
                 if l < need, l > 1e-3 { p += d / l * min(need - l, 3 * L * h); let vn = simd_dot(v, d / l); if vn < 0 { v -= d / l * vn } }
             }
             if let t = scene?.tank {

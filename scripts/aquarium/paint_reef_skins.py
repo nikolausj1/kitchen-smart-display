@@ -180,9 +180,9 @@ def paint_chromis(s, h, z, part, info):
     silvery belly; under blue light it reads iridescent. Each scale edged a little darker; translucent fins tinted
     green, the forked tail clear-green."""
     # (the red channel kept up: the shared skin shader reads strongly cyan pixels as a neon stripe and lights them up)
-    back = srgb((112, 192, 122))
-    flank = srgb((136, 206, 176))
-    belly = srgb((192, 222, 212))
+    back = srgb((62, 118, 98))
+    flank = srgb((112, 176, 150))
+    belly = srgb((206, 222, 214))
     top = np.interp(s, info["s"], info["upper"]); bot = -np.interp(s, info["s"], info["lower"])
     hn = np.clip((h - bot) / np.maximum(top - bot, 1e-3), 0, 1)
     c = belly[None, None] * (1 - smooth(0.15, 0.5, hn))[..., None] + flank[None, None] * smooth(0.15, 0.5, hn)[..., None]
@@ -196,9 +196,59 @@ def paint_chromis(s, h, z, part, info):
     return np.clip(c, 0, 1)
 
 
+def paint_bluetang(s, h, z, part, info):
+    """Paracanthurus hepatus: royal blue with fine scale and sheen variation; the black palette mark (a thick band from
+    the eye along the back that hooks down at the tail base and runs forward along the mid flank, enclosing a blue oval);
+    the yellow tail wedge edged in black; dorsal and anal fins blue with a black margin; pectorals blue with yellow tips; a
+    small dark mouth. No painted smile line."""
+    top = np.interp(s, info["s"], info["upper"]); bot = -np.interp(s, info["s"], info["lower"])
+    hn = np.clip((h - bot) / np.maximum(top - bot, 1e-3), -0.4, 1.4)
+    blue = srgb((22, 82, 212)); deep = srgb((14, 52, 160)); black = srgb((12, 14, 26)); yellow = srgb((250, 206, 20))
+    n = noise2(s * 180, h * 180, 21); n2 = noise2(s * 30, h * 30, 22)
+    c = blue[None, None] * (0.9 + 0.12 * n + 0.08 * n2)[..., None]
+    c = c * (1 - 0.35 * smooth(0.55, 1.0, hn))[..., None] + deep[None, None] * (0.35 * smooth(0.55, 1.0, hn))[..., None]
+    # the palette mark: distance to a hooked path in (s, height) space
+    pts = np.array([(0.11, 0.66), (0.22, 0.80), (0.40, 0.84), (0.56, 0.80), (0.68, 0.66), (0.72, 0.50), (0.64, 0.40), (0.50, 0.40), (0.42, 0.43)])
+    wid = np.array([0.016, 0.034, 0.040, 0.040, 0.036, 0.030, 0.026, 0.020, 0.008])
+    hs = (top - bot)   # scale the height coordinate to body units
+    P = np.stack([s, hn * 0.0 + hn], -1)
+    best = np.full(s.shape, 9.0); bw = np.zeros(s.shape)
+    for k in range(len(pts) - 1):
+        a, b = pts[k], pts[k + 1]
+        ab = b - a
+        t = np.clip(((s - a[0]) * ab[0] + (hn - a[1]) * ab[1] * 0.09) / (ab[0] ** 2 + ab[1] ** 2 * 0.09), 0, 1)
+        dx = s - (a[0] + ab[0] * t); dy = (hn - (a[1] + ab[1] * t)) * 0.3
+        d = np.sqrt(dx * dx + dy * dy)
+        m = d < best
+        best[m] = d[m]; bw[m] = (wid[k] + (wid[k + 1] - wid[k]) * t)[m]
+    mark = 1 - smooth(bw - 0.006, bw + 0.004, best)
+    body = (part == 0) & (hn > -0.02) & (hn < 1.02)
+    c = c * (1 - (mark * body)[..., None]) + black[None, None] * (mark * body)[..., None]
+    # the tail: a yellow wedge from the peduncle, black lobes edging it
+    tail = s > 0.775
+    half = np.abs(hn - 0.5)
+    habs = np.abs(h - np.interp(0.775, info["s"], (info["upper"] - info["lower"]) / 2) - 0.018)
+    wedge = 1 - smooth(0.008 + 0.36 * (s - 0.775), 0.014 + 0.36 * (s - 0.775), habs)
+    tc = black[None, None] * (1 - wedge[..., None]) + yellow[None, None] * wedge[..., None]
+    c[tail] = tc[tail]
+    # dorsal and anal fins: blue, a black margin; pectorals blue with yellow tips
+    fin = ((part == 1) | ((part == 0) & ((hn <= -0.02) | (hn >= 1.02)))) & ~tail
+    margin = smooth(0.035, 0.05, np.maximum(h - top, bot - h))
+    fc = blue[None, None] * 0.85 * (1 - margin[..., None]) + black[None, None] * margin[..., None]
+    c[fin] = fc[fin]
+    pec = part == 2
+    c[pec] = (blue * 0.7 + yellow * 0.3)
+    # a small dark mouth
+    mouth = np.exp(-(((s - 0.012) / 0.01) ** 2 + ((hn - 0.42) / 0.06) ** 2))
+    c *= (1 - 0.7 * mouth * body)[..., None]
+    return np.clip(c, 0, 1)
+
+
 SPECIES = {
     # id: (base folder, painter, fin alpha scale)
     "yellowtang": ("bluetang", paint_yellowtang, 1.0),
+    # (repainted in place from a copy of its generated skin kept in art-src: no smile line)
+    "bluetang": ("bluetang", paint_bluetang, 1.0),
     "royalgramma": ("ram", paint_royalgramma, 1.0),
     "chromis": ("harlequin", paint_chromis, 0.8),
 }
@@ -279,7 +329,8 @@ def build(sid):
     dst.mkdir(exist_ok=True)
     for f in [fj["mesh"]["file"], fj["mesh"]["normal"], fj["mesh"]["orm"], fj["mesh"]["tv"]["file"]] + \
              ([fj["mesh"]["tv"]["normal"]] if fj["mesh"]["tv"].get("normal") else []):
-        shutil.copyfile(src / f, dst / f)
+        if src != dst:
+            shutil.copyfile(src / f, dst / f)
     info = outline_info(fj)
     info["eye"] = fj["mesh"].get("eye")
     m = fj["mesh"]
@@ -290,7 +341,8 @@ def build(sid):
         alb.save(dst / alb_name, quality=90)
         fin.save(dst / fin_name, optimize=True)
     fj["species"] = sid
-    fj["paintedFrom"] = base
+    if base != sid:
+        fj["paintedFrom"] = base
     (dst / "fish.json").write_text(json.dumps(fj, indent=1))
     side_preview(dst, m["albedo"], m["file"], PREVIEW / f"{sid}-side.png")
     print("wrote", dst)

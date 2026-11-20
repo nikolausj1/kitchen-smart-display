@@ -23,7 +23,7 @@ extension FishSpecies {
         s.dartEvery = 6...16; s.dartSpeed = 1.8
         s.eyeLook = FishEyeLook(inner: SIMD3(0.75, 0.6, 0.25), outer: SIMD3(0.3, 0.15, 0.3), pupil: 0.16)
         s.meshFinOpacity = 0.85
-        s.meshSkinGlow = 0.22
+        s.meshSkinGlow = 0.16
         return s
     }
 }
