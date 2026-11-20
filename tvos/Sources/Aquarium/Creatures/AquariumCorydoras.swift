@@ -53,6 +53,7 @@ public final class AquariumCorydoras: AquariumAnimals {
         var pitchRate: Float = 0
         var airEffort: Float = 0
         var airY: Float = 1e4
+        var airClear: Float = 0
         var airStuck: Float = 0
     }
     enum Mode { case forage, rest, airUp, airGulp, airDown, flee, hide }
@@ -348,17 +349,19 @@ public final class AquariumCorydoras: AquariumAnimals {
                 var dir = horiz > max(0.8 * L, 0.35 * above) ? to / horiz : forward(f.yaw)
                 // stuck (on an album, against wood): a new spot, out from under whatever holds it
                 // no progress down (held up by an album, wood, the glass): a new spot; near the bottom, it just settles
-                if f.pos.y < f.airY - 1 { f.airY = f.pos.y; f.airStuck = 0 } else { f.airStuck += h }
+                if f.pos.y < f.airY - 1 || f.airClear > 0 { f.airY = f.pos.y; f.airStuck = 0 } else { f.airStuck += h }
                 if f.airStuck > 1.0 && above < 1.0 * L { f.mode = .forage; f.t = rng.range(1, 2); f.hop = 0; f.vel.y = 0; f.airStuck = 0 }
                 else if f.airStuck > 1.0 {
                     f.airY = f.pos.y
-                    f.landAt = openSpot(near: f.pos + forward(f.yaw + rng.range(-1.5, 1.5)) * 14); f.airStuck = 0
+                    f.landAt = openSpot(near: f.pos + forward(f.yaw + rng.range(-1.5, 1.5)) * 20); f.airStuck = 0
+                    f.airClear = 1.4          // (swims level off whatever it is sitting on before it dives again)
                     dir = SIMD3(f.landAt.x - f.pos.x, 0, f.landAt.z - f.pos.z)
                     dir = simd_length(dir) > 1e-3 ? simd_normalize(dir) : forward(f.yaw)
                 }
                 let flare = 1 - min(1, max(0, (above - 0.25 * L) / (1.1 * L)))
                 let steep = min(1.05, atan2(above, max(4, horiz)) + 0.2)
-                let pitchWant = -steep * (1 - flare) - 0.16 * flare
+                var pitchWant = -steep * (1 - flare) - 0.16 * flare
+                if f.airClear > 0 { f.airClear -= h; pitchWant = 0.12 }
                 dir = dir * cos(pitchWant) + SIMD3(0, sin(pitchWant), 0)
                 let sp = (24 - 15 * flare) * kk.squareRoot()
                 airSwim(&f, toward: dir, speed: sp, pitchLimit: 1.15, h: h)
