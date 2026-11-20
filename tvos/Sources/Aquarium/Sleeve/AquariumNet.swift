@@ -211,11 +211,11 @@ final class AquariumNet {
         // 1. scooped where it lies (from the front); 2. hooked out into open water and scooped there, trying the
         // open-water points nearest first
         var tries: [(Bool, Float, Int)] = [(false, first, -1), (false, 0.13, -1)]
-        for i in 0..<12 { tries.append((true, first, i)) }
+        for i in 0..<18 { tries.append((true, first, i)) }
         for (bh, d, si) in tries {
             behind = bh; delta = d; scoopOpen = si >= 0; sIdx = max(0, si)
             if plan() && validate() { ok = true; break }
-            if si <= 0 || si == 11 { why.append((scoopOpen ? "hook and scoop: " : "from the front: ") + refusal) }
+            if si <= 0 || si == 17 { why.append((scoopOpen ? "hook and scoop: " : "from the front: ") + refusal) }
         }
         refusal = why.joined(separator: "; ")
         if !ok {
@@ -420,7 +420,7 @@ final class AquariumNet {
             let qUp = simd_quatf(angle: Float.pi / 2 - leanOf(albumUp.q), axis: rh) * albumUp.q
             let dir: Float = c0.x > 0 ? -1 : 1
             let dx: Float = [0, 14, 28][sIdx % 3]
-            let dz: Float = [-24, -20, -28, -17][min(3, sIdx / 3)]
+            let dz: Float = [-24, -20, -28, -17, -14, -11][min(5, sIdx / 3)]
             var ac = SIMD3<Float>(c0.x + dir * dx, 0, dz)
             ac.y = sand(ac.x, ac.z) + half + 14
             let bSh: Float = 1.50

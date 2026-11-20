@@ -78,7 +78,7 @@ struct SettingsView: View {
     @AppStorage("aquarium.autoTank") private var aquariumAutoTank = 0
     @AppStorage("aquarium.followClock") private var aquariumFollowClock = false
     @AppStorage("aquarium.testTapStrength") private var aquariumTapStrength = 1
-    @AppStorage("aquarium.sleeveExit") private var aquariumExit = "pull"
+    @AppStorage("aquarium.sleeveExit") private var aquariumExit = "alternate"
     @EnvironmentObject var tvSettings: TVSettings
     @EnvironmentObject var model: AppModel
     @ObservedObject var nav: SettingsNav
