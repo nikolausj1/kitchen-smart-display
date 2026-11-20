@@ -368,6 +368,15 @@ public final class AquariumScene {
             q.fishLOD = 1
             q.appleTVPreset = true
             q.bubbleBudget = 480   // a faster Apple TV arrives soon: kept generous
+            if AQDevice.isNewerAppleTV {
+                // device-3 (measured on the Apple TV 4K, 4th gen, 2026-11-20, Cardinal Stream, the worst tank): a locked
+                // 30 between songs needed the gravel stones off, the plants at 0.2, 512 caustics and a 900p drawable
+                // (tier 6: 29 to 30 fps, p95 33.4 ms; one dip to 27.5 in an album exit). At 1080p it was 24 to 30.
+                q.renderScale = 1600.0 / 3840
+                q.gravelPebbleReach = 0
+                q.plantDensity = 0.2
+                q.causticSize = 512
+            }
             q.applyDebugOverrides()
             return q
         }

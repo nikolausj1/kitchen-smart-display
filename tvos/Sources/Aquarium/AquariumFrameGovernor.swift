@@ -43,7 +43,8 @@ public final class AquariumFrameGovernor {
     public static var lastSceneTier: Int { AQDevice.isNewerAppleTV ? maxTier : 4 }
     /// Drawable as a fraction of 3840 pixels across for a tier (nil: the preset's own).
     public static func renderScale(tier: Int) -> Float? {
-        if AQDevice.isNewerAppleTV { return nil }   // device-2: 1080p is the floor on the new box
+        // device-3: the new box starts at 900p (its preset); 720p only at the last tier
+        if AQDevice.isNewerAppleTV { return tier >= 8 ? 1.0 / 3 : nil }
         return tier >= 8 ? 1.0 / 3 : (tier >= 7 ? 1600.0 / 3840 : nil)
     }
     /// The view's anti-aliasing for a tier: MSAA samples and whether the FXAA pass runs (the dither pass is the
