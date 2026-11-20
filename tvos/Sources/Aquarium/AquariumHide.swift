@@ -120,6 +120,42 @@ extension AquariumScene {
         return map.spots[best]
     }
 
+    /// Overnight motion pass (Justin: "when we make fish disappear, let's do it behind a rock or in weeds"): a point
+    /// where a fish of `length` is hidden from the couch WHOLE (centre, nose, tail, back and belly), in the water band
+    /// `band` (true cm above the tank floor), nearest `near` when given (a fish leaving swims there; a fish arriving
+    /// starts there). A visitor only leaves or arrives at such a point, so going away and coming back are never seen:
+    /// no fade, no shrink. nil when the tank has no such cover in that water (then nobody leaves).
+    public func exitSpot(near p: SIMD3<Float>?, band: ClosedRange<Float>, length L: Float, random: inout AquariumRandom,
+                         reach: Float = 110) -> SIMD3<Float>? {
+        buildHideMap(budget: .max)
+        let spots = tapGlassState.hideMap.spots
+        guard !spots.isEmpty else { return nil }
+        var cands: [(Int, Float)] = []
+        for (i, s) in spots.enumerated() {
+            let q = s.position
+            guard q.y >= band.lowerBound - 4, q.y <= band.upperBound + 4, s.depth >= (L > 12 ? 0.7 : 0.5) else { continue }
+            guard abs(q.x) <= tank.width / 2 - 0.5 * L, q.z >= -tank.depth + 0.35 * L, q.z <= -0.4 * L else { continue }
+            if let hs = hardscape, hs.distance(to: q) < 0.22 * L { continue }      // room for the body beside the rock
+            var score = -14 * s.depth + random.range(0, 10)
+            if let p {
+                let d = simd_length(q - p)
+                if d > reach { continue }
+                score += d * 0.5
+            }
+            score += (q.z + tank.depth) * 0.25                                      // the back half rather than the front
+            cands.append((i, score))
+        }
+        cands.sort { $0.1 < $1.1 }
+        for (i, _) in cands.prefix(60) {
+            let q = spots[i].position
+            // the whole body: nose and tail along x and along z (it may face either way when it gets there), back and belly
+            let pts: [SIMD3<Float>] = [SIMD3(0.45 * L, 0, 0), SIMD3(-0.45 * L, 0, 0), SIMD3(0, 0, 0.4 * L), SIMD3(0, 0, -0.4 * L),
+                                       SIMD3(0, 0.2 * L, 0), SIMD3(0, -0.15 * L, 0)]
+            if pts.allSatisfy({ hiddenFromCouch(q + $0) }) { return q }
+        }
+        return nil
+    }
+
     /// Is p hidden from the couch camera by the hardscape or the plants? (The hide map's own test; animals that keep
     /// their own cover can use it to check.)
     public func hiddenFromCouch(_ p: SIMD3<Float>) -> Bool {
@@ -257,5 +293,19 @@ extension AquariumScene {
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         z ^= z >> 31
         return Float(z >> 40) / Float(1 << 24)
+    }
+}
+
+/// Overnight motion pass, look development: `AQ_MOTION_LOG=/abs/path` appends one line per event from the animals of the
+/// motion package (the harness loses the app's stdout). Each line: scene time, who, what, the true-cm position and its
+/// screen position (FishSociety.screen), so a clip's frames can be cropped round the animal.
+enum AQMotionLog {
+    static let file: UnsafeMutablePointer<FILE>? = ProcessInfo.processInfo.environment["AQ_MOTION_LOG"].flatMap { fopen($0, "a") }
+    static var on: Bool { file != nil }
+    static func write(_ t: Double, _ who: String, _ what: String, _ p: SIMD3<Float>) {
+        guard let f = file else { return }
+        let s = FishSociety.screen(p)
+        fputs(String(format: "t=%7.2f %@ %@ pos (%.1f %.1f %.1f) screen (%.1f %.1f)\n", t, who, what, p.x, p.y, p.z, s.x, s.y), f)
+        fflush(f)
     }
 }

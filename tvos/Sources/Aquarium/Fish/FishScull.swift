@@ -105,6 +105,8 @@ public struct FishScullState {
     var ventFore = SIMD2<Float>.zero, ventForeV = SIMD2<Float>.zero
     public internal(set) var dart: Float = 0
     var dartStrength: Float = 0
+    /// Overnight motion pass: 0 hovering on the pectorals ... 1 travelling on slow tail sweeps.
+    var cruise: Float = 0
     var prevVel = SIMD3<Float>.zero
     var prevYawRate: Float = 0
     var accSmooth = SIMD3<Float>.zero
@@ -244,7 +246,9 @@ extension FishMotor {
         let up = simd_normalize(simd_cross(side, fwd))
 
         // ---- fin thrust: pectorals and median fins push toward the wanted velocity, limited and pulsed
-        pecPhase += 2 * .pi * sp.pecHz * (0.85 + 0.45 * scull.effort) * h
+        // (overnight motion pass: the rowing rate wanders, stroke to stroke, so it never reads as a metronome)
+        let tNoise = AQNoise.value(scull.finPhase * 0.11 + 3.1, Float(sp.id.count) * 1.7, seed: 57) - 0.5
+        pecPhase += 2 * .pi * sp.pecHz * (0.85 + 0.45 * scull.effort) * (1 + 0.35 * tNoise) * h
         let vDes = d * intent.speed
         var aFin = (vDes - vel) / 1.3
         let along = simd_dot(aFin, fwd)
@@ -258,15 +262,27 @@ extension FishMotor {
         let stroke = 0.62 + 0.38 * abs(sin(pecPhase))
         let effortT = darting ? 0 : min(1, aLen / max(1e-3, aMax))
         scull.effort += (effortT - scull.effort) * min(1, h * 2)
-        var acc = darting ? aFin * 0.3 : aFin * stroke
+        // overnight motion pass (Justin: "the body mechanics and the swimming mechanics of them look very fake"): a real
+        // angelfish travelling at an easy pace swims with slow, wide sweeps of the tail and the rear of the body, the
+        // pectorals only trimming; it rows on the pectorals alone when it hovers or creeps. `cruise` is how much of the
+        // travel the tail does; the forward push then surges with each sweep of the tail instead of gliding evenly.
+        let vfNow = simd_dot(vel, fwd)
+        let cruiseT: Float = darting ? 0 : min(1, max(0, (max(vfNow, along > 0 ? intent.speed * 0.6 : 0) - 0.12 * L) / (0.45 * L)))
+        scull.cruise += (cruiseT - scull.cruise) * min(1, h * 1.5)
+        let fwdPart = fwd * simd_dot(aFin, fwd)
+        let surge = 1 + 0.55 * scull.cruise * (sin(phase) * sin(phase) * 2 - 1)
+        var acc = darting ? aFin * 0.3 : (aFin - fwdPart) * stroke + fwdPart * (stroke * (1 - scull.cruise) + surge * scull.cruise)
 
         // ---- the tail: a rudder and a passive flutter; real beats only in a dart
         driveTarget = darting ? sc.dartDrive * (0.6 + 0.4 * scull.dartStrength) : 0
         let rising = driveTarget > drive
         drive += (driveTarget - drive) * min(1, h * (rising ? 22 : 5))
-        freq = min(sp.beatFMax, sp.beatF0 + sp.beatF1 * drive)
+        // the cruising sweeps: about 1 to 2 a second, wide at the tail, faster with speed; each sweep's beat wanders a little
+        let cruiseHz = (0.9 + 1.1 * min(1, max(0, vfNow) / (0.9 * L))) * (1 + 0.18 * tNoise) / sp.timeScale.squareRoot()
+        freq = max(min(sp.beatFMax, sp.beatF0 + sp.beatF1 * drive), cruiseHz * scull.cruise + sp.beatF0 * (1 - scull.cruise))
         var ampT = sp.tailAmp * pow(min(1, drive / 1.2), 0.8)
         ampT = max(ampT, sp.tailAmp * (0.05 + 0.08 * min(1, abs(yawRate) / 0.6)))   // steering flicks of the tail
+        ampT = max(ampT, sp.tailAmp * (0.42 + 0.25 * min(1, max(0, vfNow) / (0.9 * L))) * scull.cruise)
         amp += (ampT - amp) * min(1, h * (ampT > amp ? 14 : 3))
         phase += 2 * .pi * freq * h
         if phase > 2000 { phase -= 2 * .pi * 300 }
@@ -305,7 +321,8 @@ extension FishMotor {
         scull.prevYawRate = yawRate
 
         // ---- pectorals: alternating rowing, harder with effort and on the outside of a turn; folded in a dart
-        var base: Float = 0.95, pa: Float = 0.16 + 0.42 * scull.effort + 0.18 * min(1, abs(yawRate) / 0.5)
+        var base: Float = 0.95, pa: Float = (0.16 + 0.42 * scull.effort) * (1 - 0.55 * scull.cruise) + 0.18 * min(1, abs(yawRate) / 0.5)
+        base -= 0.25 * scull.cruise           // travelling: the pectorals held closer to the body
         if vf > intent.speed + 0.15 * L && !darting { base += 0.35 }    // braking: both fins forward
         if darting { base = 0.18; pa = 0.04 }
         scull.pecAmp += (pa - scull.pecAmp) * min(1, h * 4)
@@ -321,7 +338,7 @@ extension FishMotor {
         // ---- median fins: lowered a little in a dart, rippling all the time (harder when holding station)
         let erectT: Float = darting ? 0.25 : 1
         erect += (erectT - erect) * min(1, h * (darting ? 10 : 2.5))
-        scull.finPhase += 2 * .pi * sc.rippleHz * (0.75 + 0.7 * scull.effort) * h
+        scull.finPhase += 2 * .pi * sc.rippleHz * (0.75 + 0.7 * scull.effort) * (1 + 0.25 * tNoise) * h
         if scull.finPhase > 2000 { scull.finPhase -= 2 * .pi * 300 }
         let ripT = darting ? sc.rippleAmp * 0.15 : sc.rippleAmp * (0.38 + 0.62 * scull.effort)
         scull.ripple += (ripT - scull.ripple) * min(1, h * 2)

@@ -862,11 +862,15 @@ extension AquariumAngelfishPair: AquariumVisitorGroup {
     public var visitorCount: Int { fish.count }
     public func visitState(_ i: Int) -> FishVisitState { fish[i].visit.state }
     public func beginLeaving(_ i: Int, door: SIMD3<Float>) {
-        // the partner keeps beside the leader: a little to the side of the same door
-        fish[i].visit.leave(door: door + SIMD3(Float(i) * 8 - 4, Float(i) * 3, 0))
+        // the partner follows the leader in behind the same cover, a little deeper (the door hides a whole disc)
+        fish[i].visit.bodyL = fish[i].motor.L
+        fish[i].visit.leave(door: door + SIMD3(0, 0, -Float(i) * 3))
     }
+    public func visitorPosition(_ i: Int) -> SIMD3<Float>? { fish[i].visit.isAway ? nil : fish[i].motor.pos }
+    public var visitorLength: Float { fish.first?.motor.L ?? 19 }
     public func beginArriving(_ i: Int, door: SIMD3<Float>, toward: SIMD3<Float>) {
-        let dd = door + SIMD3(Float(i) * 9 - 4, Float(i) * 3, Float(i) * 2)
+        // (out of sight behind the cover: placed there unseen, the partner a little deeper)
+        let dd = door + SIMD3(0, 0, -Float(i) * 3)
         fish[i].visit.arrive(door: dd, toward: toward + SIMD3(Float(i) * 12 - 6, 0, 0))
         var m = fish[i].motor
         m.pos = dd
@@ -877,7 +881,7 @@ extension AquariumAngelfishPair: AquariumVisitorGroup {
         fish[i].motor = m
         fish[i].act = .glide; fish[i].actLeft = 6; fish[i].target = toward; fish[i].home = toward
         fish[i].fear = 0; fish[i].pendingFlee = nil; fish[i].pendingTap = nil; fish[i].tapHide = false; fish[i].bolt = nil; fish[i].faceYaw = nil
-        fish[i].shade?.set(1)
+        fish[i].shade?.set(0)
     }
     public func setAway(_ i: Int) {
         fish[i].visit.goAway()
