@@ -148,6 +148,25 @@ final class MixtapeModel: ObservableObject {
     @Published private(set) var tapeImages: [String: MixtapeTapeImages] = [:]
     @Published private(set) var pressDate: Date?
     @Published private(set) var timelinePaused = false
+    /// The running knock gag (MixtapeUnspool.swift), nil when none.
+    @Published private(set) var unspool: MixtapeUnspool?
+    private var debugKnockArmed = UserDefaults.standard.object(forKey: "debug.mixtapeKnock") != nil
+    /// A ribbon (its nest is the costly part, about a second) built ahead of
+    /// the next knock while a tape sits seated, so the tape is ready the
+    /// moment the door pops. `spareBuilding` is the spec being built, and
+    /// `spareWaiter` a gag that knocked while it was still building.
+    private var spare: (size: UnspoolSize, seed: UInt64, ribbon: UnspoolRibbon)?
+    private var spareBuilding: (size: UnspoolSize, seed: UInt64)?
+    private var spareWaiter: MixtapeUnspool?
+    /// Whether knocks happen at all, so spares are worth building: the
+    /// `mixtape.knockEnabled` default (off; no real knock source is wired
+    /// yet), or any `debug.mixtapeKnock`, or once a knock has come in (e.g.
+    /// `debug.remote knock`). Off, the deck does no unspool work at all.
+    private var knockSeen = false
+    private var knockEnabled: Bool {
+        let d = UserDefaults.standard
+        return knockSeen || d.bool(forKey: "mixtape.knockEnabled") || d.object(forKey: "debug.mixtapeKnock") != nil
+    }
 
     // Playback, for the reels. Mirrors NowPlayingView.smoothProgress: anchor to
     // the last poll and add wall-clock time while playing.
@@ -368,6 +387,127 @@ final class MixtapeModel: ObservableObject {
         phase = p
         phaseStart = Date()
         timelinePaused = false
+        if p == .seated { prepareSpare() }
+        if p == .seated && debugKnockArmed {
+            // debug.mixtapeKnock <s>: knock that long after the first tape is seated.
+            debugKnockArmed = false
+            let delay = max(0, UserDefaults.standard.double(forKey: "debug.mixtapeKnock"))
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
+                self?.debugKnock(hold: true)
+            }
+        }
+    }
+
+    // MARK: - Knock (the unspool gag)
+
+    /// A knock on the TV: the door pops, the tape spills, a pencil winds it
+    /// back (MixtapeUnspool.swift). Only with a tape seated and nothing else
+    /// going on; otherwise ignored. Music is untouched. Ends by itself at
+    /// UnspoolTimeline.end (unless held for a debug still).
+    func knock(size: UnspoolSize, seed: UInt64, holdAt: Double? = nil, drawsOverlay: Bool = true) {
+        knockSeen = true
+        guard phase == .seated, current != nil, !running, unspool == nil else {
+            MixtapeManifest.log.info("mixtape knock ignored (phase \(String(describing: self.phase), privacy: .public))")
+            return
+        }
+        MixtapeManifest.log.info("mixtape knock: \(size.rawValue, privacy: .public) seed \(seed)\(holdAt.map { String(format: " hold %.2f s", $0) } ?? "", privacy: .public)")
+        // The gag (and the door pop) starts now; the ribbon's nest is built
+        // off the main thread and joins once it has caught up with the gag.
+        let u = MixtapeUnspool(size: size, seed: seed, holdAt: holdAt, drawsOverlay: drawsOverlay)
+        unspool = u
+        refreshIdle()
+        if drawsOverlay {
+            if let sp = spare, sp.size == size, sp.seed == seed {
+                // Built ahead: the tape is there at once.
+                spare = nil
+                if holdAt == nil {
+                    u.adopt(sp.ribbon)
+                    MixtapeManifest.log.info("mixtape knock: spare ribbon (built ahead in \(Int(sp.ribbon.buildSeconds * 1000)) ms)")
+                } else {
+                    Self.join(u, prebuilt: sp.ribbon)
+                }
+            } else if let b = spareBuilding, b.size == size, b.seed == seed {
+                spareWaiter = u          // joins when the spare being built is done
+            } else {
+                Self.join(u, prebuilt: nil)
+            }
+        }
+        Task { [weak self] in
+            guard holdAt == nil else { return }
+            try? await Task.sleep(nanoseconds: UInt64(UnspoolTimeline.end * 1e9))
+            if let self, self.unspool === u { self.endUnspool() }
+        }
+    }
+
+    /// Builds (or adopts) the ribbon off the main thread, catches it up with
+    /// the gag there, then hands it over.
+    nonisolated private static func join(_ u: MixtapeUnspool, prebuilt: UnspoolRibbon?) {
+        Task.detached(priority: .userInitiated) {
+            let r = u.buildRibbon(prebuilt: prebuilt)
+            await MainActor.run {
+                MixtapeManifest.log.info("mixtape knock: nest built in \(Int(r.build * 1000)) ms\(prebuilt != nil ? " (ahead)" : "", privacy: .public), ribbon joined at t = \(String(format: "%.2f", r.readyAt), privacy: .public) s")
+            }
+        }
+    }
+
+    /// The size and seed the next knock will use: the debug settings, else
+    /// a medium mess with a fresh seed.
+    private func nextKnockSpec() -> (size: UnspoolSize, seed: UInt64) {
+        let d = UserDefaults.standard
+        let size = d.string(forKey: "debug.mixtapeMess").flatMap(UnspoolSize.init(rawValue:)) ?? .medium
+        let seed = d.object(forKey: "debug.mixtapeSeed") != nil ? UInt64(bitPattern: Int64(d.integer(forKey: "debug.mixtapeSeed")))
+            : UInt64.random(in: 0..<1_000_000)
+        return (size, seed)
+    }
+
+    /// Builds the next knock's ribbon in the background (once; low priority).
+    private func prepareSpare() {
+        let d = UserDefaults.standard
+        guard knockEnabled, spare == nil, spareBuilding == nil,
+              d.object(forKey: "debug.mixtapeRibbon") == nil || d.bool(forKey: "debug.mixtapeRibbon") else { return }
+        let spec = nextKnockSpec()
+        spareBuilding = spec
+        Task { [weak self] in
+            let r = await Task.detached(priority: .utility) { UnspoolRibbon(tuning: spec.size.tuning, seed: spec.seed) }.value
+            guard let self else { return }
+            self.spareBuilding = nil
+            MixtapeManifest.log.info("mixtape knock: spare nest (\(spec.size.rawValue, privacy: .public) seed \(spec.seed)) built in \(Int(r.buildSeconds * 1000)) ms")
+            if let w = self.spareWaiter {
+                self.spareWaiter = nil
+                if self.unspool === w { Self.join(w, prebuilt: r) }
+            } else {
+                self.spare = (spec.size, spec.seed, r)
+            }
+        }
+    }
+
+    /// The knock with the debug settings: debug.mixtapeMess small|medium|large
+    /// (medium), debug.mixtapeSeed (random), debug.mixtapeRibbon NO (no ribbon
+    /// or pencil drawn), and with `hold`, debug.mixtapeHoldAt <s>.
+    func debugKnock(hold: Bool) {
+        let d = UserDefaults.standard
+        var (size, seed) = nextKnockSpec()
+        // No fixed seed: use the one already built (or being built) ahead.
+        if d.object(forKey: "debug.mixtapeSeed") == nil {
+            if let sp = spare, sp.size == size { seed = sp.seed }
+            else if let b = spareBuilding, b.size == size { seed = b.seed }
+        }
+        let holdAt = hold && d.object(forKey: "debug.mixtapeHoldAt") != nil ? d.double(forKey: "debug.mixtapeHoldAt") : nil
+        let overlay = d.object(forKey: "debug.mixtapeRibbon") == nil || d.bool(forKey: "debug.mixtapeRibbon")
+        knock(size: size, seed: seed, holdAt: holdAt, drawsOverlay: overlay)
+    }
+
+    private func endUnspool() {
+        guard let u = unspool else { return }
+        MixtapeManifest.log.info("mixtape knock: \(u.frames) frames drawn, max gap \(Int(u.maxGap * 1000)) ms, \(u.longGaps) over 50 ms; simulation \(Int(u.stepSeconds * 1000)) ms, drawing \(Int(UnspoolBoxCanvas.drawSeconds * 1000)) ms in all, ribbon fills per frame \(UnspoolRibbonCanvas.fills / max(1, u.frames)); per second \(u.perSecond.map(String.init).joined(separator: " "), privacy: .public)")
+        unspool = nil
+        UnspoolBoxCanvas.drawSeconds = 0
+        UnspoolRibbonCanvas.fills = 0
+        spareWaiter = nil
+        MixtapeManifest.log.info("mixtape knock: done")
+        refreshIdle()
+        if phase == .seated { prepareSpare() }
     }
 
     private func hold(_ p: Phase, _ seconds: Double) async {
@@ -388,7 +528,22 @@ final class MixtapeModel: ObservableObject {
         while current?.key != desired?.key {
             if let c = current {
                 MixtapeManifest.log.info("mixtape eject: \(c.key, privacy: .public)")
-                await hold(.opening, Self.doorTime)
+                if let u = unspool {
+                    let gt = u.time(Date())
+                    if u.holdAt == nil && gt >= UnspoolTimeline.doorClose {
+                        // The gag's door is already closing: let it finish,
+                        // then the normal eject (no jump back open).
+                        try? await Task.sleep(nanoseconds: UInt64(max(0, UnspoolTimeline.end - gt) * 1e9))
+                        endUnspool()
+                        await hold(.opening, Self.doorTime)
+                    } else {
+                        // A song change mid-gag: the tape is simply back in,
+                        // and the door is open, so straight to the eject.
+                        endUnspool()
+                    }
+                } else {
+                    await hold(.opening, Self.doorTime)
+                }
                 await hold(.ejecting, Self.ejectTime)
                 current = nil
                 label = nil
@@ -445,13 +600,13 @@ final class MixtapeModel: ObservableObject {
 
     private func refreshIdle() {
         idleTask?.cancel()
-        let idle = !playing && (phase == .empty || phase == .seated) && !running
+        let idle = !playing && (phase == .empty || phase == .seated) && !running && unspool == nil
         guard idle else { timelinePaused = false; return }
         // Let the reels ease out and the needles fall to rest first.
         idleTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard !Task.isCancelled, let self else { return }
-            if !self.playing && !self.running && (self.phase == .empty || self.phase == .seated) {
+            if !self.playing && !self.running && self.unspool == nil && (self.phase == .empty || self.phase == .seated) {
                 self.timelinePaused = true
             }
         }

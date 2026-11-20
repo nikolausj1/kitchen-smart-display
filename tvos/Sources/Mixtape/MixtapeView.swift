@@ -61,6 +61,7 @@ struct MixtapeView: View {
         .onAppear { model.ingest(state) }
         .onChange(of: state) { _, s in model.ingest(s) }
         .onChange(of: remote.seq) { _, _ in model.press() }
+        .onReceive(NotificationCenter.default.publisher(for: .mixtapeKnock)) { _ in model.debugKnock(hold: false) }
     }
 }
 
@@ -107,17 +108,24 @@ private struct MixtapeAnimatedLayer: View {
     var body: some View {
         let phase = model.phase
         let t = now.timeIntervalSince(model.phaseStart)
-        let door = Self.doorOpen(phase: phase, t: t)
+        // The knock gag (MixtapeUnspool.swift): its door pop wins over the
+        // phase's door, and the transport stands still while it runs (the
+        // music plays on; the lamp stays lit).
+        let gag = model.unspool
+        let gt = gag?.time(now)
+        if let gag, let gt { gag.step(to: gt) }
+        let door = max(Self.doorOpen(phase: phase, t: t), gt.map(UnspoolTimeline.doorOpen) ?? 0)
+        let hubSpin = gt.map(MixtapeUnspool.hubSpinDegrees) ?? 0
         let tape = model.tape(for: model.current)
         let f = model.windFraction(now)
-        let driving = phase == .seated && model.playing
+        let driving = phase == .seated && model.playing && gag == nil
         // The lamp behind the window is on while the deck is playing or
         // paused with a tape in; it dims out as the door opens for the eject.
         let lampOn = tape != nil && model.current != nil && (model.playing || model.paused)
             && (phase == .seated || phase == .closing)
         model.clock.step(now: now, .init(
             driving: tape != nil && driving,
-            playing: tape != nil && model.playing && phase == .seated,
+            playing: tape != nil && model.playing && phase == .seated && gag == nil,
             paused: model.paused, lampOn: lampOn,
             key: phase == .seated ? model.current?.key : nil,
             f: f, r0: tape?.packMinRadius ?? 0.03, R: tape?.packMaxRadius ?? 0.04,
@@ -142,7 +150,7 @@ private struct MixtapeAnimatedLayer: View {
                 TapeGroup(tape: tape, load: load, images: imgs,
                           packTexture: model.deckImages?.pack ?? imgs.pack,
                           label: model.label,
-                          F: F, angleL: model.clock.angleL, angleR: model.clock.angleR,
+                          F: F, angleL: model.clock.angleL, angleR: model.clock.angleR + hubSpin,
                           f: f, lamp: model.clock.lamp, jitter: model.clock.packJitter)
                     .frame(width: sr.width, height: sr.height)
                     .scaleEffect(m.scale)
@@ -154,11 +162,21 @@ private struct MixtapeAnimatedLayer: View {
                 doorLayers(imgs, open: door, tapeIn: tape != nil && model.current != nil)
             }
 
+            // The spilled tape, over the open door.
+            if let gag, let gt, let ribbon = gag.ribbon, gag.drawsOverlay {
+                UnspoolRibbonCanvas(ribbon: ribbon, t: gt, F: F)
+            }
+
             if let imgs = model.deckImages {
                 keyOverlays(imgs)
             }
             vuNeedles()
             if let imgs = model.deckImages { tapeCounter(imgs) }
+
+            // The pencil, over everything.
+            if let gag, gag.drawsOverlay, let gt, let tape, let pose = UnspoolTimeline.pencil(gt) {
+                UnspoolPencilCanvas(pose: pose, hub: CGPoint(x: F.x(tape.hubR.x), y: F.y(tape.hubR.y)), F: F)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .allowsHitTesting(false)

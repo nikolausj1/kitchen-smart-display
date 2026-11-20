@@ -198,7 +198,8 @@ struct RootView: View {
             #if targetEnvironment(simulator)
             // Sim-only remote: this Mac has no Simulator window to press keys in, so
             //   xcrun simctl spawn "$SIM" defaults write $B debug.remote "select 1"
-            // runs the same handler the Siri Remote does (select | left | right | up | down | playpause). The
+            // runs the same handler the Siri Remote does (select | left | right | up | down | playpause), plus `knock` (the
+            // Mixtape deck's unspool gag, MixtapeUnspool.swift). The
             // second word only has to differ from the last one, so the same button can be pressed twice.
             .task {
                 var last = UserDefaults.standard.string(forKey: "debug.remote") ?? ""
@@ -214,6 +215,7 @@ struct RootView: View {
                     case "up":        handleMove(.up)
                     case "down":      handleMove(.down)
                     case "playpause": handlePlayPause()
+                    case "knock":     NotificationCenter.default.post(name: .mixtapeKnock, object: nil)  // the unspool gag
                     default: break
                     }
                 }
