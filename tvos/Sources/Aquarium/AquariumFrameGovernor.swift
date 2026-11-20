@@ -138,6 +138,7 @@ extension AquariumScene {
         for (i, m) in sideMirrors.enumerated() { m.refreshInterval = mirrorEvery; m.refreshPhase = AquariumScene.sidePhase(index: i, interval: mirrorEvery) }
         surfaceMirror?.refreshInterval = mirrorEvery
         water.thinShafts(tier >= 2)
+        plantBed?.reef?.applyTier(tier)   // overnight (reef): the dense tentacle and spine layers from tier 2 up
         let s = CGFloat(base.shadowMapSize) / (tier >= 2 ? 2 : 1)
         if lighting.key.shadowMapSize.width != s {
             lighting.key.shadowMapSize = CGSize(width: s, height: s)
