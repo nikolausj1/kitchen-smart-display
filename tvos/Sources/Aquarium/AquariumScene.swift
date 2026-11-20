@@ -370,6 +370,7 @@ public final class AquariumScene {
             sand.scoop = SIMD4((o.x + o.y) / 2, (o.z + o.w) / 2 - 2, max(20, (o.y - o.x) / 2), 11)
             let hs = AquariumScape(composition: c, tank: tank, sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
             hs.sleeveSide = AquariumSleevePhysics.lpSide * options.sleeveScale
+            hs.detail = quality.appleTVPreset ? 1 : 2   // hardscape round: the densest wood on the top tier only
             hs.build(medium: medium)
             sand.contacts = hs.contacts
             scape = hs
