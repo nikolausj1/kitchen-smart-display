@@ -133,7 +133,7 @@ public final class AquariumArowana: AquariumAnimals, AquariumCritterFollow, Aqua
 
         // eyes: gold irises, big pupils
         if let e = a.rig["eyes"] as? [String: Any], let r = HeroAsset.vec(e["right"]), let rad = (e["radius"] as? Double).map({ Float($0) }) {
-            let em = CritterEye.material(iris: SIMD3(0.78, 0.58, 0.26), ring: SIMD3(0.86, 0.74, 0.50), pupil: 0.40, glossy: 0.08)
+            let em = CritterEye.material(iris: SIMD3(0.20, 0.15, 0.08), ring: SIMD3(0.80, 0.66, 0.38), pupil: 0.62, glossy: 0.05)   // a big dark eye in a gold ring
             scene.medium.apply(to: em)
             for side: Float in [1, -1] {
                 let ce = CritterEye(radius: rad, material: em, segments: 24)
