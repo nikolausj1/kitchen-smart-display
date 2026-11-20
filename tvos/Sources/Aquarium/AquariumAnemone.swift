@@ -191,7 +191,8 @@ extension AquariumReef {
                     let a = Float(i) / Float(segs) * 2 * .pi
                     let n3 = AQNoise3.value(SIMD3(cos(a) * 2.2, f * 3.1, sin(a) * 2.2), seed: seed)
                     let wob = 1 + 0.12 * (n3 - 0.5) * 2 * (1 - 0.6 * f)
-                    let c = st.column * (0.35 + 0.45 * f) * (0.85 + 0.3 * n3)
+                    // (an anemone's foot is in the shade of its own crown: dark, it reads as shadow, never as a pot)
+                    let c = (anemoneBody && !isHost ? st.stalk * 0.3 : st.column * (0.35 + 0.45 * f)) * (0.85 + 0.3 * n3)
                     m.add(SIMD3(cos(a) * rad * wob, y + min(0, fold(a, 1)) * pow(f, 3), sin(a) * rad * wob), simd_normalize(SIMD3(cos(a), 0.35 + 0.6 * f, sin(a))),
                           SIMD2(Float(i) / Float(segs) * 0.999, -2 - f), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, f, 0), amp: 0)
                 }
@@ -241,6 +242,7 @@ extension AquariumReef {
             var L = D * rng.range(st.length.lowerBound, st.length.upperBound) * (0.85 + 0.25 * rn)
             var r0 = D * st.radius * rng.range(0.78, 1.22)
             if form == .bubble && rng.unit() > st.bulbs { form = .finger; L *= rng.range(1.0, 1.25); r0 *= 0.85 }
+            if anemoneBody && st.form == .bubble { L *= rng.range(1.15, 1.45) }   // long enough to spill over the rim
             // lean: inner stand, outer arch out over the rim and turn back up; every one off its radial a little
             let azi = a + rng.gauss() * 0.35
             let dirOut = SIMD3<Float>(cos(azi), 0, sin(azi))
@@ -251,7 +253,7 @@ extension AquariumReef {
             if mop && anemoneBody {
                 // a bubble tip's crown spills outward and down over the rock: the outer ring past horizontal
                 th0 = min(1.75, max(0.0, 0.1 + 1.45 * pow(rn, 1.25) + rng.gauss() * 0.22))
-                droop = rng.range(0.15, 0.85) * rn * rn
+                droop = rng.range(0.4, 1.25) * pow(rn, 1.5)
             }
             if isHost {
                 // the giant's crown spills over its rock: outer fingers splay and arch down, inner ones curl up

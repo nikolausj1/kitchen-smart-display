@@ -275,7 +275,7 @@ public final class AquariumReef {
             for show in lr.spec.showSeats where placed < nAnem {
                 guard let seat = seatOn(show.at) else { continue }
                 let up = simd_normalize(seat.n * 0.3 + SIMD3(0, 0.75, 0.08))
-                addAnemone(seat: seat.p, up: up, diameter: show.diameter * (density < 0.9 ? 0.95 : 1), sink: 1.6, species: show.species, medium: medium)
+                addAnemone(seat: seat.p, up: up, diameter: show.diameter * (density < 0.9 ? 0.95 : 1), sink: 1.6 + 0.035 * show.diameter, species: show.species, medium: medium)
                 taken.append((seat.p, show.diameter * 0.42))
                 placed += 1
             }
@@ -398,7 +398,9 @@ public final class AquariumReef {
                 }
             }
             guard !knob else { rej2[3] += 1; continue }
-            addAnemone(seat: st.p, up: up, diameter: D, sink: sink, species: name, medium: medium)
+            // (anemones pass: the foot goes a little deeper, so the disc's rim lies on the rock)
+            let anem = !["gsp", "mushroom", "toadstool", "xenia"].contains(name)
+            addAnemone(seat: st.p, up: up, diameter: D, sink: sink + (anem ? 0.035 * D : 0), species: name, medium: medium)
             if hostNow { host = (st.p + up * (3 - sink), D / 2) }
             hiddenUsed.formUnion(hs)
             passLog.append(pass)
