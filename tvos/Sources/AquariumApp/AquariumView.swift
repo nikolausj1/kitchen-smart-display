@@ -254,7 +254,9 @@ final class AquariumHost: ObservableObject {
         var u = utsname(); uname(&u)
         let id = withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         guard id.hasPrefix("AppleTV"), let major = Int(id.dropFirst(7).split(separator: ",").first ?? "") else { return 0 }
-        return major <= 14 ? 5 : 0
+        // device-2 (measured 2026-11-20): the Apple TV 4K (4th gen) holds a locked 30 at 1080p only from tier 6 (Night
+        // Reef) to 8 (Bright Water), so it starts at 6 and probes up from there
+        return major <= 14 ? 5 : 6
     }
 
     /// The drawable for a governor tier (the preset's below tier 6). Main thread; SceneKit picks the new drawable
