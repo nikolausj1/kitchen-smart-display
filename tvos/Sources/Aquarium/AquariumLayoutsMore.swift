@@ -84,7 +84,7 @@ extension AquariumComposition {
             // 0: the big piece, butt buried at the left foot, leaning right and twisting up past the middle, tip snapped
             AQBranchSpec(points: Self.arm([P(-53, 1, -29), P(-49, 15, -30), P(-45, 31, -33), P(-36, 47, -37), P(-21, 59, -41), P(-1, 65, -44), P(17, 68, -46)], wander: 1.6, &w), r0: 5.2, r1: 0.9, flare: true),
             // 1: a slimmer piece from the right foot, leaning left, crossing in front of the big one near the top
-            AQBranchSpec(points: Self.arm([P(50, 1, -37), P(47, 14, -36), P(42, 30, -35), P(32, 46, -34), P(17, 58, -33), P(-1, 65, -32), P(-19, 69, -33)], wander: 1.4, &w), r0: 3.9, r1: 0.7, flare: true),
+            AQBranchSpec(points: Self.arm([P(50, 1, -37), P(47, 14, -36), P(42, 30, -35), P(32, 46, -34), P(17, 58, -33), P(-1, 64, -32), P(-19, 66, -33)], wander: 1.4, &w), r0: 3.9, r1: 0.7, flare: true),
             // 2: the fork off the big piece, up and back to the left
             AQBranchSpec(points: Self.arm([P(-41, 39, -35), P(-50, 52, -41), P(-57, 64, -46)], wander: 1.4, &w), r0: 2.3, r1: 0.5),
             // 3: the fork off the right piece, up and back to the right
