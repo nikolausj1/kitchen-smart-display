@@ -263,7 +263,8 @@ public struct AquariumCommunity {
         // overnight (reeffish): "more fish ... cool and exotic": a yellow tang, a small school of blue-green chromis over the
         // reef and two royal grammas by the rock (all in view all the time: the tank is small and they are the show)
         Member(species: "yellowtang", role: .resident, count: 1, weight: 4),
-        Member(species: "chromis", role: .resident, count: 7, weight: 1),
+        // (the chromis are out: under the actinic light the shared skin shader lights their blue-green as a neon stripe
+        // and they read as flat cyan cut-outs; the species, its builder and its skin stay for a later pass)
         Member(species: "royalgramma", role: .resident, count: 2, weight: 1),
     ], maxWeight: 60, minWeight: 2)
 
