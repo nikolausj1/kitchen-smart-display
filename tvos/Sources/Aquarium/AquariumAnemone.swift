@@ -100,7 +100,7 @@ extension AquariumReef {
                 return AnemoneLook(stalk: SIMD3(0.20, 0.16, 0.08), body: SIMD3(0.40, 0.34, 0.18), band: SIMD3(0.52, 0.48, 0.26),
                                    tip: SIMD3(0.55, 1.0, 0.45), disc: SIMD3(0.18, 0.14, 0.07), mouth: SIMD3(0.18, 0.14, 0.07),
                                    column: SIMD3(0.32, 0.26, 0.18), form: .finger, count: 150, length: 0.30...0.42, radius: 0.016,
-                                   glow: 0.55, trans: SIMD3(0.45, 0.5, 0.2), stalkH: 0.12, discR: 0.24)
+                                   glow: 0.55, trans: SIMD3(0.45, 0.5, 0.2), stalkH: 0.04, discR: 0.26)
             case "toadstool":
                 // round 4c: a toadstool leather coral (Sarcophyton): a smooth cream stalk flaring into a wide cap
                 // carpeted with short tan polyps
@@ -167,7 +167,10 @@ extension AquariumReef {
         // tentacles reach for the light: world up in the animal's frame (a disc on a steep face still opens upward)
         let lift = orient.inverse.act(SIMD3<Float>(0, 1, 0))
         let rich = density >= 0.9
-        let discY: Float = st.stalkH * D, Rd: Float = st.discR * D
+        // anemones proper (not the stalked corals) show almost no column: a wide soft oral disc whose rim lies on
+        // the rock, the foot a squat cone tucked under it into the crevice (anemones pass, owner: "cupcakes")
+        let anemoneBody = st.stalkH <= 0.06 && !["gsp", "mushroom"].contains(species)
+        let discY: Float = st.stalkH * D, Rd: Float = st.discR * D * (anemoneBody && st.form == .bubble ? 1.15 : 1)
         let seed = UInt32(truncatingIfNeeded: rng.next())
         // the disc margin undulates (strongly on the magnificent: its crown folds like a skirt); r: 0 centre, 1 rim
         let foldAmp: Float = (st.form == .finger ? 0.11 : 0.025) * D
@@ -176,12 +179,13 @@ extension AquariumReef {
         // the column: a knobbly flared cylinder from well inside the rock up to the disc
         do {
             let segs = rich ? 22 : 16, rings = 6
-            let footY = isHost ? -0.06 * D : -0.2 * D   // (the host's foot stays inside its shelf, not out of the spire's face)
+            let footY = isHost ? -0.06 * D : (anemoneBody ? -0.09 * D : -0.2 * D)   // (the host's foot stays inside its shelf)
             var rows = [UInt32]()
             for j in 0...rings {
                 let f = Float(j) / Float(rings)
                 let y = footY + (discY + 0.2 - footY) * f
-                let rad = (isHost ? 0.11 * D : 0.15 * D) + (Rd - (isHost ? 0.11 * D : 0.15 * D)) * pow(f, 2.5)
+                let rad = anemoneBody && !isHost ? Rd * (0.42 + 0.55 * pow(f, 0.7))
+                    : (isHost ? 0.11 * D : 0.15 * D) + (Rd - (isHost ? 0.11 * D : 0.15 * D)) * pow(f, 2.5)
                 rows.append(UInt32(m.vertexCount))
                 for i in 0...segs {
                     let a = Float(i) / Float(segs) * 2 * .pi
@@ -244,6 +248,11 @@ extension AquariumReef {
             let mop = st.form == .bubble
             var th0 = mop ? min(1.3, max(0.0, 0.12 + 1.15 * pow(rn, 1.4) + rng.gauss() * 0.2)) : 0.08 + 0.75 * pow(rn, 1.5) + rng.gauss() * 0.12
             var droop = mop ? rng.range(0.05, 0.3) * rn : rng.range(0.3, 1.0) * (0.15 + 0.85 * rn) * (form == .bubble ? 0.6 : 1)
+            if mop && anemoneBody {
+                // a bubble tip's crown spills outward and down over the rock: the outer ring past horizontal
+                th0 = min(1.75, max(0.0, 0.1 + 1.45 * pow(rn, 1.25) + rng.gauss() * 0.22))
+                droop = rng.range(0.15, 0.85) * rn * rn
+            }
             if isHost {
                 // the giant's crown spills over its rock: outer fingers splay and arch down, inner ones curl up
                 th0 = 0.15 + 1.05 * pow(rn, 1.2) + rng.gauss() * 0.15

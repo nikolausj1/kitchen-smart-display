@@ -196,7 +196,7 @@ public final class AquariumReef {
         // the showpiece anemones: 15 to 25 cm across, two to four per layout (by density)
         // round 4c: a layout may ask for more (the reef tank: seven, the TV preset scaling them down) or none
         let nAnem = comp.reefAnemones.map { n in n == 0 ? 0 : max(2, Int((Float(n) * min(1, density + 0.15)).rounded())) }
-            ?? max(density > 0.2 ? 2 : 0, min(4, Int((3 * density + rng.unit() * 0.9).rounded(.down))))
+            ?? (max(density > 0.2 ? 2 : 0, min(4, Int((3 * density + rng.unit() * 0.9).rounded(.down)))) + (comp.choice == .d && density > 0.2 ? 1 : 0))
         var placed = 0
         // seats: low to mid height, facing up and forward, rock on two to seven sides of a ring (a crevice holds the
         // foot, a shoulder carries it), open water over the crown, and the crown seen from the couch
@@ -337,13 +337,14 @@ public final class AquariumReef {
             // overnight: torch corals and bigger anemones (owner: "I would like the anemones to be bigger"); the pink
             // bubble tips have their own seats on the live rock
             let marineMix = sc.liveRock != nil
-                ? ["torch", "bta_orange", "toadstool", "gsp", "bta_purple", "mushroom", "xenia", "torch", "bta_green", "sebae", "mushroom",
-                   "gsp", "bta_cream", "torch", "mushroom", "bta_orange", "xenia", "gsp", "toadstool", "bta_purple", "mushroom", "torch"]
+                // (anemones pass: no toadstool or xenia, they read as cups and bare cylinders)
+                ? ["torch", "bta_orange", "gsp", "bta_purple", "mushroom", "torch", "bta_green", "sebae", "mushroom",
+                   "gsp", "bta_cream", "torch", "mushroom", "bta_orange", "gsp", "bta_purple", "mushroom", "torch"]
                 : ["bta_rose", "toadstool", "bta_orange", "gsp", "mushroom", "sebae", "xenia", "bta_green", "mushroom", "bta_purple",
                    "gsp", "bta_cream", "mushroom", "xenia", "bta_rose", "magnifica", "gsp", "bta_orange", "mushroom", "toadstool", "bta_purple", "xenia"]
             let name = hostNow ? "magnifica" : (comp.marine ? marineMix[(placed - (comp.reefHost != nil ? 1 : 0)) % marineMix.count] : meshNames[placed % meshNames.count])
             // magnificent anemones are the big ones; bubble tips 17 to 22 cm (reef: 19 to 27)
-            var D: Float = hostNow ? comp.reefHost! : (comp.marine ? rng.range(19, 27) : (name == "magnifica" ? rng.range(21, 25) : rng.range(17, 22)))
+            var D: Float = hostNow ? comp.reefHost! : (comp.marine ? rng.range(19, 27) : (name == "magnifica" ? rng.range(25, 29) : rng.range(21, 26)))
             if !hostNow && comp.marine {
                 switch name {
                 case "toadstool": D = rng.range(18, 23)
@@ -478,7 +479,8 @@ public final class AquariumReef {
             }
         }
         // feather dusters: out of crevices low on the stones, facing out and up, in twos and threes
-        let nWormSites = max(0, Int(((comp.marine ? 6 : 3) * density).rounded()))
+        // (anemones pass: the feather dusters read as grey fluff in the freshwater tanks; a reef keeps them)
+        let nWormSites = comp.marine ? max(0, Int((6 * density).rounded())) : 0
         var sites = 0
         for a in anchors where sites < nWormSites {
             let n = simd_normalize(a.n)
