@@ -71,7 +71,7 @@ final class AquariumTank {
         // this size are built: with the wider framing the front corners are in view, and black reads as a real seam.
         let sil = SCNMaterial()
         sil.lightingModel = .physicallyBased
-        sil.diffuse.contents = AQColor.aq(0.018, 0.019, 0.020)
+        sil.diffuse.contents = AQColor.aq(0.30, 0.33, 0.32)   // clear silicone (was black: it read as a border)
         sil.roughness.contents = NSNumber(value: 0.3)
         sil.isDoubleSided = true
         medium.apply(to: sil)
@@ -602,7 +602,9 @@ final class AquariumTank {
             float inBead = smoothstep(-bw - 0.04, -bw + 0.02, s);
             float sq = (s + bw * 0.55) / 0.05;
             float sheen = exp(-sq * sq) * 0.05;
-            shCol = float3(0.010, 0.011, 0.012) + float3(0.6, 0.75, 0.7) * sheen * lit;
+            // clear silicone (overnight, shell: black read as a black border round the picture): a grey, slightly
+            // milky seam with a wet sheen
+            shCol = float3(0.075, 0.090, 0.088) * lit + float3(0.6, 0.75, 0.7) * sheen * 3.0 * lit;
             shA = inBead;
         } else {
             float f = s / g;
@@ -612,8 +614,8 @@ final class AquariumTank {
             float mid = 0.55 + 0.45 * sin(f * 3.14159);
             float grain = 0.88 + 0.24 * fract(sin(floor(y * 5.0) * 91.7) * 43758.5453);
             float under = (y < aq_shellB.z) ? 0.78 : 1.0;   // under the water the edge sees the tank, above it the light
-            shCol = shGlass * (0.11 * mid * grain * under + 0.24 * inner + 0.15 * outer) * lit;
-            shCol *= 1.0 - 0.55 * exp(-qs * qs);           // the silicone behind the inner face darkens a band
+            shCol = shGlass * (0.34 * mid * grain * under + 0.55 * inner + 0.40 * outer) * lit;
+            shCol *= 1.0 - 0.30 * exp(-qs * qs);           // the silicone behind the inner face greys a band
         }
     } else if (shKind < 1.5) {
         float g = aq_shellB.x;
@@ -626,7 +628,7 @@ final class AquariumTank {
             float qt = t / 0.05, qa = (g - t - 0.045) / 0.035;
             float top = exp(-qt * qt);
             float arris = exp(-qa * qa);
-            shCol = (shGlass * (0.020 + 0.13 * top + 0.08 * arris) + gravel * 0.7) * shK;
+            shCol = (shGlass * (0.07 + 0.30 * top + 0.22 * arris) + gravel * 1.1) * shK;
         } else {
             float edge = 0.04 * fract(sin(floor(x * 2.0) * 39.3468) * 43758.5453);
             shCol = (t < g + edge) ? shGlass * 0.04 * shK : float3(0.006, 0.006, 0.006);
@@ -763,7 +765,7 @@ final class AquariumTank {
             for x in 0..<Wd {
                 let wx = (Float(x) / Float(Wd - 1) - 0.5) * 900  // plane spans -450 ... 450
                 let near = exp(-(wx * wx) / (2 * 110 * 110)) * exp(-pow(max(0, wy - 84) / 60, 2))
-                var k: Float = 0.055 + 0.085 * near   // sRGB bytes (the image is colour managed)
+                var k: Float = 0.030 + 0.050 * near   // sRGB bytes (the image is colour managed): a dark room, the tank its main light
                 // a picture frame over the right half: its lower edge at about y 92, from x 8 to 78
                 let inX = soft(4, 12, wx) * (1 - soft(74, 82, wx))
                 let inY = soft(89.5, 94.5, wy)
