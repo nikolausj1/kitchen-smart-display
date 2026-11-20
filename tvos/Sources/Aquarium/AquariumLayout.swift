@@ -88,7 +88,8 @@ public struct AquariumOptions {
     public var framing: Float = AquariumOptions.defaultFraming
     /// Floating plant rafts, as a share of the default (12 rafts): 0 none, 2 a jungle surface (round 4d, plants).
     public var floatingPlants: Float = 1
-    public static let defaultFraming: Float = 1.07
+    /// 0: fit the glass to the picture's edges (overnight, shell; `AquariumScene.fillFraming`). Positive: the old centred framing.
+    public static let defaultFraming: Float = 0
     public init() {}
 }
 
