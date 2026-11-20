@@ -460,6 +460,8 @@ public final class AquariumScene {
         waterRoot.addChildNode(water.node)
 
         lighting.build(scene: scene, caustics: quality.causticGobo ? caustics : nil, background: options.background)
+        // overnight (shell): SceneKit draws an area light's rectangle; the old bar housing hid it, the new fixture does not
+        lighting.bar.drawsArea = false
         // quality: shadow maps and taps (the defaults are what AquariumLighting builds: 4096 / 24, 2048 / 16)
         if quality.shadowMapSize != 4096 || quality.shadowSamples != 24 {
             let s = CGFloat(quality.shadowMapSize)

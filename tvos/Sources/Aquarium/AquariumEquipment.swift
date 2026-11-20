@@ -244,9 +244,8 @@ public final class AquariumEquipment: AquariumComponent {
     static func airGlassMaterial() -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .lambert   // not .constant: a constant material gets no interpolated normal for the modifier (it came out flat)
-        m.diffuse.contents = AQColor.black
-        m.blendMode = .alpha
-        m.transparency = 0.999
+        m.diffuse.contents = AquariumWater.white1x1()
+        m.blendMode = .add        // glass in air brightens its edges and hardly darkens what is behind (alpha came out opaque)
         m.writesToDepthBuffer = false
         m.isDoubleSided = false   // the far wall is the same thin glass: one surface of each is enough
         m.shaderModifiers = [.fragment: airGlassFragment]
@@ -259,6 +258,7 @@ public final class AquariumEquipment: AquariumComponent {
     #pragma arguments
     float4 aq_fixLight;
 
+    #pragma transparent
     #pragma body
     float3 gN = normalize(_surface.normal);
     float3 gV = normalize(-_surface.position);
@@ -277,7 +277,7 @@ public final class AquariumEquipment: AquariumComponent {
     gc += gL * pow(max(0.0, gw.y), 14.0) * 0.9 * (0.4 + gF);
     gc += float3(0.02) * gF;
     // mostly additive: glass in air brightens its edges, it hardly darkens what is behind
-    _output.color = float4(gc, clamp(0.01 + 0.035 * gEdge, 0.0, 0.06));
+    _output.color = float4(gc, 0.0);
     """
 
 
