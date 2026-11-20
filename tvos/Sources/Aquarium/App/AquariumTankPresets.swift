@@ -661,7 +661,7 @@ public struct AquariumTankPreset: Equatable {
         AquariumTankPreset(name: "Night Reef", blurb: "A darker reef of caves under actinic blue: lionfish, tang, mandarins and the clownfish pair",
                            layout: .i, stone: .dragon,
                            // (no octopus, Justin 2026-11-20: "the way it moves its arms does not look believable"; no seahorses)
-                           community: AquariumTankCommunity([.init("nerite_snail", 1)], named: "nightreef"),
+                           community: AquariumTankCommunity([.init("nerite_snail", 1), .init("cuttlefish", 1)], named: "nightreef"),
                            mood: .actinic, water: .marine, seed: 414),
     ]
 

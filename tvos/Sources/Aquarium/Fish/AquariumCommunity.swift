@@ -209,6 +209,8 @@ public struct AquariumCommunity {
         Member(species: "lionfish", role: .resident, count: 1, weight: 8),
         Member(species: "bluetang", role: .loner, count: 1, weight: 5, presence: 0.75, band: 18...62, boldness: 0.6, netCatchable: 0),
         Member(species: "mandarin", role: .pair, count: 2, weight: 1, presence: 0.8, band: 3...14, boldness: 0.4, netCatchable: 0),
+        Member(species: "moray", role: .resident, count: 1, weight: 0, netCatchable: 0),
+        Member(species: "reefshark", role: .resident, count: 1, weight: 0, netCatchable: 0),
     ], maxWeight: 40, minWeight: 2)
     /// Species pass 3: the archerfish shooting flies off the frame over the water, hatchetfish beside them, cardinals.
     public static let archers = AquariumCommunity(name: "archers", members: [
@@ -332,6 +334,9 @@ extension AquariumCommunity {
         }
         // the blue tang: a cruiser with its own brain (BlueTang/AquariumBlueTang.swift; as a school of one it hovered)
         out["bluetang"] = { scene, scale, label, _ in AquariumBlueTang(scene: scene, scale: scale, label: label) }
+        // overnight (reefheroes): the moray in the rockwork and the juvenile blacktip reef shark (their own sizes, not scaled)
+        out["moray"] = { scene, _, label, _ in AquariumMoray(scene: scene, label: label) }
+        out["reefshark"] = { scene, _, label, _ in AquariumReefShark(scene: scene, label: label) }
         out["betta"] = { scene, scale, label, _ in
             guard let b = AquariumBetta(scene: scene, scale: scale, label: label) else { return nil }
             betta = b
