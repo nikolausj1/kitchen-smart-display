@@ -245,15 +245,26 @@ final class MixtapeModel: ObservableObject {
             // First appearance: no eject, no insert. Seat the tape (or not).
             seenFirst = true
             desired = want
-            if var w = want {
-                w.variant = pickVariant(for: w.key)
-                lastVariant = w.variant
-                current = w
-                setPhase(.seated)
-                prefetch(w, variant: w.variant)
-                // Cold start: the tape is already seated; its label fades in
-                // once the art has had its chance to load (cap 1.5 s).
-                relabel(w, waitForArt: true, isInsert: true)
+            if let w = want {
+                prefetchYear(w)
+                if MixtapeReleaseYear.shared.pending(w.key) {
+                    // A song this TV has not looked up before: its decade chooses the tape, so the well
+                    // stays empty until the year is in (same cap as the art), then the tape is seated.
+                    // `running` keeps the insert sequence from starting meanwhile.
+                    running = true
+                    Task { [weak self] in
+                        let t0 = Date()
+                        while MixtapeReleaseYear.shared.pending(w.key), Date().timeIntervalSince(t0) < Self.artCap {
+                            try? await Task.sleep(nanoseconds: 50_000_000)
+                        }
+                        guard let self else { return }
+                        self.running = false
+                        if let d = self.desired { self.seat(d) } else { self.setPhase(.empty) }
+                        self.refreshIdle()
+                    }
+                } else {
+                    seat(w)
+                }
             } else {
                 setPhase(.empty)
             }
@@ -295,11 +306,43 @@ final class MixtapeModel: ObservableObject {
     }
 
     // variant = fnv1a32(key) mod count; step on a repeat of the previous tape.
+    // Since 2026-11-19 the song's decade narrows the choice first (MixtapeAge): the hash and the step then
+    // work inside that decade's tapes. A song with no known year chooses among all of them, as before.
     private func pickVariant(for key: String) -> Int {
-        let n = max(1, tapes.count)
-        var v = Int(fnv1a32(key) % UInt32(n))
-        if n > 1, v == lastVariant { v = (v + 1) % n }
-        return v
+        var pool = Array(0..<max(1, tapes.count))
+        if case .year(let y) = MixtapeReleaseYear.shared.known(key) {
+            let group = MixtapeAge.group(year: y)
+            let same = tapes.indices.filter { MixtapeAge.group(of: tapes[$0]) == group }
+            if !same.isEmpty { pool = same }
+        }
+        var i = Int(fnv1a32(key) % UInt32(pool.count))
+        if pool.count > 1, pool[i] == lastVariant { i = (i + 1) % pool.count }
+        return pool[i]
+    }
+
+    /// Looks the song's year up while the old tape is still ejecting, so the right decade's tape is the one
+    /// that comes down. When the answer lands, the tape it now calls for is loaded.
+    private func prefetchYear(_ load: MixtapeLoad) {
+        let years = MixtapeReleaseYear.shared
+        guard !load.isRadio, !load.title.isEmpty, !load.artist.isEmpty,
+              years.known(load.key) == .unknown, !years.pending(load.key) else { return }
+        let task = years.start(key: load.key, artist: load.artist, title: load.title)
+        Task { [weak self] in
+            guard case .year = await task.value, let self else { return }
+            if let d = self.desired, d.key == load.key, self.current?.key != load.key { self.prefetch(d) }
+        }
+    }
+
+    /// Cold start: the tape is simply there, no insert.
+    private func seat(_ load: MixtapeLoad) {
+        var w = load
+        w.variant = pickVariant(for: w.key)
+        lastVariant = w.variant
+        current = w
+        setPhase(.seated)
+        prefetch(w, variant: w.variant)
+        // Its label fades in once the art has had its chance to load (cap 1.5 s).
+        relabel(w, waitForArt: true, isInsert: true)
     }
 
     private func scheduleGraceCheck() {
@@ -375,8 +418,9 @@ final class MixtapeModel: ObservableObject {
                 let settled = now.timeIntervalSince(desiredSince) >= Self.settle
                 let artReady = d.isRadio || (d.artURL.map { art[$0] != nil || artFailed.contains($0) } ?? true)
                 let tapeReady = tapeImages[tapes.isEmpty ? "" : tapes[pickVariant(for: d.key) % tapes.count].id] != nil
+                let yearReady = !MixtapeReleaseYear.shared.pending(d.key)
                 let waitedOnAssets = now.timeIntervalSince(max(t0, desiredSince)) >= Self.artCap
-                if settled && ((artReady && tapeReady) || waitedOnAssets) { break }
+                if settled && ((artReady && tapeReady && yearReady) || waitedOnAssets) { break }
                 if now.timeIntervalSince(t0) >= Self.gapCap { break }
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
@@ -421,6 +465,7 @@ final class MixtapeModel: ObservableObject {
             let t = tapes[(variant ?? pickVariant(for: load.key)) % tapes.count]
             Task { await ensureTapeImages(t) }
         }
+        prefetchYear(load)
         guard let url = load.artURL, art[url] == nil, !artInFlight.contains(url) else { return }
         artInFlight.insert(url)
         Task { [weak self] in
@@ -493,6 +538,8 @@ final class MixtapeModel: ObservableObject {
         let pick = MixtapeLabelStyle.pick(key: load.key, tapeCount: tapes.count)
         let layout = l?.style.layout.rawValue ?? "none"
         MixtapeManifest.log.info("mixtape label: \(load.key, privacy: .public) -> \(tapeID, privacy: .public) / \(layout, privacy: .public) / \(pick.typeset.rawValue, privacy: .public) (hash layout \(pick.layout.rawValue, privacy: .public), \(Int(l?.millis ?? 0)) ms)")
+        let t = tape(for: load)
+        MixtapeManifest.log.info("mixtape age: \(load.key, privacy: .public) -> \(String(describing: MixtapeReleaseYear.shared.known(load.key)), privacy: .public), tape \(tapeID, privacy: .public) (\(t.map { MixtapeAge.group(of: $0).rawValue } ?? "?", privacy: .public), tagged \(t?.wear ?? "?", privacy: .public))")
         for line in l?.inks ?? [] {
             MixtapeManifest.log.info("mixtape ink: \(load.key, privacy: .public): \(line, privacy: .public)")
         }

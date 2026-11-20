@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import os
 
 // View selection for the TV shell.
 enum TVView: Int, CaseIterable {
@@ -194,6 +195,30 @@ struct RootView: View {
                     revertVideosIfIdle()
                 }
             }
+            #if targetEnvironment(simulator)
+            // Sim-only remote: this Mac has no Simulator window to press keys in, so
+            //   xcrun simctl spawn "$SIM" defaults write $B debug.remote "select 1"
+            // runs the same handler the Siri Remote does (select | left | right | up | down | playpause). The
+            // second word only has to differ from the last one, so the same button can be pressed twice.
+            .task {
+                var last = UserDefaults.standard.string(forKey: "debug.remote") ?? ""
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    let v = UserDefaults.standard.string(forKey: "debug.remote") ?? ""
+                    guard v != last else { continue }
+                    last = v
+                    switch v.split(separator: " ").first.map(String.init) ?? "" {
+                    case "select":    handleSelect()
+                    case "left":      handleMove(.left)
+                    case "right":     handleMove(.right)
+                    case "up":        handleMove(.up)
+                    case "down":      handleMove(.down)
+                    case "playpause": handlePlayPause()
+                    default: break
+                    }
+                }
+            }
+            #endif
             // A dashboard nudge ("Show Photos" on the hub's admin page), one-shot,
             // arriving through the 30 s hub settings poll. Same as a remote
             // press: the morning auto-show and everything else carry on.
@@ -277,6 +302,11 @@ struct RootView: View {
         let moved = Date()
         clock.lastMove = moved
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            // the thumb shifting as it clicks the centre is not a swipe: the centre button always wins
+            if let s = clock.lastSelectDown {
+                let dt = moved.timeIntervalSince(s)
+                if dt > -0.25 && dt < 0.35 { RemoteLog.note("move \(dir) dropped: centre click"); return }
+            }
             if let p = clock.lastArrowPress, abs(p.timeIntervalSince(moved)) < 0.6 {
                 // a click: skip the track, once per press (a held press repeats the move)
                 if clock.lastSkipPress != p { clock.lastSkipPress = p; if dir < 0 { contextLeft() } else { contextRight() } }
@@ -285,6 +315,7 @@ struct RootView: View {
             // a swipe: one tank change per gesture (a long swipe sends several moves)
             guard aquariumShowing, Date().timeIntervalSince(clock.lastTankStep) > 0.9 else { return }
             clock.lastTankStep = Date()
+            RemoteLog.note("swipe \(dir): tank step")
             NotificationCenter.default.post(name: .aquariumTankStep, object: nil, userInfo: ["step": dir])
         }
     }
@@ -319,6 +350,7 @@ struct RootView: View {
     // music presence. Deliberately inert on Today (no accidental Sonos
     // transport from a resting thumb).
     private func handleSelect() {
+        RemoteLog.note("select on \(router.view), backdrop \(tvSettings.framedBackdrop.label)")
         switch router.view {
         case .settings:
             toggleCurrentSettingsRow()
@@ -455,6 +487,18 @@ final class RemoteClock {
     var lastSkipPress: Date?
     var lastMove: Date?
     var lastTankStep = Date.distantPast
+    /// When the centre button last went down (SelectPressCatcher's press observer).
+    var lastSelectDown: Date?
+}
+
+/// One line per remote event, to the unified log and stdout (`devicectl device process launch --console`
+/// shows the prints), so a press that does nothing on the TV can be traced.
+enum RemoteLog {
+    private static let log = Logger(subsystem: "com.nikolaus.kitchendisplay.tv", category: "remote")
+    static func note(_ s: String) {
+        log.info("remote: \(s, privacy: .public)")
+        print("remote: \(s)")
+    }
 }
 
 private struct SelectPressCatcher: UIViewRepresentable {
@@ -492,6 +536,13 @@ private struct SelectPressCatcher: UIViewRepresentable {
         // recognizer fires on release however long the button was down, so
         // without this a long press would also step the backdrop.
         private var swallowNextTap = false
+        // The centre button a second way (2026-11-19: on the TV the centre button did not leave the Aquarium).
+        // `tap` also follows the thumb on the touch surface, and a thumb that has rested or slid there (as it
+        // has after swiping through tanks) can fail it before the click. This one sees presses only, never
+        // touches, and never waits on another recognizer; whichever of the two reports a release first acts,
+        // the other is ignored for that press.
+        private var press: UILongPressGestureRecognizer?
+        private var lastFire = Date.distantPast
         var onArrowPress: ((Int) -> Void)?
         private var arrows: [UILongPressGestureRecognizer] = []
         var arrowsEnabled = false { didSet { arrows.forEach { $0.isEnabled = arrowsEnabled } } }
@@ -508,6 +559,14 @@ private struct SelectPressCatcher: UIViewRepresentable {
             hold.minimumPressDuration = 0.8
             window.addGestureRecognizer(hold)
             self.hold = hold
+            let press = UILongPressGestureRecognizer(target: self, action: #selector(selectPressed(_:)))
+            press.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+            press.allowedTouchTypes = []
+            press.minimumPressDuration = 0
+            press.cancelsTouchesInView = false
+            press.delegate = self
+            window.addGestureRecognizer(press)
+            self.press = press
             // Arrow presses (a click on the clickpad's edge or ring), seen the moment they go down. They only
             // observe: recognition is simultaneous with everything else and enabled only while the Aquarium shows.
             for type in [UIPress.PressType.leftArrow, .rightArrow] {
@@ -524,10 +583,25 @@ private struct SelectPressCatcher: UIViewRepresentable {
             }
         }
 
-        @objc private func fire() {
-            if swallowNextTap { swallowNextTap = false; return }
-            // a click at the end of a swipe (thumb pressing as it lands) is not a backdrop change
-            if arrowsEnabled, Date().timeIntervalSince(RemoteClock.shared.lastTankStep) < 0.5 { return }
+        @objc private func fire() { released("tap") }
+
+        @objc private func selectPressed(_ g: UILongPressGestureRecognizer) {
+            switch g.state {
+            case .began: RemoteClock.shared.lastSelectDown = Date()
+            case .ended: released("press")
+            default: break
+            }
+        }
+
+        /// The centre button came up, reported by `tap`, by `press`, or by both within the same instant.
+        /// The centre button always wins: it is never dropped for a swipe that came just before it (it was,
+        /// within 0.5 s of a tank change, until 2026-11-19); the swipe side drops moves around a click instead.
+        private func released(_ via: String) {
+            let now = Date()
+            guard now.timeIntervalSince(lastFire) > 0.12 else { return }   // the other recognizer, same press
+            lastFire = now
+            if swallowNextTap { swallowNextTap = false; RemoteLog.note("select (\(via)) swallowed: the hold acted"); return }
+            RemoteLog.note("select via \(via)")
             onSelect?()
         }
 

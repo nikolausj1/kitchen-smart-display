@@ -1,8 +1,8 @@
 ---
 title: "Mixtape - Cassette Deck Now Playing"
 created: 2026-09-23
-modified: 2026-10-16
-version: 1.9
+modified: 2026-11-19
+version: 2.1
 author: Claude Fable 5.1 (claude-fable-5-1)
 tags: [design, apple-tv, kitchen-display, music, now-playing, mixtape, blender]
 ---
@@ -286,6 +286,44 @@ builders in `scripts/mixtape/build_label_concepts*.py`) settled this:
 - Same song, same tape, on both screens, across launches.
 - Avoid the **same variant twice in a row**: if the next song hashes to the current
   variant, step to the next index.
+
+## Tape age (2026-11-19)
+
+Justin: the condition of the tape should follow the year the song came out. Older
+songs get the beat-up tapes, newer songs the clean ones. **No new art and no new
+wear effects:** the wear is already in the fourteen tapes' own pictures, so the
+song's decade only narrows which tape it gets. (A first pass that drew extra
+scratches and a continuous label wear was removed the same day: not what was asked.)
+
+| Song's year | Group | Tapes |
+|---|---|---|
+| 1979 and before | battered | the four tagged `heavy`: `basf_ce2_blank`, `fuji_dr_printed`, `maxell_udxl2_blank`, `sony_hf_printed` |
+| 1980 to 1999 | used | the four tagged `medium`: `fuji_dr_blank`, `maxell_udxl2_printed`, `memorex_dbs_printed`, `tdk_sax_blank` |
+| 2000 and after | clean | the four tagged `light` (`basf_ce2_printed`, `memorex_dbs_blank`, `sony_hf_blank`, `tdk_sax_printed`) plus `test_black` and `test_clear` |
+
+- The two test tapes are tagged `medium` but their pictures are clean, so they are
+  grouped by how they look (`MixtapeAge.group(of:)`, by brand "Test"). The manifest's
+  `wear` tag is untouched and still tells the label printer how worn the ink is.
+- **Choosing** (`pickVariant`): the hash and the no-repeat step from "Choosing the
+  tape" now work inside the decade's group. Same song, same tape, as before.
+- **No year** (radio, no match, no network): any of the fourteen, exactly as before.
+- **The year.** Sonos gives no date, so `MixtapeReleaseYear` looks each song up once
+  in the iTunes Search API (artist and title only, no key) and caches it in the
+  app's Caches folder. Editions are stripped from the title ("(2011 Remaster)",
+  " - Single Version"); the year is the one most matching results agree on, the
+  same artist exactly counting double, ties to the earlier year. Not the earliest
+  result: one mis-dated entry would win (a "Miles Davis Sextet" So What dated 1939
+  against fourteen from 1959).
+- **Timing.** The lookup starts while the old tape ejects, and the insert waits for
+  it under the same 1.5 s cap as the art. At a cold start with a song this TV has
+  never looked up, the well stays empty for that moment, then the tape is seated.
+  A year that arrives after the cap does not swap a seated tape; the song gets its
+  decade's tape from the next play on.
+- **Debug:** `-debug.mixtapeYear 1972` makes every song that year. The log line
+  `mixtape age:` gives the year, the tape and its group for each insert.
+- The fourteen tapes by tag: `_review/mixtape-tapes-by-wear.png`.
+- Checked in the simulator 2026-11-19 (nine songs, each on a tape of its decade's
+  group). Not on the TV yet.
 
 ## Eject and insert
 
