@@ -116,7 +116,8 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
         let (mesh, tris) = buildMesh()
         triangleCount = tris
         m.lightingModel = .physicallyBased
-        let skins = Self.skin(top: top)
+        let skins = Self.skinCache[top] ?? Self.skin(top: top)
+        Self.skinCache[top] = skins
         m.diffuse.contents = skins.albedo; RHKit.prep(m.diffuse)
         m.normal.contents = skins.normal; RHKit.prep(m.normal)
         m.normal.intensity = 0.8
@@ -302,6 +303,21 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
                     out = v.compactMap { tunnel(world: world, mouth: $0.mouth + SIMD3(0, r + 0.4, 0), inward: $0.inside - $0.mouth, r: r) }
                 }
             }
+        }
+        // the live rock's caves (the reef publishes them: mouth, a point deep inside, size, depth)
+        if out.isEmpty, let caves = scene.plantBed?.reef?.caves {
+            for c in caves where c.depth > 0 {
+                var inward = c.inside - c.mouth
+                inward.y *= 0.5
+                let m = c.mouth + SIMD3(0, max(0, r + 0.4 - c.height * 0.5) , 0)
+                if let t = tunnel(world: world, mouth: m, inward: inward, r: r) { out.append(t) }
+                else {
+                    // trust the reef's numbers: clear for its depth, out of sight in its back half
+                    let d = min(c.depth, simd_length(c.inside - c.mouth) + 2)
+                    out.append(AquariumReefDen(mouth: m, inward: inward, depth: d, hiddenAt: max(3, d * 0.55), radius: r))
+                }
+            }
+            RHKit.note("moray: reef caves \(caves.count), dens \(out.count)")
         }
         if !out.isEmpty { return Array(out.prefix(4)) }
         var cands = [(AquariumReefDen, Float)]()
@@ -768,6 +784,8 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
 
     /// The snowflake skin: albedo (cream with two rows of dark dendritic blotches holding yellow spots, dark speckle, a
     /// dark-mottled snout, a pale belly) and a normal map (fine skin creases, the pores along the jaws).
+    /// Painted once per process and quality level (a tank swap reuses them).
+    static var skinCache: [Bool: (albedo: CGImage?, normal: CGImage?)] = [:]
     static func skin(top: Bool) -> (albedo: CGImage?, normal: CGImage?) {
         let W = top ? 2048 : 1024, H = top ? 512 : 256
         var rng = AquariumRandom(seed: 0x5A0F)

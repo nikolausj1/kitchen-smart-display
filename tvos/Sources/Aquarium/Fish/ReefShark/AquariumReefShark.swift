@@ -85,7 +85,8 @@ public final class AquariumReefShark: AquariumAnimals, FishSocial {
         triangleCount = tris
         let m = material
         m.lightingModel = .physicallyBased
-        let skins = Self.skin(top: top)
+        let skins = Self.skinCache[top] ?? Self.skin(top: top)
+        Self.skinCache[top] = skins
         m.diffuse.contents = skins.albedo; RHKit.prep(m.diffuse)
         m.normal.contents = skins.normal; RHKit.prep(m.normal)
         m.normal.intensity = 0.7
@@ -250,6 +251,13 @@ public final class AquariumReefShark: AquariumAnimals, FishSocial {
                                              world.sdf(p + SIMD3(0, 0, e)) - world.sdf(p - SIMD3(0, 0, e)))
                         if simd_length(g) < 1e-4 { g = SIMD3(0, 1, 0) }
                         p += simd_normalize(g) * (need - d) * 0.5
+                    }
+                    // the giant host anemone on the spire shelf: keep well clear of its crown
+                    if let ha = sc.hostAnemone {
+                        let away = p - ha.position
+                        let dd = simd_length(away)
+                        let want = ha.radius + 16
+                        if dd < want && dd > 1e-3 { p += away / dd * (want - dd) * 0.5 }
                     }
                     p.x = max(-58, min(58, p.x))
                     p.z = max(-45, min(-11, p.z))
@@ -505,6 +513,8 @@ public final class AquariumReefShark: AquariumAnimals, FishSocial {
     /// The body skin (u along the body from the snout, v round it: 0 the right side, 0.25 the back, 0.75 the belly):
     /// countershading with a soft wavy line, the white flank band reaching forward from the pelvic fins, the five gill
     /// slits, the mouth's crescent and the nostrils under the snout, the pores on the snout, a faint lateral line.
+    /// Painted once per process and quality level (a tank swap reuses them).
+    static var skinCache: [Bool: (albedo: CGImage?, normal: CGImage?)] = [:]
     static func skin(top: Bool) -> (albedo: CGImage?, normal: CGImage?) {
         let W = top ? 2048 : 1024, H = top ? 1024 : 512
         let TL = Self.TL, sEnd: Float = 0.83 * TL

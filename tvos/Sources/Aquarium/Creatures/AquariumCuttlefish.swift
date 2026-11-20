@@ -86,7 +86,9 @@ public final class AquariumCuttlefish: AquariumAnimals {
         m.clearCoat.contents = NSNumber(value: 0.2)
         m.clearCoatRoughness.contents = NSNumber(value: 0.3)
         m.isDoubleSided = true
-        m.normal.contents = AquariumCuttlefish.papillae(top: top); RHKit.prep(m.normal)
+        let pap: CGImage? = AquariumCuttlefish.papillaeCache[top] ?? AquariumCuttlefish.papillae(top: top)
+        AquariumCuttlefish.papillaeCache[top] = pap
+        m.normal.contents = pap; RHKit.prep(m.normal)
         m.normal.intensity = 0.7
         scene.medium.apply(to: m, extra: [.geometry: AQCuttleShaders.geometry, .surface: AQCuttleShaders.surface])
         m.setValue(NSValue(scnVector4: SCNVector4(0, 1.2, 0, 0)), forKey: "aq_cfin")
@@ -611,6 +613,7 @@ enum AQCuttleShaders {
 extension AquariumCuttlefish {
     /// The skin's relief: papillae (small raised points, a few larger) and fine creases, as a normal map in the mesh's uv
     /// (along, around). 1024 x 512 on the top tier, 512 x 256 below.
+    static var papillaeCache: [Bool: CGImage?] = [:]
     static func papillae(top: Bool) -> CGImage? {
         let W = top ? 1024 : 512, H = top ? 512 : 256
         var hgt = [Float](repeating: 0, count: W * H)
