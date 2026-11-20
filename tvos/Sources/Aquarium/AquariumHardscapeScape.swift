@@ -1139,6 +1139,8 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     // crevices of the scan: darker albedo and occluded ambient
     float cavity = smoothstep(0.15, 0.6, mk.b);
     float topSilt = smoothstep(0.5, 0.95, tn.y);
+    // tops seen at a grazing angle: the scan's dark blotches foreshorten into stripes, so their darks are lifted there
+    alb = pow(max(alb, float3(1e-4)), float3(mix(1.0, 0.82, topSilt)));
     float3 d = _surface.diffuse.rgb * alb * aq_triGain * mix(mix(0.72, 0.9, topSilt), 1.0, cavity) * mix(0.85, 1.0, mk.r);
     _surface.ambientOcclusion *= mix(0.35, 1.0, mk.r);
     _surface.roughness = mix(0.72, 0.98, mk.g);

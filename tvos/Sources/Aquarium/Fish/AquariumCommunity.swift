@@ -265,6 +265,9 @@ public struct AquariumCommunity {
         Member(species: "yellowtang", role: .resident, count: 1, weight: 4),
         Member(species: "chromis", role: .resident, count: 7, weight: 1),
         Member(species: "royalgramma", role: .resident, count: 2, weight: 1),
+        // overnight (reefheroes): the moray in its den and the juvenile blacktip reef shark
+        Member(species: "moray", role: .resident, count: 1, weight: 0, netCatchable: 0),
+        Member(species: "reefshark", role: .resident, count: 1, weight: 0, netCatchable: 0),
     ], maxWeight: 60, minWeight: 2)
 
     /// The default (the most impressive that fits the TV budget).
@@ -337,6 +340,9 @@ extension AquariumCommunity {
         }
         // the blue tang: a cruiser with its own brain (BlueTang/AquariumBlueTang.swift; as a school of one it hovered)
         out["bluetang"] = { scene, scale, label, _ in AquariumBlueTang(scene: scene, scale: scale, label: label) }
+        // overnight (reefheroes): the moray in the rockwork and the juvenile blacktip reef shark (their own sizes, not scaled)
+        out["moray"] = { scene, _, label, _ in AquariumMoray(scene: scene, label: label) }
+        out["reefshark"] = { scene, _, label, _ in AquariumReefShark(scene: scene, label: label) }
         // overnight (reeffish): Night Reef's new fish, each a painted skin on a shipped mesh. The yellow tang on the tang's
         // brain; the chromis and the royal grammas as schools (Chromis/, RoyalGramma/, YellowTang/)
         out["yellowtang"] = { scene, scale, label, _ in AquariumBlueTang(scene: scene, scale: scale, species: .yellowTang, label: label) }
