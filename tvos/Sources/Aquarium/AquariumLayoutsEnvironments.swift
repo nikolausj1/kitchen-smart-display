@@ -193,75 +193,29 @@ extension AquariumComposition {
         let P = Self.Q
         wood = []
         anubiasOnWood = []
-        // A rock piece placed on the two pieces before it (AquariumScape: `y` set). A run of them climbs: each sits
-        // on the previous two, so the stacks rise into peaks with overhangs and shelves between.
-        func on(_ x: Float, _ z: Float, _ rx: Float, _ ry: Float, _ rz: Float, yaw: Float, tx: Float = 0, tz: Float = 0, detail: Int = 5) -> AQRockSpec {
-            AQRockSpec(x: x, z: z, radii: P(rx, ry, rz), yaw: yaw, tiltX: tx, tiltZ: tz, y: 0, detail: detail)
-        }
-        rocks = [
-            // the left arch over the octopus cave (round 4f: 12 cm further left, out from behind the album) (the first capped pair makes the cave), then the left stack
-            // climbing from it toward the back corner
-            AQRockSpec(x: -49.0, z: -42, radii: P(8.5, 13, 8), yaw: 0.3, sink: 0.12),
-            AQRockSpec(x: -25.0, z: -43, radii: P(8.5, 14, 8), yaw: -0.4, sink: 0.12),
-            on(-37.0, -43, 21, 6, 12, yaw: 0.08, tx: 0.05, tz: -0.06, detail: 6),
-            on(-43.0, -46, 13, 8, 9, yaw: 0.9, tz: 0.15),
-            on(-39.0, -48, 11, 9, 8, yaw: 2.0, tz: -0.2),
-            on(-46.0, -49, 9, 10, 7, yaw: 0.4, tz: 0.25),
-            on(-42.0, -50, 7, 8, 6, yaw: 1.4, tz: -0.1),
-        ]
-        // the two proven lean stones (left foot, centre), live rock
-        rocks += [
-            AQRockSpec(x: 1, z: -37, radii: P(12.5, 16, 9.5), yaw: 0.3, tiltZ: -0.05, sink: 0.22, detail: 6),
-            AQRockSpec(x: -46, z: -25, radii: P(10, 12, 7.5), yaw: 0.5, tiltZ: 0.1, sink: 0.22)
-        ]
-        rocks += [
-            // the right reef: a broad base and a stack rising to the highest peak, a shelf jutting out at the front
-            AQRockSpec(x: 30, z: -44, radii: P(10, 13, 8), yaw: 1.1, sink: 0.12),
-            AQRockSpec(x: 56, z: -43, radii: P(10, 15, 8), yaw: -0.6, sink: 0.12),
-            on(43, -44, 22, 6, 12, yaw: -0.1, tz: 0.07, detail: 6),
-            on(48, -46, 13, 9, 9, yaw: 0.7, tz: -0.18),
-            on(42, -48, 11, 10, 8, yaw: 2.4, tz: 0.2),
-            on(50, -49, 9, 11, 7, yaw: 1.0, tz: -0.25),
-            on(45, -50, 7, 9, 6, yaw: 0.3, tz: 0.1),
-            // the back wall between the stacks, lower, holed with gaps
-            // (round 4c review: no spires) broad, low back pieces with gaps between
-            AQRockSpec(x: 14, z: -51, radii: P(12, 11, 6), yaw: 1.4, tiltZ: -0.08, sink: 0.12),
-            AQRockSpec(x: -2, z: -50, radii: P(8, 8, 6), yaw: 0.5, tiltZ: 0.1, sink: 0.15),
-            AQRockSpec(x: 26, z: -52, radii: P(7, 7, 5), yaw: 2.7, sink: 0.15),
-            AQRockSpec(x: 66, z: -48, radii: P(9, 14, 6), yaw: 2.2, tiltZ: -0.1, sink: 0.12),
-            // a low rock at the front left for a group of anemones large on screen
-            // (round 4f: moved back to leave the front left as open sand for the garden eels and the seagrass)
-            AQRockSpec(x: -62, z: -35, radii: P(10, 6, 8), yaw: 1.2, tiltZ: 0.05, sink: 0.25),
-            // round 4f: two small arches at the back you can see blue water through
-            // a small arch at the right back you can see blue water through
-            AQRockSpec(x: 58, z: -53, radii: P(3.5, 8, 3.5), yaw: 0.4, sink: 0.1),
-            AQRockSpec(x: 70, z: -53, radii: P(3.5, 9, 3.5), yaw: 1.9, sink: 0.1),
-            AQRockSpec(x: 64, z: -53, radii: P(9, 3, 4.5), yaw: 0.1, tiltZ: 0.05, y: 0),
-            // the host anemone's low rock, front right of the sand channel, never behind an album
-            AQRockSpec(x: 34, z: -15, radii: P(11, 5.5, 8.5), yaw: 0.3, tiltZ: -0.04, sink: 0.25),
-            // rubble and shoulders: seats for the anemones and corals, crevices for the worms
-            AQRockSpec(x: -60, z: -38, radii: P(8, 9, 6), yaw: 1.7, tiltZ: -0.12),
-            AQRockSpec(x: 62, z: -30, radii: P(7, 8, 5.5), yaw: 2.6, sink: 0.25),
-            AQRockSpec(x: -21, z: -30, radii: P(5, 4.5, 4.5), yaw: 0.6, sink: 0.3),
-            AQRockSpec(x: 18, z: -30, radii: P(6, 6, 5), yaw: 2.1, sink: 0.3),
-            AQRockSpec(x: 54, z: -19, radii: P(5, 4, 4.5), yaw: 0.9, sink: 0.35),
-            AQRockSpec(x: -66, z: -16, radii: P(4, 3.5, 3.5), yaw: 0.9, sink: 0.35),
-            AQRockSpec(x: 66, z: -10, radii: P(3.5, 3, 3), yaw: 2.9, sink: 0.4),
-            AQRockSpec(x: 22, z: -7, radii: P(2.2, 1.6, 1.8), yaw: 0.5, sink: 0.4, detail: 4),
-            AQRockSpec(x: -30, z: -6, radii: P(1.8, 1.3, 1.5), yaw: 1.5, sink: 0.4, detail: 4)
-        ]
-        mounds = [SIMD4(-26, -46, 26, 2.0), SIMD4(44, -47, 24, 2.0)]
+        // Overnight (reef package): the rockwork is live rock built as one distance field (AquariumReefRock.swift):
+        // a left massif over the moray's den, a central spire with the giant host anemone on its top shelf, a right
+        // massif with a long low cave, an arch from the spire to each side, rubble, the pink bubble tip's low rock
+        // front right. (The stacked displaced stones of round 4 were "really bad" to the owner.)
+        rocks = []
+        var lr = r.fork("liverock")
+        liveRock = AQLiveRockSpec.nightReef(&lr)
+        mounds = [SIMD4(-50, -46, 26, 2.0), SIMD4(50, -47, 24, 2.0), SIMD4(0, -46, 18, 1.5)]
         openSand = SIMD4(-26, 22, -22, 0)
         landings = [
-            // round 4c (lead review): the album stands in the sand channel only, so both sides stay a reef
+            // round 4c (lead review): the album stands in the sand channel only, so both sides stay a reef; it leans
+            // on the spire's front face
             AQLandingRequest(name: "lean on the centre rock", kind: .leanOnRock, x: 0, z: -22, yaw: 0),
             AQLandingRequest(name: "open sand", kind: .openSand, x: -2, z: -8, yaw: 0)
         ]
         plants = []
         reefAnemones = 20
-        openSandPatch = SIMD3(-44, -12, 18)   // round 4f/g: the eels' and seagrass's open sand, front left (18 cm for eight eels)
-        reefHost = 30
-        reefHostAt = SIMD2(34, -15)
+        // the eels' and seagrass's open sand, front left (overnight: was (-44, -12, 18), whose front edge was 6 cm
+        // past the front glass: an eel stood outside the tank); clear of the moray's den mouth at z -31
+        openSandPatch = SIMD3(-40, -15, 11)
+        // the giant host anemone sits on the spire's top shelf (liveRock.hostSeat); reefHost is its crown diameter
+        reefHost = 46
+        reefHostAt = SIMD2(2.5, -46.5)
         marine = true
         outflow = P(60, 70.5, -46); outflowDir = P(-1, 0, 0.22); intake = P(66, 22, -51.5)
         heater = P(-66.5, 50, -51); airstone = SIMD2(4, -51); thermometer = SIMD2(61, 62)

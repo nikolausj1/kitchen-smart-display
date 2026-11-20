@@ -138,6 +138,7 @@ extension AquariumScene {
         surfaceMirror?.refreshInterval = mirrorEvery
         water.thinShafts(tier >= 2)
         treasureChest?.applyPerformanceTier(tier)   // overnight: the chest's bubble counts and refraction, top tier only
+        plantBed?.reef?.applyTier(tier)   // overnight (reef): the dense tentacle and spine layers from tier 2 up
         let s = CGFloat(base.shadowMapSize) / (tier >= 2 ? 2 : 1)
         if lighting.key.shadowMapSize.width != s {
             lighting.key.shadowMapSize = CGSize(width: s, height: s)
