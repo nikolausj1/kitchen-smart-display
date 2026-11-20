@@ -188,6 +188,10 @@ public final class AquariumStage {
                                                       skip: Set(cast?.extras.keys.map { $0 } ?? []),
                                                       wrap: { a in profile.map { TimedAnimals(a, $0) } ?? a })
         }
+        // overnight render pass: the tank's photographic grade (light balance, water, camera) before the mood
+        // controller, which takes the camera and the medium as its base; then anisotropic filtering on everything built
+        aq.applyGrade(AquariumGrade.for(mood: config.mood, water: config.water, background: options.background))
+        aq.applyTextureFiltering(maxAnisotropy: config.quality.anisotropy)
         if let m = config.mood { stage.mood = AquariumMoodController(scene: aq, mood: m, water: config.water ?? .clear) }
         return stage
     }

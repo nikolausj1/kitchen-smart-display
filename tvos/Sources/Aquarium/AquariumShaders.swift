@@ -298,8 +298,10 @@ enum AQShaders {
         if (gid.x >= w || gid.y >= hh) return;
         // The light bar is a long source: each point of it throws its own caustic pattern, shifted by its
         // angle, so the sum is smeared along the bar (x) by `blur` cm and stays sharper front to back.
+        // (overnight render pass) a 1024 texture's texels are half the size: three taps along the bar still cover
+        // the smear, so the sharper caustics cost twice the 512 texture, not four times
         float acc = 0.0;
-        const int NX = 6;
+        const int NX = w >= 1024 ? 3 : 6;
         for (int sy = 0; sy < 2; sy++) for (int sx = 0; sx < NX; sx++) {
             float2 uv = (float2(gid) + float2((float(sx) + 0.5) / float(NX), 0.25 + 0.5 * sy)) / float2(w, hh);
             float2 p = P.origin + uv * P.size;

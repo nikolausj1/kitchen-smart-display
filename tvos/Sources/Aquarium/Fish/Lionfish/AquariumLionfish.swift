@@ -18,12 +18,16 @@ extension FishSpecies {
         s.lengthSpread = 0.02
         s.waveE0 = 0.04; s.tailAmp = 0.06; s.wavelength = 1.1; s.beatF0 = 1.2; s.beatF1 = 5
         s.thrustBL = 6; s.glideTau = 0.8
-        s.turnHover = 0.5; s.turnBeat = 5; s.turnEscape = 20
+        s.turnHover = 0.32; s.turnBeat = 5; s.turnEscape = 20   // (overnight: it turns slowly, fans spread)
         s.pitchMax = 0.45
         s.cruiseBL = 0.18
         s.depthBand = 10...45
         s.eyeLook = FishEyeLook(inner: SIMD3(0.9, 0.35, 0.2), outer: SIMD3(0.55, 0.12, 0.08), pupil: 0.15)
         s.meshFinOpacity = 0.6
+        // overnight (reeffish): the mesh's own folded pectorals were a stiff dark plate over the flank; the ray fans replace
+        // them, so they shrink into the hinge. A little skin response so the maroon bands read under the actinic blue.
+        s.meshPecScale = 0.04
+        s.meshSkinGlow = 0.2
         return s
     }
 }
@@ -39,6 +43,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     private let geometry: SCNGeometry
     private let masks: [FishUniformMask]
     private let finMaterial: SCNMaterial
+    private let webMaterial: SCNMaterial
     private let baseRandom: AquariumRandom
     private var rng: AquariumRandom
     private var simTime: Double = 0
@@ -55,6 +60,12 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     private var spread: Float = 0.7
     private var swing: Float = 0
     private var gape: Float = 0
+    // overnight: the head-down stalking tilt (rad, visual, on top of the motor's pitch), the rays' flow (forward speed
+    // and turn rate as the fins feel them, eased so the rays trail and lag) and a slow idle sway
+    private var stalkTilt: Float = 0.06
+    private var flowF: Float = 0
+    private var flowTurn: Float = 0
+    private var flowLift: Float = 0
     // tap the glass (AquariumHide.swift): bolt to cover, hold by the shared clock, then back to hovering
     private var taps = FishTapWatch()
     private var hide: FishHide
@@ -79,6 +90,14 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         let fn = SCNNode(geometry: fins)
         fn.name = "fish.lionfish.rays"
         fishNode.addChildNode(fn)
+        // the membranes between the rays: their own see-through material (no depth write) in a second node
+        let webs = Self.finGeometry(outline: info.map { FishOutline($0) }, webs: true)
+        webMaterial = Self.material(medium: scene.medium, web: true)
+        webs.materials = [webMaterial]
+        let wn = SCNNode(geometry: webs)
+        wn.name = "fish.lionfish.webs"
+        wn.renderingOrder = 1
+        fishNode.addChildNode(wn)
         node.addChildNode(fishNode)
         node.name = label
         shade = FishShade(node: fishNode)
@@ -90,6 +109,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         motor = FishMotor(species: species, length: species.lengthCM, position: start, yaw: 0.4, rng: baseRandom.fork("motor"))
         act = .hover; actLeft = rng.range(8, 16); goal = start; prey = nil
         fanPhase = 0; spread = 0.7; swing = 0; gape = 0
+        stalkTilt = 0.06; flowF = 0; flowTurn = 0; flowLift = 0
         taps.reset(); hide.end(); hide.murk = 0; lastMurkT = 0
     }
 
@@ -108,11 +128,13 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             case .lunge:
                 it.speed = 6 * motor.L; it.gait = .burstCoast; it.urgency = 1
             case .herd:
-                it.speed = min(0.35 * motor.L, d * 0.5); it.gait = .hover
+                // stalking: a slow creep, fans spread forward, head down
+                it.speed = min(0.16 * motor.L, d * 0.35); it.gait = .hover
             default:
-                it.speed = min(max(species.cruiseBL, 0.35) * motor.L, d * 0.4); it.gait = d > 2 * motor.L ? .burstCoast : .hover
-                // drifting a little nose down (a posture: it had sunk down behind the rock and stayed there)
-                it.direction = simd_normalize(it.direction + SIMD3(0, -0.1, 0))
+                // overnight: it hovers almost still and drifts (no tail bursts to get about: Justin, "realism"); a slow
+                // drift toward the next spot, the body turning slowly to follow
+                it.speed = min(0.1 * motor.L, d * 0.2); it.gait = .hover
+                it.direction = simd_normalize(it.direction + SIMD3(0, -0.05, 0))
             }
             motor.gapeBias = gape
             if hide.active { it = hide.intent(for: motor) }
@@ -145,15 +167,27 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             swing += (swingT - swing) * min(1, h * (act == .lunge ? 8 : 1.0))
             fanPhase += h * 2 * .pi * (act == .herd ? 0.55 : 0.35)
             gape += ((act == .lunge ? 1 : 0) - gape) * min(1, h * 12)
+            // head down when it stalks (and a little at rest), level for the lunge; a slow sway of its own
+            let tiltT: Float = act == .herd ? 0.42 : (act == .lunge || hide.active ? 0.05 : 0.1 + 0.05 * sin(Float(simTime) * 0.23))
+            stalkTilt += (tiltT - stalkTilt) * min(1, h * (act == .lunge ? 6 : 0.6))
+            // what the rays feel: speed through the water and the turn, eased (the rays lag the body)
+            let vfw = simd_dot(motor.vel, motor.forward) / motor.L
+            flowF += (vfw - flowF) * min(1, h * 3)
+            flowTurn += (motor.yawRate - flowTurn) * min(1, h * 2.5)
+            flowLift += (motor.vel.y / motor.L - flowLift) * min(1, h * 2.5)
             simTime += Self.step; stepIndex += 1
         }
         hide.stepMurk(position: motor.pos, scene: scene, dt: Float(simTime - lastMurkT)); lastMurkT = simTime
         shade?.set(hide.murk)
         fishNode.simdPosition = motor.pos
-        fishNode.simdOrientation = simd_quatf(angle: motor.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: motor.pitch, axis: SIMD3(0, 0, 1))
+        fishNode.simdOrientation = simd_quatf(angle: motor.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: motor.pitch - stalkTilt, axis: SIMD3(0, 0, 1))
             * simd_quatf(angle: motor.roll, axis: SIMD3(1, 0, 0))
-        motor.uniforms.apply(to: geometry, masks: masks)
-        finMaterial.setValue(NSValue(scnVector4: SCNVector4(SIMD4<Float>(fanPhase, spread, swing, Float(simTime)))), forKey: "lf_fan")
+        var u = motor.uniforms
+        u.wave.y *= act == .lunge || hide.active ? 1 : 0.5   // (hovering: the tail only sways)
+        u.apply(to: geometry, masks: masks)
+        let fan = NSValue(scnVector4: SCNVector4(SIMD4<Float>(fanPhase, spread, swing, Float(simTime))))
+        let flow = NSValue(scnVector4: SCNVector4(SIMD4<Float>(flowF, flowTurn, flowLift, 0)))
+        for m in [finMaterial, webMaterial] { m.setValue(fan, forKey: "lf_fan"); m.setValue(flow, forKey: "lf_flow") }
         society?.schools[species.id] = [FishBody(position: motor.pos, velocity: motor.vel, forward: motor.forward,
                                                  radius: motor.L * 0.7, threat: act == .lunge ? 1 : 0.3)]
         scene?.pushPlants(at: motor.pos, radius: motor.L * 0.6, velocity: motor.vel)
@@ -183,7 +217,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         case .hover, .rest:
             if actLeft <= 0 {
                 // herd the nearest small fish if one is in reach, else drift to a new spot low by the rocks
-                let small = (society?.tetras ?? []) + (society?.community ?? [])
+                let small = smallFish()
                 if act == .hover, let p = small.min(by: { simd_length($0.position - motor.pos) < simd_length($1.position - motor.pos) }),
                    simd_length(p.position - motor.pos) < 45 {
                     act = .herd; actLeft = rng.range(6, 10); prey = p.position
@@ -197,7 +231,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                 }
             }
         case .herd:
-            if let p = (society?.tetras ?? []).min(by: { simd_length($0.position - motor.pos) < simd_length($1.position - motor.pos) }) {
+            if let p = smallFish().min(by: { simd_length($0.position - motor.pos) < simd_length($1.position - motor.pos) }) {
                 prey = p.position
             }
             if let p = prey {
@@ -214,50 +248,99 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         }
     }
 
+    /// The small fish it may stalk (overnight: the community lists include the lionfish itself and the big fish; it used
+    /// to pick itself, at distance 0, and lunge at nothing straight away).
+    private func smallFish() -> [FishBody] {
+        guard let soc = society else { return [] }
+        var out = soc.tetras
+        for (k, list) in soc.schools where k != species.id { out += list.filter { $0.radius < 0.45 * motor.L } }
+        return out.filter { simd_length($0.position - motor.pos) > 0.5 }
+    }
+
     public var positions: [SIMD3<Float>] { [motor.pos] }
     public var centroid: SIMD3<Float> { motor.pos }
 
     // MARK: the rays
 
+    static let pecRays = 15, dorsalSpines = 13
+
     /// Rays as ribbons in a canonical frame: each vertex carries uv = (t along the ray, ray code), the ray's own
     /// hinge in the position and its length and half width in the vertex colour (the shader builds the pose).
     /// Codes: pectoral right 0...14 -> 0.0...0.98, pectoral left 1.0...1.98, dorsal 2.0...2.98.
-    static func finGeometry(outline: FishOutline?) -> SCNGeometry {
+    /// Overnight: `webs` builds the membranes instead: a strip between each pair of neighbouring rays whose vertices sit
+    /// on the two rays' centre lines (same codes, width 0, u = 2 + t), so the shader poses them with the rays exactly and
+    /// the membrane follows every flex. The surface shader cuts the scalloped free edge (the rays run on past it).
+    static func finGeometry(outline: FishOutline?, webs: Bool = false) -> SCNGeometry {
         var p = [SCNVector3](), n = [SCNVector3](), uv = [CGPoint](), idx = [UInt32](), col = [SIMD4<Float>]()
-        func ray(hinge: SIMD3<Float>, len: Float, width: Float, code: Float) {
-            let seg = 14
-            let base = UInt32(p.count)
-            for i in 0...seg {
-                let t = Float(i) / Float(seg)
-                let w = width * (1 - 0.82 * pow(t, 0.6))
-                for side: Float in [-1, 1] {
-                    p.append(SCNVector3(hinge.x, hinge.y, hinge.z))
-                    n.append(SCNVector3(0, 0, 1))
-                    col.append(SIMD4(len, side * w, 0, 1))
-                    uv.append(CGPoint(x: CGFloat(t), y: CGFloat(code)))
-                }
-            }
-            for i in 0..<seg {
-                let a = base + UInt32(i * 2)
-                idx += [a, a + 2, a + 1, a + 1, a + 2, a + 3]
-            }
-        }
+        struct Ray { var hinge: SIMD3<Float>; var len: Float; var width: Float; var code: Float }
+        var rays = [[Ray]]()   // per fin, in order
         // pectorals: a hinge low behind the gill cover, each side
         for side in 0..<2 {
             let z: Float = side == 0 ? 0.06 : -0.06
-            for k in 0..<15 {
-                let f = Float(k) / 14
-                ray(hinge: SIMD3(0.5 - 0.3 - 0.01 * f, -0.03 - 0.03 * f, z), len: 0.4 + 0.14 * sin(f * .pi) - 0.1 * f, width: 0.013,
-                    code: Float(side) + f * 0.98)
+            var fin = [Ray]()
+            for k in 0..<pecRays {
+                let f = Float(k) / Float(pecRays - 1)
+                // the middle rays longest, the lowest ones short and stout (Pterois volitans)
+                fin.append(Ray(hinge: SIMD3(0.5 - 0.3 - 0.012 * f, -0.03 - 0.03 * f, z),
+                               len: 0.4 + 0.16 * sin(f * .pi) - 0.12 * f - 0.08 * (1 - f) * (1 - f), width: 0.012,
+                               code: Float(side) + f * 0.98))
             }
+            rays.append(fin)
         }
         // dorsal spines along the back
-        for k in 0..<13 {
-            let f = Float(k) / 12
+        var dfin = [Ray]()
+        for k in 0..<dorsalSpines {
+            let f = Float(k) / Float(dorsalSpines - 1)
             let s = 0.2 + 0.4 * f
             let top = (outline.map { $0.top(s) } ?? 0.12) - 0.01
-            let len: Float = 0.24 * (1 - 0.5 * f) + 0.05 + 0.03 * sin(Float(k) * 2.3)
-            ray(hinge: SIMD3(0.5 - s, top, 0), len: len, width: 0.009, code: 2 + f * 0.98)
+            let len: Float = 0.26 * (1 - 0.5 * f) + 0.05 + 0.03 * sin(Float(k) * 2.3)
+            dfin.append(Ray(hinge: SIMD3(0.5 - s, top, 0), len: len, width: 0.008, code: 2 + f * 0.98))
+        }
+        rays.append(dfin)
+        if !webs {
+            for fin in rays {
+                for r in fin {
+                    let seg = 16
+                    let base = UInt32(p.count)
+                    for i in 0...seg {
+                        let t = Float(i) / Float(seg)
+                        let w = r.width * (1 - 0.84 * pow(t, 0.6))
+                        for side: Float in [-1, 1] {
+                            p.append(SCNVector3(r.hinge.x, r.hinge.y, r.hinge.z))
+                            n.append(SCNVector3(0, 0, 1))
+                            col.append(SIMD4(r.len, side * w, 0, 1))
+                            uv.append(CGPoint(x: CGFloat(t), y: CGFloat(r.code)))
+                        }
+                    }
+                    for i in 0..<seg {
+                        let a = base + UInt32(i * 2)
+                        idx += [a, a + 2, a + 1, a + 1, a + 2, a + 3]
+                    }
+                }
+            }
+        } else {
+            for (fi, fin) in rays.enumerated() {
+                // the pectoral membranes reach about two thirds out, the dorsal's only the lowest third
+                let tMax: Float = fi < 2 ? 0.74 : 0.42
+                let seg = fi < 2 ? 10 : 6
+                for k in 0..<(fin.count - 1) {
+                    let a = fin[k], b = fin[k + 1]
+                    let base = UInt32(p.count)
+                    for i in 0...seg {
+                        let t = tMax * Float(i) / Float(seg)
+                        for r in [a, b] {
+                            p.append(SCNVector3(r.hinge.x, r.hinge.y, r.hinge.z))
+                            n.append(SCNVector3(0, 0, 1))
+                            col.append(SIMD4(r.len, 0, 0, 1))
+                            uv.append(CGPoint(x: CGFloat(2 + t), y: CGFloat(r.code)))
+                        }
+                    }
+                    for i in 0..<seg {
+                        let q = base + UInt32(i * 2)
+                        idx += [q, q + 2, q + 1, q + 1, q + 2, q + 3]
+                    }
+                }
+            }
         }
         let cd = col.withUnsafeBufferPointer { Data(buffer: $0) }
         let cs = SCNGeometrySource(data: cd, semantic: .color, vectorCount: col.count, usesFloatComponents: true, componentsPerVector: 4,
@@ -266,71 +349,118 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                            elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
     }
 
-    static func material(medium: AquariumMedium) -> SCNMaterial {
+    static func material(medium: AquariumMedium, web: Bool = false) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.isDoubleSided = true
-        m.roughness.contents = NSNumber(value: 0.45)
+        m.roughness.contents = NSNumber(value: web ? 0.6 : 0.45)
         m.blendMode = .alpha
-        m.writesToDepthBuffer = true
-        medium.apply(to: m, extra: [.geometry: geometryShader, .surface: surfaceShader])
+        m.transparencyMode = .aOne
+        m.writesToDepthBuffer = !web
+        medium.apply(to: m, extra: [.geometry: geometryShader, .surface: web ? webSurfaceShader : surfaceShader])
         m.setValue(NSValue(scnVector4: SCNVector4(0, 0.7, 0, 0)), forKey: "lf_fan")
+        m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "lf_flow")
         return m
     }
 
+    /// The pose of every ray (and of the membranes, whose vertices sit on the rays). lf_fan: flutter phase, spread,
+    /// forward swing, time. lf_flow (overnight): forward speed (body lengths/s), turn rate (rad/s), vertical speed
+    /// (body lengths/s), eased in Swift so the rays lag the body: they trail back with speed, the tips most, bow
+    /// against a turn and lift or droop as it sinks or rises; each ray its own flutter and a slow breathing of the fan.
     static let geometryShader = """
     #pragma arguments
     float4 lf_fan;
+    float4 lf_flow;
     #pragma body
     float3 H = _geometry.position.xyz;
     float len = _geometry.color.x;
     float wofs = _geometry.color.y;
-    float t = _geometry.texcoords[0].x;
+    float tRaw = _geometry.texcoords[0].x;
+    float t = tRaw > 1.5 ? tRaw - 2.0 : tRaw;
     float code = _geometry.texcoords[0].y;
-    float part = floor(code);
-    float f = (code - part) / 0.98;
+    float part = floor(code + 0.001);
+    float f = clamp((code - part) / 0.98, 0.0, 1.0);
     float3 dir, wdir;
-    float flutter = sin(lf_fan.x - f * 2.4 - t * 2.2);
+    float ph = lf_fan.x;
+    float flutter = sin(ph - f * 2.4 - t * 2.2) + 0.35 * sin(ph * 1.7 + f * 5.3 - t * 3.1);
+    float trail = clamp(lf_flow.x, -0.5, 2.5);
+    float turn = clamp(lf_flow.y, -1.5, 1.5);
+    float lift = clamp(lf_flow.z, -1.0, 1.0);
+    float t2 = t * t;
     if (part < 1.5) {
         float side = part < 0.5 ? 1.0 : -1.0;
-        // the fan: from pointing down and back (f 0) to up and back (f 1), spread with lf_fan.y, swung forward with .z
-        float a = mix(-0.95, 0.8, f) * (0.5 + 0.5 * lf_fan.y);
-        float yawOut = (0.75 + 0.45 * lf_fan.y) + lf_fan.z;     // away from the body, like wings
-        float droop = -0.45 * t * t + 0.14 * flutter * t;          // the rays arc and their tips curl and flutter
+        // the fan: from pointing down and back (f 0) to up and back (f 1), spread with lf_fan.y, swung forward with .z;
+        // it breathes slowly (the rays part and close a little)
+        float breathe = 0.06 * sin(lf_fan.w * 0.9 + side);
+        float a = mix(-1.0, 0.82, f) * (0.55 + 0.45 * lf_fan.y + breathe);
+        // overnight: held at about 45 degrees out from the flank (it was near square to the body: edge on to the room
+        // it read as a striped plate hanging down), wider and forward when it herds
+        float yawOut = (0.42 + 0.42 * lf_fan.y) + lf_fan.z;
+        // the outer fan in a turn opens, the inner one closes; moving forward folds both back a little
+        yawOut += -side * turn * 0.25 - trail * 0.12;
+        float droop = -0.42 * t2 + 0.12 * flutter * t - 0.25 * lift * t2;
         float3 back = float3(-1.0, 0.0, 0.0);
         float3 out = float3(0.0, 0.0, side);
         float3 up = float3(0.0, 1.0, 0.0);
         float3 d0 = normalize(back * cos(yawOut) + out * sin(yawOut));
-        dir = normalize(d0 * cos(a) + up * sin(a) + up * droop + out * (0.15 * flutter * t));
+        dir = normalize(d0 * cos(a) + up * sin(a) + up * droop + out * (0.13 * flutter * t)
+                        + back * (0.35 * trail * t2) + float3(0.0, 0.0, -1.0) * (0.22 * turn * t2));
         wdir = normalize(cross(dir, out));
     } else {
-        // dorsal spines: up and back, raked more toward the rear, swaying with a lag
-        float rake = 0.5 + 0.55 * f - 0.2 * lf_fan.y + 0.35 * t * t;    // raked back, curving back toward the tip
-        dir = normalize(float3(-sin(rake), cos(rake), 0.07 * sin(lf_fan.x * 0.7 - f * 3.0) * t));
+        // dorsal spines: up and back, raked more toward the rear, curving back toward the tip, swaying with a lag; they
+        // lay back with speed and lean out of a turn
+        float rake = 0.48 + 0.55 * f - 0.2 * lf_fan.y + 0.35 * t2 + 0.3 * trail * t2;
+        float sway = 0.07 * sin(ph * 0.7 - f * 3.0) * t - 0.25 * turn * t2;
+        dir = normalize(float3(-sin(rake), cos(rake), sway));
         wdir = float3(1.0, 0.0, 0.0);
     }
-    // along the ray, a gentle arc (it bends with its length)
     float3 pos = H + dir * (t * len) + wdir * wofs;
     _geometry.position.xyz = pos;
     _geometry.normal = normalize(cross(dir, wdir));
     """
 
+    /// The rays: irregular maroon and cream bands (each ray its own phase and spacing, about nine bands on a pectoral
+    /// ray, the pale bands narrower), a solid spine at the tip, the dorsal spines' tips pale.
     static let surfaceShader = """
     #pragma body
     float t = _surface.diffuseTexcoord.x;
     float code = _surface.diffuseTexcoord.y;
-    float part = floor(code);
-    // maroon and cream bands along the ray; the pectoral membrane near the root, translucent, spotted
+    float part = floor(code + 0.001);
     float f = fract(code);
-    // irregular bands, each ray its own phase and spacing; the pale bands narrower than the dark
-    float bt = t * (part < 1.5 ? 6.5 : 5.0) * (0.85 + 0.3 * fract(f * 7.31)) + f * 3.7 + 0.25 * sin(t * 9.0 + f * 11.0);
-    float bands = smoothstep(0.45, 0.75, abs(fract(bt) - 0.5) * 2.0);
-    float3 maroon = mix(float3(0.55, 0.08, 0.05), float3(0.4, 0.07, 0.05), fract(f * 3.1)), cream = float3(0.95, 0.9, 0.84);
+    float bt = t * (part < 1.5 ? 9.0 : 7.0) * (0.85 + 0.3 * fract(f * 7.31)) + f * 3.7 + 0.25 * sin(t * 9.0 + f * 11.0);
+    float bands = smoothstep(0.42, 0.72, abs(fract(bt) - 0.5) * 2.0);
+    float3 maroon = mix(float3(0.58, 0.08, 0.05), float3(0.36, 0.06, 0.05), fract(f * 3.1)), cream = float3(0.95, 0.9, 0.84);
     float3 c = mix(maroon, cream, bands);
-    // the ray is a spine with a thin membrane down one side near the root: translucent at the root, solid spine at the tip
-    float alpha = mix(0.6, 0.95, smoothstep(0.0, 0.35, t));
+    if (part > 1.5) { c = mix(c, cream, smoothstep(0.8, 0.97, t)); }
+    float alpha = mix(0.75, 0.97, smoothstep(0.0, 0.3, t));
     _surface.diffuse = float4(c * alpha, alpha);
     _surface.ambientOcclusion = 1.0;
-    _surface.emission.rgb += c * 0.12;   // (the bands still read under the actinic mood)
+    _surface.emission.rgb += c * 0.14 * alpha;   // (the bands still read under the actinic mood)
+    """
+
+    /// The membranes: thin and see-through, the ray bands carried faintly across them, spotted near the root, a
+    /// scalloped free edge that dips between the rays (the rays run on past it), clearer toward the edge.
+    static let webSurfaceShader = """
+    #pragma body
+    float t = _surface.diffuseTexcoord.x - 2.0;
+    float code = _surface.diffuseTexcoord.y;
+    float part = floor(code + 0.001);
+    float f = clamp((code - part) / 0.98, 0.0, 1.0);
+    float nRays = part < 1.5 ? 14.0 : 12.0;
+    float across = fract(f * nRays + 0.0001);
+    float sc = sin(3.14159 * across);
+    float tMax = part < 1.5 ? 0.74 : 0.42;
+    float edge = tMax * (1.0 - (part < 1.5 ? 0.42 : 0.55) * sc);
+    float inside = 1.0 - smoothstep(edge - 0.06, edge, t);
+    float bt = t * (part < 1.5 ? 9.0 : 7.0) + f * 3.7;
+    float bands = smoothstep(0.42, 0.72, abs(fract(bt) - 0.5) * 2.0);
+    float3 c = mix(float3(0.5, 0.1, 0.07), float3(0.9, 0.85, 0.8), bands);
+    // dark speckles near the root of the pectoral membranes
+    float sp = step(0.82, fract(sin(dot(float2(floor(t * 40.0), floor(across * 6.0 + f * 90.0)), float2(12.99, 78.23))) * 43758.5));
+    c = mix(c, float3(0.15, 0.05, 0.05), sp * (1.0 - smoothstep(0.1, 0.35, t)) * (part < 1.5 ? 0.8 : 0.0));
+    float alpha = inside * mix(0.42, 0.16, smoothstep(0.0, edge, t));
+    _surface.diffuse = float4(c * alpha, alpha);
+    _surface.ambientOcclusion = 1.0;
+    _surface.emission.rgb += c * 0.08 * alpha;
     """
 }

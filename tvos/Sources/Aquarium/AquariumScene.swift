@@ -97,6 +97,8 @@ public final class AquariumScene {
     let water: AquariumWater
     let tankGlass: AquariumTank
     let lighting: AquariumLighting
+    /// The tank's photographic grade (light balance, water, camera; `AquariumGrade.swift`). Set by `applyGrade`.
+    public internal(set) var grade = AquariumGrade.neutral
     public let options: AquariumOptions
     /// The default aquascape's pieces (nil when `options.scape` is off or replaced through the slots).
     public private(set) var scape: AquariumScape?
@@ -297,6 +299,15 @@ public final class AquariumScene {
         public var maxTextureSize = 0
         /// Bubbles the bubbler may hold at once (round 4, extras): its stream, fines, bursts and the outflow's micro-bubbles.
         public var bubbleBudget = 700
+        /// Overnight render pass: the per-tank colour grade as a lookup table on the camera (`AquariumGrade`; one
+        /// texture lookup per pixel inside SceneKit's HDR pass). `AQ_GRADE_LUT=0` turns it off at launch.
+        public var colorGrade = false   // off: unverified (see AquariumGrade.lookupTable); AQ_GRADE_LUT=1 tries it
+        /// Anisotropic filtering on every image texture (1 off). Static, set at build.
+        public var anisotropy = 16
+        /// Overnight render pass: SceneKit's ambient occlusion and depth of field at the governor's tier 0 only
+        /// (`applyPerformanceTier` turns both off from tier 1). Strength of each.
+        public var aoIntensity: Float = 0.75
+        public var dofFStop: Float = 0.0016
         public init() {}
         public static let mac = Quality()
         /// Apple TV 4K (A15), round 2 frame budget (tvos/Sources/Aquarium/README.md, "In the app"): 30 fps at 1080p
@@ -307,12 +318,17 @@ public final class AquariumScene {
             // round 4: mirrors 1440 wide (was 960) with MSAA 4x (memoryless on Apple GPUs): the reflected blades in
             // the side panes were blocky stair-steps magnified 2x; the extra GPU was lost in the noise on the Mac
             q.mirrorWidth = 1440; q.mirrorRefreshInterval = 2; q.mirrorSamples = 4
-            q.causticSize = 512
-            q.ambientOcclusion = false; q.depthOfField = false
+            // overnight render pass (2026-11-20): the Apple TV 4K (4th generation) gets the photographic extras at tier 0;
+            // the A15 starts at tier 5 (`firstLaunchTier`), where the governor has already shed AO, depth of field and the
+            // big shadow map. The caustic texture cannot change at runtime, so it is chosen by the box here.
+            q.causticSize = AQDevice.isNewerAppleTV ? 1024 : 512
+            q.ambientOcclusion = true; q.depthOfField = true
+            q.anisotropy = 8
             q.plantDensity = 0.5
             q.shaftSheets = 8
-            q.particles = 240
-            q.shadowMapSize = 2048; q.shadowSamples = 8
+            q.particles = AQDevice.isNewerAppleTV ? 420 : 240
+            // 4096 with 16 taps at tier 0 (the governor halves the map and the taps from tier 2)
+            q.shadowMapSize = 4096; q.shadowSamples = 16
             // round 4 (edges): MSAA 4x at 1080p, no FXAA. FXAA could not hold the album's long, slowly moving
             // straight edges (they crawled) nor the sub-pixel blades; MSAA 4x does, for +2.3 ms GPU on the M1 Pro
             // (FXAA +0.16, MSAA 2x +0.9, a 1440p drawable +2.4 and still steppier than MSAA). The frame governor
@@ -370,6 +386,7 @@ public final class AquariumScene {
             sand.scoop = SIMD4((o.x + o.y) / 2, (o.z + o.w) / 2 - 2, max(20, (o.y - o.x) / 2), 11)
             let hs = AquariumScape(composition: c, tank: tank, sandHeight: { [sand] x, z in sand.height(x: x, z: z) })
             hs.sleeveSide = AquariumSleevePhysics.lpSide * options.sleeveScale
+            hs.detail = quality.appleTVPreset ? 1 : 2   // hardscape round: the densest wood on the top tier only
             hs.build(medium: medium)
             sand.contacts = hs.contacts
             scape = hs
@@ -511,25 +528,30 @@ public final class AquariumScene {
         cam.bloomIntensity = quality.bloom ? 0.18 : 0
         cam.bloomThreshold = 0.95
         cam.bloomBlurRadius = 10
+        // overnight render pass: a wider, softer bloom (two spread iterations) round the fixture and the glints,
+        // the way a lens and the front glass spread a bright highlight; restrained by the grade's intensity
+        cam.bloomIterationCount = quality.bloom ? 2 : 1
+        cam.bloomIterationSpread = 0.6
         cam.vignettingPower = 0.25
         cam.vignettingIntensity = 0.35
         cam.saturation = 1.0
         cam.contrast = 0.0
         if quality.ambientOcclusion {
-            cam.screenSpaceAmbientOcclusionIntensity = 0.7
-            cam.screenSpaceAmbientOcclusionRadius = 2.5
-            cam.screenSpaceAmbientOcclusionBias = 0.05
-            cam.screenSpaceAmbientOcclusionDepthThreshold = 0.5
+            // contact shade where things meet: fish over the bed, rock into gravel, plants at their base (cm)
+            cam.screenSpaceAmbientOcclusionIntensity = CGFloat(quality.aoIntensity)
+            cam.screenSpaceAmbientOcclusionRadius = 3.0
+            cam.screenSpaceAmbientOcclusionBias = 0.08
+            cam.screenSpaceAmbientOcclusionDepthThreshold = 0.6
             cam.screenSpaceAmbientOcclusionNormalThreshold = 0.3
         }
         if quality.depthOfField {
             cam.wantsDepthOfField = true
             // SceneKit's lens maths treats a scene unit as a metre; ours is a centimetre, so the f-number
-            // that gives a believable, slight softening of the back glass is tiny.
-            cam.focusDistance = CGFloat(viewDistance + 12)
-            cam.fStop = 0.0012
+            // that gives a believable, slight softening of the back glass is tiny. Focus mid-tank (apparent depth).
+            cam.focusDistance = CGFloat(viewDistance + tank.depth * tank.apparentDepthScale * 0.4)
+            cam.fStop = CGFloat(quality.dofFStop)
             cam.apertureBladeCount = 7
-            cam.focalBlurSampleCount = 12
+            cam.focalBlurSampleCount = 10
         }
         cameraNode.camera = cam
         cameraNode.name = "camera"

@@ -38,6 +38,8 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     private var branchBoxes: [(lo: SIMD3<Float>, hi: SIMD3<Float>)] = []
     private struct RockSDF { var c: SIMD3<Float>; var rot: simd_float3x3; var inv: simd_float3x3; var radii: SIMD3<Float>; var table: [Float]; var reach: Float }
     private var rockSDF: [RockSDF] = []
+    /// Each stone's vertices in the combined rock mesh (for the occlusion bake).
+    private var rockVertexRanges: [Range<Int>] = []
     private let tw = 64, th = 32
     // baked grid
     private var grid: [Float] = []
@@ -54,25 +56,16 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
 
     // MARK: - Build
 
+    /// Geometry level (overnight hardscape round): 2 the densest wood (more sides, closer rings, more twigs on
+    /// spiderwood), 1 the Apple TV preset. Set by the scene before `build`.
+    var detail = 2
+
     func build(medium: AquariumMedium) {
         let t0 = Date()
-        let rockMesh = buildRocks()
-        let woodMesh = buildWood()
+        var rockMesh = buildRocks()
+        var woodMesh = buildWood()
         triangleCount = rockMesh.triangleCount + woodMesh.triangleCount
 
-        let wg = woodMesh.geometry()
-        wg.materials = [AquariumScape.woodMaterial(medium: medium)]
-        let wn = SCNNode(geometry: wg)
-        wn.name = "hardscape.wood"
-        node.addChildNode(wn)
-
-        if rockMesh.triangleCount > 0 {
-            let rg = rockMesh.geometry()
-            rg.materials = [AquariumScape.rockMaterial(stone: comp.stone, medium: medium)]
-            let rn = SCNNode(geometry: rg)
-            rn.name = "hardscape.rocks"
-            node.addChildNode(rn)
-        }
         // overnight (reef): the Night Reef's live rock, one distance field with caves and holes (AquariumReefRock.swift)
         if let spec = comp.liveRock {
             let lr = AQLiveRock(spec: spec, step: 0.9, sandHeight: sandHeight)
@@ -92,11 +85,102 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             print(String(format: "Aquarium: live rock built in %.2f s (%d tris, %d anchors, %d caves)", lr.buildSeconds, lr.mesh.triangleCount, lr.anchors.count, lr.caves.count))
         }
 
-        if cave.width > 0 && liveRock == nil { node.addChildNode(caveShade()) }
+        // the distance grid (with the live rock in it) first: the occlusion bake below reads it (wood in the rock's
+        // crevices, stone under stone)
         bakeGrid()
+        bakeRockOcclusion(&rockMesh)
+        bakeOcclusion(&woodMesh, strength: 0.8)
+
+        let wg = woodMesh.geometry()
+        wg.materials = [AquariumScape.woodMaterial(medium: medium)]
+        let wn = SCNNode(geometry: wg)
+        wn.name = "hardscape.wood"
+        node.addChildNode(wn)
+
+        if rockMesh.triangleCount > 0 {
+            let rg = rockMesh.geometry()
+            rg.materials = [AquariumScape.rockMaterial(stone: comp.stone, medium: medium)]
+            let rn = SCNNode(geometry: rg)
+            rn.name = "hardscape.rocks"
+            node.addChildNode(rn)
+        }
+
+        if cave.width > 0 && liveRock == nil { node.addChildNode(caveShade()) }
         resolveLandings()
-        print(String(format: "Aquarium: hardscape %@ built in %.2f s (%d tris, %d wood segments, %d rocks)",
-                     comp.choice.rawValue, Date().timeIntervalSince(t0), triangleCount, segs.count, rockSDF.count))
+        print(String(format: "Aquarium: hardscape %@ built in %.2f s (%d tris, %d wood segments, %d rocks, detail %d)",
+                     comp.choice.rawValue, Date().timeIntervalSince(t0), triangleCount, segs.count, rockSDF.count, detail))
+    }
+
+    /// Ambient occlusion baked into the vertex colours from the hardscape's own distance field and the bed: each
+    /// vertex looks out along its normal at 1.6 to 11 cm and darkens by how much nearer the nearest surface (another
+    /// stone, the wood, the gravel) is than the step. Crevices between stones, the cave, the underside of the
+    /// capstone, the wood where it rests on stone and every base at the gravel go dark the way they do in a photo,
+    /// on every tier (the SSAO pass is off on the TV). Build time only.
+    private static let aoSteps: [Float] = [1.6, 3.2, 6.0, 11.0]
+    private static let aoWeights: [Float] = [0.34, 0.30, 0.22, 0.14]
+
+    /// Distance from p to a stone along the ray from its centre (true cm): unlike the radial table's conservative
+    /// `exactDistance` term (scaled by the smallest radius), it does not make a long slab's ends look buried.
+    @inline(__always) private func rockRayDistance(_ r: RockSDF, _ p: SIMD3<Float>) -> Float {
+        let lp = r.inv * (p - r.c)
+        let q = lp / r.radii
+        let l = simd_length(q)
+        if l < 1e-4 { return -r.radii.min() }
+        let u = q / l
+        return (l - r.table[tableIndex(u)]) * simd_length(r.radii * u)
+    }
+
+    /// The stones' occlusion, stone by stone, from the exact pieces near each one (its own big hollows, the
+    /// neighbouring stones, the wood) and the bed.
+    private func bakeRockOcclusion(_ m: inout AQMesh) {
+        for (k, range) in rockVertexRanges.enumerated() where k < rockSDF.count {
+            let r = rockSDF[k]
+            let lo = r.c - (r.reach + 12), hi = r.c + (r.reach + 12)
+            let near = segs.filter { sg in
+                let a = simd_min(sg.a, sg.b) - max(sg.ra, sg.rb), b = simd_max(sg.a, sg.b) + max(sg.ra, sg.rb)
+                return a.x < hi.x && a.y < hi.y && a.z < hi.z && b.x > lo.x && b.y > lo.y && b.z > lo.z
+            }
+            let others = rockSDF.indices.filter { $0 != k && simd_length(rockSDF[$0].c - r.c) < rockSDF[$0].reach + r.reach + 12 }.map { rockSDF[$0] }
+            for i in range {
+                let p = m.pos[i], n = m.nrm[i]
+                let sy = sandHeight(p.x, p.z)
+                var occ: Float = 0
+                for s in 0..<AquariumScape.aoSteps.count {
+                    let st = AquariumScape.aoSteps[s]
+                    let q = p + n * st
+                    var d = min(q.y - sy, rockRayDistance(r, q))
+                    for o in others { d = min(d, rockRayDistance(o, q)) }
+                    for sg in near {
+                        let pa = q - sg.a, ba = sg.b - sg.a
+                        let h = max(0, min(1, simd_dot(pa, ba) / max(simd_dot(ba, ba), 1e-6)))
+                        d = min(d, simd_length(pa - ba * h) - (sg.ra + (sg.rb - sg.ra) * h) / 1.05)
+                    }
+                    occ += AquariumScape.aoWeights[s] * max(0, min(1, (st - d) / st))
+                }
+                let ao = max(0.25, 1 - 1.1 * occ)
+                let c = m.col[i]
+                m.col[i] = SIMD4(c.x * ao, c.y * ao, c.z * ao, c.w)
+            }
+        }
+    }
+
+    private func bakeOcclusion(_ m: inout AQMesh, strength: Float) {
+        let steps: [Float] = [1.6, 3.2, 6.0, 11.0]
+        let weights: [Float] = [0.34, 0.30, 0.22, 0.14]
+        for i in m.pos.indices {
+            let p = m.pos[i], n = m.nrm[i]
+            let sy = sandHeight(p.x, p.z)
+            var occ: Float = 0
+            for k in 0..<steps.count {
+                let s = steps[k]
+                let q = p + n * s
+                let d = min(distance(to: q), q.y - sy)
+                occ += weights[k] * max(0, min(1, (s - d) / s))
+            }
+            let ao = max(0.22, 1 - strength * 1.25 * occ)
+            let c = m.col[i]
+            m.col[i] = SIMD4(c.x * ao, c.y * ao, c.z * ao, c.w)
+        }
     }
 
     public func update(context: AquariumContext) {}
@@ -107,77 +191,127 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
         var mesh = AQMesh()
         var r = AquariumRandom(seed: UInt64(comp.wood.first?.seed ?? 1))
         var branches = comp.wood
-        // twigs: thin twisting offshoots from each arm (spiderwood is busy with them)
+        // spiderwood (many thin arms) is busy with twigs; the top tier grows more of them, and twigs off twigs
+        let thinArms = comp.wood.filter { $0.r0 < 3.2 }.count
+        let busy = detail >= 2 && thinArms >= 5
+        func grow(from c: [SIMD3<Float>], at i: Int, parentRadius: Float, length: ClosedRange<Float>, minRadius: Float) -> AQBranchSpec? {
+            let fr = AQCurve.frames(c)[i]
+            let ang = r.range(0, 2 * Float.pi)
+            var dir = simd_normalize(fr.t * 0.6 + (fr.n * cos(ang) + fr.b * sin(ang)) * 0.8 + SIMD3(0, 0.12, 0))
+            let len = r.range(length.lowerBound, length.upperBound)
+            var pts = [c[i]]
+            var p = c[i]
+            for _ in 0..<4 {
+                // twigs kink: a real twig changes direction at each old bud
+                dir = simd_normalize(dir + SIMD3(r.gauss() * 0.42, r.gauss() * 0.22 + 0.03, r.gauss() * 0.42))
+                p += dir * len / 4
+                p.y = min(p.y, tank.waterline - 1.5)
+                p.x = max(-tank.width / 2 + 2, min(tank.width / 2 - 2, p.x))
+                p.z = max(-tank.depth + 2, min(-3, p.z))
+                pts.append(p)
+            }
+            // a twig across a landing spot would end up across a cover: those are never grown
+            if pts.contains(where: { inLandingColumn($0) }) { return nil }
+            return AQBranchSpec(points: pts, r0: max(minRadius, min(0.6, parentRadius * 0.4)), r1: 0.12, seed: UInt32(truncatingIfNeeded: r.next()))
+        }
         for (bi, b) in comp.wood.enumerated() where bi > 0 || comp.wood.count == 1 {
             let c = AQCurve.sample(b.points, step: 1)
-            let n = Int(r.range(2, 4.99))
+            let n = Int(r.range(2, 4.99)) + (busy ? Int(r.range(2, 4.99)) : 0)
             for _ in 0..<n {
-                let i = Int(r.range(0.25, 0.85) * Float(c.count - 1))
-                let fr = AQCurve.frames(c)[i]
-                let ang = r.range(0, 2 * Float.pi)
-                var dir = simd_normalize(fr.t * 0.6 + (fr.n * cos(ang) + fr.b * sin(ang)) * 0.8 + SIMD3(0, 0.12, 0))
-                let len = r.range(8, 20)
-                var pts = [c[i]]
-                var p = c[i]
-                for _ in 0..<4 {
-                    dir = simd_normalize(dir + SIMD3(r.gauss() * 0.35, r.gauss() * 0.2 + 0.02, r.gauss() * 0.35))
-                    p += dir * len / 4
-                    p.y = min(p.y, tank.waterline - 1.5)
-                    p.x = max(-tank.width / 2 + 2, min(tank.width / 2 - 2, p.x))
-                    p.z = max(-tank.depth + 2, min(-3, p.z))
-                    pts.append(p)
-                }
-                // a twig across a landing spot would end up across a cover: those are never grown
-                if pts.contains(where: { inLandingColumn($0) }) { continue }
+                let i = Int(r.range(0.25, 0.9) * Float(c.count - 1))
                 let rad = AquariumScape.radiusAt(b, Float(i) / Float(c.count - 1))
-                branches.append(AQBranchSpec(points: pts, r0: min(0.6, rad * 0.4), r1: 0.15, seed: UInt32(truncatingIfNeeded: r.next())))
+                guard let tw = grow(from: c, at: i, parentRadius: rad, length: 8...20, minRadius: 0.2) else { continue }
+                branches.append(tw)
+                if busy && tw.r0 > 0.35 && r.unit() < 0.6 {
+                    let tc = AQCurve.sample(tw.points, step: 1)
+                    let j = Int(r.range(0.35, 0.7) * Float(tc.count - 1))
+                    if let sub = grow(from: tc, at: j, parentRadius: tw.r0 * 0.7, length: 4...9, minRadius: 0.15) { branches.append(sub) }
+                }
             }
         }
+        // where one branch springs from another, the parent swells (the wood grew round the fork)
+        let starts = branches.map { $0.points[0] }
         for (bi, b) in branches.enumerated() {
-            mesh.append(tube(b, index: bi, primary: bi < comp.wood.count))
+            let others = starts.enumerated().filter { $0.offset != bi }.map { $0.element }
+            mesh.append(tube(b, index: bi, primary: bi < comp.wood.count, junctions: others, childRadius: branches.map { $0.r0 }))
         }
         return mesh
     }
 
     static func radiusAt(_ b: AQBranchSpec, _ t: Float) -> Float { b.r0 + (b.r1 - b.r0) * pow(t, 0.8) }
 
-    private func tube(_ b: AQBranchSpec, index bi: Int, primary: Bool) -> AQMesh {
-        let primary = primary
+    private func tube(_ b: AQBranchSpec, index bi: Int, primary: Bool, junctions: [SIMD3<Float>], childRadius: [Float]) -> AQMesh {
         var m = AQMesh()
-        let c = AQCurve.sample(b.points, step: 0.45)
+        let fine = detail >= 2
+        let c = AQCurve.sample(b.points, step: fine ? 0.34 : 0.45)
         let fr = AQCurve.frames(c)
         let N = c.count
         var len: Float = 0
         var arc = [Float](repeating: 0, count: N)
         for i in 1..<N { len += simd_length(c[i] - c[i - 1]); arc[i] = len }
-        let M = b.r0 > 3 ? 30 : (b.r0 > 1.5 ? 22 : (b.r0 > 0.7 ? 14 : 9))
+        let M0 = b.r0 > 3 ? 30 : (b.r0 > 1.5 ? 22 : (b.r0 > 0.7 ? 14 : (b.r0 > 0.3 ? 9 : 7)))
+        let M = fine ? Int(Float(M0) * 1.4) : M0
         let s = Float(b.seed % 997) * 0.37
-        let flat = 0.12 + 0.18 * AQNoise.hash(Int32(bi), 3, b.seed)
+        let flat = 0.12 + 0.2 * AQNoise.hash(Int32(bi), 3, b.seed)
         let meanR = (b.r0 + b.r1) * 0.5
         let reps = max(1, (2 * Float.pi * meanR / 11).rounded())
+        // a thick primary arm ends where it broke off: blunt, splintered, the pale end grain showing
+        // an arm whose tip runs into another primary arm (the arch's two halves meeting) is one piece of wood there:
+        // no taper, no break, the tip carried on a little into the other arm
+        let tipP = b.points.last!
+        let joined = primary && comp.wood.enumerated().contains { k, o in
+            k != bi && o.points.contains { simd_length($0 - tipP) < b.r1 + o.r1 + 1.5 }
+        }
+        let broken = primary && b.r1 >= 0.6 && !joined
         // knots
         var knots = [(t: Float, a: Float, h: Float)]()
-        let nk = 1 + Int(len / 14)
+        let nk = 1 + Int(len / 11)
         for k in 0..<nk {
-            knots.append((AQNoise.hash(Int32(k), 7, b.seed), AQNoise.hash(Int32(k), 8, b.seed) * 2 * Float.pi, 0.12 + 0.25 * AQNoise.hash(Int32(k), 9, b.seed)))
+            knots.append((AQNoise.hash(Int32(k), 7, b.seed), AQNoise.hash(Int32(k), 8, b.seed) * 2 * Float.pi, 0.14 + 0.3 * AQNoise.hash(Int32(k), 9, b.seed)))
+        }
+        // forks on this branch (other branches' starts within reach of the curve)
+        var forks = [(i: Int, r: Float)]()
+        for (k, j) in junctions.enumerated() {
+            var best: Float = 1e9, bestI = 0
+            for i in stride(from: 0, to: N, by: 2) { let d = simd_length_squared(c[i] - j); if d < best { best = d; bestI = i } }
+            let rad = AquariumScape.radiusAt(b, arc[bestI] / max(len, 1e-3))
+            if sqrt(best) < rad + 1.0 && bestI > 2 { forks.append((bestI, childRadius[k + (k >= bi ? 1 : 0)])) }
         }
         var lo = SIMD3<Float>(repeating: 1e9), hi = SIMD3<Float>(repeating: -1e9)
         var ringStart = [UInt32]()
+        var lastRad: Float = 0
         for i in 0..<N {
             let t = arc[i] / max(len, 1e-3)
-            var rad = AquariumScape.radiusAt(b, t) * (1 + 0.2 * (AQNoise.fbm(t * len * 0.22 + s, s, octaves: 3, seed: b.seed) - 0.45))
-            rad *= 1 - (primary ? 0.45 : 0.7) * aqSmoothstep(0.8, 1.0, t)
+            // thickness wanders: long swellings and pinches, not a steady cone
+            var rad = AquariumScape.radiusAt(b, t) * (1 + 0.22 * (AQNoise.fbm(t * len * 0.22 + s, s, octaves: 3, seed: b.seed) - 0.45)
+                                                       + 0.16 * (AQNoise.fbm(t * len * 0.06 + s * 0.3, s + 5, octaves: 2, seed: b.seed &+ 1) - 0.5))
+            if joined {
+            } else if broken {
+                rad *= 1 - 0.12 * aqSmoothstep(0.9, 1.0, t)
+            } else {
+                rad *= 1 - (primary ? 0.45 : 0.7) * aqSmoothstep(0.8, 1.0, t)
+            }
             if b.flare { rad *= 1 + 0.75 * (1 - aqSmoothstep(0, 0.14, t)) }
+            for f in forks {
+                let di = Float(i - f.i) * (len / Float(max(1, N - 1))) / max(1.2, f.r * 1.6)
+                rad *= 1 + min(0.35, 0.5 * f.r / max(rad, 0.2)) * exp(-di * di)
+            }
             rad = max(rad, 0.08)
+            lastRad = rad
             let fa = t * len * 0.05 + s
+            let twist = t * len * (0.07 + 0.05 * AQNoise.hash(Int32(bi), 4, b.seed))   // the grain spirals round the arm
             ringStart.append(UInt32(m.vertexCount))
             for j in 0...M {
                 let a = Float(j) / Float(M) * 2 * Float.pi
                 let ell = 1 + flat * cos(2 * (a - fa))
-                let twist = t * len * 0.09   // spiral fluting
-                let ridge = abs(sin(a * 5 + twist + 3 * AQNoise.fbm(t * len * 0.12, a, octaves: 2, seed: b.seed &+ 3)))
+                // irregular fluting: ridges and deep grooves of uneven width and count, spiralling with the grain,
+                // from noise round the section stretched along the arm (the old version was a regular five-lobed sine)
+                let at = a + twist
+                let rn = AQNoise3.fbm(SIMD3(cos(at) * 1.9, sin(at) * 1.9, t * len * 0.07) + s, octaves: 3, seed: b.seed &+ 3)
+                let ridge = 1 - abs(rn * 2 - 1)
+                let groove = aqSmoothstep(0.35, 0.0, ridge)
                 let n3 = AQNoise3.fbm(SIMD3(cos(a) * 1.3, sin(a) * 1.3, t * len * 0.35) + s, octaves: 3, seed: b.seed &+ 5)
-                var bump = ell * (1 + 0.16 * (n3 - 0.5) + 0.13 * (ridge - 0.6) - 0.06 * pow(1 - ridge, 8))
+                var bump = ell * (1 + 0.15 * (n3 - 0.5) + 0.08 * (ridge - 0.6) - 0.16 * groove * min(1, rad / 0.8))
                 for k in knots {
                     let dt = (t - k.t) * len / 1.6
                     bump *= 1 + k.h * exp(-dt * dt) * pow(max(0, cos(a - k.a)), 3)
@@ -185,24 +319,28 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
                 let dirv = fr[i].n * cos(a) + fr[i].b * sin(a)
                 let p = c[i] + dirv * rad * bump
                 lo = simd_min(lo, p); hi = simd_max(hi, p)
-                // colour: bleached, worn tops; dark undersides; green-brown biofilm in grooves; dark near the sand
+                // colour: bleached, worn tops; dark undersides; dark grooves; green-brown biofilm; waterlogged near the sand
                 let up = aqSmoothstep(0.2, 0.95, dirv.y)
                 let under = aqSmoothstep(0.1, 0.9, -dirv.y)
-                let groove = 1 - ridge
                 let sandY = sandHeight(p.x, p.z)
-                let wet = 1 - aqSmoothstep(0, 4, p.y - sandY)
-                var col = SIMD3<Float>(1, 1, 1) * (0.92 + 0.22 * up) * (1 - 0.42 * under) * (1 - 0.25 * groove * groove)
-                let film = aqSmoothstep(0.55, 0.8, AQNoise3.fbm(p * 0.18, octaves: 2, seed: b.seed &+ 9)) * (0.5 + 0.5 * under)
-                col = simd_mix(col, SIMD3(0.55, 0.62, 0.38) * col, SIMD3(repeating: film * 0.6))
-                col *= 1 - 0.45 * wet
+                let wet = 1 - aqSmoothstep(0, 6, p.y - sandY)
+                var col = SIMD3<Float>(1, 1, 1) * (0.9 + 0.2 * up) * (1 - 0.35 * under) * (1 - 0.45 * groove)
+                // each piece of wood its own shade (some greyer and bleached, some redder)
+                let tone = AQNoise.hash(Int32(bi), 11, b.seed)
+                col *= SIMD3(1.0 + 0.06 * tone, 1.0, 1.0 - 0.08 * tone)
+                let film = aqSmoothstep(0.55, 0.8, AQNoise3.fbm(p * 0.18, octaves: 2, seed: b.seed &+ 9)) * (0.4 + 0.6 * under)
+                col = simd_mix(col, SIMD3(0.5, 0.56, 0.36) * col, SIMD3(repeating: film * 0.55))
+                // waterlogged: dark and a little green-brown where it lies near the gravel
+                col = simd_mix(col, col * SIMD3(0.42, 0.40, 0.33), SIMD3(repeating: wet))
                 m.add(p, dirv, SIMD2(Float(j) / Float(M) * reps, arc[i] / 13), SIMD4(col, 1))
                 if primary && dirv.y > 0.5 && j % 3 == 0 && i % 4 == 0 && rad > 0.6 && p.y < tank.waterline - 6 {
                     mossSpots.append((p, dirv, rad))
                 }
             }
-            // SDF samples every few rings
-            if i > 0 && (i % 3 == 0 || i == N - 1) {
-                let ia = max(0, i - 3)
+            // SDF samples every few rings (the same rings and radii the surface uses: collision stays in step)
+            let every = fine ? 4 : 3
+            if i > 0 && (i % every == 0 || i == N - 1) {
+                let ia = max(0, i - every)
                 let ta = arc[ia] / max(len, 1e-3)
                 var ra = AquariumScape.radiusAt(b, ta) * (b.flare ? 1 + 0.75 * (1 - aqSmoothstep(0, 0.14, ta)) : 1)
                 var rb = rad
@@ -216,9 +354,30 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
                 m.quad(a, a + 1, bb, bb + 1)
             }
         }
-        // cap the tip with a point; the start is buried in the sand or in the parent
-        let tip = m.add(c[N - 1] + fr[N - 1].t * (primary ? 0.05 : 0.12), fr[N - 1].t, SIMD2(0, len / 13), SIMD4(0.8, 0.78, 0.74, 1))
-        for j in 0..<M { m.tri(ringStart[N - 1] + UInt32(j), ringStart[N - 1] + UInt32(j + 1), tip) }
+        if broken {
+            // splintered break: an inner ring of end grain set unevenly along the arm (splinters standing proud,
+            // bites torn out), then the heart, a little sunken and dark
+            let tN = fr[N - 1].t
+            var inner = [UInt32]()
+            for j in 0...M {
+                let a = Float(j) / Float(M) * 2 * Float.pi
+                let dirv = fr[N - 1].n * cos(a) + fr[N - 1].b * sin(a)
+                let jag = (AQNoise.fbm(Float(j % M) * 0.9 + s, s, octaves: 2, seed: b.seed &+ 13) - 0.45) * 1.6 * lastRad
+                let p = c[N - 1] + dirv * lastRad * 0.72 + tN * jag
+                let g = 0.85 + 0.15 * AQNoise.hash(Int32(j % M), 14, b.seed)
+                inner.append(m.add(p, tN, SIMD2(Float(j) / Float(M) * 0.4, len / 13 + 0.02), SIMD4(0.96 * g, 0.86 * g, 0.70 * g, 1)))
+            }
+            let heart = m.add(c[N - 1] + tN * 0.12 * lastRad, tN, SIMD2(0.2, len / 13 + 0.04), SIMD4(0.78, 0.66, 0.52, 1))
+            for j in 0..<M {
+                m.quad(ringStart[N - 1] + UInt32(j), ringStart[N - 1] + UInt32(j + 1), inner[j], inner[j + 1])
+                m.tri(inner[j], inner[j + 1], heart)
+            }
+        } else {
+            // cap the tip with a point
+            let tip = m.add(c[N - 1] + fr[N - 1].t * (joined ? lastRad * 0.9 : (primary ? 0.05 : 0.12)), fr[N - 1].t, SIMD2(0, len / 13), SIMD4(0.8, 0.78, 0.74, 1))
+            for j in 0..<M { m.tri(ringStart[N - 1] + UInt32(j), ringStart[N - 1] + UInt32(j + 1), tip) }
+        }
+        // the start is buried in the sand or in the parent
         if !b.flare {
             let st = m.add(c[0] - fr[0].t * 0.1, -fr[0].t, SIMD2(0, 0), SIMD4(0.5, 0.48, 0.45, 1))
             for j in 0..<M { m.tri(ringStart[0] + UInt32(j + 1), ringStart[0] + UInt32(j), st) }
@@ -256,23 +415,49 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
         var cav: Float = 0
         switch comp.stone {
         case .dragon:
-            // sponge-like pits and holes
+            // Dragon stone (ohko): a clay-like crust eaten through by holes. Real round pits with crisp rims from a
+            // cellular field at two scales (about 2 cm and 0.9 cm on a 20 cm stone), only in some cells, deepest
+            // where the crust is folded; the old soft sponge field stays underneath as shallow hollows.
             let h1 = AQNoise3.fbm(q0 * 4.0 + so, octaves: 3, seed: s &+ 4)
-            let pit = aqSmoothstep(0.58, 0.74, h1)
-            rr -= 0.05 * pit
-            let h2 = AQNoise3.value(q0 * 15 + so, seed: s &+ 6)
-            rr -= 0.025 * aqSmoothstep(0.62, 0.8, h2)
-            cav = pit + 0.4 * aqSmoothstep(0.62, 0.8, h2)
+            let soft = aqSmoothstep(0.58, 0.74, h1)
+            rr -= 0.03 * soft
+            var pit: Float = 0
+            for (freq, depth, gate, sd) in [(Float(4.6), Float(0.12), Float(0.5), UInt32(21)), (9.0, 0.05, 0.45, 23)] {
+                let c = AquariumScape.cellular(q0 * freq + so, seed: s &+ sd)
+                guard c.h < gate else { continue }
+                let rad = 0.26 + 0.24 * c.h / gate           // hole radius in cells
+                let hole = aqSmoothstep(rad, rad * 0.35, c.f1)
+                let rim = aqSmoothstep(rad * 1.6, rad, c.f1) * (1 - hole)
+                rr += depth * (0.18 * rim - hole)
+                pit = max(pit, hole * (depth > 0.05 ? 1 : 0.7))
+            }
+            // folded, layered crust: sharp creases between the lumps
+            let fold = 1 - abs(AQNoise3.fbm(q0 * 2.6 + so * 0.7, octaves: 3, seed: s &+ 27) * 2 - 1)
+            rr -= 0.03 * aqSmoothstep(0.8, 1.0, fold)
+            cav = max(pit, 0.5 * soft) + 0.4 * aqSmoothstep(0.85, 1.0, fold)
         case .seiryu:
-            // sharp ridges and roughly horizontal weathered strata
-            rr += 0.05 * (rid - 0.5)
+            // sharp ridges and roughly horizontal weathered strata; a second, finer ridge set makes the crags
+            rr += 0.06 * (rid - 0.5)
+            let rid2 = 1 - abs(AQNoise3.fbm(q0 * 8.0 + so * 1.3, octaves: 2, seed: s &+ 33) * 2 - 1)
+            rr += 0.035 * (rid2 - 0.6)
+            cav -= 0.5 * (rid - 0.55) + 0.3 * (rid2 - 0.6)   // ridges catch the light, paler (negative cavity)
             let strata = sin(q0.y * 21 + AQNoise3.fbm(q0 * 2.2, octaves: 2, seed: s &+ 7) * 7)
-            rr -= 0.034 * aqSmoothstep(0.55, 1, strata)
-            cav = 0.8 * aqSmoothstep(0.55, 1, strata)
+            rr -= 0.03 * aqSmoothstep(0.55, 1, strata)
+            cav = 0.7 * aqSmoothstep(0.55, 1, strata)
+            // karst runnels: rain-cut channels running down the flanks (stretched along y), the seiryu signature,
+            // with knife-edge ridges between them
+            let flank = 1 - aqSmoothstep(0.55, 0.95, abs(q0.y))
+            let ch = AQNoise3.fbm(SIMD3(q0.x * 5.0, q0.y * 1.3, q0.z * 5.0) + so, octaves: 3, seed: s &+ 29)
+            let runnel = 1 - abs(ch * 2 - 1)
+            rr -= 0.085 * aqSmoothstep(0.62, 0.97, runnel) * flank
+            rr += 0.02 * aqSmoothstep(0.3, 0.0, runnel) * flank
+            cav += 0.7 * aqSmoothstep(0.75, 0.97, runnel) * flank
             // chips: small broken scallops off the edges
             let chip = AQNoise3.value(q0 * 9 + so, seed: s &+ 8)
             rr -= 0.03 * aqSmoothstep(0.7, 0.9, chip)
             cav += 0.3 * aqSmoothstep(0.7, 0.9, chip)
+            // fine pitting and grain
+            rr -= 0.008 * aqSmoothstep(0.6, 0.85, AQNoise3.value(q0 * 40 + so, seed: s &+ 31))
         }
         var q = q0 * rr
         for (n, d) in planes {
@@ -334,10 +519,11 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
                 let buried = 1 - aqSmoothstep(-0.5, 3, wp.y - sy)
                 let nrmGuess = simd_normalize(b.rot * (q / b.spec.radii))
                 let up = aqSmoothstep(0.35, 0.95, nrmGuess.y)
-                let crev = max(0, min(1, b.cav[i]))
-                var col = SIMD3<Float>(1, 1, 1) * (1 - 0.5 * crev) * (1 - 0.35 * buried)
+                let crev = max(-0.4, min(1, b.cav[i]))
+                // holes and creases on the tops are silted up (pale), on the flanks and undersides they are dark
+                var col = SIMD3<Float>(1, 1, 1) * (1 - (comp.stone == .seiryu ? 0.6 : 0.5) * crev * (1 - 0.65 * up)) * (1 - 0.35 * buried)
                 // moss and green algae in the creases and strata lines, thicker low down
-                let creaseAlg = crev * aqSmoothstep(0.3, 0.7, AQNoise3.fbm(wp * 0.4, octaves: 2, seed: b.spec.seed &+ 12)) * (0.6 + 0.4 * buried)
+                let creaseAlg = max(0, crev) * aqSmoothstep(0.3, 0.7, AQNoise3.fbm(wp * 0.4, octaves: 2, seed: b.spec.seed &+ 12)) * (0.6 + 0.4 * buried)
                 col = simd_mix(col, SIMD3(0.42, 0.55, 0.26), SIMD3(repeating: creaseAlg * 0.6))
                 // algae film and fine sediment on the tops
                 let alg = up * aqSmoothstep(0.4, 0.75, AQNoise3.fbm(wp * 0.25, octaves: 3, seed: b.spec.seed &+ 11))
@@ -352,6 +538,7 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
                 let q = m.pos[i], n = m.nrm[i]
                 if q.y - sandHeight(q.x, q.z) > 1.0 { rockAnchors.append((q, n, k)) }
             }
+            rockVertexRanges.append(mesh.vertexCount ..< mesh.vertexCount + m.vertexCount)
             mesh.append(m)
             // SDF radial table (unit local space, directions of the displaced vertices)
             var table = [Float](repeating: -1, count: tw * th)
@@ -376,6 +563,14 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
             rockSDF.append(RockSDF(c: c, rot: b.rot, inv: b.rot.transpose, radii: b.spec.radii, table: table, reach: reach))
             if c.y - b.spec.radii.y < sandHeight(c.x, c.z) + 2 {
                 contacts.append((c.x, c.z, max(b.spec.radii.x, b.spec.radii.z) * 1.05))
+                // the real waterline of the stone in the bed, every 3 cm: the gravel heaps and darkens along the
+                // stone's own outline, not just a circle round its centre (a long stone's ends sat on a clean line)
+                var ring: [SIMD2<Float>] = []
+                for q in m.pos where abs(q.y - sandHeight(q.x, q.z)) < 0.45 {
+                    let pq = SIMD2(q.x, q.z)
+                    if !ring.contains(where: { simd_length_squared($0 - pq) < 9 }) { ring.append(pq) }
+                }
+                for pq in ring { contacts.append((pq.x, pq.y, 2.4)) }
             }
         }
         // the cave: between the two supports, under the capstone
@@ -422,6 +617,20 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
         n.castsShadow = false
         n.renderingOrder = 3
         return n
+    }
+
+    /// Cellular (Worley) noise: distance to the nearest jittered feature point (in cells) and that cell's hash.
+    static func cellular(_ p: SIMD3<Float>, seed: UInt32) -> (f1: Float, h: Float) {
+        let ip = floor(p)
+        let ix = Int32(ip.x), iy = Int32(ip.y), iz = Int32(ip.z)
+        var f1: Float = 9, h: Float = 1
+        for dz in Int32(-1)...1 { for dy in Int32(-1)...1 { for dx in Int32(-1)...1 {
+            let cx = ix &+ dx, cy = iy &+ dy, cz = iz &+ dz
+            let o = SIMD3<Float>(AQNoise3.hash(cx, cy, cz, seed), AQNoise3.hash(cx, cy, cz, seed &+ 1), AQNoise3.hash(cx, cy, cz, seed &+ 2))
+            let d = simd_length(SIMD3<Float>(Float(cx), Float(cy), Float(cz)) + o * 0.8 + 0.1 - p)
+            if d < f1 { f1 = d; h = AQNoise3.hash(cx, cy, cz, seed &+ 3) }
+        } } }
+        return (f1, h)
     }
 
     private func tableIndex(_ d: SIMD3<Float>) -> Int {
@@ -800,19 +1009,56 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     static func woodMaterial(medium: AquariumMedium) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
-        if let a = AquariumAssets.image("textures/wood_albedo.jpg") {
+        // Overnight hardscape round: the generated driftwood set (scripts/aquarium/gen_driftwood_texture.py): pale,
+        // fibrous, checked wood with a real height-derived normal, and roughness and cavity in a mask. The older
+        // painted bark texture stays as the fallback.
+        if let a = AquariumAssets.image("textures/driftwood_albedo.jpg") {
+            m.diffuse.contents = a
+            m.multiply.contents = AQColor.aq(0.92, 0.86, 0.80)
+            if let n = AquariumAssets.image("textures/driftwood_normal.jpg") { m.normal.contents = n; m.normal.intensity = 1.0 }
+            if let k = AquariumAssets.image("textures/driftwood_mask.jpg") {
+                m.ambientOcclusion.contents = k; m.ambientOcclusion.textureComponents = .red
+                m.roughness.contents = k; m.roughness.textureComponents = .green
+            } else {
+                m.roughness.contents = NSNumber(value: 0.82)
+            }
+        } else if let a = AquariumAssets.image("textures/wood_albedo.jpg") {
             m.diffuse.contents = a
             m.multiply.contents = AQColor.aq(0.86, 0.80, 0.74)
+            if let n = AquariumAssets.image("textures/wood_normal.png") { m.normal.contents = n; m.normal.intensity = 1.0 }
+            m.roughness.contents = NSNumber(value: 0.82)
         } else {
             m.diffuse.contents = AQColor.aq(0.42, 0.31, 0.22)
+            m.roughness.contents = NSNumber(value: 0.82)
         }
-        if let n = AquariumAssets.image("textures/wood_normal.png") { m.normal.contents = n; m.normal.intensity = 1.0 }
-        for p in [m.diffuse, m.normal] { p.wrapS = .repeat; p.wrapT = .repeat; p.mipFilter = .linear; p.maxAnisotropy = 8 }
-        m.roughness.contents = NSNumber(value: 0.82)
+        for p in [m.diffuse, m.normal, m.ambientOcclusion, m.roughness] { p.wrapS = .repeat; p.wrapT = .repeat; p.mipFilter = .linear; p.maxAnisotropy = 8 }
         m.metalness.contents = NSNumber(value: 0)
-        medium.apply(to: m)
+        medium.apply(to: m, extra: [.surface: woodSurface])
+        m.setValue(NSNumber(value: 1.0), forKey: "aq_woodAlgae")
         return m
     }
+
+    /// Wood under water for months: a soft green-brown biofilm and a fuzz of algae on the upper faces, in patches,
+    /// thickest in the hollows of the grain (the mask's cavity), which also takes the sheen off.
+    static let woodSurface = """
+    #pragma arguments
+    float aq_woodAlgae;
+
+    #pragma body
+    {
+        float3 hwp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+        float3 hwn = normalize((scn_frame.inverseViewTransform * float4(_surface.geometryNormal, 0.0)).xyz);
+        float hup = smoothstep(0.25, 0.9, hwn.y);
+        float hn1 = sin(dot(hwp, float3(0.23, 0.17, 0.29)) + 1.1) * sin(dot(hwp, float3(-0.19, 0.27, 0.21)) + 0.4);
+        float hn2 = sin(dot(hwp, float3(0.93, -0.71, 0.87)) + 0.7) * sin(dot(hwp, float3(-0.77, 0.89, 0.63)));
+        float hcav = 1.0 - _surface.ambientOcclusion;
+        float halg = hup * smoothstep(-0.25, 0.45, hn1 + 0.35 * hn2 + hcav * 0.8) * aq_woodAlgae;
+        float3 hd = _surface.diffuse.rgb;
+        float3 hgreen = hd * float3(0.50, 0.70, 0.30) + float3(0.012, 0.022, 0.004);
+        _surface.diffuse.rgb = mix(hd, hgreen, halg * 0.75);
+        _surface.roughness = mix(_surface.roughness, 1.0, halg * 0.6);
+    }
+    """
 
     static func rockMaterial(stone: AquariumStone, medium: AquariumMedium) -> SCNMaterial {
         let m = SCNMaterial()
@@ -820,6 +1066,24 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
         m.diffuse.contents = AQColor.white
         m.roughness.contents = NSNumber(value: stone == .dragon ? 0.92 : 0.9)
         m.metalness.contents = NSNumber(value: 0)
+        // Overnight hardscape round: CC0 scans (Poly Haven coral_ground_02 for dragon stone, marble_rock_02 recoloured
+        // to seiryu; scripts/aquarium/pack_hardscape_textures.py) with their own normal, AO, roughness and height.
+        let scanA = AquariumAssets.image("textures/\(stone.rawValue)_scan_albedo.jpg")
+        let scanN = AquariumAssets.image("textures/\(stone.rawValue)_scan_normal.jpg")
+        let scanM = AquariumAssets.image("textures/\(stone.rawValue)_scan_mask.jpg")
+        if let a = scanA, let n = scanN, let k = scanM {
+            medium.apply(to: m, extra: [.surface: rockSurface])
+            for (key, img) in [("aq_triAlbedo", a), ("aq_triNormal", n), ("aq_triMask", k)] as [(String, Any)] {
+                let pr = SCNMaterialProperty(contents: img); pr.wrapS = .repeat; pr.wrapT = .repeat; pr.mipFilter = .linear
+                m.setValue(pr, forKey: key)
+            }
+            m.setValue(NSNumber(value: stone == .dragon ? 1.0 / 42.0 : 1.0 / 48.0), forKey: "aq_triScale")
+            m.setValue(NSNumber(value: medium.zScale), forKey: "aq_triZ")
+            m.setValue(NSNumber(value: stone == .dragon ? 1.3 : 1.1), forKey: "aq_triBump")
+            m.setValue(NSNumber(value: stone == .dragon ? 2.6 : 2.4), forKey: "aq_triGain")
+            m.setValue(NSNumber(value: stone == .dragon ? 0.55 : 0.7), forKey: "aq_rockAlgae")
+            return m
+        }
         let albedo = AquariumAssets.image("textures/\(stone.rawValue)_albedo.jpg")
         let normal = AquariumAssets.image("textures/\(stone.rawValue)_normal.png")
         if let a = albedo, let n = normal {
@@ -838,4 +1102,58 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
         }
         return m
     }
+
+    /// Triplanar scanned stone (true cm, UDN blend): albedo times the vertex colour (baked occlusion, crevices,
+    /// burial), the scan's normal, its AO into the ambient term and the crevices, its roughness, and algae: a film
+    /// and green tufts on the upward faces, settling first in the low spots of the scan's height.
+    static let rockSurface = """
+    #pragma arguments
+    texture2d<float> aq_triAlbedo;
+    texture2d<float> aq_triNormal;
+    texture2d<float> aq_triMask;
+    float aq_triScale;
+    float aq_triZ;
+    float aq_triBump;
+    float aq_triGain;
+    float aq_rockAlgae;
+
+    #pragma body
+    float3 tp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    tp.z /= aq_triZ;
+    float3 tn = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
+    float3 tw = pow(abs(tn), float3(4.0));
+    tw /= (tw.x + tw.y + tw.z);
+    constexpr sampler ts(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+    float2 ux = tp.zy * aq_triScale, uy = tp.xz * aq_triScale + 0.37, uz = tp.xy * aq_triScale + 0.71;
+    float3 alb = aq_triAlbedo.sample(ts, ux).rgb * tw.x + aq_triAlbedo.sample(ts, uy).rgb * tw.y + aq_triAlbedo.sample(ts, uz).rgb * tw.z;
+    float3 mk = aq_triMask.sample(ts, ux).rgb * tw.x + aq_triMask.sample(ts, uy).rgb * tw.y + aq_triMask.sample(ts, uz).rgb * tw.z;
+    float3 nx = aq_triNormal.sample(ts, ux).xyz * 2.0 - 1.0;
+    float3 ny = aq_triNormal.sample(ts, uy).xyz * 2.0 - 1.0;
+    float3 nz = aq_triNormal.sample(ts, uz).xyz * 2.0 - 1.0;
+    nx.xy *= aq_triBump; ny.xy *= aq_triBump; nz.xy *= aq_triBump;
+    float3 bx = float3(nx.xy + tn.zy, tn.x);
+    float3 by = float3(ny.xy + tn.xz, tn.y);
+    float3 bz = float3(nz.xy + tn.xy, tn.z);
+    float3 wn = normalize(bx.zyx * tw.x + by.xzy * tw.y + bz.xyz * tw.z);
+    _surface.normal = normalize((scn_frame.viewTransform * float4(wn, 0.0)).xyz);
+    // crevices of the scan: darker albedo and occluded ambient
+    float cavity = smoothstep(0.15, 0.6, mk.b);
+    float topSilt = smoothstep(0.5, 0.95, tn.y);
+    float3 d = _surface.diffuse.rgb * alb * aq_triGain * mix(mix(0.72, 0.9, topSilt), 1.0, cavity) * mix(0.85, 1.0, mk.r);
+    _surface.ambientOcclusion *= mix(0.35, 1.0, mk.r);
+    _surface.roughness = mix(0.72, 0.98, mk.g);
+    // algae: a film on what faces up, patchy, in the low spots first; and a dusting of fine sediment
+    float up = smoothstep(0.35, 0.92, tn.y);
+    float an = sin(dot(tp, float3(0.21, 0.13, 0.27)) + 0.6) * sin(dot(tp, float3(-0.17, 0.25, 0.19)) + 2.1)
+             + 0.4 * sin(dot(tp, float3(0.83, -0.61, 0.77))) * sin(dot(tp, float3(-0.69, 0.91, 0.57)) + 1.3);
+    float alg = up * smoothstep(-0.4, 0.5, an + (0.5 - mk.b) * 0.5) * aq_rockAlgae;
+    // a living film: an olive-green cast at the stone's own brightness (a tint, not dark blotches)
+    float dl = dot(d, float3(0.30, 0.55, 0.15));
+    float3 green = dl * float3(0.85, 1.15, 0.45);
+    d = mix(d, green, alg * 0.55);
+    float silt = up * smoothstep(0.3, 0.8, an * 0.5 + 0.6) * 0.25;
+    d = mix(d, float3(0.20, 0.18, 0.14) * dot(d, float3(0.33)) * 4.0, silt * 0.4);
+    _surface.diffuse.rgb = d;
+    _surface.roughness = mix(_surface.roughness, 1.0, alg * 0.5);
+    """
 }
