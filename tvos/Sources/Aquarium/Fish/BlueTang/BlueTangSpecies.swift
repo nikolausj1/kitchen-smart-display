@@ -20,6 +20,12 @@ extension FishSpecies {
         s.escapeSpeedBL = 6
         s.eyeLook = FishEyeLook(inner: SIMD3(0.4, 0.36, 0.3), outer: SIMD3(0.15, 0.13, 0.12), pupil: 0.2)
         s.meshFinOpacity = 0.92
+        // overnight (reeffish): a level swimmer (it climbed and dived at 30 degrees to reach a goal), a stiff body that
+        // turns on the pectorals (AquariumBlueTang rows them and cuts the tail wave), a little skin response under the blue
+        s.pitchMax = 0.3
+        s.waveE0 = 0.03; s.pivot = 0.4
+        s.turnHover = 0.8
+        s.meshSkinGlow = 0.12
         return s
     }
 }

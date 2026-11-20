@@ -654,12 +654,12 @@ public struct AquariumTankPreset: Equatable {
     public static let catalog: [AquariumTankPreset] = [
         AquariumTankPreset(name: "Bright Water", blurb: "The wood arch against a lit backdrop, the day after a water change",
                            layout: .d, stone: .seiryu, background: .frosted,
-                           community: AquariumTankCommunity([.init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)],
+                           community: AquariumTankCommunity([.init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1), .init("arowana", 1)],   // arowana: Fish/Arowana (critter key)
                                                             named: "brightwater"),
                            mood: .midday, water: .milky, seed: 406, treasureChest: true),
         AquariumTankPreset(name: "Cardinal Stream", blurb: "Spiderwood and a dragon-stone cave, the full community, bright midday",
                            layout: .a,
-                           community: AquariumTankCommunity([.init("crayfish", 1), .init("corydoras", 5), .init("shrimp", 6), .init("nerite_snail", 1)],
+                           community: AquariumTankCommunity([.init("crayfish", 1), .init("corydoras", 5), .init("shrimp", 6), .init("nerite_snail", 1)],   // (the stingray, Fish/Stingray, stays out until it roams: AQ_CRITTERS=stingray:1 shows it)
                                                             named: "cardinalstream"),
                            mood: .midday, seed: 401),
         AquariumTankPreset(name: "Night Reef", blurb: "A darker reef of caves under actinic blue: lionfish, tang, mandarins and the clownfish pair",
@@ -796,7 +796,7 @@ extension AquariumTankCommunity {
     ]
     /// Members built by other components (bottom crew, soft-bodied animals), not by the fish community.
     static let notFish: Set<String> = ["crayfish", "corydoras", "shrimp", "nerite_snail", "octopus", "jelly", "otocinclus",
-                                       "seahorse", "gardeneel", "mantis", "axolotl"]   // critters: AquariumCritters builds them
+                                       "seahorse", "gardeneel", "mantis", "axolotl", "arowana", "stingray"]   // critters: AquariumCritters builds them
     static let baseFish: Set<String> = ["tetra", "angelfish", "puffer", "gourami", "pleco"]
 
     /// The roster as an `AquariumCommunity`: each fish member takes its role, water, tempo and nerve from the same species
