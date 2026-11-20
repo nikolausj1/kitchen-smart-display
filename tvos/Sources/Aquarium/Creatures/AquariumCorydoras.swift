@@ -52,7 +52,7 @@ public final class AquariumCorydoras: AquariumAnimals {
         var yawRate: Float = 0
         var pitchRate: Float = 0
         var airEffort: Float = 0
-        var airY: Float = 0
+        var airY: Float = 1e4
         var airStuck: Float = 0
     }
     enum Mode { case forage, rest, airUp, airGulp, airDown, flee, hide }
@@ -332,7 +332,7 @@ public final class AquariumCorydoras: AquariumAnimals {
                     let drop = f.pos.y - sand(f.pos.x, f.pos.z)
                     let ahead = f.pos + forward(f.yaw) * drop * rng.range(0.45, 0.8)
                     f.landAt = openSpot(near: SIMD3(ahead.x, 0, ahead.z) * 0.7 + (patch + f.offset) * 0.3)
-                    f.t = 0
+                    f.t = 0; f.airY = 1e4; f.airStuck = 0
                     // round 4: the gulp dimples the surface (the water worker turns splashes into rings)
                     let nose = f.pos + forward(f.yaw) * cos(f.pitch) * 0.45 * L
                     scene?.splashes.append(AquariumSplash(x: nose.x, z: nose.z, strength: 0.05, entering: false))
@@ -347,9 +347,11 @@ public final class AquariumCorydoras: AquariumAnimals {
                 // (close over the spot it no longer chases it round: it keeps its heading and lands where it comes down)
                 var dir = horiz > max(0.8 * L, 0.35 * above) ? to / horiz : forward(f.yaw)
                 // stuck (on an album, against wood): a new spot, out from under whatever holds it
-                f.airStuck = (f.airY - f.pos.y) < 1.2 * h && above > 2 ? f.airStuck + h : 0
-                f.airY = f.pos.y
-                if f.airStuck > 0.8 {
+                // no progress down (held up by an album, wood, the glass): a new spot; near the bottom, it just settles
+                if f.pos.y < f.airY - 1 { f.airY = f.pos.y; f.airStuck = 0 } else { f.airStuck += h }
+                if f.airStuck > 1.0 && above < 1.0 * L { f.mode = .forage; f.t = rng.range(1, 2); f.hop = 0; f.vel.y = 0; f.airStuck = 0 }
+                else if f.airStuck > 1.0 {
+                    f.airY = f.pos.y
                     f.landAt = openSpot(near: f.pos + forward(f.yaw + rng.range(-1.5, 1.5)) * 14); f.airStuck = 0
                     dir = SIMD3(f.landAt.x - f.pos.x, 0, f.landAt.z - f.pos.z)
                     dir = simd_length(dir) > 1e-3 ? simd_normalize(dir) : forward(f.yaw)

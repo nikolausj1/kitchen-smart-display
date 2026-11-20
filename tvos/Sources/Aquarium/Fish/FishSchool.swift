@@ -1241,8 +1241,8 @@ public final class AquariumFishSchool: AquariumAnimals {
         danceTop = min(tank.waterline - 8, rng.range(26, 44))
         AQMotionLog.write(simTime, "loaches", "glass dance", SIMD3(danceX, danceTop, -3))
         for i in fish.indices where fish[i].visit.state == .present {
-            fish[i].danceLegs = 2 + Int(rng.unit() * 4)
-            fish[i].danceUp = true
+            fish[i].danceLegs = 3 + Int(rng.unit() * 4)
+            fish[i].danceUp = false          // (first down to the foot of the glass; the legs start there)
             fish[i].danceDelay = rng.range(0, 2.5)
             if case .rest = fish[i].errand { fish[i].motor.rollBias = 0; fish[i].keelT = 0.3; fish[i].errand = .none }
         }
@@ -1269,7 +1269,8 @@ public final class AquariumFishSchool: AquariumAnimals {
         if AQMotionLog.on && stepIndex % 40 == 0 {
             AQMotionLog.write(simTime, "loach\(i)", String(format: "dance %@ legs %d pitch %.2f", fish[i].danceUp ? "up" : "down", fish[i].danceLegs, me.pitch), me.pos)
         }
-        if simd_length(to) < 0.8 * L {
+        // a leg ends when it gets to its end on the glass (not on the way over to it)
+        if simd_length(to) < 0.45 * L + 1 && me.pos.z > -1.5 * L {
             fish[i].danceUp.toggle(); fish[i].danceLegs -= 1
             if fish[i].danceLegs <= 0 { fish[i].dartLeft = 0.3 * species.timeScale; fish[i].dartDir = simd_normalize(SIMD3(-danceX, -0.5, -20)) }
             return
