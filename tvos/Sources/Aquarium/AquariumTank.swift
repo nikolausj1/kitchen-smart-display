@@ -773,7 +773,7 @@ final class AquariumTank {
                 let rim = inX * exp(-pow((wy - 91.5) / 1.6, 2))
                 k = k * (1 - 0.45 * frame) + 0.035 * rim * (0.4 + 0.6 * near)
                 let mott = AQNoise.fbm(wx / 60, wy / 60, octaves: 3, seed: seed) - 0.5
-                k *= 1 + 0.22 * mott
+                k *= 1 + 0.10 * mott
                 // the wall away from the tank falls off
                 k *= 1 - 0.6 * soft(110, 260, abs(wx))
                 let o = (y * Wd + x) * 4
