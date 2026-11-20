@@ -165,6 +165,9 @@ struct AquariumComposition {
     var rockPlants = true
     /// Round 4f: an open-sand patch kept clear for burrowing and rooted animals (garden eels, seagrass): x, z, radius.
     var openSandPatch: SIMD3<Float>?
+    /// Overnight (reef): live rock built as one distance field with caves and holes (`AquariumReefRock.swift`); the
+    /// Night Reef's layout I. Built in addition to `rocks`.
+    var liveRock: AQLiveRockSpec?
 
     init(choice: AquariumLayoutChoice, stone: AquariumStone?, random: AquariumRandom) {
         self.choice = choice
