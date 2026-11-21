@@ -570,8 +570,8 @@ public final class AquariumFishSchool: AquariumAnimals {
                 if fish[i].motor.pos.y > capY { fish[i].motor.pos.y = capY; fish[i].motor.vel.y = min(0, fish[i].motor.vel.y) }
                 if var b = fish[i].bolt { b.drive(&fish[i].motor, h); fish[i].bolt = b.done ? nil : b }
             }
-            if species.lengthCM > 12 { separateBig() }
-            if AQMotionLog.on && (species.lengthCM >= 8 || species.id == "ram") && stepIndex % 60 == 0 {   // (brightfish: the rams too)
+            if species.lengthCM > 12 || species.hardSpacing { separateBig() }
+            if AQMotionLog.on && (species.lengthCM >= 8 || species.id == "ram") && stepIndex % Self.motionLogEvery(species.id) == 0 {   // (brightfish: the rams too)
                 for (k, f) in fish.enumerated() where !f.visit.isAway {
                     let m = f.motor
                     AQMotionLog.write(simTime, "\(species.id)\(k)", String(format: "big speed %.1f yaw %.2f mode %@ errand %@ ispeed %.1f gait %@ top %.1f wl %.1f alarm %.2f fear %.2f goal (%.0f %.0f %.0f) hide %d push %.1f flow (%.1f %.1f %.1f) dir (%.2f %.2f %.2f)", simd_length(m.vel), m.yaw,
@@ -2038,13 +2038,18 @@ extension AquariumFishSchool {
     }
 
     /// Big school fish (the discus) never overlap: a tall disc swimming into another read as one fish passing through.
+    /// Look development (silverdollar round 2): `AQ_MOTION_FAST=<species id>` logs that species every 6 steps (0.05 s)
+    /// instead of every 60, so a clip's frames can be cropped round one fish at 0.1 s.
+    static let motionFastID = ProcessInfo.processInfo.environment["AQ_MOTION_FAST"]
+    static func motionLogEvery(_ id: String) -> Int { id == motionFastID ? 6 : 60 }
+
     fileprivate func separateBig() {
         guard fish.count > 1 else { return }
         for a in fish.indices where !fish[a].visit.isAway {
             for b in fish.indices where b > a && !fish[b].visit.isAway {
                 let d = fish[a].motor.pos - fish[b].motor.pos
                 let l = simd_length(d)
-                let need = 0.75 * (fish[a].motor.L + fish[b].motor.L) * 0.5
+                let need = species.hardSpacingBL * (fish[a].motor.L + fish[b].motor.L) * 0.5
                 guard l < need else { continue }
                 let n = l > 1e-3 ? d / l : SIMD3<Float>(1, 0, 0)
                 let push = (need - l) * 0.5

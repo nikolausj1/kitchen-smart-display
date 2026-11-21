@@ -152,6 +152,39 @@ enum FishScullShader {
         """
     }
 
+    /// (silverdollar round 2) Skin surface for a silver flank made of small mirror scales, without any emission: the
+    /// silver texels' colour is held to a mid-grey base (`fs_base`) and lifted where the flank reflects the bright water
+    /// above (`fs_band`, a broad band on the upper flank that moves with the body's curve, roll and bend) and where it faces
+    /// the key from above the glass (`fs_flash`: the whole side flashes when turned square to it and goes grey turned
+    /// away). Every term reads the normal-mapped normal, whose scale tilts (sampled without mips) make single scales
+    /// brighter or darker than their neighbours as the angle changes. Pigment (the back, the spots, the eye) is left alone.
+    static let silverScaleSurface = FishLookShader.inject("""
+    #pragma arguments
+    float fs_base;
+    float fs_band;
+    float fs_flash;
+    float fs_sheen;
+    float fs_mirror;
+    float fs_metal;
+
+    #pragma body
+    float3 c = _surface.diffuse.rgb;
+    float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+    float sat = (mx - mn) / max(mx, 1e-3);
+    float silver = clamp((0.34 - sat) * 4.0, 0.0, 1.0) * smoothstep(0.16, 0.45, mx);
+    float3 N = normalize(_surface.normal);
+    float3 V = normalize(_surface.view);
+    float3 up = normalize((scn_frame.viewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz);
+    float3 R = reflect(-V, N);
+    float band = smoothstep(-0.5, 0.6, dot(R, up));
+    float3 key = normalize(up * 0.45 + float3(0.0, 0.0, 0.89));
+    float flash = pow(clamp(dot(R, key), 0.0, 1.0), 4.0);
+    float k = fs_base + fs_band * band + fs_flash * flash;
+    _surface.diffuse.rgb = mix(c, c * k, silver);
+    _surface.metalness = mix(_surface.metalness, 0.0, silver);
+    _surface.roughness = mix(_surface.roughness, 0.34, silver);
+    """)
+
     /// Fin surface for tall membranes: besides the light that comes straight through the sheet (as the
     /// shared fin surface), a vertical membrane lit from above carries light along itself (scattering in
     /// the tissue), so it glows softly even edge-lit; pale rays glow more than the dark pigment.

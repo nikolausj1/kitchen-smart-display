@@ -366,6 +366,30 @@ def pec_uv_to_dorsal(pos, nrm, uv, groups):
     return pos, nrm, uv, [groups[0], groups[1], g2] + list(groups[3:])
 
 
+def scale_tilt_normal(alb, seed=7, tilt=0.07, relief=1.8):
+    """(silverdollar) A normal map from the bake's own scales: every scale centre found in the albedo (a local maximum
+    of the high-passed luminance, about 5 texels apart at 1024) owns the texels nearest it, and each such cell gets its
+    own small random tilt on top of the fine relief, so single scales catch the light a little brighter or darker than
+    their neighbours (the plate's irregular pattern, not a procedural grid). Round 2 measured: a 0.3 tilt sampled without
+    mips aliased into glitter at the TV's 1080p drawable, and with mips it averaged into blotches, so the tilt is a trace
+    (0.07) and the relief carries the scales."""
+    from scipy.ndimage import maximum_filter, distance_transform_edt, label
+    lum = cv2.cvtColor(alb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
+    hp = lum - cv2.GaussianBlur(lum, (0, 0), 3)
+    hs = cv2.GaussianBlur(hp, (0, 0), 0.8)
+    peaks = (hs == maximum_filter(hs, size=5)) & (hs > 0.004)
+    lab, n = label(peaks)
+    _, (iy, ix) = distance_transform_edt(lab == 0, return_indices=True)
+    cell = lab[iy, ix]
+    rng = np.random.default_rng(seed)
+    tx = rng.normal(0, tilt, n + 1).astype(np.float32); ty = rng.normal(0, tilt, n + 1).astype(np.float32)
+    gx = cv2.Sobel(hp, cv2.CV_32F, 1, 0, ksize=3) * relief
+    gy = cv2.Sobel(hp, cv2.CV_32F, 0, 1, ksize=3) * relief
+    nm = np.dstack([-gx + tx[cell], gy + ty[cell], np.ones_like(gx)])
+    nm /= np.linalg.norm(nm, axis=2, keepdims=True)
+    return ((nm * 0.5 + 0.5) * 255).clip(0, 255).astype(np.uint8), int(n)
+
+
 def write_mesh(path, pos, nrm, uv, groups):
     with open(path, "wb") as f:
         f.write(b"AQFM")
@@ -575,7 +599,12 @@ def pack(species):
         else:
             nm = np.asarray(Image.open(od / names[1]).convert("RGB"))
         orm = np.asarray(Image.open(od / names[2]).convert("RGB"))
-        if mesh_only:
+        if species == "silverdollar":
+            nm, ncells = scale_tilt_normal(alb)
+            print("  scale cells (LOD):", ncells)
+        if species == "silverdollar":
+            Image.fromarray(nm).save(dst / "mesh_normal.jpg", quality=92)
+        elif mesh_only:
             Image.fromarray(resize_tex(nm, 512)).save(dst / "mesh_normal.jpg", quality=90)
             Image.fromarray(resize_tex(orm, 256)).save(dst / "mesh_orm.jpg", quality=85)
         else:
@@ -602,13 +631,20 @@ def pack(species):
                 p2, n2, u2, g2 = pec_uv_to_dorsal(p2, n2, u2, g2)
             write_mesh(dst / "mesh_tv.bin", p2, n2, u2, g2)
             a2 = np.asarray(Image.open(od / "fish_tv_albedo.png").convert("RGB"))
-            tvs = 1024 if species == "mandarin" else 512   # the mandarin's pattern is the whole point
+            tvs = 1024 if species in ("mandarin", "silverdollar") else 512   # the mandarin's pattern is the whole point
             Image.fromarray(resize_tex(a2, tvs)).save(dst / "mesh_tv_albedo.jpg", quality=88)
             # (second pass: the TV level gets its own soft-rimmed fin texture; the hard slab rims showed on the TV)
             fin_alpha_texture(dst, a2, p2, u2, g2[1], 512, body=g2[0], out="mesh_tv_fin.png")
             minfo["tv"] = {"file": "mesh_tv.bin", "albedo": "mesh_tv_albedo.jpg", "finAlbedo": "mesh_tv_fin.png", "groups": i2["groups"],
                            "hinge": i2["hinge"], "pecRestAngle": i2["pecRestAngle"],
                            "triangles": int(sum(len(g) for g in g2))}
+            if species == "silverdollar":
+                # (silverdollar round 2) the TV level keeps a normal map: the scale tilts (sampled without mips in the app, so
+                # single scales glint) and the relief; 1024 like its atlas
+                n2m, nc2 = scale_tilt_normal(resize_tex(a2, 1024))
+                Image.fromarray(n2m).save(dst / "mesh_tv_normal.jpg", quality=92)
+                minfo["tv"]["normal"] = "mesh_tv_normal.jpg"
+                print("  scale cells (TV):", nc2)
         info["mesh"] = minfo
     # round 4: keep the eye measured on the mesh (measure_mesh_eye.py) across a re-pack
     old = dst / "fish.json"

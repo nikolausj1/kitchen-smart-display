@@ -2,7 +2,7 @@
 title: Aquarium fish asset scripts
 created: 2026-11-11
 modified: 2026-11-21
-version: 1.5
+version: 1.6
 author: Claude (for Justin Nikolaus)
 tags: [aquarium, tvos, scenekit, assets, openai-images, meshy, blender]
 ---
@@ -160,3 +160,14 @@ Packer changes:
 Mesh: 3.6 k triangles, TV level 1.36 k. Eye ring test passed on both levels.
 
 Spend: 2 OpenAI images (medium, 1536 x 1536) and 1 Meshy task (30 credits).
+
+Round 2, no new generation:
+
+- The TV level was re-baked at 1024: `decimate_fish_mesh.py ... 0.045 1024 fish_tv`. The geometry is identical to the
+  512 bake.
+- The packer ships `mesh_tv_albedo.jpg` at 1024 for `silverdollar`.
+- `scale_tilt_normal` writes a normal map from the bake's own scales (`mesh_normal.jpg` 1024, and `mesh_tv_normal.jpg`
+  in fish.json `mesh.tv.normal`, which the scull path now reads). Each scale centre found in the albedo gets a small
+  random tilt on top of the relief. Measured on the simulator: a 0.3 tilt sampled without mips aliased into glitter,
+  and with mips it averaged into blotches, so the tilt is a trace (0.07).
+
