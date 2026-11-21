@@ -158,15 +158,28 @@ final class MixtapeModel: ObservableObject {
     private var spare: (size: UnspoolSize, seed: UInt64, ribbon: UnspoolRibbon)?
     private var spareBuilding: (size: UnspoolSize, seed: UInt64)?
     private var spareWaiter: MixtapeUnspool?
-    /// Whether knocks happen at all, so spares are worth building: the
-    /// `mixtape.knockEnabled` default (off; no real knock source is wired
-    /// yet), or any `debug.mixtapeKnock`, or once a knock has come in (e.g.
+    /// Whether knocks happen at all, so the gag is worth preparing: the
+    /// `mixtape.knockEnabled` default (ON unless set to NO), or any
+    /// `debug.mixtapeKnock`, or once a knock has come in (e.g.
     /// `debug.remote knock`). Off, the deck does no unspool work at all.
     private var knockSeen = false
     private var knockEnabled: Bool {
         let d = UserDefaults.standard
-        return knockSeen || d.bool(forKey: "mixtape.knockEnabled") || d.object(forKey: "debug.mixtapeKnock") != nil
+        return knockSeen || Self.realKnockEnabled || d.object(forKey: "debug.mixtapeKnock") != nil
     }
+    /// The real knock (the vibration sensor, through the hub's tap queue):
+    /// `mixtape.knockEnabled`, default ON.
+    static var realKnockEnabled: Bool {
+        let d = UserDefaults.standard
+        return d.object(forKey: "mixtape.knockEnabled") == nil || d.bool(forKey: "mixtape.knockEnabled")
+    }
+    /// The tape and pencil as the pre-rendered Blender video
+    /// (MixtapeUnspoolVideo), loaded and prerolled while the deck shows; nil
+    /// with debug.mixtapeLiveRibbon YES or no video file, and the live
+    /// ribbon and drawn pencil are used instead.
+    private(set) var unspoolVideo: MixtapeUnspoolVideo?
+    /// The hub's tap queue (the knock sensor), held while the deck is on show.
+    private let tapListener = AquariumTapListener()
 
     // Playback, for the reels. Mirrors NowPlayingView.smoothProgress: anchor to
     // the last poll and add wall-clock time while playing.
@@ -200,6 +213,10 @@ final class MixtapeModel: ObservableObject {
     init() {
         manifest = MixtapeManifest.load()
         loadDeckImages()
+        if knockEnabled && !UserDefaults.standard.bool(forKey: "debug.mixtapeLiveRibbon") {
+            unspoolVideo = MixtapeUnspoolVideo()
+            if unspoolVideo == nil { MixtapeManifest.log.error("mixtape knock: no MixtapeUnspool.mov in the bundle; live ribbon instead") }
+        }
         for line in MixtapeLabelRenderer.fontReport.lines {
             MixtapeManifest.log.info("mixtape fonts: \(line, privacy: .public)")
         }
@@ -401,6 +418,26 @@ final class MixtapeModel: ObservableObject {
 
     // MARK: - Knock (the unspool gag)
 
+    /// The deck is on show: listen for real knocks (the Aquarium's tap queue
+    /// on the hub; the Aquarium holds its own listener only while IT shows).
+    func startKnockListener() {
+        guard Self.realKnockEnabled else { return }
+        tapListener.onTap = { [weak self] _, _ in self?.realKnock() }
+        tapListener.start()
+    }
+
+    func stopKnockListener() { tapListener.stop() }
+
+    /// A knock from the sensor: only with a cassette seated and playing.
+    private func realKnock() {
+        guard Self.realKnockEnabled, playing, current != nil else {
+            MixtapeManifest.log.info("mixtape knock (sensor) ignored: \(self.playing ? "no tape" : "not playing", privacy: .public)")
+            return
+        }
+        let (size, seed) = nextKnockSpec()
+        knock(size: size, seed: seed)
+    }
+
     /// A knock on the TV: the door pops, the tape spills, a pencil winds it
     /// back (MixtapeUnspool.swift). Only with a tape seated and nothing else
     /// going on; otherwise ignored. Music is untouched. Ends by itself at
@@ -412,12 +449,16 @@ final class MixtapeModel: ObservableObject {
             return
         }
         MixtapeManifest.log.info("mixtape knock: \(size.rawValue, privacy: .public) seed \(seed)\(holdAt.map { String(format: " hold %.2f s", $0) } ?? "", privacy: .public)")
-        // The gag (and the door pop) starts now; the ribbon's nest is built
-        // off the main thread and joins once it has caught up with the gag.
-        let u = MixtapeUnspool(size: size, seed: seed, holdAt: holdAt, drawsOverlay: drawsOverlay)
+        // The gag (and the door pop) starts now. The tape and pencil are the
+        // video, started on the same instant; or, live, the ribbon's nest is
+        // built off the main thread and joins once it has caught up.
+        let video = drawsOverlay ? unspoolVideo : nil
+        let live = drawsOverlay && video == nil
+        let u = MixtapeUnspool(size: size, seed: seed, holdAt: holdAt, drawsOverlay: live)
         unspool = u
         refreshIdle()
-        if drawsOverlay {
+        video?.start(at: u.start, holdAt: holdAt)
+        if live {
             if let sp = spare, sp.size == size, sp.seed == seed {
                 // Built ahead: the tape is there at once.
                 spare = nil
@@ -464,7 +505,7 @@ final class MixtapeModel: ObservableObject {
     /// Builds the next knock's ribbon in the background (once; low priority).
     private func prepareSpare() {
         let d = UserDefaults.standard
-        guard knockEnabled, spare == nil, spareBuilding == nil,
+        guard knockEnabled, unspoolVideo == nil, spare == nil, spareBuilding == nil,
               d.object(forKey: "debug.mixtapeRibbon") == nil || d.bool(forKey: "debug.mixtapeRibbon") else { return }
         let spec = nextKnockSpec()
         spareBuilding = spec
@@ -483,8 +524,8 @@ final class MixtapeModel: ObservableObject {
     }
 
     /// The knock with the debug settings: debug.mixtapeMess small|medium|large
-    /// (medium), debug.mixtapeSeed (random), debug.mixtapeRibbon NO (no ribbon
-    /// or pencil drawn), and with `hold`, debug.mixtapeHoldAt <s>.
+    /// (medium), debug.mixtapeSeed (random), debug.mixtapeRibbon NO (no tape
+    /// or pencil at all, video or live), and with `hold`, debug.mixtapeHoldAt <s>.
     func debugKnock(hold: Bool) {
         let d = UserDefaults.standard
         var (size, seed) = nextKnockSpec()
@@ -502,6 +543,7 @@ final class MixtapeModel: ObservableObject {
         guard let u = unspool else { return }
         MixtapeManifest.log.info("mixtape knock: \(u.frames) frames drawn, max gap \(Int(u.maxGap * 1000)) ms, \(u.longGaps) over 50 ms; simulation \(Int(u.stepSeconds * 1000)) ms, drawing \(Int(UnspoolBoxCanvas.drawSeconds * 1000)) ms in all, ribbon fills per frame \(UnspoolRibbonCanvas.fills / max(1, u.frames)); per second \(u.perSecond.map(String.init).joined(separator: " "), privacy: .public)")
         unspool = nil
+        unspoolVideo?.stop()
         UnspoolBoxCanvas.drawSeconds = 0
         UnspoolRibbonCanvas.fills = 0
         spareWaiter = nil

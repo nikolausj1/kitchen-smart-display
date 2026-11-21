@@ -13,7 +13,7 @@ import unspool_common as C
 W, H = 4096, 768
 img = Image.new("L", (W, H), 0)
 def put(text, z0, z1, v, height_mm, font_path="/System/Library/Fonts/Supplemental/Arial Bold.ttf"):
-    px_per_mm = W / C.PEN_LEN
+    px_per_mm = W / 170.0   # render_unspool maps 0..170 mm along the pencil onto the mask
     r_in = C.PEN_RADIUS * np.cos(np.pi / 6)
     ang = height_mm / r_in                      # facet-approx angle span
     th = int(ang / (2 * np.pi) * H)
@@ -28,8 +28,8 @@ def put(text, z0, z1, v, height_mm, font_path="/System/Library/Fonts/Supplementa
     x = int(z0 * px_per_mm)
     y = int((1 - v) * H) - th // 2              # image rows top-down
     img.paste(tmp, (x, y), tmp)
-put("NIKOLAUS  •  No. 2  •  HB", 40, 128, 0.5, 2.5)
-put("2 HB", 112, 132, 0.8333, 2.4)
+put("NIKOLAUS  •  No. 2  •  HB", 28, 84, 0.5, 2.4)
+put("2 HB", 70, 86, 0.8333, 2.3)
 m = np.asarray(img, np.float32) / 255.0   # rows read bottom-up in Blender; this un-mirrors the facet text
 np.save(os.path.join(sys.argv[1], "letters_mask.npy"), m.astype(np.float16))
 img.save(os.path.join(sys.argv[1], "letters_preview.png"))
