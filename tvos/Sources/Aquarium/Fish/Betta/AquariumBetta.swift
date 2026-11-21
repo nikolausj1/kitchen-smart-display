@@ -119,6 +119,8 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
                 if let f = face { it.direction = simd_normalize(f - motor.pos + SIMD3(0, 0.001, 0)) }
             }
             motor.gapeBias = act == .flare ? 0.5 : 0
+            // fish fix 2: round the album (it only knew of it as somewhere to flare at); its long fins reach half a body
+            it.direction = FishAlbumKeepOut.steer(scene, pos: motor.pos, dir: it.direction, reach: 0.5 * motor.L, look: 1.2 * motor.L)
             if hide.active { it = hide.intent(for: motor) }
             motor.step(h, intent: it, flow: .zero)
             if hide.active { hide.drive(&motor, h) }
@@ -128,6 +130,10 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
                 field.resolve(position: &p, velocity: &v, radius: motor.L * 0.3)
                 motor.pos = p; motor.vel = v
             }
+            var bp = motor.pos, bv = motor.vel
+            FishAlbumKeepOut.resolve(scene, pos: &bp, vel: &bv, forward: motor.forward, halfLength: 0.4 * motor.L, reach: 0.5 * motor.L)
+            motor.pos = bp; motor.vel = bv
+            FishAlbumKeepOut.track("betta", scene, pos: motor.pos, forward: motor.forward, halfLength: 0.4 * motor.L, reach: 0.5 * motor.L, t: simTime)
             stepFins(h)
             simTime += Self.step; stepIndex += 1
         }

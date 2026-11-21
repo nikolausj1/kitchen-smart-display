@@ -73,6 +73,35 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     private var lastMurkT: Double = 0
     public static let step: Double = 1.0 / 120.0
 
+    /// Fish fix 2: the way out of the path of a moving board (rising in the net, falling, knocked), when one will reach
+    /// its fans within about half a second; nil when none threatens.
+    private var boardDodge: SIMD3<Float>?
+    private var boardDodgeT: Float = 0
+    private func dodgeDirection() -> SIMD3<Float>? {
+        guard let obs = scene?.sleeveObstacles else { return nil }
+        let halfW = (scene?.tank.width ?? 144) / 2
+        for o in obs where o.falling && simd_length(o.velocity) > 3 {
+            var d: Float = 1e4
+            for k in 0...3 { d = min(d, o.distance(to: motor.pos, ahead: Float(k) * 0.18)) }
+            guard d - finReach < 6 else { continue }
+            let vh = simd_normalize(o.velocity)
+            var away = motor.pos - o.center
+            away -= vh * simd_dot(away, vh)
+            away.y *= 0.3
+            if simd_length(away) < 1e-3 { away = SIMD3(motor.pos.x > 0 ? -1 : 1, 0, 0) }
+            away = simd_normalize(away)
+            // (never into the end glass: along it the other way, toward the middle)
+            if abs(motor.pos.x) > halfW - 0.9 * motor.L && away.x * motor.pos.x > 0 { away.x = -away.x }
+            if motor.pos.z > -0.9 * motor.L && away.z > 0 { away.z = -abs(away.z) - 0.3 }
+            return simd_normalize(away + SIMD3(0, -0.15, 0))
+        }
+        return nil
+    }
+
+    /// Fish fix 2: how far its spread fans and spines reach from the body's axis (cm): the pectoral rays run 0.4 to 0.56
+    /// body lengths from a hinge just behind the head, out to the side and down; folded (bolting, hiding) about a third.
+    private var finReach: Float { motor.L * (0.18 + 0.36 * min(1, spread)) }
+
     public init?(scene: AquariumScene, scale: Float, start: SIMD3<Float> = SIMD3(-20, 42, -12), label: String = "fish.lionfish") {
         let sp = FishSpecies.lionfish.scaled(by: scale)
         guard let tp = FishTemplate.make(sp, method: .mesh, scene: scene) else { return nil }
@@ -137,6 +166,15 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                 it.direction = simd_normalize(it.direction + SIMD3(0, -0.05, 0))
             }
             motor.gapeBias = gape
+            // fish fix 2: round the album (its fans reach half a body to each side), never into it; and out of the way of a
+            // board on the move (the old album rising in the net swept through it in the corner): fans folded, a few
+            // real tail beats across the board's path
+            if !hide.active { it.direction = FishAlbumKeepOut.steer(scene, pos: motor.pos, dir: it.direction, reach: finReach, look: 0.9 * motor.L) }
+            if !hide.active, stepIndex % 4 == 0 { boardDodge = dodgeDirection() ?? (boardDodgeT > 0 ? boardDodge : nil); if boardDodge != nil && boardDodgeT <= 0 { boardDodgeT = 0.8 } }
+            if boardDodgeT > 0 { boardDodgeT -= h }
+            if let bd = boardDodge, boardDodgeT > 0, !hide.active {
+                it.direction = bd; it.speed = 2.6 * motor.L; it.gait = .burstCoast; it.urgency = 0.8
+            } else if boardDodgeT <= 0 { boardDodge = nil }
             if hide.active { it = hide.intent(for: motor) }
             motor.step(h, intent: it, flow: .zero)
             if hide.active { hide.drive(&motor, h) }
@@ -153,6 +191,15 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                     let vn = simd_dot(motor.vel, n); if vn < 0 { motor.vel -= n * vn }
                 }
             }
+            // fish fix 2: no part of it inside an album (it drifted into a resting album's edge and was sliced by it)
+            var lp = motor.pos, lv = motor.vel
+            let halfT = motor.L * (hide.active ? 0.35 : 0.6)
+            let pushed = FishAlbumKeepOut.resolve(scene, pos: &lp, vel: &lv, forward: motor.forward, halfLength: 0.42 * motor.L, reach: finReach,
+                                                  zMax: -halfT * 0.6, yMin: halfT + (hide.active ? 2 : 4), xAbs: (scene?.tank.width ?? 144) / 2 - halfT)
+            motor.pos = lp; motor.vel = lv
+            // (an album coming down on its hiding place: it gives the place up and swims clear, the hide's pin would hold
+            // it inside the falling board)
+            if pushed > 0.3 && hide.active { release() }
             if let t = scene?.tank {
                 // (while it hides it may squeeze in closer to the walls and the floor: the fans are folded)
                 let half = motor.L * (hide.active ? 0.35 : 0.6)
@@ -161,7 +208,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                 motor.pos.z = min(-half * 0.6, max(-t.depth + half, motor.pos.z))
             }
             // fins: a slow flutter travelling across the fan; spread and swing ease toward the act's pose
-            let spreadT: Float = act == .herd ? 1.0 : (act == .lunge || hide.active ? 0.3 : 0.88)   // (held open most of the time, folded while it bolts)
+            let spreadT: Float = act == .herd ? 1.0 : (act == .lunge || hide.active || boardDodgeT > 0 ? 0.3 : 0.88)   // (held open most of the time, folded while it bolts)
             let swingT: Float = act == .herd ? 0.35 : (act == .lunge ? -0.4 : 0)
             spread += (spreadT - spread) * min(1, h * (act == .lunge ? 8 : 1.2))
             swing += (swingT - swing) * min(1, h * (act == .lunge ? 8 : 1.0))
@@ -177,6 +224,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             flowLift += (motor.vel.y / motor.L - flowLift) * min(1, h * 2.5)
             simTime += Self.step; stepIndex += 1
         }
+        FishAlbumKeepOut.track("lionfish", scene, pos: motor.pos, forward: motor.forward, halfLength: 0.42 * motor.L, reach: finReach, t: simTime)
         hide.stepMurk(position: motor.pos, scene: scene, dt: Float(simTime - lastMurkT)); lastMurkT = simTime
         shade?.set(hide.murk)
         fishNode.simdPosition = motor.pos
@@ -226,7 +274,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                     // open water in front (not behind the rock towers of the reef, where it was lost), clear of the rock
                     for _ in 0..<10 {
                         goal = SIMD3(rng.range(-halfW, halfW), rng.range(24, 48), rng.range(-22, -9))
-                        if (scene?.hardscape?.distance(to: goal) ?? 99) > motor.L * 0.9 { break }
+                        if (scene?.hardscape?.distance(to: goal) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, goal) > motor.L * 0.9 { break }
                     }
                 }
             }

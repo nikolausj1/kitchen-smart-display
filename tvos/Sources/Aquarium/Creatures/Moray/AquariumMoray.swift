@@ -450,6 +450,18 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
             n += 1
         }
         computeSpine()
+        // fish fix 2 (audit): the eel's least clearance from an album, its girth included
+        if AQMotionLog.on, spine.count > 2, !(scene?.sleeveObstacles.isEmpty ?? true) {
+            var best = spine[0], bestC: Float = 1e4, bestR: Float = 0
+            var arc: Float = 0
+            for (k, p) in spine.enumerated() {
+                if k > 0 { arc += simd_length(p - spine[k - 1]) }
+                let r = Self.radius(arc)
+                let c = FishAlbumKeepOut.distance(scene, p) - r
+                if c < bestC { bestC = c; best = p; bestR = r }
+            }
+            FishAlbumKeepOut.track("moray", scene, pos: best, forward: SIMD3(1, 0, 0), halfLength: 0, reach: bestR, t: simTime)
+        }
         pose()
         publish()
     }

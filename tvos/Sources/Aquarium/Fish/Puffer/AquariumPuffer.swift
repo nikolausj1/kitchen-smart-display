@@ -334,8 +334,17 @@ public final class AquariumPuffer: AquariumAnimals {
                 if let lu = lineup, i < lu.count { fish[i].motor.pos = lu[i]; fish[i].motor.vel = .zero }
                 if fish[i].ghost > 0 {
                     fish[i].ghost -= h
-                    fish[i].motor.pos += fish[i].ghostDir * (0.35 * fish[i].motor.L * h)
-                    fish[i].motor.vel = fish[i].ghostDir * (0.35 * fish[i].motor.L)
+                    // fish fix 2: it turns into the way out and swims it, never slides off sideways or backwards (it had
+                    // slid 23 cm tail first at 9 cm/s); the way on grows as the nose comes round
+                    let gd = fish[i].ghostDir
+                    var gs: Float = 0.35
+                    if simd_length(SIMD2(gd.x, gd.z)) > 0.2 {
+                        let err = aqWrap(atan2(-gd.z, gd.x) - fish[i].motor.yaw)
+                        fish[i].motor.yaw = aqWrap(fish[i].motor.yaw + max(-2.2 * h, min(2.2 * h, err * 3 * h)))
+                        gs = 0.35 * max(0.12, cos(min(Float.pi / 2, abs(err))))
+                    }
+                    fish[i].motor.pos += gd * (gs * fish[i].motor.L * h)
+                    fish[i].motor.vel = gd * (gs * fish[i].motor.L)
                     let L = fish[i].motor.L
                     fish[i].motor.pos.x = max(-tank.width / 2 + 0.5 * L, min(tank.width / 2 - 0.5 * L, fish[i].motor.pos.x))
                     fish[i].motor.pos.z = max(-tank.depth + 0.5 * L, min(-0.3 * L, fish[i].motor.pos.z))
@@ -441,6 +450,11 @@ public final class AquariumPuffer: AquariumAnimals {
             fl.resolve(position: &p, velocity: &v, radius: (m.L * 0.22 + rB * 0.5) * (squeeze ? 0.45 : 1))
             m.pos = p; m.vel = v
         }
+        // fish fix 2: the whole body (nose to tail, puffed or not) out of every album, not only its centre
+        let reachP = m.L * 0.1 + rB
+        FishAlbumKeepOut.resolve(scene, pos: &m.pos, vel: &m.vel, forward: m.forward, halfLength: 0.32 * m.L, reach: reachP,
+                                 zMax: -max(m.L * 0.28, rB + 1), yMin: floor, xAbs: xMax)
+        FishAlbumKeepOut.track("puffer", scene, pos: m.pos, forward: m.forward, halfLength: 0.32 * m.L, reach: reachP, t: simTime)
         // round 3: nor through the pleco
         if let so = society { var p = m.pos, v = m.vel; so.resolveSolids(&p, &v, radius: m.L * 0.2 + rB * 0.5); m.pos = p; m.vel = v }
         // never inside the hardscape: slide out along the gradient
@@ -1074,6 +1088,11 @@ public final class AquariumPuffer: AquariumAnimals {
                 f.artT = 0
             }
         } else { f.artT = 0 }
+        // fish fix 2: a target that is not a number is caught here and named in the motion log (its source fixed)
+        if let t = cmd.target, !(t.x.isFinite && t.y.isFinite && t.z.isFinite) {
+            AQMotionLog.write(simTime, "puffer", "NaN target in act \(String(describing: f.act).components(separatedBy: "(").first ?? "")", m.pos)
+            cmd.target = m.pos
+        }
         f.cmd = cmd
         fish[i] = f
     }

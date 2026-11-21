@@ -141,7 +141,10 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
             if stepIndex % 4 == 0 { think(h * 4) }
             if stepIndex % 4 == 0 { for i in fish.indices { fish[i].hide.stepMurk(position: fish[i].motor.pos, scene: scene, dt: h * 4) } }
             for i in fish.indices {
-                fish[i].motor.step(h, intent: fish[i].hide.active ? fish[i].hide.intent(for: fish[i].motor) : intent(i), flow: .zero)
+                var itA = fish[i].hide.active ? fish[i].hide.intent(for: fish[i].motor) : intent(i)
+                // fish fix 2: the album is a solid under the surface too (it had no test for it outside a hide)
+                if !fish[i].hide.active { itA.direction = FishAlbumKeepOut.steer(scene, pos: fish[i].motor.pos, dir: itA.direction, reach: 0.3 * fish[i].motor.L, look: 1.2 * fish[i].motor.L) }
+                fish[i].motor.step(h, intent: itA, flow: .zero)
                 if fish[i].hide.active { var hd = fish[i].hide; hd.drive(&fish[i].motor, h); fish[i].hide = hd }
                 if fish[i].hide.active {
                     // rock and stems off its body on the dash
@@ -149,6 +152,11 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
                     field.resolve(position: &p, velocity: &v, radius: fish[i].motor.L * 0.25)
                     fish[i].motor.pos = p; fish[i].motor.vel = v
                 }
+                let La = fish[i].motor.L
+                var ap = fish[i].motor.pos, av = fish[i].motor.vel
+                FishAlbumKeepOut.resolve(scene, pos: &ap, vel: &av, forward: fish[i].motor.forward, halfLength: 0.4 * La, reach: 0.3 * La)
+                fish[i].motor.pos = ap; fish[i].motor.vel = av
+                FishAlbumKeepOut.track("archerfish\(i)", scene, pos: fish[i].motor.pos, forward: fish[i].motor.forward, halfLength: 0.4 * La, reach: 0.3 * La, t: simTime)
                 // never above the meniscus
                 let top = waterline - 0.35 * fish[i].motor.L
                 if fish[i].motor.pos.y > top { fish[i].motor.pos.y = top; fish[i].motor.vel.y = min(0, fish[i].motor.vel.y) }

@@ -43,6 +43,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         var loiter: Float = 0           // how long a tetra has hung about in front of it
         var chaseTarget = SIMD3<Float>.zero
         var act: Act = .hover
+        var endOnT: Float = 0     // fish fix 2: how long it has hung end-on to the room, barely moving
         var actLeft: Float = 3
         var target = SIMD3<Float>(0, 40, -25)
         var faceYaw: Float?
@@ -342,6 +343,10 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     if q.z < -tank.depth + 0.4 { mp.z += -tank.depth + 0.4 - q.z }
                     if abs(q.x) > tank.width / 2 - 0.4 { mp.x -= (abs(q.x) - (tank.width / 2 - 0.4)) * (q.x > 0 ? 1 : -1) }
                 }
+                // fish fix 2: the tall disc and its trailing fins out of every album (centre only, 0.42 L, before)
+                FishAlbumKeepOut.resolve(scene, pos: &mp, vel: &mv, forward: f, halfLength: 0.4 * L, reach: halfBL * L)
+                FishAlbumKeepOut.track("angelfish\(i)", scene, pos: mp, forward: f, halfLength: 0.4 * L, reach: halfBL * L, t: simTime)
+                FishAlbumKeepOut.trackBed("angelfish\(i)", gap: mp.y - FishTemplate.topAbove(L: L, halfBL: halfBL, pitch: fish[i].motor.pitch) - (sandHeight?(mp.x, mp.z) ?? 3), pos: mp, t: simTime)
                 if i < pushAcc.count { pushAcc[i] += simd_length(mp - preResolve) }
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
                 let capY = tank.waterline - 1 - FishTemplate.topAbove(L: L, halfBL: halfBL, pitch: fish[i].motor.pitch)
@@ -418,7 +423,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     private func constrain(_ m: inout FishMotor) {
         let half = m.L * 0.55
         let xMax = tank.width / 2 - half
-        let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L * 0.7
+        // (fish fix 2: and its own lower half height, fins included, plus a centimetre: nothing of it in the gravel)
+        let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + max(m.L * 0.7, 1 + FishTemplate.topAbove(L: m.L, halfBL: halfBL, pitch: m.pitch))
         // round 3: the top few centimetres of its band and the front glass are out of bounds (at 1.8x the pair kept
         // ending pinned against the surface or the glass, filling the top of the picture)
         // (fish fix: and never a fin tip through the surface; a rising fish eases off before it)
@@ -775,7 +781,17 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             if AQMotionLog.on && i < dbg.count {
                 dbg[i] = String(format: "art %d pre (%.2f %.2f %.2f) push (%.2f %.2f %.2f) want (%.2f %.2f %.2f)", artOn ? 1 : 0, it.direction.x, it.direction.y, it.direction.z, push.x, push.y, push.z, want.x, want.y, want.z)
             }
-            if bent > 1e-4 {
+            // fish fix 2: never held end-on to the room (nose or tail to the glass, a sliver with fins) for more than a few
+            // seconds while it hardly moves: it turns side-on and moves off along the glass toward where it was going
+            if abs(sin(me.yaw)) > 0.8 && simd_length(me.vel) < 0.1 * L && f.act != .flee { f.endOnT += dt } else { f.endOnT = max(0, f.endOnT - 2 * dt) }
+            if f.endOnT > 2 {
+                let sx: Float = abs(it.direction.x) > 0.05 ? (it.direction.x > 0 ? 1 : -1) : (me.pos.x > 0 ? -1 : 1)
+                want = SIMD3(sx, 0, -0.15) * max(0.6, it.speed / max(L, 1e-3))
+                it.speed = max(it.speed, 0.6 * L)
+                f.faceYaw = nil
+                if f.endOnT > 5 { f.endOnT = 0 }
+            }
+            if bent > 1e-4 || f.endOnT > 2 {
                 it.direction = simd_normalize(want + SIMD3(0, 1e-5, 0))
                 if it.speed < 0.25 * L { it.speed = max(it.speed, 0.25 * L * min(1, bent)) }
             }

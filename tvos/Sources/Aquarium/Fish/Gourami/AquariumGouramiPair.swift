@@ -253,6 +253,10 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 field.resolve(position: &mp, velocity: &mv, radius: fish[i].motor.L * 0.3)
                 society?.resolveSolids(&mp, &mv, radius: fish[i].motor.L * 0.25)
+                // fish fix 2: nose to tail and its tall fins (and the long feelers below) out of every album
+                let Lg = fish[i].motor.L, reachG = max(0.35 * Lg, halfBL * Lg)
+                FishAlbumKeepOut.resolve(scene, pos: &mp, vel: &mv, forward: fish[i].motor.forward, halfLength: 0.4 * Lg, reach: reachG)
+                FishAlbumKeepOut.track("gourami\(i)", scene, pos: mp, forward: fish[i].motor.forward, halfLength: 0.4 * Lg, reach: reachG, t: simTime)
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
             }
             simTime += Self.step
