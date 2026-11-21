@@ -268,7 +268,9 @@ public struct AquariumCommunity {
         Member(species: "royalgramma", role: .resident, count: 2, weight: 1),
         // overnight (reefheroes): the moray in its den and the juvenile blacktip reef shark
         Member(species: "moray", role: .resident, count: 1, weight: 0, netCatchable: 0),
-        Member(species: "reefshark", role: .resident, count: 1, weight: 0, netCatchable: 0),
+        // (the reef shark is off the roster since 2026-11-20: it swims through the falling album, folds into a U and
+        // slides through the host anemone; put this member back when fixed)
+        // Member(species: "reefshark", role: .resident, count: 1, weight: 0, netCatchable: 0),
     ], maxWeight: 60, minWeight: 2)
 
     /// The default (the most impressive that fits the TV budget).

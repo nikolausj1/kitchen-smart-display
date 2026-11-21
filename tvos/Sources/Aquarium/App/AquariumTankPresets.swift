@@ -655,7 +655,7 @@ public struct AquariumTankPreset: Equatable {
     public static let catalog: [AquariumTankPreset] = [
         AquariumTankPreset(name: "Bright Water", blurb: "The wood arch against a lit backdrop, the day after a water change",
                            layout: .d, stone: .seiryu, background: .frosted,
-                           community: AquariumTankCommunity([.init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1), .init("arowana", 1)],   // arowana: Fish/Arowana (critter key)
+                           community: AquariumTankCommunity([.init("bristlenose_pleco", 1), .init("corydoras", 6), .init("nerite_snail", 1)],   // the arowana (critter key "arowana", Fish/Arowana) is off the roster since 2026-11-20: it sticks in one spot under the two-piece arch and its body ends in a stump; put `.init("arowana", 1)` back here when fixed
                                                             named: "brightwater"),
                            mood: .midday, water: .milky, seed: 406, treasureChest: true),
         AquariumTankPreset(name: "Cardinal Stream", blurb: "Spiderwood and a dragon-stone cave, the full community, bright midday",
