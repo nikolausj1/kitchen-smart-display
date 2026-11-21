@@ -522,7 +522,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                     let Lb = fish[i].motor.L
                     FishAlbumKeepOut.resolve(scene, pos: &mp, vel: &mv, forward: fish[i].motor.forward, halfLength: 0.4 * Lb, reach: max(0.2 * Lb, halfBL * Lb),
                                              zMax: -0.55 * Lb * 0.6, yMin: floorY(fish[i].motor, keel: fish[i].keel), xAbs: tank.width / 2 - 0.55 * Lb)
-                    if species.lengthCM >= 8 {
+                    if species.lengthCM >= 8 || species.id == "ram" {
                         let low = mp.y - FishTemplate.topAbove(L: Lb, halfBL: halfBL, pitch: fish[i].motor.pitch)
                         FishAlbumKeepOut.trackBed("\(species.id)\(i)", gap: low - (sandHeight?(mp.x, mp.z) ?? 3), pos: mp, t: simTime)
                         FishAlbumKeepOut.track("\(species.id)\(i)", scene, pos: mp, forward: fish[i].motor.forward, halfLength: 0.4 * Lb, reach: max(0.2 * Lb, halfBL * Lb), t: simTime)
@@ -530,7 +530,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                         FishAlbumKeepOut.track("\(species.id)\(i)", scene, pos: mp, forward: fish[i].motor.forward, halfLength: 0.4 * Lb, reach: max(0.2 * Lb, halfBL * Lb), t: simTime)
                     }
                 }
-                if AQMotionLog.on && species.lengthCM >= 8 {
+                if AQMotionLog.on && (species.lengthCM >= 8 || species.id == "ram") {
                     if pushAcc.count != fish.count { pushAcc = Array(repeating: 0, count: fish.count) }
                     pushAcc[i] += simd_length(mp - preResolve)
                 }
@@ -559,7 +559,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                 if var b = fish[i].bolt { b.drive(&fish[i].motor, h); fish[i].bolt = b.done ? nil : b }
             }
             if species.lengthCM > 12 { separateBig() }
-            if AQMotionLog.on && species.lengthCM >= 8 && stepIndex % 60 == 0 {
+            if AQMotionLog.on && (species.lengthCM >= 8 || species.id == "ram") && stepIndex % 60 == 0 {   // (brightfish: the rams too)
                 for (k, f) in fish.enumerated() where !f.visit.isAway {
                     let m = f.motor
                     AQMotionLog.write(simTime, "\(species.id)\(k)", String(format: "big speed %.1f yaw %.2f mode %@ errand %@ ispeed %.1f gait %@ top %.1f wl %.1f alarm %.2f fear %.2f goal (%.0f %.0f %.0f) hide %d push %.1f flow (%.1f %.1f %.1f) dir (%.2f %.2f %.2f)", simd_length(m.vel), m.yaw,
@@ -728,7 +728,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         if let soc = society {
             var lists: [[FishBody]] = []
             if species.id != "tetra" { lists.append(soc.tetras) }
-            for k in soc.schools.keys.sorted() where k != species.id && k != "discus" { lists.append(soc.schools[k]!) }   // sorted: determinism
+            for k in soc.schools.keys.sorted() where k != species.id && !FishSociety.bigSchoolIDs.contains(k) { lists.append(soc.schools[k]!) }   // sorted: determinism
             for l in lists where !l.isEmpty {
                 var c = SIMD3<Float>.zero, r: Float = 0
                 for b in l { c += b.position }
@@ -1894,7 +1894,7 @@ extension AquariumFishSchool {
             // an intruder in its patch: a charge
             guard fish[i].aggroWait <= 0, let home = fish[i].home else { return nil }
             var target: FishBody?, bd: Float = 10 + 2 * L
-            for b in soc.tetras + soc.schools.filter({ $0.key != "ram" && $0.key != "discus" }).flatMap({ $0.value }) {
+            for b in soc.tetras + soc.schools.filter({ $0.key != "ram" && !FishSociety.bigSchoolIDs.contains($0.key) }).sorted(by: { $0.key < $1.key }).flatMap({ $0.value }) {
                 let d = simd_length(b.position - home)
                 if d < bd { bd = d; target = b }
             }
