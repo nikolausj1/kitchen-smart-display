@@ -59,7 +59,9 @@ public struct AquariumGrade: Equatable {
     public var paleFish: Float = 0
     // (silverdollar: tried on the silver dollar too; its generated skin keeps its shading under this key without it and
     // went a dull olive-grey with it, shots/silverdollar/crop-lineup-pale vs -nopale, so it stays off the list)
-    public static let paleFishIDs = ["angelfish", "ram"]
+    // (silverdollar round 3: the archerfish too: its white flanks, linear albedo 0.72 at the 90th percentile and the palest
+    // in the tank, read as lit from inside under this key; its skin surface has the same fs_bright hook)
+    public static let paleFishIDs = ["angelfish", "ram", "archerfish"]
 
     public init(name: String) { self.name = name }
 

@@ -178,8 +178,10 @@ enum FishScullShader {
     float3 R = reflect(-V, N);
     float band = smoothstep(-0.5, 0.6, dot(R, up));
     float3 key = normalize(up * 0.45 + float3(0.0, 0.0, 0.89));
-    float flash = pow(clamp(dot(R, key), 0.0, 1.0), 4.0);
-    float k = fs_base + fs_band * band + fs_flash * flash;
+    // (round 3: a narrow lobe, was a power of 4 that held a steady glow on any fish side on: only the part of the flank
+    // whose normal lines up flashes, a band that slides across the disc as it yaws past the light; and a cap below white)
+    float flash = pow(clamp(dot(R, key), 0.0, 1.0), 20.0);
+    float k = min(fs_base + fs_band * band + fs_flash * flash, 1.12);
     _surface.diffuse.rgb = mix(c, c * k, silver);
     _surface.metalness = mix(_surface.metalness, 0.0, silver);
     _surface.roughness = mix(_surface.roughness, 0.34, silver);

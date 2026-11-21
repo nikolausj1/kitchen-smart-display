@@ -163,7 +163,8 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
         }
         let speed = simd_dot(motor.vel, motor.forward) / max(1, motor.L)
         // the edges trail the turn (opposite the turn) and the speed sweeps them back; light damping: they overshoot
-        spring(&lat, &latV, max(-0.6, min(0.6, -0.5 * motor.yawRate)), hz: 0.7, zeta: 0.25)
+        // (silverdollar round 3: the trail capped at 0.35, was 0.6: in a nose-up turn the fins smeared out sideways as a sheet)
+        spring(&lat, &latV, max(-0.35, min(0.35, -0.4 * motor.yawRate)), hz: 0.7, zeta: 0.3)
         spring(&sweep, &sweepV, max(0, min(1, speed * 0.9)), hz: 0.5, zeta: 0.35)
         let flareT: Float = act == .flare ? 1 : (act == .rest ? 0.15 : 0.45)
         let droopT: Float = act == .rest ? 0.9 : (act == .flare ? 0 : 0.3)
@@ -251,14 +252,17 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
             }
         }
         // dorsal: from mid back to near the tail, up and back, longest at the rear
-        fin(code: 0, nu: 18, nv: 10, base: { u in let s = 0.42 + 0.34 * u; return SIMD3(0.5 - s, top(s) - 0.008, 0) },
+        // (silverdollar round 3: every root sunk into the body, 0.025 of a length inside its outline, was 0.008: the fins
+        // showed a gap from the body where the generated stubs did not reach the outline)
+        fin(code: 0, nu: 18, nv: 10, base: { u in let s = 0.42 + 0.34 * u; return SIMD3(0.5 - s, top(s) - 0.025, 0) },
             dir: { u in SIMD3(-0.55 - 0.9 * u, 1, 0) }, len: { u in 0.12 + 0.3 * sin(min(1, u * 1.15) * .pi * 0.62) })
         // anal: a long low curtain from behind the belly to the tail, hanging down and back
-        fin(code: 1, nu: 22, nv: 12, base: { u in let s = 0.3 + 0.48 * u; return SIMD3(0.5 - s, bot(s) + 0.008, 0) },
+        fin(code: 1, nu: 22, nv: 12, base: { u in let s = 0.3 + 0.48 * u; return SIMD3(0.5 - s, bot(s) + 0.025, 0) },
             dir: { u in SIMD3(-0.35 - 0.8 * u, -1, 0) }, len: { u in 0.18 + 0.32 * sin(min(1, u * 1.1) * .pi * 0.6) })
         // caudal: a huge fan from the tail base, from up-back through back to down-back
-        let tb = SIMD3<Float>(0.5 - bf + 0.01, 0, 0)
-        fin(code: 2, nu: 26, nv: 14, base: { u in tb + SIMD3(0, (u - 0.5) * 0.07, 0) },
+        // (the caudal root a little forward on the tail stalk and as tall as the stalk, was a point at its end)
+        let tb = SIMD3<Float>(0.5 - bf + 0.045, 0, 0)
+        fin(code: 2, nu: 26, nv: 14, base: { u in tb + SIMD3(0, (u - 0.5) * 0.1, 0) },
             dir: { u in let a = (u - 0.5) * 1.7 - 0.15; return SIMD3(-cos(a), sin(a), 0) }, len: { u in 0.4 + 0.14 * cos((u - 0.45) * 2.4) })
         let cd = col.withUnsafeBufferPointer { Data(buffer: $0) }
         let cs = SCNGeometrySource(data: cd, semantic: .color, vectorCount: col.count, usesFloatComponents: true, componentsPerVector: 4,
@@ -327,16 +331,18 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
     if (dot(_surface.normal, _surface.view) < 0.0) { _surface.normal = -_surface.normal; }
     float u = _surface.diffuseTexcoord.x;
     float v = _surface.diffuseTexcoord.y;
-    // rays fanning out, the membrane between them thinner; deep blue with a metallic sheen on the rays, a red base,
-    // the edge going translucent (and a fine pale rim, as a real veil tail's)
-    float rays = pow(abs(sin(u * 70.0 + v * 2.0)), 6.0);
-    float3 blue = float3(0.012, 0.035, 0.26), sheen = float3(0.06, 0.2, 0.5), red = float3(0.32, 0.02, 0.04);
-    float3 c = mix(red, blue, smoothstep(0.02, 0.3, v));
-    // a second, darker band of red toward the edge (as many males), the rays a little brighter
-    c = mix(c, red * 0.8, smoothstep(0.62, 0.78, v) * (1.0 - smoothstep(0.86, 0.95, v)) * 0.6);
-    c = mix(c, sheen, rays * 0.35 * (1.0 - v * 0.5));
-    float a = mix(0.97, 0.72, smoothstep(0.5, 1.0, v)) * (0.85 + 0.15 * rays);
-    a *= 1.0 - smoothstep(0.94, 1.0, v);
+    // rays fanning out; one colour family with the body: deep blue, a metallic sheen on the rays, a dark violet trace at
+    // the root and a slightly darker edge. Silverdollar round 3: the rays were sin(u * 70)^6, hard lines a few pixels
+    // apart at the TV's 1080p that hatched and moired, and the red base and translucent edge blended pink and grey over
+    // the pale album and water; now soft wide rays and a nearly opaque membrane, thinning only at the very edge.
+    float rays = 0.5 + 0.5 * sin(u * 24.0 + v * 1.5);
+    rays *= rays;
+    float3 blue = float3(0.03, 0.08, 0.40), sheen = float3(0.08, 0.22, 0.62), root = float3(0.10, 0.03, 0.22);
+    float3 c = mix(root, blue, smoothstep(0.0, 0.18, v));
+    c = mix(c, blue * 0.7, smoothstep(0.7, 0.95, v));
+    c = mix(c, sheen, rays * 0.18 * (1.0 - v * 0.5));
+    float a = mix(0.98, 0.86, smoothstep(0.6, 1.0, v));
+    a *= 1.0 - smoothstep(0.95, 1.0, v);
     _surface.diffuse = float4(c * a, a);
     _surface.emission.rgb += sheen * rays * 0.03;
     """

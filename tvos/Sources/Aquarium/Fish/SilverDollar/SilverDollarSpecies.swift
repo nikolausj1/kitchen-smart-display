@@ -19,9 +19,11 @@ extension FishSpecies {
         var s = FishSpecies.discus
         s.id = "silverdollar"
         s.lengthCM = 9.5
-        s.lengthSpread = 0.06
+        s.lengthSpread = 0.1   // (round 3: about 8 to 11 cm; all five looked the same size)
         // more body in the stroke than the rigid discus: a body-caudal cruiser with a deep body
-        s.waveE0 = 0.045; s.wavelength = 1.1; s.tailAmp = 0.095
+        // (round 3: a shorter wave and a little more amplitude, so the rear third and the tail stalk carry some of the beat;
+        // was 1.1 and 0.095, where only the tail plate moved)
+        s.waveE0 = 0.045; s.wavelength = 0.92; s.tailAmp = 0.11
         s.beatF0 = 1.4; s.beatF1 = 2.8; s.caudalLag = 0.55
         s.thrustBL = 2.8; s.glideTau = 1.4
         s.turnHover = 0.4; s.turnBeat = 4.4   // (round 2: from 0.85; it turned on the spot about its centre like a card, now in arcs)
@@ -62,7 +64,7 @@ extension FishSpecies {
         // round 2, the scale mirror (FishScullShader.silverScaleSurface, no emission): the pale bake held to a mid-grey base,
         // a broad band where the upper flank reflects the bright water above, a flash when the side turns square to the key,
         // each read through the per-scale tilts; the sky-lobe sheen of silverSurface is not used
-        sc.silverScales = SIMD3(0.68, 0.3, 0.45)   // side on about 1.1, turned 45 degrees 0.9, lower flank 0.68
+        sc.silverScales = SIMD3(0.64, 0.26, 0.4)   // (round 3) side on about 0.8; a narrow flash band to at most 1.12
         sc.silverMirror = 0.9
         sc.silverMetal = 0.55
         sc.silverSheen = 0

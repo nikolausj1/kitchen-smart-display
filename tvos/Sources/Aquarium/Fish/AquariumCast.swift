@@ -146,6 +146,9 @@ public final class AquariumCast {
             }
             return p.isEmpty ? nil : p
         }
+        // (silverdollar round 3) Bright Water: the angelfish pair stays in front of the stem curtain at the back (layout D's
+        // rotala and ludwigia from z -47; leaves reach a few cm forward), so stems never cross an angel's body
+        if community?.name == "brightwater" { angels?.backLimit = -38 }
         if let p = pts("AQ_LINEUP_ANGEL") { angels?.lineup = p }
         if let p = pts("AQ_LINEUP_RAM"), let r = cast.extras["ram"] as? AquariumFishSchool { r.lineup = p }
         // (silverdollar) AQ_LINEUP_SILVER pins silver dollars (the odd ones face left: both flanks in one still),

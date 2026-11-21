@@ -161,6 +161,27 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
                 let top = waterline - 0.35 * fish[i].motor.L
                 if fish[i].motor.pos.y > top { fish[i].motor.pos.y = top; fish[i].motor.vel.y = min(0, fish[i].motor.vel.y) }
             }
+            // (silverdollar round 3) no two archers inside each other: they had no spacing at all, and three or four piled
+            // onto the same spot under the surface (the race for a fallen bug, or a shared goal) with bodies stacked
+            for a in fish.indices {
+                for b in fish.indices where b > a {
+                    let d = fish[a].motor.pos - fish[b].motor.pos
+                    let l = simd_length(d)
+                    // in line (nose to tail) a whole mean length, side by side a little over half (the body's height and
+                    // fins): a flat 0.85 L still let two lined-up archers overlap by 2 cm on screen
+                    var n = l > 1e-3 ? d / l : SIMD3<Float>(1, 0, 0)
+                    let along = max(abs(simd_dot(n, fish[a].motor.forward)), abs(simd_dot(n, fish[b].motor.forward)))
+                    let need = (0.55 + 0.5 * along) * (fish[a].motor.L + fish[b].motor.L) * 0.5
+                    guard l < need else { continue }
+                    n.y *= 0.3                     // (mostly sideways and in depth: they hold the surface band)
+                    n = simd_normalize(n + SIMD3(0, 0, 1e-4))
+                    let push = (need - l) * 0.5
+                    fish[a].motor.pos += n * push; fish[b].motor.pos -= n * push
+                }
+            }
+            if AQMotionLog.on && stepIndex % 60 == 0 {   // (silverdollar round 3: spacing evidence)
+                for (k, f) in fish.enumerated() { AQMotionLog.write(simTime, "archerfish\(k)", String(format: "big L %.1f", f.motor.L), f.motor.pos) }
+            }
             simTime += Self.step; stepIndex += 1
         }
         var bodies: [FishBody] = []
