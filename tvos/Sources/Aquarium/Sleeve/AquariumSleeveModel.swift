@@ -203,7 +203,7 @@ final class AquariumSleeveModel {
     /// caustic. While it crosses the surface the sleeve is drawn twice: this node in `waterRoot` clipped
     /// to below the waterline, and a copy in `airRoot` (true depth) clipped to above it.
     private(set) var airCopy: SCNNode?
-    /// The tank's top rim (true cm): the air copy is not drawn above it (QA D12).
+    /// The tank's top rim (true cm). (QA D12 hid the air copy above it; since the album fixture work it is drawn whole.)
     private let tankTop: Float
 
     func makeAirCopy() -> SCNNode {
@@ -219,7 +219,10 @@ final class AquariumSleeveModel {
                 m.shaderModifiers = mods
                 if mods[.surface] != nil {
                     m.setValue(NSNumber(value: -1), forKey: "sl_clip")
-                    m.setValue(NSNumber(value: tankTop), forKey: "sl_ceiling")
+                    // album fixture (overnight): no ceiling at the rim any more. The album crosses the rim's height
+                    // in the open strip in front of the set-back light (`AquariumTank.Fixture`), so it is drawn whole,
+                    // at its true depth, in front of the bar; the old cut at the rim read as the album going into it
+                    m.setValue(NSNumber(value: 1e4), forKey: "sl_ceiling")
                     m.setValue(NSNumber(value: 0), forKey: "sl_causMode")
                 }
                 return m

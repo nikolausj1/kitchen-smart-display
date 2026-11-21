@@ -161,8 +161,12 @@ final class AquariumNet {
     private var meshWaterMat: SCNMaterial?, meshAirMat: SCNMaterial?
     let drops: AquariumAirDrops
 
+    /// The light over the tank: the visit keeps in front of it (`validate`).
+    let fixture: AquariumTank.Fixture
+
     init(scene: AquariumScene, buildVisuals: Bool) {
         tank = scene.tank
+        fixture = AquariumTank.fixture(scene.tank)
         self.buildVisuals = buildVisuals
         drops = AquariumAirDrops(tank: scene.tank, device: scene.caustics?.device ?? AQSleeveTexture.device, visuals: buildVisuals)
         buildCloth()
@@ -702,6 +706,24 @@ final class AquariumNet {
                 if w.y > tank.height + 1 { break }
                 pts.append(w)
                 s += 3
+            }
+            // album fixture (overnight): the hoop, the handle up past the light's height and the album all keep to the
+            // open strip in front of the light whenever they are near its height (in, out, and while it works)
+            do {
+                var hs: [SIMD3<Float>] = []
+                var s2: Float = 0
+                while s2 < handleLen {
+                    let w = top + hd * s2
+                    if w.y > fixture.yTop + 4 { break }
+                    hs.append(w)
+                    s2 += 2
+                }
+                let al = [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)].map { p.ax + p.aq.act(SIMD3($0.0 * half, $0.1 * half, 0)) }
+                let rimHit = rim.contains { fixture.intrusion(p.hc + p.hq.act($0), margin: bindR + 1.5) > 0 }
+                if rimHit || hs.contains(where: { fixture.intrusion($0, margin: handleR + 1.5) > 0 })
+                    || al.contains(where: { fixture.intrusion($0, margin: thick / 2 + 1.5) > 0 }) {
+                    refusal = String(format: "the light fixture at t=%.2f", t); return false
+                }
             }
             // the handle leaves through the top of the picture, not the front glass or the end walls
             if hd.y <= 0.05 { refusal = String(format: "handle not rising at t=%.2f", t); return false }
