@@ -243,7 +243,7 @@ public struct AquariumCommunity {
         // hand-painted reshaped discus they replace read as clay discs.
         Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.85, band: 40...60, boldness: 0.45, netCatchable: 0),
         Member(species: "ram", role: .pair, count: 2, weight: 2, presence: 0.9, band: 7...18, boldness: 0.5, netCatchable: 0),
-        // Member(species: "silverdollar", role: .pair, count: 5, weight: 5, presence: 0.85, band: 24...48, boldness: 0.3, netCatchable: 0),
+        Member(species: "silverdollar", role: .pair, count: 5, weight: 5, presence: 0.85, band: 24...48, boldness: 0.3, netCatchable: 0),
         Member(species: "clownloach", role: .bottom, count: 3, inView: 1...3, groupSize: 1...3, weight: 3, band: 3...12, boldness: 0.6),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 135, minWeight: 50)
