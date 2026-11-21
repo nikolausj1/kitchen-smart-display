@@ -64,7 +64,9 @@ extension FishSpecies {
         // round 2, the scale mirror (FishScullShader.silverScaleSurface, no emission): the pale bake held to a mid-grey base,
         // a broad band where the upper flank reflects the bright water above, a flash when the side turns square to the key,
         // each read through the per-scale tilts; the sky-lobe sheen of silverSurface is not used
-        sc.silverScales = SIMD3(0.64, 0.26, 0.4)   // (round 3) side on about 0.8; a narrow flash band to at most 1.12
+        // (lead, after round 3: 0.64 / 0.26 / 0.4 left the steady flank a pewter grey, duller than round 2's silver; the
+        // base is back up, the flash stays narrow and capped at 1.12 in the shader)
+        sc.silverScales = SIMD3(0.74, 0.3, 0.38)   // side on about 0.92; a narrow flash band to at most 1.12
         sc.silverMirror = 0.9
         sc.silverMetal = 0.55
         sc.silverSheen = 0
