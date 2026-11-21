@@ -386,6 +386,9 @@ final class AquariumSilt {
         var flowU = SIMD3<Float>(repeating: 0)
         /// How much sediment it stands for (bed deposit, film on sleeves).
         var mass: Float
+        /// Album landing: a card's landing puff (soft, short: settles in two to four seconds, never spreads past the
+        /// card's edge); the pull's and the net's silt keep the long haze.
+        var short = false
     }
     private(set) var particles: [Particle] = []
     let node = SCNNode()
@@ -426,6 +429,14 @@ final class AquariumSilt {
                  life: rng.range(0.5, 1.1), settle: rng.range(10, 16), coarse: true, seed: rng.range(0, 64), mass: 0.6)
     }
 
+    /// Album landing: the fine part of a card's landing puff. The old one (`fine`, 15 to 25 s, a jet of up to 100 cm/s
+    /// for a second) rolled out a metre and a half along the bed and hung as a fog band for 8 s or more: a 47 cm card
+    /// coming down at 25 cm/s throws a soft cloud a hand's width out that drops back within a few seconds.
+    private func landingFine(at p: SIMD3<Float>, jet: SIMD3<Float>) -> Particle {
+        Particle(p: p, v: jet, parcel: jet, parcelTau: rng.range(0.35, 0.7), r0: rng.range(1.0, 2.0), r: 0, a0: rng.range(0.05, 0.10),
+                 life: rng.range(2.4, 4.0), settle: rng.range(0.7, 1.6), coarse: false, seed: rng.range(0, 64), mass: 1, short: true)
+    }
+
     private func fine(at p: SIMD3<Float>, jet: SIMD3<Float>, k: Float) -> Particle {
         // round 3b: the fine cloud rolls further (a turbidity current 30 to 60 cm across), billows bigger and
         // hangs for 15 to 25 s, thinning
@@ -435,38 +446,50 @@ final class AquariumSilt {
 
     /// The landing: the edge from `p0` to `p1` meets the bed; the water under and beside the plate is driven
     /// out along the bed on one side (`out`) or both (`twoSided`), `k` the impact strength (about 0.5 to 1.6).
-    func impact(from p0: SIMD3<Float>, to p1: SIMD3<Float>, out: SIMD3<Float>, twoSided: Bool, strength k: Float, sand: (Float, Float) -> Float) {
+    func impact(from p0: SIMD3<Float>, to p1: SIMD3<Float>, out: SIMD3<Float>, twoSided: Bool, strength k0: Float, sand: (Float, Float) -> Float) {
         let along = simd_length(p1 - p0) > 1e-3 ? simd_normalize(p1 - p0) : SIMD3<Float>(1, 0, 0)
-        // round 4 (gravel): gravel throws less fine silt than sand (a thinner puff) and fewer, heavier grains
-        let nC = Int(45 * k), nF = Int(380 * k)
+        // album landing: the water squeezed out under a card's edge is slow (the card meets the bed at 15 to 30 cm/s):
+        // a soft sand-coloured roll a hand's width out from the edge, never wider than the edge, settling in two to
+        // four seconds. The strength is capped (it grew with the card's size to 2.4, and the jet to 100 cm/s)
+        let k = min(k0, 1.2)
+        let nC = Int(30 * k), nF = Int(170 * k)
         for i in 0..<(nC + nF) {
             let isC = i < nC
-            let t = rng.unit()
+            // along the edge, kept inside its ends (the roll fans out a little toward them)
+            let t = 0.06 + 0.88 * rng.unit()
             let side: Float = twoSided ? (rng.unit() < 0.5 ? 1 : -1) : (rng.unit() < 0.8 ? 1 : -1)
-            // the jet leaves square to the edge, fanning out toward the ends; strongest mid-edge
             let endFan = (t - 0.5) * 2
-            var dir = out * side + along * (endFan * 0.6 + rng.gauss() * 0.25)
+            var dir = out * side + along * (endFan * 0.22 + rng.gauss() * 0.10)
             dir.y = 0; dir = simd_normalize(dir)
             let mid = 1 - 0.45 * endFan * endFan
-            var p = p0 + (p1 - p0) * t + dir * rng.range(0, 1.5)
-            p.y = sand(p.x, p.z) + rng.range(0.15, isC ? 1.2 : 2.0)
-            let speed = rng.range(16, 42) * k * mid
+            var p = p0 + (p1 - p0) * t + dir * rng.range(0, 1.0)
+            p.y = sand(p.x, p.z) + rng.range(0.15, isC ? 0.8 : 1.4)
+            let speed = rng.range(8, 18) * k * mid
             if isC {
-                let jet = dir * speed + SIMD3(0, rng.range(0.5, 5) * k, 0)
+                let jet = dir * speed + SIMD3(0, rng.range(0.5, 3) * k, 0)
                 add(coarse(at: p, jet: jet, k: k))
             } else {
-                // the fine part rides higher and a moment later (the jet lifts off as it slows: the billow)
-                // a few lift well clear of the bed: the cloud's top is ragged, not a level band
-                let lift = rng.unit() < 0.15 ? rng.range(4, 9) : rng.range(0.5, 3.5)
+                // a few lift a little clear of the bed (a ragged top, not a level band)
+                let lift = rng.unit() < 0.15 ? rng.range(2, 5) : rng.range(0.3, 2.0)
                 let jet = dir * speed * rng.range(0.6, 1.0) + SIMD3(0, lift * k, 0)
-                add(fine(at: p, jet: jet, k: k), delay: rng.unit() < 0.4 ? rng.range(0.1, 0.5) : 0)
+                add(landingFine(at: p, jet: jet), delay: rng.unit() < 0.4 ? rng.range(0.05, 0.3) : 0)
             }
         }
     }
 
     /// A small puff (an edge scraping the bed, the squeeze under a plate settling flat): `mass` about 0.3 to 1.5.
-    func emit(at p: SIMD3<Float>, velocity v: SIMD3<Float>, radius: Float, mass: Float, delay: Float = 0) {
+    func emit(at p: SIMD3<Float>, velocity v: SIMD3<Float>, radius: Float, mass: Float, delay: Float = 0, short: Bool = false) {
         guard enabled else { return }
+        if short {
+            // album landing: a card's edge scraping the bed: the same soft, short puff as its landing
+            let n = Int((mass * 3).rounded())
+            for i in 0..<n {
+                let jitter = SIMD3<Float>(rng.gauss(), abs(rng.gauss()) * 0.4, rng.gauss()) * radius * 0.35
+                let jet = v * rng.range(0.4, 0.7) + SIMD3(rng.gauss(), rng.gauss() * 0.3, rng.gauss()) * 1.5
+                add(i == 0 ? coarse(at: p + jitter, jet: jet, k: 1) : landingFine(at: p + jitter, jet: jet), delay: delay)
+            }
+            return
+        }
         let nC = Int((mass * 2).rounded()), nF = Int((mass * 4).rounded())
         for i in 0..<(nC + nF) {
             let jitter = SIMD3<Float>(rng.gauss(), abs(rng.gauss()) * 0.4, rng.gauss()) * radius * 0.35
@@ -515,7 +538,7 @@ final class AquariumSilt {
             let height = q.p.y - bed
             // eddies: strong while the impact's energy lasts, a gentle stir after; vertical motion damped
             // near the bed (the cloud rolls along it)
-            let energy = 3.4 * exp(-q.age / 2.5) + 0.8
+            let energy = q.short ? 1.4 * exp(-q.age / 1.2) + 0.3 : 3.4 * exp(-q.age / 2.5) + 0.8
             var turb = AquariumSilt.curl(q.p, t, k: 0.16, phase: 0) * energy + AquariumSilt.curl(q.p, t * 1.7, k: 0.45, phase: 2.1) * energy * 0.5
                 + AquariumSilt.curl(q.p, t * 2.6, k: 1.1, phase: 4.3) * energy * 0.3
             turb.y *= aqSmoothstep(0, 5, height)
@@ -531,8 +554,10 @@ final class AquariumSilt {
                 q.p.z = -0.4
                 if q.parcel.z > 0 {
                     let side: Float = abs(q.parcel.x) > 2 ? (q.parcel.x > 0 ? 1 : -1) : (Int(q.seed * 7) % 2 == 0 ? 1 : -1)
-                    q.parcel.x += side * q.parcel.z * 0.75
-                    q.parcel.y += q.parcel.z * 0.15
+                    // (a landing puff mostly stops there: a card standing near the glass threw a straight row of silt
+                    // along it, much wider than the card)
+                    q.parcel.x += side * q.parcel.z * (q.short ? 0.15 : 0.75)
+                    q.parcel.y += q.parcel.z * (q.short ? 0.05 : 0.15)
                     q.parcel.z = 0
                 }
                 if q.v.z > 0 { q.v.z = 0 }
@@ -540,6 +565,8 @@ final class AquariumSilt {
             // fine haze diffuses: each sprite grows and thins; the end of its life fades it out
             if q.coarse {
                 q.r = q.r0 * (1 + 0.3 * min(1, q.age))
+            } else if q.short {
+                q.r = q.r0 + (1.2 * q.age).squareRoot()
             } else {
                 q.r = q.r0 + (2.0 * q.age).squareRoot() + 0.16 * q.age
             }
@@ -585,7 +612,7 @@ final class AquariumSilt {
 
     @inline(__always) private func opacity(_ q: Particle) -> Float {
         let fadeIn = min(1, q.age * 12)
-        let fadeOut = 1 - aqSmoothstep(q.life * (q.coarse ? 0.6 : 0.55), q.life, q.age)
+        let fadeOut = 1 - aqSmoothstep(q.life * (q.coarse ? 0.6 : (q.short ? 0.4 : 0.55)), q.life, q.age)
         let thin = q.coarse ? 1 : (q.r0 / max(q.r, q.r0)) * (q.r0 / max(q.r, q.r0)) * 2.2
         return q.a0 * fadeIn * fadeOut * min(1, thin)
     }

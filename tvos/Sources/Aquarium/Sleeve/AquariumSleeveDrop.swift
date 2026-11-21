@@ -52,7 +52,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         .f: [.tumble, .stack, .knock],   // round 4 environments (the remote stream's sleeve check; see README)
         .g: [.tumble, .stack, .knock],
         .h: [.tumble, .stack, .knock],
-        .i: [.tumble, .stack, .knock],
+        // album landing: the reef only takes dives. Its one spot is the spire's front under the host anemone: a lean or a
+        // glide comes in at the crown's height from the side and passed through the tentacles, and came down 5 to 10 cm
+        // in front of its spot (then stood on its foot with nothing behind it); a dive is let go over the spot and
+        // comes straight down in front of the crown onto its foot
+        .i: [.tumble, .stack, .knock, .lean, .glide],
         .j: [.tumble, .stack, .knock],
         .k: [.tumble, .stack, .knock],
     ]
@@ -61,7 +65,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// beds in a few degrees flatter and a few cm deeper than planned and a twig or the anubias crosses the art
     /// (A's wood), or it never settles against the stone (E's centre stone). Used only while another spot is free.
     /// Round 4c: layouts where only the authored spots are used (no scanned extra lean spots).
-    public static var authoredSpotsOnly: Set<AquariumLayoutChoice> = [.i, .g]
+    /// (Album landing: the reef scans as well. Its one authored spot leans on the spire under the host anemone, and a
+    /// 47 cm card leaning there always has its top edge in the crown; the scanned spots are kept clear of every
+    /// anemone, fan and cave mouth, `KeepOut`.)
+    public static var authoredSpotsOnly: Set<AquariumLayoutChoice> = [.g]
 
     public static var weakSpots: [AquariumLayoutChoice: Set<String>] = [:]   // (round 4: the weak spots are back in the mix)
 
@@ -136,7 +143,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     public var siltEnabled: Bool { get { silt.enabled } set { silt.enabled = newValue } }
     public private(set) var events: [Event] = []
     /// Log events to stdout (look development).
-    public var log = false
+    public var log = ProcessInfo.processInfo.environment["AQ_SLEEVE_LOG"] != nil
     /// Print the falling sleeves' state ten times a second (tuning).
     public var trace = ProcessInfo.processInfo.environment["AQ_SLEEVE_TRACE"] != nil
     /// AQ_SLEEVE_PROF=1: CPU time spent in the solver, bubbles and grains, silt, and deposits (ms, summed).
@@ -281,6 +288,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         /// Round 4 (stutter): the rest checks are rate limited and the ease off a stone is spread over updates.
         var lastHideCheck: Float = -10
         var easeLeft = 0
+        /// Album landing: caught on the rock above its spot (still, touching the hardscape, well above its resting
+        /// height) since this time; after a moment the steering lets go and the contacts and gravity decide.
+        var stuckSince: Float = -1
+        var handOff = false
+        var handOffTime: Float = -1
         init(id: Int, track: Track, model: AquariumSleeveModel?, body: AquariumSleeveBody, samples: Int) {
             self.id = id; self.track = track; self.model = model; self.body = body
             hitCooldown = [Float](repeating: 0, count: samples)
@@ -424,7 +436,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         }
         let t = Float(context.time)
         let flowField = context.flow
-        if t < simTime - 1e-4 { return }   // no rewinding: the drop is integrated state
+        // (AQ_SLEEVE_LOG in the app: stdout is block-buffered and lost when the harness terminates the app)
+        defer { if log { fflush(stdout) } }
+        if t < simTime - 1e-4 { return }
+        buildKeepOut()   // no rewinding: the drop is integrated state
         // (round 3: the primer stays, shrunk to a few millimetres under the sand: with no sleeve in the mirror
         // passes SceneKit drops their compiled sleeve pipelines, and the next sleeve to appear stalled them for
         // 0.3 to 0.8 s at its entry; one tiny buried draw keeps them warm)
@@ -544,11 +559,42 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if let sc = scene {
             for s in sleeves where s.state != .buried && s.body.immersion > 0.05 {
                 let b = s.body
+                // (album landing: four, one over each quarter, each reaching its quarter's far corner: the TV has four
+                // plant slots, so the fifth (the centre) took one and left a quarter of the card with nothing pushing
+                // the leaves behind it aside; a leaf tip showed through a resting card in Bright Water)
                 let q = physics.half * 0.5
-                for l in [SIMD3<Float>(0, 0, 0), SIMD3(q, q, 0), SIMD3(-q, q, 0), SIMD3(q, -q, 0), SIMD3(-q, -q, 0)] {
+                for l in [SIMD3<Float>(q, q, 0), SIMD3(-q, q, 0), SIMD3(q, -q, 0), SIMD3(-q, -q, 0)] {
                     let p = b.world(l)
-                    sc.plantPushers.append(AquariumPlantPusher(position: p, radius: physics.half * 0.62 + 2,
+                    sc.plantPushers.append(AquariumPlantPusher(position: p, radius: physics.half * 0.75 + 2.5,
                                                                velocity: b.asleep ? .zero : b.velocity(at: p)))
+                }
+                // album landing: the host anemone reads one body, the nearest; the five discs above miss the plate's
+                // corners and edges, so a card brushing the crown is also handed over as its point nearest the crown
+                // (the tentacles bend away from it and the crown pulls in, never through the card)
+                if let reef = sc.plantBed?.reef {
+                    func nearest(_ x: SIMD3<Float>) -> SIMD3<Float> {
+                        var l = b.q.inverse.act(x - b.x)
+                        l.x = max(-physics.half, min(physics.half, l.x)); l.y = max(-physics.half, min(physics.half, l.y)); l.z = 0
+                        return b.world(l)
+                    }
+                    var extra = 0
+                    if let hc = reef.hostCrown {
+                        let p = nearest(hc.centre)
+                        if simd_length(p - hc.centre) < hc.crownRadius + 8 {
+                            sc.plantPushers.append(AquariumPlantPusher(position: p, radius: 6, velocity: b.asleep ? .zero : b.velocity(at: p)))
+                            extra += 1
+                        }
+                    }
+                    // every other anemone (and worm) the card is brushing
+                    for o in reef.obstacles where o.softness > 0.01 && extra < 4 {
+                        let c = o.base + SIMD3(0, o.height * 0.5, 0)
+                        guard simd_length(c - b.x) < physics.half * 1.45 + o.radius + 8 else { continue }
+                        let p = nearest(c)
+                        if simd_length(p - c) < o.radius + 6 {
+                            sc.plantPushers.append(AquariumPlantPusher(position: p, radius: 6, velocity: b.asleep ? .zero : b.velocity(at: p)))
+                            extra += 1
+                        }
+                    }
                 }
             }
         }
@@ -681,6 +727,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// The hardscape's authored spots, then the ones found by scanning it (built once, on first use).
     private var spots: [AquariumLandingSpot] {
         if let c = spotCache { return c }
+        buildKeepOut()
         let authored = ground?.landingSpots ?? []
         let all = authored + discoverSpots(avoiding: authored)
         spotCache = all
@@ -701,18 +748,27 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let t0 = Date()
         var found: [(score: Float, spot: AquariumLandingSpot)] = []
         var stats = [Int](repeating: 0, count: 5)
+        var blockedBy: [String: Int] = [:]
+        defer { if log && !blockedBy.isEmpty { print("  scanned lean poses refused for the keep-out: \(blockedBy.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))") } }
         let sand: (Float, Float) -> Float = { [baseSand] x, z in baseSand.height(x, z) }
         let support: (SIMD3<Float>) -> Float = { [weak self] p in self?.groundDistance(p) ?? 1e3 }
         let xMax = tank.width / 2 - physics.half - 2
         var x = -xMax
         while x <= xMax {
-            for yaw: Float in [-0.25, 0, 0.25] {
+            // (album landing: where there are animals to keep clear of, also nearer the glass and further back, turned more)
+            let yaws: [Float] = keepOut.isEmpty ? [-0.25, 0, 0.25] : [-0.5, -0.25, 0, 0.25, 0.5]
+            let depths: [Float] = keepOut.isEmpty ? [physics.half * 0.9] : [physics.half * 0.55, physics.half * 0.9, physics.half * 1.25]
+            for yaw in yaws { for depth in depths {
                 let lean: Float = 72 * .pi / 180
-                let base = SIMD3<Float>(x, 0, -physics.half * 0.9)
+                let base = SIMD3<Float>(x, 0, -depth)
                 guard let r = AquariumSleevePose.solveLean(base: base, lean: lean, yaw: yaw, reach: physics.half * 0.8, physics: physics, sand: sand, support: support,
                                                                  exact: { [weak self] p in self?.exactGroundDistance(p) ?? 1e3 }) else { continue }
                 stats[0] += 1
                 guard insideTank(r.center, r.q) else { continue }
+                if crushesAnemone(r.center, r.q) {
+                    if log { blockedBy[keepOutBlocker(r.center, r.q) ?? "sand claim", default: 0] += 1 }
+                    continue
+                }
                 stats[1] += 1
                 let hid = coverHiddenReason(center: r.center, q: r.q)
                 if hid == 1 { stats[4] += 1 }
@@ -737,7 +793,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                                              support: touch, supportNormal: SIMD3(0, 0, 1), surface: piece)
                 sp.reach = 8
                 found.append((abs(yaw) * 2 - touchHeight + min(corridor, 6) * -0.1 - r.center.z * 0.02, sp))
-            }
+            } }
             x += 4
         }
         // best first, then thin out
@@ -746,7 +802,19 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // a found spot must leave a whole sleeve's width to every authored one and to the others it keeps: a
         // found spot between two authored ones would take both their places (the authored spots are what the
         // scape keeps clear of plants and decor, for the size the scene resolved)
-        for f in found where !(authored + kept).contains(where: { simd_length(SIMD2($0.base.x - f.spot.base.x, $0.base.z - f.spot.base.z)) < physics.side * 0.95 }) {
+        // album landing: where there are animals to keep clear of (the reef), the scanned spots only make room for the
+        // authored lean spots that can still hold a card (the reef's centre rock cannot: its card always reaches into the
+        // host's crown) and not for the open sand spot, or no scanned spot survives on a 144 cm tank
+        var spacing = authored
+        if !keepOut.isEmpty {
+            spacing = authored.filter { a in
+                guard a.kind.leans else { return false }
+                let q = AquariumSleevePose.leaning(lean: a.leanAngle, yaw: a.yaw)
+                let c = a.base + q.act(SIMD3<Float>(0, 1, 0)) * physics.half
+                return !crushesAnemone(c, q)
+            }
+        }
+        for f in found where !(spacing + kept).contains(where: { simd_length(SIMD2($0.base.x - f.spot.base.x, $0.base.z - f.spot.base.z)) < physics.side * 0.95 }) {
             kept.append(f.spot)
             if kept.count >= 6 { break }
         }
@@ -886,7 +954,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 if ctx.rng.unit() < 0.55 { lo3 = 52 * .pi / 180; hi3 = 62 * .pi / 180 } else { lo3 = 80 * .pi / 180; hi3 = 86 * .pi / 180 }
                 loG = lo3; hiG = hi3
             }
-            for attempt in 0..<16 {
+            // (album landing: three times the tries where animals rule out most poses, the reef)
+            for try_ in 0..<(keepOut.isEmpty ? 16 : 48) {
+                let attempt = try_ % 16
                 let wide: Float = attempt < 8 ? 1 : 0.5
                 // (the last few tries are round 3a's gentle pose, so a spot that cannot take the turned, set-back
                 // one still has a pose)
@@ -990,9 +1060,113 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         (scene?.animals ?? []).compactMap { $0 as? AquariumSandClaims }.flatMap { $0.sandClaimDiscs }
     }
 
+    /// Album landing (overnight): the soft and living things a card may never pass through or rest on, as simple
+    /// shapes with their margin built in: the host anemone's whole tentacle crown (`reef.hostCrown`: the published
+    /// `hostAnemone` radius is only its 6 cm core, so falls went straight through the tentacles), every reef anemone,
+    /// urchin and worm (`reef.obstacles`), the sea fans (their flat lattice, as a box) and the mouths of the live rock's
+    /// caves (a card leaning over the moray's den). Built once on the render thread (`buildKeepOut`).
+    struct KeepOut {
+        enum Shape { case sphere(SIMD3<Float>, Float), capsule(SIMD3<Float>, SIMD3<Float>, Float), box(SIMD3<Float>, simd_quatf, SIMD3<Float>),
+                     ellipsoid(SIMD3<Float>, SIMD3<Float>) }
+        let name: String
+        let shape: Shape
+        /// A resting card may lean into the outer part (the host's outer tentacles fold away from it and the crown
+        /// pulls in); the way down keeps clear of all of it. 1: the whole shape for both.
+        var restShrink: Float = 1
+        /// Signed distance (cm) from `p` to the shape's surface (margin included); `rest` uses the shrunk shape.
+        func distance(_ p: SIMD3<Float>, rest: Bool = false) -> Float {
+            switch shape {
+            case .sphere(let c, let r): return simd_length(p - c) - r
+            case .ellipsoid(let c, let r0):
+                let r = rest ? r0 * SIMD3(restShrink, 1, restShrink) : r0
+                return (simd_length((p - c) / r) - 1) * min(r.x, min(r.y, r.z))
+            case .capsule(let a, let b, let r):
+                let ab = b - a
+                let t = max(0, min(1, simd_dot(p - a, ab) / max(1e-4, simd_dot(ab, ab))))
+                return simd_length(p - (a + ab * t)) - r
+            case .box(let c, let q, let h):
+                let l = q.inverse.act(p - c)
+                let d = abs(l) - h
+                return simd_length(simd_max(d, .zero)) + min(max(d.x, max(d.y, d.z)), 0)
+            }
+        }
+        /// Rough reach (for a cheap first rejection).
+        var bound: (c: SIMD3<Float>, r: Float) {
+            switch shape {
+            case .sphere(let c, let r): return (c, r)
+            case .ellipsoid(let c, let r): return (c, max(r.x, max(r.y, r.z)))
+            case .capsule(let a, let b, let r): return ((a + b) / 2, simd_length(b - a) / 2 + r)
+            case .box(let c, _, let h): return (c, simd_length(h))
+            }
+        }
+    }
+    private var keepOutCache: [KeepOut]?
+    private var keepOut: [KeepOut] { keepOutCache ?? [] }
+
+    private func buildKeepOut() {
+        guard keepOutCache == nil, let sc = scene else { return }
+        var k: [KeepOut] = []
+        if let reef = sc.plantBed?.reef {
+            if let hc = reef.hostCrown {
+                // the crown: a flat dome of fingers over the disc, the crown's radius across and about a tentacle high
+                let c = hc.disc + hc.up * (hc.tentacleLength * 0.3)
+                k.append(KeepOut(name: "host anemone crown", shape: .ellipsoid(c, SIMD3(hc.crownRadius + 2, hc.tentacleLength * 0.7 + 3, hc.crownRadius + 2)), restShrink: 0.62))
+                if log { print(String(format: "  host crown: disc (%.1f, %.1f, %.1f), crown radius %.1f, tentacles %.1f", hc.disc.x, hc.disc.y, hc.disc.z, hc.crownRadius, hc.tentacleLength)) }
+            }
+            for o in reef.obstacles {
+                if o.softness <= 0.01 {
+                    // the urchin: rigid spines, kept clear of entirely
+                    k.append(KeepOut(name: "urchin", shape: .capsule(o.base, o.base + SIMD3(0, o.height, 0), o.radius + 1.5)))
+                } else {
+                    // an anemone or a worm: its column and disc are kept clear of; the outer tentacles may be brushed
+                    // (they bend away from the card and the animal pulls in: `anemonePushers`)
+                    k.append(KeepOut(name: o.softness > 0.25 && o.softness < 0.35 ? "worm" : "anemone", shape: .capsule(o.base, o.base + SIMD3(0, o.height * 0.6, 0), o.radius * 0.5 + 1)))
+                }
+            }
+            for f in reef.fans {
+                let (lo, hi) = f.node.boundingBox
+                let mn = SIMD3<Float>(lo), mx = SIMD3<Float>(hi)
+                let c = f.node.simdPosition + f.node.simdOrientation.act((mn + mx) / 2)
+                k.append(KeepOut(name: "sea fan", shape: .box(c, f.node.simdOrientation, (mx - mn) / 2 + SIMD3(1.5, 1.5, 2.0))))
+            }
+            for cv in reef.caves where cv.depth > 0 {
+                k.append(KeepOut(name: cv.name, shape: .sphere(cv.mouth, max(cv.width, cv.height) * 0.5 + 2)))
+            }
+        }
+        keepOutCache = k
+        if log { print("  keep-out: \(k.count) shapes (\(k.map(\.name).joined(separator: ", ")))") }
+    }
+
+    /// Which keep-out shape a plate at (c, q) cuts into first (diagnostics).
+    private func keepOutBlocker(_ c: SIMD3<Float>, _ q: simd_quatf) -> String? {
+        for o in keepOut where simd_length(o.bound.c - c) < o.bound.r + physics.half * 1.45 + 2 {
+            for j in 0...8 { for i in 0...8 {
+                let p = c + q.act(SIMD3((Float(i) / 8 - 0.5) * physics.side, (Float(j) / 8 - 0.5) * physics.side, 0))
+                if o.distance(p, rest: true) - physics.thickness / 2 < 0.5 { return o.name }
+            } }
+        }
+        return nil
+    }
+
+    /// The least room (cm) between a plate at (c, q) and the keep-out shapes (9 x 9 samples over the board), 1e3 if
+    /// none is near.
+    private func keepOutRoom(_ c: SIMD3<Float>, _ q: simd_quatf, n: Int = 8, rest: Bool = false) -> Float {
+        var m: Float = 1e3
+        let near = keepOut.filter { simd_length($0.bound.c - c) < $0.bound.r + physics.half * 1.45 + 2 }
+        guard !near.isEmpty else { return m }
+        let fn = Float(n)
+        for j in 0...n { for i in 0...n {
+            let p = c + q.act(SIMD3((Float(i) / fn - 0.5) * physics.side, (Float(j) / fn - 0.5) * physics.side, 0))
+            for o in near { m = min(m, o.distance(p, rest: rest) - physics.thickness / 2) }
+        } }
+        return m
+    }
+
     /// The reef layout's big host anemone (`AquariumScene.hostAnemone`): no pose may rest on it or brush it (its
     /// radius plus 3 cm, sampled over the board).
     private func crushesAnemone(_ c: SIMD3<Float>, _ q: simd_quatf) -> Bool {
+        // album landing: and nothing of the keep-out (the whole host crown, every anemone, the fans, the cave mouths)
+        if keepOutRoom(c, q, rest: true) < 0.5 { return true }
         // (and the bed's claimed patches: the garden eels' colony, the seahorses' seagrass; AquariumSandClaims)
         for d in sandClaims where simd_length(SIMD2(c.x - d.center.x, c.z - d.center.z)) < physics.half * 1.5 + d.radius + 2 {
             for j in 0...6 { for i in 0...6 {
@@ -1052,6 +1226,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let l = SIMD3<Float>((Float(i) / 4 - 0.5) * physics.side * 0.96, (Float(j) / 4 - 0.5) * physics.side * 0.96, 0)
                 m = min(m, groundDistance(c + q.act(l)) - physics.thickness / 2)
             } }
+            m = min(m, keepOutRoom(c, q, n: 4))
             dy += 4
         }
         return m
@@ -1219,6 +1394,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let fe = ProcessInfo.processInfo.environment["AQ_SLEEVE_FLAT"]
             s.flat = s.imperfect && (fe.map { $0 == "1" } ?? (AquariumSleeveSticker.hash(s.track.key + "#flat") % 100 < 30))
         }
+        var forcedArrival: Arrival?
         var chosen: (pick: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float, clearance: Float, att: Float), tgt: (center: SIMD3<Float>, q: simd_quatf), st: FallStyle, spot: Int, arrival: Arrival, fallback: Bool, sway: SIMD3<Float>, roll: Float)?
         // plan, then check the predicted way down against the hardscape: a release whose path still comes within
         // a centimetre of wood or stone (a branch over the spot, a stone top it would skid over) bans that spot
@@ -1226,7 +1402,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         for attempt in 0..<3 {
             s.spot = -1; s.target = nil; s.fallback = false; s.knockVictim = nil; s.propTarget = nil
             let standing = ctx.visible.filter { $0.state == .resting && $0.spot >= 0 }
-            var arrival = asked
+            var arrival = forcedArrival ?? asked
             if log { print("  begin: asked \(arrival.rawValue), standing \(standing.count), sleeves \(sleeves.map { "\($0.state)" })") }
             // (stack and knock are retired: a forced one leans)
             if arrival == .stack || arrival == .knock { arrival = .lean }
@@ -1238,6 +1414,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 if let (i, pose) = planLean(ctx: ctx, for: s, preferFree: true, ignore: leaving) { s.spot = i; s.target = pose; return true }
                 // no other spot: the old one's own (it will have gone by the time this one lands)
                 if let (i, pose) = planLean(ctx: ctx, for: s, preferFree: false, ignore: leaving) { s.spot = i; s.target = pose; return true }
+                // album landing: never no album: no spot that holds it leaning, so it lies on clear sand
+                if let pose = planFlat(ctx: ctx, for: s, ignore: leaving) { s.spot = -1; s.target = pose; s.flat = true; return true }
                 return false
             }
             switch arrival {
@@ -1274,6 +1452,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // a glide comes in from the side with more open water (toward the middle of the tank)
             let glideSide: Float = tgt.center.x > 0 ? -1 : 1
             let aim0 = AquariumSleeveDrop.diveAim(tgt, cornerRoll: s.cornerRoll, half: physics.half)
+            // (aimed 3.5 cm behind the planned foot: a plate comes down a little steeper than its rest and tips back
+            // onto its support, and its foot skids forward by about that much as it does: every landing ended 4 to 6 cm
+            // in front of the plan, its back off the stone)
+            let tnF = tgt.q.act(SIMD3<Float>(0, 0, 1))
+            let fwdF = simd_length(SIMD2(tnF.x, tnF.z)) > 0.1 ? simd_normalize(SIMD3(tnF.x, 0, tnF.z)) : SIMD3<Float>(0, 0, 1)
+            let footT = tgt.center - tgt.q.act(SIMD3<Float>(0, 1, 0)) * physics.half - fwdF * 3.5
             var best: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float, clearance: Float, att: Float)?
             var bestLane: Float = 0
             // album fixture (overnight): the new album is let go, and comes down past the light's height, in the open
@@ -1305,7 +1489,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                     }
                     x.z = max(-tank.depth + physics.half * 1.1, min(-physics.half * 0.7, x.z))
                     guard let pr = predictFall(q: q, v: v, w: w, x: x, target: tgt, warp: s.body.warp, sway: s.sway, style: st, cornerRoll: s.cornerRoll) else { break }
-                    let miss = SIMD2<Float>(aim0.x - pr.arrival.x, aim0.z - pr.arrival.y)
+                    let miss = SIMD2<Float>(footT.x - pr.arrival.x, footT.z - pr.arrival.y)
                     var score = pr.att + 0.12 * simd_length(miss)
                     score += max(0, pr.time - 5.0) * 1.5 + max(0, 2.8 - pr.time) * 1.5
                     if pr.clearance < 2.5 { score += 4 + (2.5 - max(-2, pr.clearance)) * 3 }
@@ -1322,6 +1506,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             if bestLane > 0 { print(String(format: "Aquarium: WARNING album %d: no release keeps clear of the light (best %.1f cm behind its front face)", s.id, bestLane)); fflush(stdout) }
             chosen = (pk, tgt, st, s.spot, s.arrival, s.fallback, s.sway, s.cornerRoll)
             if (pk.clearance >= 1.0 && pk.att < 0.55) || attempt == 2 || s.spot < 0 { break }
+            // album landing: first try the same spot as a dive (let go over the spot, held steep: the cleanest way
+            // down); only then ban it (on the reef the ban left no spot, and the plan kept a release that hung on the rock)
+            if s.arrival != .dive && forcedArrival == nil {
+                forcedArrival = .dive
+                if log { print(String(format: "  the way down to '%@' comes within %.1f cm of the hardscape or an animal, %.0f deg off on arrival: planning it again as a dive", spots[s.spot].name, pk.clearance, pk.att * 180 / .pi)) }
+                continue
+            }
             if log { print(String(format: "  the way down to '%@' comes within %.1f cm of the hardscape, %.0f deg off on arrival: planning again without it", spots[s.spot].name, pk.clearance, pk.att * 180 / .pi)) }
             ctx.banned.insert(s.spot)
         }
@@ -1367,6 +1558,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private func steer(_ s: Sleeve, _ b: AquariumSleeveBody, _ t: Float) -> (force: SIMD3<Float>, torque: SIMD3<Float>) {
         guard let tgt = s.target else { return (.zero, .zero) }
         switch s.state {
+        case .falling where s.handOff:
+            return glassCushion(b)
         case .falling:
             var r = AquariumSleeveDrop.steerFall(target: tgt, b, physics: physics, contactAge: s.contactTime >= 0 ? t - s.contactTime : -1, position: true,
                                                  time: t - s.steerStart, sway: s.sway, style: s.style, cornerRoll: s.cornerRoll)
@@ -1378,7 +1571,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // a glide carries its sideways momentum: it arrives with the swoop, not by a late correction
                 let glide = s.style.sideOffset > 0
                 let tgo = glide ? max(0.6, h / 22) : max(0.8, h / 14)
-                var vdes = (AquariumSleeveDrop.diveAim(tgt, cornerRoll: s.cornerRoll, half: physics.half) - b.x) / tgo
+                var vdes = (AquariumSleeveDrop.fallAim(tgt, b, half: physics.half) - b.x) / tgo
                 vdes.y = 0
                 let cap = s.style.driftCap
                 let l = simd_length(vdes); if l > cap { vdes *= cap / l }
@@ -1429,7 +1622,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                           style: FallStyle = FallStyle(), cornerRoll: Float = 0) -> (force: SIMD3<Float>, torque: SIMD3<Float>) {
         guard b.immersion > 0.3 else { return (.zero, .zero) }
         let h = b.x.y - tgt.center.y
-        let aimC = diveAim(tgt, cornerRoll: cornerRoll, half: p.half)
+        let aimC = fallAim(tgt, b, half: p.half)
         var posW = position ? aqSmoothstep(18, 5, h) : 0
         // (the attitude the hand leads to is itself the fluttering one, swing, pitch and turn included, so the
         // fall keeps its 3D see-saw; round 3b tried bringing the hand in later, 34 cm up: lean then arrived up to
@@ -1491,6 +1684,24 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let n = b.normal
         let Jz = 2 * p.mass * p.side * p.side / 12
         r.torque += 0.25 * Jz * (1.2 * simd_dot(e, n) * n - 2.0 * simd_dot(b.w, n) * n)
+        return r
+    }
+
+    /// Album landing: where the falling plate's centre must be for its foot (the middle of its bottom edge) to come
+    /// down on the planned foot. A plate arrives a little flatter than its resting lean, so aiming its centre at the
+    /// resting centre put the foot 8 to 11 cm in front of the plan, 3 to 5 cm from the front glass, in every tank; it
+    /// then stood on its foot there, its back on nothing. Blended in over the last 30 cm of height.
+    static func fallAim(_ tgt: (center: SIMD3<Float>, q: simd_quatf), _ b: AquariumSleeveBody, half: Float) -> SIMD3<Float> {
+        let h = b.x.y - tgt.center.y
+        let w = aqSmoothstep(30, 6, h)
+        guard w > 0 else { return tgt.center }
+        let foot = tgt.center - tgt.q.act(SIMD3(0, 1, 0)) * half
+        // (the plate's own up, levelled: a plate still steeper than 35 degrees off flat only)
+        var up = b.up
+        if up.y < 0.55 { up = simd_normalize(SIMD3(up.x, 0.55, up.z)) }
+        let a = foot + up * half
+        var r = tgt.center
+        r.x += (a.x - r.x) * w; r.z += (a.z - r.z) * w
         return r
     }
 
@@ -1566,9 +1777,15 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                     let l = SIMD3<Float>((Float(i) / 4 - 0.5) * p.side * 0.96, (Float(j) / 4 - 0.5) * p.side * 0.96, 0)
                     clearance = min(clearance, groundDistance(b.world(l)) - p.thickness / 2)
                 } }
+                // album landing: and the anemones, fans and cave mouths (the fall went through the host's crown)
+                clearance = min(clearance, keepOutRoom(b.x, b.q, n: 4))
             }
-            if b.x.y <= tgt.center.y + 0.5 {
-                return (SIMD2(b.x.x, b.x.z), simd_length(AquariumSleeveDrop.rotationError(tgt.q, b.q)), t - max(0, entry), clearance, lane)
+            // album landing: the arrival is where the foot comes down on the bed (it stays there: the plate pivots on
+            // it onto its support), compared with the planned foot; it used to be the centre at the resting height
+            let c0 = b.world(SIMD3(-p.half, -p.half, 0)), c1 = b.world(SIMD3(p.half, -p.half, 0))
+            let foot = (c0 + c1) / 2
+            if min(c0.y - baseSand.height(c0.x, c0.z), c1.y - baseSand.height(c1.x, c1.z)) <= 0.3 || b.x.y <= tgt.center.y - 4 {
+                return (SIMD2(foot.x, foot.z), simd_length(AquariumSleeveDrop.rotationError(tgt.q, b.q)), t - max(0, entry), clearance, lane)
             }
         }
         return nil
@@ -1682,7 +1899,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         }
         if b.touchedSand && b.touchedSupport && s.bracedTime < 0 && s.state == .falling { s.bracedTime = simTime }
         // braced, slow and in the planned pose: it has come to rest (static friction holds it from here)
-        if s.state == .falling, s.bracedTime >= 0, simTime - s.bracedTime > 1.0, let tg = s.target, !b.asleep,
+        if s.state == .falling, !s.handOff, s.bracedTime >= 0, simTime - s.bracedTime > 1.0, let tg = s.target, !b.asleep,
            simd_length(b.v) < 2.5, simd_length(b.w) < 0.12, simd_length(b.x - tg.center) < 6,
            simd_length(AquariumSleeveDrop.rotationError(tg.q, b.q)) < 5 * .pi / 180 {
             b.asleep = true; b.v = .zero; b.w = .zero
@@ -1690,14 +1907,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // or braced, nearly still and already standing readable (63 degrees or steeper, facing the room): let
         // it rest where it is rather than hold it for seconds more at 600 Hz while the hand straightens it
         // toward the plan (that slow righting read as a hand, and cost 2 to 6 ms a frame)
-        if s.state == .falling, s.bracedTime >= 0, simTime - s.bracedTime > 0.7, !b.asleep,
+        if s.state == .falling, !s.handOff, s.bracedTime >= 0, simTime - s.bracedTime > 0.7, !b.asleep,
            simd_length(b.v) < 1.5, simd_length(b.w) < 0.06, leanDegrees(b) >= 63, b.normal.z > 0.5 {
             b.asleep = true; b.v = .zero; b.w = .zero
         }
         // round 3: on the sand, nearly still, standing readable and its back within a centimetre of the stone
         // or wood (it rests on it): let it rest. The hand used to keep righting such a plate toward the plan for
         // seconds (5 to 6 s at 600 Hz contacts: the landing's cost, and a slow push that read as a hand)
-        if s.state == .falling, s.contactTime >= 0, simTime - s.contactTime > 0.6, !b.asleep, b.touchedSand,
+        if s.state == .falling, !s.handOff, s.contactTime >= 0, simTime - s.contactTime > 0.6, !b.asleep, b.touchedSand,
            simd_length(b.v) < 1.2, simd_length(b.w) < 0.05, leanDegrees(b) >= 63, b.normal.z > 0.5,
            Int((simTime / physics.substep).rounded()) % 12 == 0, hideChecksLeft > 0, simTime - s.lastHideCheck > 0.4 {
             var gap: Float = 1e3
@@ -1712,6 +1929,17 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                ({ hideChecksLeft -= 1; s.lastHideCheck = simTime; return coverHiddenReason(center: b.x, q: b.q, allow: s.imperfect ? partlyHiddenAllow : 3, twigN: 14) == 0 })() {
                 b.asleep = true; b.v = .zero; b.w = .zero
             }
+        }
+        // album landing: caught on a rock top or ledge above its spot (the reef's Paper Moons hung 15 cm up the rockwork
+        // for 18 s, held there by the steering): after 0.8 s still and in contact, the hand lets go
+        if s.state == .falling && s.landTime < 0 && !s.handOff, let tg = s.target {
+            if b.x.y - tg.center.y > 6 && simd_length(b.v) < 4 {
+                if s.stuckSince < 0 && b.touchedSupport { s.stuckSince = simTime }
+                if s.stuckSince >= 0 && simTime - s.stuckSince > 0.8 {
+                    s.handOff = true; s.handOffTime = simTime
+                    print(String(format: "Aquarium: WARNING album %d caught on the hardscape at (%.1f, %.1f, %.1f), %.0f cm above its spot; the steering lets go", s.id, b.x.x, b.x.y, b.x.z, b.x.y - tg.center.y))
+                }
+            } else { s.stuckSince = -1 }
         }
         if b.touchedSand && s.landTime < 0 && (s.state == .falling || s.state == .knocked) {
             s.landTime = simTime
@@ -1750,6 +1978,19 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // a guided slide that stalls (friction, a support in the way) ends where it is after eight seconds
         if s.state == .knocked && !b.asleep && simTime - s.steerStart > 8 { b.asleep = true; b.v = .zero; b.w = .zero }
         // settling
+        // album landing: a standing card must lean on something. The steering held the planned lean until the plate
+        // was still, and it was then put to sleep standing on its foot with its back up to 3 cm off the stone (held by
+        // nothing). Asleep without a support behind its upper part: it is woken, the steering lets go, and gravity
+        // lays it back onto the stone (or wherever it really comes to rest; that second rest is accepted as it is)
+        if b.asleep && s.state == .falling && !s.flat && b.up.y > 0.42 && (!s.handOff || simTime - s.handOffTime < 6) && supportGap(b) > 0.6 {
+            // (and again after the hand has let go: the solver's sleep test caught a plate that had only begun to tip
+            // back, still standing on its foot 4 cm off the stone; it is woken until it rests on something, lies
+            // below 25 degrees, or six seconds have passed)
+            b.asleep = false; b.restTime = 0
+            if !s.handOff { s.handOffTime = simTime }
+            s.handOff = true
+            if log { print(String(format: "  t=%.2f: still at lean %.1f deg with nothing behind it (gap %.1f cm): the steering lets go", simTime, leanDegrees(b), supportGap(b))) }
+        }
         if b.asleep {
             switch s.state {
             case .falling:
@@ -1760,7 +2001,19 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // cheap twig test per update until it is clear, at most 12 steps of 0.25 cm)
                 s.easeLeft = 12
                 stampShade(s, 1)
-                if log { print(String(format: "  rests t=%.2f, lean %.1f deg, cover facing z %.2f", simTime, leanDegrees(b), b.normal.z)) }
+                if log {
+                    let foot = b.x - b.up * physics.half
+                    // what holds it: the least gap between its back and the hardscape over its upper three quarters
+                    var gap: Float = 1e3, at: Float = 0
+                    for j in 1...8 { for i in 0...8 {
+                        let l = SIMD3<Float>((Float(i) / 8 - 0.5) * physics.side * 0.95, physics.half * (Float(j) / 8 * 1.5 - 0.5), -physics.thickness / 2)
+                        let d = exactGroundDistance(b.world(l))
+                        if d < gap { gap = d; at = l.y + physics.half }
+                    } }
+                    print(String(format: "  rests t=%.2f, lean %.1f deg, cover facing z %.2f, centre (%.1f, %.1f, %.1f), foot (%.1f, %.1f, %.1f) sand %.1f, back gap %.2f cm at %.0f cm up (contacts %.2f), keep-out room %.1f%@", simTime, leanDegrees(b), b.normal.z,
+                                 b.x.x, b.x.y, b.x.z, foot.x, foot.y, foot.z, baseSand.height(foot.x, foot.z), gap, at, supportGap(b), keepOutRoom(b.x, b.q), s.handOff ? ", steering let go" : ""))
+                    if let tg = s.target { let tf = tg.center - tg.q.act(SIMD3(0, 1, 0)) * physics.half; print(String(format: "    planned foot (%.1f, %.1f, %.1f): off by (%.1f, %.1f)", tf.x, tf.y, tf.z, foot.x - tf.x, foot.z - tf.z)) }
+                }
             case .knocked where s.knockGoal == .propped:
                 s.state = .propped; s.settledTime = simTime
                 if log { print(String(format: "  propped t=%.2f, lean %.1f deg, cover facing z %.2f", simTime, leanDegrees(b), b.normal.z)) }
@@ -1773,6 +2026,17 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if s.state == .resting || s.state == .propped {
             s.siltAmount = min(0.35, s.deposit)
         }
+    }
+
+    /// The least gap (cm) between a standing plate's back and the hardscape (the contacts' field), over the upper
+    /// three quarters of the board: under about half a centimetre, it is leaning on it.
+    private func supportGap(_ b: AquariumSleeveBody) -> Float {
+        var gap: Float = 1e3
+        for j in 1...8 { for i in 0...8 {
+            let l = SIMD3<Float>((Float(i) / 8 - 0.5) * physics.side * 0.95, physics.half * (Float(j) / 8 * 1.5 - 0.5), -physics.thickness / 2)
+            gap = min(gap, groundDistance(b.world(l)))
+        } }
+        return gap
     }
 
     /// The soft shade in the crease where a resting sleeve's foot meets the sand (round 3b), and taken away again
@@ -1870,7 +2134,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let lateral = simd_normalize(simd_cross(SIMD3(0, 1, 0), dir) + SIMD3(1e-4, 0, 0)) * rng.gauss() * 0.35
                 let speed = min(38, sp * rng.range(0.8, 1.6))
                 let v = (dir + lateral) * speed + SIMD3(0, rng.range(1.5, 6) * min(1.5, sp / 15), 0)
-                silt.emit(at: pt + SIMD3(0, 0.6, 0) + dir * 0.8, velocity: v, radius: rng.range(1.2, 2.4), mass: min(0.8, 0.2 + sp / 50))
+                silt.emit(at: pt + SIMD3(0, 0.6, 0) + dir * 0.8, velocity: v, radius: rng.range(1.2, 2.4), mass: min(0.8, 0.2 + sp / 50), short: true)
             }
             if sp > 3 { particles.emitGrains(at: pt, out: out, speed: min(40, sp * 1.4), count: rngCount(min(10, sp / 3))) }
         }
@@ -1889,7 +2153,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                     let rim = b.x + dir * physics.half * 1.02
                     let y = world.sand(rim.x, rim.z)
                     silt.emit(at: SIMD3(rim.x, y + 0.8, rim.z), velocity: dir * jet * rng.range(0.7, 1.2) + SIMD3(0, rng.range(1, 4), 0),
-                              radius: rng.range(1.3, 2.2), mass: min(1.2, 0.3 + jet / 35))
+                              radius: rng.range(1.3, 2.2), mass: min(1.2, 0.3 + jet / 35), short: true)
                     if jet > 6 { particles.emitGrains(at: SIMD3(rim.x, y, rim.z), out: dir, speed: jet * 0.6, count: rngCount(2)) }
                 }
             }

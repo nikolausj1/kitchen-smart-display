@@ -237,14 +237,17 @@ enum AQSleeveShaders {
         float2 gc = floor(in.corner * (kind > 0.5 ? 9.0 : 16.0) + in.prm.w * 61.0);
         float speck = sl_hash12(gc), speck2 = sl_hash12(gc + 17.3);
         a *= kind > 0.5 ? (0.80 + 0.40 * speck) : (0.75 + 0.50 * speck);
-        a = min(a, 0.95);
+        // (album landing: at most 0.7: overlapping sprites at 0.95 built a solid bright band)
+        a = min(a, 0.7);
         if (a < 0.002) discard_fragment();
         // lit from above by the tank light (with its caustics); the underside of the low cloud is in its own
         // shade and lit by the sand's warm bounce. The cool ambient from above is taken as its brightness
         // only (water-coloured light on a tan cloud read as grey smoke)
         float top = smoothstep(-0.6, 0.8, -in.corner.y * 0.6 + 0.3);
         // (round 3b: the cloud's underside is only a little darker than its top; much darker read as dirt)
-        float3 sun = sl_u.key.xyz * (0.30 + 0.85 * caus) * mix(0.82, 1.0, top) * mix(0.93, 1.0, smoothstep(0.0, 6.0, hgt));
+        // (album landing: the caustic's share cut from 0.85 to 0.4: a sand-coloured cloud is dull, the focused
+        // caustic on its top read as a row of glowing white blobs in Bright Water's midday light)
+        float3 sun = sl_u.key.xyz * (0.30 + 0.40 * caus) * mix(0.82, 1.0, top) * mix(0.93, 1.0, smoothstep(0.0, 6.0, hgt));
         float3 ambC = mix(sl_u.ambLow.xyz, sl_u.ambHigh.xyz, 0.30 + 0.35 * top);
         float3 amb = dot(ambC, float3(0.2126, 0.7152, 0.0722)) * float3(1.06, 0.98, 0.86);
         // the bed's colours: coarse sand a warm tan, the fine silt a little paler; each grain varies a touch
