@@ -1,8 +1,8 @@
 ---
 title: Aquarium fish asset scripts
 created: 2026-11-11
-modified: 2026-11-12
-version: 1.4
+modified: 2026-11-21
+version: 1.6
 author: Claude (for Justin Nikolaus)
 tags: [aquarium, tvos, scenekit, assets, openai-images, meshy, blender]
 ---
@@ -130,3 +130,44 @@ python3 scripts/aquarium/measure_mesh_eye.py <id>[:s0,s1[,h0,h1]] [--tv] [--debu
 | `measure_mesh_eye.py` | new: rasterises the head's right side and finds the pupil (a dark disc inside a bright ring all the way round); writes `mesh.eye` = [s, h, z of skin, eye radius]. A search window (`id:s0,s1,h0,h1`) helps; eyes inside a black band (tiger barb, ram, clown loach) fail the ring test and were read off the `--debug` image by hand |
 
 Spend (round 4): 16 OpenAI images (medium, 1536 x 1024 or 1536 square) and 8 Meshy tasks at 30 credits.
+
+## Silver dollar (2026-11-21)
+
+Replaces the hand-painted reshaped discus (`paint_silverdollar.py`, removed) for Bright Water's shoal. The round 4 route,
+one side plate and Meshy image-to-3D:
+
+```sh
+python3 scripts/aquarium/gen_fish_assets.py gen silverdollar side --n 2 --quality medium   # kept side_a1.png
+python3 scripts/aquarium/gen_fish_assets.py keep silverdollar side side_a1.png
+python3 scripts/aquarium/gen_fish_assets.py cut silverdollar
+python3 scripts/aquarium/gen_fish_assets.py mesh silverdollar --views side
+# convert, then decimate 0.12 / 1024 and 0.045 / 512 fish_tv, as above
+python3 scripts/aquarium/pack_fish_assets.py silverdollar
+python3 scripts/aquarium/measure_mesh_eye.py silverdollar && python3 scripts/aquarium/measure_mesh_eye.py silverdollar --tv
+```
+
+Packer changes:
+
+- `pack_fish_assets.py` now reads its sources from `AQUARIUM_ART` if set, else this checkout's `art-src/`, else the main
+  checkout's (a git worktree has no `art-src/`). It still writes to this checkout's `tvos/`.
+- `silverdollar` is in `MESH_ONLY` and `FIN_TEX` (1024).
+- Its own pectoral test: wider than the flank just above it. The generic test compares against the mesh's own
+  half-width percentile, which the fin raises, so only the tips passed.
+- The pelvics go to the fin group.
+- `pec_uv_to_dorsal` gives the pectoral its own vertices sampling the dorsal's rayed membrane. Its generated UVs sat on
+  the flank, so it drew as a pale flake.
+
+Mesh: 3.6 k triangles, TV level 1.36 k. Eye ring test passed on both levels.
+
+Spend: 2 OpenAI images (medium, 1536 x 1536) and 1 Meshy task (30 credits).
+
+Round 2, no new generation:
+
+- The TV level was re-baked at 1024: `decimate_fish_mesh.py ... 0.045 1024 fish_tv`. The geometry is identical to the
+  512 bake.
+- The packer ships `mesh_tv_albedo.jpg` at 1024 for `silverdollar`.
+- `scale_tilt_normal` writes a normal map from the bake's own scales (`mesh_normal.jpg` 1024, and `mesh_tv_normal.jpg`
+  in fish.json `mesh.tv.normal`, which the scull path now reads). Each scale centre found in the albedo gets a small
+  random tilt on top of the relief. Measured on the simulator: a 0.3 tilt sampled without mips aliased into glitter,
+  and with mips it averaged into blotches, so the tilt is a trace (0.07).
+

@@ -54,6 +54,15 @@ public struct FishScullSpec {
     public var meshBuiltEyes = true
     /// Round 3: the mesh build's median-fin opacity and body relief strength (the angelfish's 0.55 and 0.7).
     public var meshFinOpacity: Float = 0.55
+    /// (silverdollar) the mesh build's pectoral opacity (0.1 for the others: nearly clear).
+    public var meshPecOpacity: Float = 0.1
+    /// (silverdollar round 2) the mesh build's membrane self-light (`fs_backlit`; 0.42 the angelfish's) and, above 0, the
+    /// membrane surface's pigment mode (`fs_bright`: the pale fin's constant self-light dropped, its colour scaled by this)
+    public var meshFinBacklit: Float = 0.42
+    public var meshFinPigment: Float = 0
+    /// (silverdollar round 2) the scale mirror instead of the sky lobe (FishScullShader.silverScaleSurface): base, band and
+    /// flash gains on the silver texels' colour; nil keeps silverSurface
+    public var silverScales: SIMD3<Float>?
     /// Round 3: on the mesh build, draw procedural ventral threads (from `meshVentralRoot` to `meshVentralTip`,
     /// bending through `ventralBend`) instead of the mesh's own (the gourami's came apart from the throat).
     public var meshProceduralVentrals = false

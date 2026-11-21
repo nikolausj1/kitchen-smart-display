@@ -23,6 +23,10 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     /// Look development: pin fish i at lineup[i], heading `lineupYaw`, sculling in place.
     public var lineup: [SIMD3<Float>]? { didSet { reset() } }
     public var lineupYaw: Float = 0 { didSet { reset() } }
+    /// (silverdollar round 3) the furthest back the pair may go, true cm (z); nil: the back glass. Bright Water sets it in
+    /// front of its stem curtain (AquariumCast): an angel inside the stems at the back showed stems across its body and
+    /// the milky water's haze on it, and read as a see-through ghost.
+    public var backLimit: Float?
     /// Where the pair is (true cm), for framing.
     public private(set) var centroid = SIMD3<Float>(0, 40, -25)
     public var positions: [SIMD3<Float>] { fish.filter { !$0.visit.isAway }.map { $0.motor.pos } }
@@ -345,6 +349,10 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 }
                 // fish fix 2: the tall disc and its trailing fins out of every album (centre only, 0.42 L, before)
                 FishAlbumKeepOut.resolve(scene, pos: &mp, vel: &mv, forward: f, halfLength: 0.4 * L, reach: halfBL * L)
+                // (silverdollar round 3) the back limit holds in every act, flee and hide included (the first album splash
+                // sent one to hide at z -44, inside Bright Water's stem curtain: the "ghost"); after the album keep-out,
+                // which had pushed a fleeing angel behind the album and into the stems
+                if let bl = backLimit, mp.z < bl { mp.z = bl; if mv.z < 0 { mv.z = 0 } }
                 FishAlbumKeepOut.track("angelfish\(i)", scene, pos: mp, forward: f, halfLength: 0.4 * L, reach: halfBL * L, t: simTime)
                 FishAlbumKeepOut.trackBed("angelfish\(i)", gap: mp.y - FishTemplate.topAbove(L: L, halfBL: halfBL, pitch: fish[i].motor.pitch) - (sandHeight?(mp.x, mp.z) ?? 3), pos: mp, t: simTime)
                 if i < pushAcc.count { pushAcc[i] += simd_length(mp - preResolve) }
@@ -439,7 +447,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             if v > hi { v = hi; if vel > 0 { vel = 0 } }
         }
         clampAxis(&m.pos.x, -xMax, xMax, &m.vel.x)
-        clampAxis(&m.pos.z, -tank.depth + half * 0.5, -m.L * 0.85, &m.vel.z)
+        clampAxis(&m.pos.z, max(-tank.depth + half * 0.5, backLimit ?? -1000), -m.L * 0.85, &m.vel.z)
         clampAxis(&m.pos.y, floor, top, &m.vel.y)
     }
 
@@ -464,6 +472,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                           rng.range(-46, -20))
             }
             g.z = min(-16, max(-tank.depth + 10, g.z))
+            if let bl = backLimit { g.z = max(g.z, bl + 3) }
             if let ob = obstacle, ob(g) < 9 + species.lengthCM / species.sizeScale * (K - 1) { continue }
             if let s = sleeveNear(g, within: 14) { _ = s; continue }
             if FishSociety.artRuleStrict, FishSociety.artExit(g, radius: 0.5 * species.lengthCM, obstacles: field.moving(), margin: 6) != nil && attempt < 28 { continue }
@@ -623,7 +632,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     if spot.z > -0.9 * L || spot.z < -tank.depth + 0.7 * L {
                         spot = p.pos - sideV * (1.3 * L) * (i % 2 == 1 ? 1 : -1) - pf * 0.5 * L + SIMD3(0, 2.5 * sin(t * 0.13 + 1), 0)
                     }
-                    spot.z = min(-0.9 * L, max(-tank.depth + 0.7 * L, spot.z))
+                    spot.z = min(-0.9 * L, max(max(-tank.depth + 0.7 * L, backLimit ?? -1000), spot.z))
                     spot.y = min(species.depthBand.upperBound - 4, max(species.depthBand.lowerBound, spot.y))
                     spot.x = min(tank.width / 2 - 0.7 * L, max(-tank.width / 2 + 0.7 * L, spot.x))
                     f.target = spot

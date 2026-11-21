@@ -47,6 +47,9 @@ struct FishLook {
         if ["ram", "tigerbarb", "gourami", "zebradanio", "harlequin"].contains(species.id) {
             if r.unit() < 0.5 { sat += 0.18; con += 0.1 } else { sat -= 0.12; val += 0.03; con -= 0.06 }
         }
+        // (silverdollar round 3: five of them read as clones: a wider spread of tone, and of saturation, which is what
+        // moves the red of the anal fin)
+        if species.id == "silverdollar" { val += r.gauss() * 0.07; sat += r.gauss() * 0.18 }
         // the odd washed-out or very dark individual
         if r.unit() < 0.08 { val += 0.12; sat -= 0.15 }
         if r.unit() < 0.06 { val -= 0.1; con += 0.12 }

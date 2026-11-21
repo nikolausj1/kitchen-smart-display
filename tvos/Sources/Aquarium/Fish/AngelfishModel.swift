@@ -134,17 +134,20 @@ extension FishTemplate {
                 AngelfishGeometry.ventrals(vs, into: &b, name: "vents")
             }
             let alb = AquariumFishAssets.image(sp.id, tv?.albedo ?? mi.albedo)
-            let nrm = tv == nil ? AquariumFishAssets.image(sp.id, mi.normal) : nil
+            // (silverdollar round 2: a TV level may ship its own normal map, fish.json mesh.tv.normal)
+            let nrm = tv == nil ? AquariumFishAssets.image(sp.id, mi.normal) : tv?.normal.flatMap { AquariumFishAssets.image(sp.id, $0) }
             let orm = tv == nil ? AquariumFishAssets.image(sp.id, mi.orm) : nil
             let finTex = tv == nil ? mi.finAlbedo : tv?.finAlbedo
-            let body = silverSkin(alb, nrm, c, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, metal: sc.silverMetal)
+            let body = silverSkin(alb, nrm, c, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, metal: sc.silverMetal,
+                                  scales: sc.silverScales)
             body.roughness.contents = orm ?? NSNumber(value: 0.45); body.roughness.textureComponents = .green
             body.normal.intensity = CGFloat(sc.meshNormalIntensity)
             mats["body"] = body
             if !sc.meshFinSkin, let fa = finTex, let ft = AquariumFishAssets.image(sp.id, fa) {
                 // round 3 (the angelfish): the translucent membranes with soft edges from the texture alpha (the
                 // generated rims were saw-toothed at 1.8x)
-                mats["fins"] = meshFin(ft, c, part: .medianFin, medium: medium, opacity: sc.meshFinOpacity, backlit: 0.42)
+                mats["fins"] = meshFin(ft, c, part: .medianFin, medium: medium, opacity: sc.meshFinOpacity, backlit: sc.meshFinBacklit)
+                if sc.meshFinPigment > 0 { mats["fins"]?.setValue(NSNumber(value: sc.meshFinPigment), forKey: "fs_bright") }
             } else if let fa = finTex, let ft = AquariumFishAssets.image(sp.id, fa) {
                 // round 3 (the gourami): the fins in the body's own silvery skin (no seam where the fin was split
                 // from the flank), with soft edges from the texture alpha
@@ -159,7 +162,8 @@ extension FishTemplate {
             } else {
                 mats["fins"] = meshFin(alb, c, part: .medianFin, medium: medium, opacity: sc.meshFinOpacity, backlit: 0.42)
             }
-            mats["pecs"] = meshFin(alb, c, part: .pectoral, medium: medium, opacity: 0.1, backlit: 0.2)
+            mats["pecs"] = meshFin(alb, c, part: .pectoral, medium: medium, opacity: sc.meshPecOpacity, backlit: 0.2)
+            if sc.meshFinPigment > 0 { mats["pecs"]?.setValue(NSNumber(value: sc.meshFinPigment), forKey: "fs_bright") }
             if sc.meshProceduralVentrals {
                 let vm = finMat(AngelfishPainter.filament(), c, part: .ventral, medium: medium, backlit: 0.35)
                 vm.multiply.contents = AQColor.aq(CGFloat(sc.ventralTint.x), CGFloat(sc.ventralTint.y), CGFloat(sc.ventralTint.z))
@@ -187,7 +191,8 @@ extension FishTemplate {
                     let angel = FishEyeLook(inner: SIMD3(0.62, 0.5, 0.3), outer: SIMD3(0.4, 0.09, 0.05), upper: SIMD3(0.5, 0.1, 0.05))
                     let base = sc.meshEyeLook ?? angel
                     let look = mi.eye != nil ? FishTemplate.meshEyeLook(base, bulge: sp.eyeBulge) : base
-                    let bm = silverSkin(old.diffuse.contents, old.normal.contents, ce, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, eyes: look, metal: sc.silverMetal)
+                    let bm = silverSkin(old.diffuse.contents, old.normal.contents, ce, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, eyes: look, metal: sc.silverMetal,
+                                        scales: sc.silverScales)
                     bm.roughness.contents = old.roughness.contents; bm.roughness.textureComponents = old.roughness.textureComponents
                     bm.normal.intensity = old.normal.intensity
                     bm.diffuse.wrapS = .repeat; bm.normal.wrapS = .repeat; bm.roughness.wrapS = .repeat
@@ -212,7 +217,8 @@ extension FishTemplate {
     }
 
     static func silverSkin(_ albedo: Any?, _ normal: Any?, _ c: FishShaderConstants, medium: AquariumMedium, sheen: Float, mirror: Float,
-                           part: FishShaderPart = .body, eyes: FishEyeLook? = nil, metal: Float = 0.5) -> SCNMaterial {
+                           part: FishShaderPart = .body, eyes: FishEyeLook? = nil, metal: Float = 0.5,
+                           scales: SIMD3<Float>? = nil) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = albedo
@@ -225,8 +231,22 @@ extension FishTemplate {
         m.metalness.contents = NSNumber(value: 0.05)
         m.clearCoat.contents = NSNumber(value: 0.35)
         m.clearCoatRoughness.contents = NSNumber(value: 0.18)
+        // (silverdollar round 2) `scales` (base, band, flash): the scale mirror (FishScullShader.silverScaleSurface) in
+        // place of the sky lobe; the normal map carries a tilt per scale
+        let surf = scales == nil ? FishScullShader.silverSurface : FishScullShader.silverScaleSurface
+        if scales != nil {
+            m.normal.mipFilter = .linear   // (.none: the scale tilts aliased into grit at 1080p)
+            // a soft, low coat: a sharp one lit single tilted texels as white glitter
+            m.clearCoat.contents = NSNumber(value: 0.12)
+            m.clearCoatRoughness.contents = NSNumber(value: 0.32)
+        }
         medium.apply(to: m, extra: [.geometry: FishSwimShader.geometry(c, part: part, alt: eyes != nil ? .eye : nil, tangent: normal != nil),
-                                    .surface: eyes.map { FishScullShader.silverSurface + "\n" + FishTemplate.mergedEyeSurface($0) } ?? FishScullShader.silverSurface])
+                                    .surface: eyes.map { surf + "\n" + FishTemplate.mergedEyeSurface($0) } ?? surf])
+        if let s = scales {
+            m.setValue(NSNumber(value: s.x), forKey: "fs_base")
+            m.setValue(NSNumber(value: s.y), forKey: "fs_band")
+            m.setValue(NSNumber(value: s.z), forKey: "fs_flash")
+        }
         m.setValue(NSNumber(value: sheen), forKey: "fs_sheen")
         m.setValue(NSNumber(value: mirror), forKey: "fs_mirror")
         m.setValue(NSNumber(value: metal), forKey: "fs_metal")

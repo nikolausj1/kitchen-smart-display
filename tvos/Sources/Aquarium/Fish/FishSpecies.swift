@@ -122,6 +122,10 @@ public struct FishSpecies {
     public var cruiseBL: Float = 1.6
     public var schoolRadiusBL: Float = 7
     public var separationBL: Float = 1.25
+    /// (silverdollar round 2) the hard spacing between two big fish of one school, centre to centre in body lengths
+    /// (AquariumFishSchool.separateBig); used where `lengthCM > 12` or `hardSpacing` is set
+    public var hardSpacingBL: Float = 0.75
+    public var hardSpacing = false
     public var topologicalNeighbours = 7
     public var alignW: Float = 1.0
     public var cohesionW: Float = 0.45
