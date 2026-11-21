@@ -1275,11 +1275,19 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let glideSide: Float = tgt.center.x > 0 ? -1 : 1
             let aim0 = AquariumSleeveDrop.diveAim(tgt, cornerRoll: s.cornerRoll, half: physics.half)
             var best: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float, clearance: Float, att: Float)?
-            for _ in 0..<16 {
-                let pitch = ctx.rng.range(st.pitch.lowerBound, st.pitch.upperBound)   // the plate's lean from the horizontal on release
+            var bestLane: Float = 0
+            // album fixture (overnight): the new album is let go, and comes down past the light's height, in the open
+            // strip in front of the light. A release whose predicted way down puts any of it behind the bar's front
+            // face near its height scores badly; if none of the first 16 is clear, 16 more are tried held steeper and
+            // squarer to the room (narrower front to back)
+            for ci in 0..<32 {
+                if ci == 16 && (best == nil || bestLane <= 0) { break }
+                let alt = ci >= 16
+                let pitch = alt ? ctx.rng.range(max(st.pitch.lowerBound, 0.7), max(st.pitch.upperBound, 1.05)) : ctx.rng.range(st.pitch.lowerBound, st.pitch.upperBound)   // the plate's lean from the horizontal on release
                 // a dive is too quick to turn much on the way down: it is let go already facing the room
                 let tn = tgt.q.act(SIMD3<Float>(0, 0, 1))
-                let yaw = st.minGlide > 1 ? atan2(tn.x, tn.z) + ctx.rng.range(-0.12, 0.12) : ctx.rng.range(-0.7, 0.7)
+                let yaw = st.minGlide > 1 ? atan2(tn.x, tn.z) + ctx.rng.range(-0.12, 0.12)
+                    : (alt ? ctx.rng.range(-0.2, 0.2) : ctx.rng.range(-0.7, 0.7))
                 let roll = ctx.rng.range(st.roll.lowerBound, st.roll.upperBound) + s.cornerRoll
                 var q = AquariumSleevePose.leaning(lean: pitch, yaw: yaw) * simd_quatf(angle: roll, axis: SIMD3(0, 0, 1))
                 if ctx.rng.unit() < st.flipChance { q = q * simd_quatf(angle: Float.pi, axis: SIMD3(0, 1, 0)) }   // cover-down: it turns over on the way
@@ -1304,12 +1312,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // still far from the resting attitude when it gets there (a tumble that has not finished turning
                 // over, a plate coming in flat over a tall stone): it lands on a corner and skids off the spot
                 score += max(0, pr.att - 0.35) * 8
-                    if best == nil || score < best!.score { best = (score, x, q, v, w, pr.time, pr.clearance, pr.att) }
+                    if pr.lane > 0 { score += 30 + pr.lane * 4 }
+                    if best == nil || score < best!.score { best = (score, x, q, v, w, pr.time, pr.clearance, pr.att); bestLane = pr.lane }
                     if simd_length(miss) < 1.5 { break }
                     x.x += miss.x * 0.85; x.z += miss.y * 0.85
                 }
             }
             guard let pk = best else { break }
+            if bestLane > 0 { print(String(format: "Aquarium: WARNING album %d: no release keeps clear of the light (best %.1f cm behind its front face)", s.id, bestLane)); fflush(stdout) }
             chosen = (pk, tgt, st, s.spot, s.arrival, s.fallback, s.sway, s.cornerRoll)
             if (pk.clearance >= 1.0 && pk.att < 0.55) || attempt == 2 || s.spot < 0 { break }
             if log { print(String(format: "  the way down to '%@' comes within %.1f cm of the hardscape, %.0f deg off on arrival: planning again without it", spots[s.spot].name, pk.clearance, pk.att * 180 / .pi)) }
@@ -1515,7 +1525,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// without the bed and the hardscape: where the centre is when it reaches the resting height, how far
     /// its attitude is from the resting pose then, and how long it took after entering the water.
     private func predictFall(q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, x: SIMD3<Float>, target tgt: (center: SIMD3<Float>, q: simd_quatf),
-                             warp: @escaping (Float, Float) -> Float, sway: SIMD3<Float> = .zero, style: FallStyle = FallStyle(), cornerRoll: Float = 0) -> (arrival: SIMD2<Float>, att: Float, time: Float, clearance: Float)? {
+                             warp: @escaping (Float, Float) -> Float, sway: SIMD3<Float> = .zero, style: FallStyle = FallStyle(), cornerRoll: Float = 0) -> (arrival: SIMD2<Float>, att: Float, time: Float, clearance: Float, lane: Float)? {
         let b = AquariumSleeveBody(x: x, v: v, q: q, w: w)
         b.warp = warp
         let ghost = Sleeve(id: -1, track: Track(cover: nil, title: "", artist: ""), model: nil, body: b, samples: 0)
@@ -1534,6 +1544,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // while it is more than 10 cm above its resting height: the prediction flies without contacts, so a
         // release whose path cuts a branch or a stone top looks fine here and hangs up or skids in the tank
         var clearance: Float = 1e3, k = 0
+        var lane: Float = 0
+        let fixture = AquariumTank.fixture(tank)
         while t < 12 {
             free.step([b], world: world, time: t, steer: [{ [unowned self] body, time in self.steer(ghost, body, time) }])
             t += p.substep
@@ -1543,6 +1555,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 print(String(format: "      p t=%4.2f x=(%6.1f %5.1f %6.1f) v=(%6.1f %6.1f %6.1f) lean=%5.1f", t, b.x.x, b.x.y, b.x.z, b.v.x, b.v.y, b.v.z, asin(min(1, max(-1, b.up.y))) * 180 / Float.pi))
             }
             k += 1
+            // album fixture: how far any of it is behind the light's front face while near the light's height
+            if k % 4 == 0 && b.x.y - p.half < fixture.yTop + 4 {
+                for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] {
+                    lane = max(lane, fixture.intrusion(b.world(SIMD3(u * p.half, v * p.half, 0)) - SIMD3(0, 0, p.thickness / 2), margin: 1.5))
+                }
+            }
             if k % 24 == 0 && b.immersion > 0.5 && b.x.y > tgt.center.y + 10 {
                 for j in 0...4 { for i in 0...4 {
                     let l = SIMD3<Float>((Float(i) / 4 - 0.5) * p.side * 0.96, (Float(j) / 4 - 0.5) * p.side * 0.96, 0)
@@ -1550,7 +1568,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 } }
             }
             if b.x.y <= tgt.center.y + 0.5 {
-                return (SIMD2(b.x.x, b.x.z), simd_length(AquariumSleeveDrop.rotationError(tgt.q, b.q)), t - max(0, entry), clearance)
+                return (SIMD2(b.x.x, b.x.z), simd_length(AquariumSleeveDrop.rotationError(tgt.q, b.q)), t - max(0, entry), clearance, lane)
             }
         }
         return nil

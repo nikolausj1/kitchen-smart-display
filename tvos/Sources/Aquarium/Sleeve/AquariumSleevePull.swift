@@ -72,9 +72,21 @@ final class AquariumSleevePull {
     private var siltClock: Float = 0
     private var tick = 0
 
+    /// The light over the tank and the clearance kept in front of it (cm).
+    private let fixture: AquariumTank.Fixture
+    private let laneMargin: Float = 2.0
+    private var laneFault = false
+
     init(tank: AquariumTankSpec, drops: AquariumAirDrops) {
         self.tank = tank
         self.drops = drops
+        fixture = AquariumTank.fixture(tank)
+    }
+
+    /// The album's backmost z (its face's corners, plus half its thickness) in pose `q` at the current centre.
+    private func lowestZ(_ q: simd_quatf) -> Float {
+        let pts = [SIMD3<Float>(-half, -half, 0), SIMD3(half, -half, 0), SIMD3(half, half, 0), SIMD3(-half, half, 0)].map { p + q.act($0) }
+        return (pts.map(\.z).min() ?? p.z) - thick / 2
     }
 
     // MARK: the visit
@@ -88,7 +100,7 @@ final class AquariumSleevePull {
         albumHiddenTime = -1
         startTime = time; sceneTime = time
         clock = 0; acc = 0; tick = 0
-        crossedTop = false; crossedAll = false; leftBed = false
+        crossedTop = false; crossedAll = false; leftBed = false; laneFault = false
         bubbleCarry = 0; trickleCarry = 0; dripCarry = 0; disturbClock = 0; siltClock = 0
         x0 = s.body.x; q0 = s.body.q
         p = x0; v = .zero
@@ -189,6 +201,14 @@ final class AquariumSleevePull {
             roll += rollV * dt
             yawV += (-22 * yaw - 3.5 * yawV + kick * 1.8 * sin(shedPhase * 0.5 + 1.3)) * dt
             yaw += yawV * dt
+            // album fixture (overnight): the lift comes forward into the open strip in front of the light as it
+            // rises (the way a hand lifting it out draws it toward the room), so no part of it is behind the bar's
+            // front face once it is near the bar's height. Eased in while under water; exact from just below the bar
+            let need = fixture.laneBack(laneMargin) - lowestZ(pose())
+            if need > 0 {
+                let nearBar = hiY > fixture.yBottom - laneMargin - 6
+                p.z += nearBar ? need : need * min(1, dt * 7)
+            }
         }
         var q = pose()
         // never into the bed, never through the glass, off any stone it would brush
@@ -222,6 +242,14 @@ final class AquariumSleevePull {
         }
         b.x = p; b.q = q
         b.v = (p - prevX) / dt; b.w = .zero
+        // (the lane check: any of it at the bar's height and behind its front face is a fault, logged once a pull)
+        if !laneFault {
+            let pts = [SIMD3<Float>(-half, -half, 0), SIMD3(half, -half, 0), SIMD3(half, half, 0), SIMD3(-half, half, 0)].map { p + q.act($0) }
+            if let w = pts.first(where: { fixture.intrusion($0, margin: 0) > 0 }) {
+                laneFault = true; invariantFaults += 1
+                print(String(format: "Aquarium: INVARIANT the pulled album meets the light at (%.1f, %.1f, %.1f), t=%.2f", w.x, w.y, w.z, now))
+            }
+        }
         effects(s, dt: dt, now: now)
         // out of the top of the frame: done
         let lowY = corners().map(\.y).min() ?? p.y

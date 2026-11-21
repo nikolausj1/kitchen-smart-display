@@ -335,17 +335,45 @@ final class AquariumTank {
 
     // MARK: - The light (overnight, shell)
 
-    /// A rimless tank's LED light as it is really fitted: a slim anodised aluminium body over the middle of the tank,
+    /// A rimless tank's LED light as it is really fitted: a slim anodised aluminium body across the tank toward the back of the rim,
     /// 1.2 cm above the rim on two brackets that clip over the end panes' top edges, a recessed panel of lensed
     /// emitters underneath, and the power lead leaving the back of the body and dropping behind the tank. The camera is
     /// below the rim, so only the lower edge of the body shows at the top of the picture (its front face, the bright
     /// lower chamfer reflecting the lit water, the emitters glowing in the recess), the brackets on the glass and the
     /// lead over the back pane. Under the reef moods the white channels go down and royal-blue and violet emitters
     /// carry the light. Constant-lit shaders; a few thousand triangles; a fraction of a percent of the frame.
+    ///
+    /// Album fixture (overnight): the bar is set back toward the rear of the rim, its back face 5 cm in front of the back
+    /// pane (its brackets clear of the lily pipes, the heater cap and the airline behind it), the way people
+    /// fit one to leave the front of the tank open for a hand or a net. Everything that leaves or enters the water
+    /// (the album's pull, the net, the new album's drop) crosses the rim's height in the open strip in front of it.
+    struct Fixture {
+        /// Body front and back faces (true cm, z), the lowest point of the bar and its brackets, and the top of the bar.
+        let zFront: Float, zBack: Float, yBottom: Float, yTop: Float
+        /// Anything at or above `yBottom - margin` must be at z >= `laneBack(margin)`: in front of the bar, never under,
+        /// in or over it.
+        func laneBack(_ margin: Float) -> Float { zFront + margin }
+        /// How far (cm) point `p` intrudes behind the open lane in front of the bar (0 when clear).
+        func intrusion(_ p: SIMD3<Float>, margin: Float) -> Float {
+            guard p.y >= yBottom - margin else { return 0 }
+            return Swift.max(0, laneBack(margin) - p.z)
+        }
+    }
+    /// A slim bar (4.4 cm front to back, as the slim planted-tank bars are), so the open strip in front of it is 44 cm
+    /// deep: room for the 47 cm album to come down at a lean.
+    static let fixtureDepth: Float = 4.4, fixtureThick: Float = 1.6, fixtureLift: Float = 1.2
+    static func fixture(_ tank: AquariumTankSpec) -> Fixture {
+        let zc = fixtureCentreZ(tank), yb = tank.height + fixtureLift
+        return Fixture(zFront: zc + fixtureDepth / 2, zBack: zc - fixtureDepth / 2,
+                       yBottom: yb - 0.36, yTop: yb + fixtureThick + 0.9)   // (the brackets' arms under it; the lead's boot over it)
+    }
+    /// The bar's centre line: its brackets clear the heater cap and the lily pipes' hooks behind it by 1 cm or more.
+    static func fixtureCentreZ(_ tank: AquariumTankSpec) -> Float { -tank.depth + 7.2 }
+
     private func buildFixture() {
         let W = tank.width, H = tank.height, D = tank.depth, g = tank.glass
-        let L: Float = W - 18, depth: Float = 7.6, thick: Float = 1.6
-        let zc = -D / 2, yb = H + 1.2
+        let L: Float = W - 18, depth = AquariumTank.fixtureDepth, thick = AquariumTank.fixtureThick
+        let zc = AquariumTank.fixtureCentreZ(tank), yb = H + AquariumTank.fixtureLift
         let root = SCNNode()
         root.name = "tank.fixture"
         root.simdPosition = SIMD3(0, yb, zc)
@@ -404,8 +432,9 @@ final class AquariumTank {
         // the power lead: out of a strain-relief boot at the back of the right end, back over the back pane, down behind
         var lm = AQMesh()
         let x0 = L / 2 - 6
-        let lead = [SIMD3<Float>(x0, 0.7, -depth / 2 - 0.4), SIMD3(x0 + 0.4, 0.9, -depth / 2 - 4), SIMD3(x0 + 1.2, 0.3, -depth / 2 - 13),
-                    SIMD3(x0 + 2.0, -1.4, -D / 2 - g - 2.2), SIMD3(x0 + 2.6, -5.0, -D / 2 - g - 3.0), SIMD3(x0 + 3.0, -20, -D / 2 - g - 3.4)]
+        let bo = -D - g - zc   // the back pane's outer face, local z
+        let lead = [SIMD3<Float>(x0, 0.7, -depth / 2 - 0.4), SIMD3(x0 + 0.4, 0.9, -depth / 2 - 2.0), SIMD3(x0 + 1.0, 0.3, bo + g + 1.4),
+                    SIMD3(x0 + 2.0, -1.0, bo - 1.2), SIMD3(x0 + 2.6, -5.0, bo - 2.4), SIMD3(x0 + 3.0, -20, bo - 2.8)]
         lm.append(AquariumEquipment.tube(AQCurve.sample(lead, step: 0.5), radius: { _ in 0.24 }, sides: 12, color: white))
         lm.append(AquariumEquipment.tube([SIMD3(x0, 0.7, -depth / 2 + 0.2), SIMD3(x0, 0.72, -depth / 2 - 1.6)], radius: { t in 0.42 - 0.14 * t }, sides: 14, color: white, capEnd: true))
         let lg = lm.geometry(); lg.materials = [rubber]
