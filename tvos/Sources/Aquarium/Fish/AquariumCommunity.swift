@@ -229,12 +229,21 @@ public struct AquariumCommunity {
     /// a betta as the hero, the pearl gourami pair (from Stone Garden: "the larger fish with the orange bellies") and the
     /// banded archerfish trio from Mangrove ("white bellies and the black stripes on top") under the surface.
     public static let brightWater = AquariumCommunity(name: "brightwater", members: [
-        Member(species: "harlequin", role: .schooler, count: 56, countLean: 46, inView: 34...52, groupSize: 6...12, band: 22...46),
-        Member(species: "tigerbarb", role: .schooler, count: 20, countLean: 16, inView: 10...18, groupSize: 3...6, weight: 1.3, band: 14...44, boldness: 0.9),
-        Member(species: "zebradanio", role: .schooler, count: 22, countLean: 18, inView: 12...20, groupSize: 3...6, band: 52...66, boldness: 0.8),
+        // (brightfish: the harlequins 56/46 -> 48/40, the tiger barbs 20/16 -> 18/14 and the danios 22/18 -> 20/16, to make
+        // room on screen for the angelfish pair and the rams below)
+        Member(species: "harlequin", role: .schooler, count: 48, countLean: 40, inView: 30...46, groupSize: 6...12, band: 22...46),
+        Member(species: "tigerbarb", role: .schooler, count: 18, countLean: 14, inView: 9...16, groupSize: 3...6, weight: 1.3, band: 14...44, boldness: 0.9),
+        Member(species: "zebradanio", role: .schooler, count: 20, countLean: 16, inView: 11...18, groupSize: 3...6, band: 52...66, boldness: 0.8),
         Member(species: "betta", role: .loner, count: 1, weight: 2, presence: 0.95, band: 36...62, boldness: 0.85, netCatchable: 0),
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.8, band: 46...64, boldness: 0.4, netCatchable: 0.4),
         Member(species: "archerfish", role: .resident, count: 3, weight: 3),
+        // overnight (brightfish, Justin: "angelfish + german blue ram pair + silver dollars", replacing the arowana): the
+        // angelfish pair in the open water over the arch, the rams low by the plants. The five silver dollars (SilverDollar/,
+        // `paint_silverdollar.py`) are built and registered but OFF the roster: on the TV they still read as clay discs next
+        // to the gouramis and archerfish (reports/brightfish.md). Uncomment the line to see them.
+        Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.85, band: 40...60, boldness: 0.45, netCatchable: 0),
+        Member(species: "ram", role: .pair, count: 2, weight: 2, presence: 0.9, band: 7...18, boldness: 0.5, netCatchable: 0),
+        // Member(species: "silverdollar", role: .pair, count: 5, weight: 5, presence: 0.85, band: 24...48, boldness: 0.3, netCatchable: 0),
         Member(species: "clownloach", role: .bottom, count: 3, inView: 1...3, groupSize: 1...3, weight: 3, band: 3...12, boldness: 0.6),
         Member(species: "pleco", role: .resident, count: 1, weight: 0),
     ], maxWeight: 135, minWeight: 50)
@@ -296,7 +305,7 @@ public struct AquariumCommunity {
 
 extension AquariumCommunity {
     /// The round 4 species built as an AquariumFishSchool from `FishSpecies.named(key)` (the species stream).
-    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "mandarin"]
+    public static let speciesIDs = ["rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "hatchet", "kuhli", "bluetang", "mandarin", "silverdollar"]
     /// The clownfish pair of the last install (look development framing; the species stream's hosting pair).
     public static var clownfish: AquariumClownfishPair?
     /// Species pass 3: the lionfish and the archerfish of the last build (look development framing).

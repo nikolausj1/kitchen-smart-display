@@ -137,7 +137,7 @@ extension FishTemplate {
             let nrm = tv == nil ? AquariumFishAssets.image(sp.id, mi.normal) : nil
             let orm = tv == nil ? AquariumFishAssets.image(sp.id, mi.orm) : nil
             let finTex = tv == nil ? mi.finAlbedo : tv?.finAlbedo
-            let body = silverSkin(alb, nrm, c, medium: medium, sheen: 0.9, mirror: 0.8)
+            let body = silverSkin(alb, nrm, c, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, metal: sc.silverMetal)
             body.roughness.contents = orm ?? NSNumber(value: 0.45); body.roughness.textureComponents = .green
             body.normal.intensity = CGFloat(sc.meshNormalIntensity)
             mats["body"] = body
@@ -148,7 +148,7 @@ extension FishTemplate {
             } else if let fa = finTex, let ft = AquariumFishAssets.image(sp.id, fa) {
                 // round 3 (the gourami): the fins in the body's own silvery skin (no seam where the fin was split
                 // from the flank), with soft edges from the texture alpha
-                let fm = silverSkin(ft, nrm, c, medium: medium, sheen: 0.9, mirror: 0.8, part: .medianFin)
+                let fm = silverSkin(ft, nrm, c, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, part: .medianFin, metal: sc.silverMetal)
                 fm.normal.intensity = CGFloat(sc.meshNormalIntensity)
                 fm.roughness.contents = orm ?? NSNumber(value: 0.45); fm.roughness.textureComponents = .green
                 fm.blendMode = .alpha
@@ -187,7 +187,7 @@ extension FishTemplate {
                     let angel = FishEyeLook(inner: SIMD3(0.62, 0.5, 0.3), outer: SIMD3(0.4, 0.09, 0.05), upper: SIMD3(0.5, 0.1, 0.05))
                     let base = sc.meshEyeLook ?? angel
                     let look = mi.eye != nil ? FishTemplate.meshEyeLook(base, bulge: sp.eyeBulge) : base
-                    let bm = silverSkin(old.diffuse.contents, old.normal.contents, ce, medium: medium, sheen: 0.9, mirror: 0.8, eyes: look)
+                    let bm = silverSkin(old.diffuse.contents, old.normal.contents, ce, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, eyes: look, metal: sc.silverMetal)
                     bm.roughness.contents = old.roughness.contents; bm.roughness.textureComponents = old.roughness.textureComponents
                     bm.normal.intensity = old.normal.intensity
                     bm.diffuse.wrapS = .repeat; bm.normal.wrapS = .repeat; bm.roughness.wrapS = .repeat
@@ -212,7 +212,7 @@ extension FishTemplate {
     }
 
     static func silverSkin(_ albedo: Any?, _ normal: Any?, _ c: FishShaderConstants, medium: AquariumMedium, sheen: Float, mirror: Float,
-                           part: FishShaderPart = .body, eyes: FishEyeLook? = nil) -> SCNMaterial {
+                           part: FishShaderPart = .body, eyes: FishEyeLook? = nil, metal: Float = 0.5) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = albedo
@@ -229,6 +229,7 @@ extension FishTemplate {
                                     .surface: eyes.map { FishScullShader.silverSurface + "\n" + FishTemplate.mergedEyeSurface($0) } ?? FishScullShader.silverSurface])
         m.setValue(NSNumber(value: sheen), forKey: "fs_sheen")
         m.setValue(NSNumber(value: mirror), forKey: "fs_mirror")
+        m.setValue(NSNumber(value: metal), forKey: "fs_metal")
         return m
     }
 

@@ -64,6 +64,12 @@ public struct FishScullSpec {
     public var ventralTint = SIMD3<Float>(1, 1, 1)
     public var ventralZ0: Float = 0.008
     public var meshNormalIntensity: Float = 0.7
+    /// Overnight (brightfish): the silver skin's strength on the mesh build (FishScullShader.silverSurface): the sky
+    /// lobe (`fs_sheen`), how far silver texels go toward a mirror (`fs_mirror`) and the metalness they reach
+    /// (`fs_metal`). The angelfish, discus and gourami keep 0.9, 0.8, 0.5; the silver dollar is more mirror.
+    public var silverSheen: Float = 0.9
+    public var silverMirror: Float = 0.8
+    public var silverMetal: Float = 0.5
     // gait (cm, s; BL = body lengths, i.e. total lengths)
     public var pecAccelBL: Float = 0.42
     public var glideTau: Float = 2.4
@@ -188,6 +194,7 @@ extension FishSpecies {
         case "ram", "germanblueram": return .germanBlueRam
         case "clownloach", "loach": return .clownLoach
         case "discus": return .discus
+        case "silverdollar", "metynnis": return .silverDollar
         case "hatchet", "hatchetfish": return .hatchetfish
         case "kuhli", "kuhliloach": return .kuhliLoach
         case "clownfish", "clown": return .clownfish

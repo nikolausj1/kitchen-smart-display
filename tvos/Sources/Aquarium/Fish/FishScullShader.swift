@@ -186,6 +186,7 @@ enum FishScullShader {
     #pragma arguments
     float fs_sheen;
     float fs_mirror;
+    float fs_metal;
 
     #pragma body
     float3 c = _surface.diffuse.rgb;
@@ -202,7 +203,7 @@ enum FishScullShader {
     _surface.emission.rgb += c * silver * fs_sheen * (0.12 + lobe) * (0.75 + 0.25 * (1.0 - ndv));
     float3 film = 0.5 + 0.5 * cos(6.2831 * (float3(0.0, 0.33, 0.67) + ndv * 1.4 + 0.15));
     _surface.emission.rgb += film * silver * pow(1.0 - ndv, 3.0) * 0.06 * fs_sheen;
-    _surface.metalness = mix(_surface.metalness, 0.5, silver * fs_mirror);
+    _surface.metalness = mix(_surface.metalness, fs_metal, silver * fs_mirror);
     _surface.roughness = mix(_surface.roughness, 0.28, silver * fs_mirror);
     _surface.roughness = mix(_surface.roughness, 0.6, (1.0 - silver) * smoothstep(0.25, 0.08, mx));
     """)

@@ -324,7 +324,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 field.resolve(position: &mp, velocity: &mv, radius: L * 0.42)
                 society?.resolveSolids(&mp, &mv, radius: L * 0.3)
                 // round 4: nor through a discus (two tall discs crossing read as one fish swimming through the other)
-                for b in society?.schools["discus"] ?? [] {
+                for b in society?.bigSchools() ?? [] {   // (brightfish: the silver dollars too)
                     let d = mp - b.position
                     let l = simd_length(d), need = 0.45 * L + b.radius * 0.6
                     if l < need { mp += (l > 1e-3 ? d / l : SIMD3(0, 1, 0)) * (need - l) }
@@ -351,6 +351,10 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
                 let capY = tank.waterline - 1 - FishTemplate.topAbove(L: L, halfBL: halfBL, pitch: fish[i].motor.pitch)
                 if fish[i].motor.pos.y > capY { fish[i].motor.pos.y = capY; fish[i].motor.vel.y = min(0, fish[i].motor.vel.y) }
+                // (brightfish: and the gravel wins over the collision passes too: in Bright Water a push off the wood at the
+                // back sloped bed left a fin 1.2 cm in the gravel)
+                let floorY = (sandHeight?(fish[i].motor.pos.x, fish[i].motor.pos.z) ?? 3) + 1 + FishTemplate.topAbove(L: L, halfBL: halfBL, pitch: fish[i].motor.pitch)
+                if fish[i].motor.pos.y < floorY { fish[i].motor.pos.y = floorY; fish[i].motor.vel.y = max(0, fish[i].motor.vel.y) }
                 let wants = fish[i].intent.speed > 0.2 * L && fish[i].act != .hide
                 if simd_length(mp - fish[i].anchor) > 0.6 || !wants {
                     fish[i].anchor = mp; fish[i].pinT = 0
@@ -685,7 +689,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             var push = avoid(me)
             var social = SIMD3<Float>.zero
             // the puffer gets room (a lot of it when it has puffed up); round 4 integration: the discus too
-            for b in (society?.puffers ?? []) + (society?.schools["discus"].map { $0.map { var d = $0; d.radius *= 1.25; return d } } ?? []) {
+            for b in (society?.puffers ?? []) + (society?.bigSchools().map { var d = $0; d.radius *= 1.25; return d } ?? []) {
                 let off = me.pos - b.position
                 let d = simd_length(off)
                 let R = b.radius * 1.3 + 0.9 * L + b.threat * b.radius
@@ -855,7 +859,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             }
         }
         // (round 4: any small fish loitering in front of it, the community species too)
-        let tetras = (society?.tetras ?? []) + (society?.schools.filter { $0.key != "discus" }.flatMap { $0.value } ?? [])
+        let tetras = (society?.tetras ?? []) + (society?.schools.filter { !FishSociety.bigSchoolIDs.contains($0.key) }.sorted { $0.key < $1.key }.flatMap { $0.value } ?? [])
         guard !tetras.isEmpty else { return }
         for i in fish.indices {
             let m = fish[i].motor
