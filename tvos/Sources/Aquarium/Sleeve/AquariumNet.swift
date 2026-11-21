@@ -112,6 +112,7 @@ final class AquariumNet {
     private var liftScoop: Float = 0           // the album raised onto the bottom bar at the end of the scoop (cm)
     private var relScoop = (x: SIMD3<Float>(repeating: 0), q: simd_quatf(angle: 0, axis: SIMD3(0, 1, 0)))
     private var hangGamma: Float = 0.3         // the hanging album's foot swung toward the bag side (rad)
+    private var liftBack: Float = 0            // net-3: drawn back from the front glass as the lift starts (cm)
     private let hangFwd: Float = 3.5           // off the bar into the bag (cm)
     private let hangSag: Float = 13             // down into the bag in the water (cm); more in the air
     private var liftSpeed: Float = 30
@@ -214,14 +215,16 @@ final class AquariumNet {
         var ok = false
         refusal = ""
         var why: [String] = []
-        // 1. scooped where it lies (from the front); 2. hooked out into open water and scooped there, trying the
-        // open-water points nearest first
-        var tries: [(Bool, Float, Int)] = [(false, first, -1), (false, 0.13, -1)]
-        for i in 0..<18 { tries.append((true, first, i)) }
+        // 1. scooped where it lies from the front; 2. from above and behind: the bottom bar over the top edge tips
+        // it upright on its foot, the hoop slides down behind it and the bar comes under its foot. (net-3, lead's
+        // rule: the album moves only while the rim or the bag is visibly on it, and never rises above what holds
+        // it. The old hook-and-scoop carry, the album hanging under the bottom bar by its top edge and drifting up
+        // to a hoop that waited near the surface, broke that rule and is no longer tried.)
+        let tries: [(Bool, Float, Int)] = [(false, first, -1), (false, 0.13, -1), (true, first, -1), (true, 0.13, -1)]
         for (bh, d, si) in tries {
             behind = bh; delta = d; scoopOpen = si >= 0; sIdx = max(0, si)
             if plan() && validate() { ok = true; break }
-            if si <= 0 || si == 17 { why.append((scoopOpen ? "hook and scoop: " : "from the front: ") + refusal) }
+            why.append((bh ? "from behind: " : "from the front: ") + refusal)
         }
         refusal = why.joined(separator: "; ")
         if !ok {
@@ -250,8 +253,9 @@ final class AquariumNet {
             P[i] = SIMD3(w.x, min(w.y, p0.hc.y - hoopHalf.y - 1 - Float(i / AquariumNet.ringN) * 3), w.z)
             Q[i] = P[i]; wet[i] = 99
         }
-        if log { print(String(format: "  net: %@, catch plan %d, album %d at (%.1f, %.1f, %.1f), t=%.2f; hook %.2f s, pull %.2f, scoop %.2f, lift %.2f, end %.2f s (hoop lean %.0f deg off the album, top bar %.1f cm over its edge)",
-                              style.rawValue + (scoopOpen ? " hook and scoop" : " from the front"), catchPlan.rawValue, s.id, c0.x, c0.y, c0.z, time, tH, tP1, tS1, tL0, tEnd, delta * 180 / .pi, eRock)) }
+        print(String(format: "Aquarium: net plan %@, album %d at (%.1f, %.1f, %.1f), t=%.2f; hook %.2f s, pull %.2f, scoop %.2f, lift %.2f, end %.2f s (hoop lean %.0f deg off the album, top bar %.1f cm over its edge)",
+                     style.rawValue + (behind ? " from behind" : " from the front"), s.id, c0.x, c0.y, c0.z, time, tH, tP1, tS1, tL0, tEnd, delta * 180 / .pi, eRock))
+        fflush(stdout)
         return true
     }
 
@@ -297,7 +301,12 @@ final class AquariumNet {
         let q = r * q0
         var x = pivot + r.act(c0 - pivot)
         // from behind, the pull also drags its foot a few cm toward the room (off the stone it leaned on)
-        if behind && !scoopOpen && thetaUp > 0.01 { x += nh * (slide * aqSmoothstep(0.25, 1.0, th / thetaUp)) }
+        // (net-3: not when the foot is already close to the front glass: there it only puts the album on it)
+        if behind && !scoopOpen && thetaUp > 0.01 {
+            let footZ = (pivot.z)
+            let room = Swift.max(0, Swift.min(slide, -footZ - 8))
+            x += nh * (room * aqSmoothstep(0.25, 1.0, th / thetaUp))
+        }
         var low: Float = 1e3, front: Float = -1e3
         for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] {
             let p = x + q.act(SIMD3(u * half, v * half, 0))
@@ -360,8 +369,11 @@ final class AquariumNet {
         let u = q.act(Y), n = q.act(SIMD3(0, 0, 1))
         let T = x + u * half
         let a = leanOf(q)
-        let B = T + u * (bindR + 0.7 + eLow) - n * 0.15
-        let b = min(1.62, a + delta * 0.5)
+        // (net-3: the bar sits on the edge's back corner, a few millimetres off, so it is seen pushing it over)
+        let B = T + u * (bindR + 0.25 + eLow) - n * (thick / 2 + bindR * 0.5)
+        // (net-3: held between 77 and 85 degrees, leaning back a little: never forward over the front glass, and
+        // steep enough that its top bar stays in the open strip in front of the light)
+        let b = max(1.35, min(1.48, a + delta * 0.5))
         return (B, b, true)
     }
 
@@ -384,12 +396,12 @@ final class AquariumNet {
         nh = nn; rh = rr
         tipAxis = rh
         roll = 0
-        do {
+        if !behind { do {
             let X = hoopFrame(1.2).act(SIMD3(1, 0, 0)), Zh = hoopFrame(1.2).act(SIMD3(0, 0, 1))
             var r = r0 - Zh * simd_dot(r0, Zh)
             if simd_dot(r, X) < 0 { r = -r }
             if simd_length(r) > 0.1 { r = simd_normalize(r); roll = max(-0.2, min(0.2, atan2(simd_dot(simd_cross(X, r), Zh), simd_dot(X, r)))) }
-        }
+        } }   // (net-3: from behind the hoop stays level: rolled, its low corner dug into the gravel behind the album)
         pivot = c0 - u0 * half
         let a0 = asin(max(-1, min(1, u0.y)))
         // just past upright (2 degrees toward the room): it falls toward the bag, not back onto its stone
@@ -444,7 +456,9 @@ final class AquariumNet {
         let foot = albumUp.x - uU * half
         var bs = foot - nU * (thick / 2 + 0.15)
         if scoopOpen { bs -= uU * (bindR + 0.35) } else { bs.y = barSand(bs) + bindR + 0.05 }
-        let bS = leanOf(albumUp.q) - 0.10
+        // (net-3: from behind the hoop ends leaning back a little, so the handle, bent toward the room at the neck,
+        // still leaves through the top of the tank and not the front glass)
+        let bS = behind ? Swift.min(1.40, leanOf(albumUp.q) - 0.10) : leanOf(albumUp.q) - 0.10
         scoopEnd = (bs, bS)
         // (the album's lowest edge rests on the bar)
         var lowY: Float = 1e3
@@ -465,6 +479,14 @@ final class AquariumNet {
             hangGamma -= 0.04
         }
         hangGamma = max(0, hangGamma)
+        // (net-3: when even hanging straight down the album would be within 4.5 cm of the front glass, the lift
+        // draws the net back from the glass as it starts to rise, by just that much)
+        do {
+            let (x, q) = hangPose(c: cS, q: qS, fwdK: 1, sagK: 1, extraSag: 0, swing: 0)
+            var front: Float = -1e3
+            for (uu, vv) in [(Float(-1), Float(-1)), (1, -1), (-1, -1), (1, 1), (-1, 1)] { front = max(front, (x + q.act(SIMD3(uu * half, vv * half, 0))).z + thick / 2) }
+            liftBack = Swift.max(0, Swift.min(8, front + 4.5))
+        }
         // the timeline
         tA = 1.3 * k
         tH0 = tA + 0.45 * k
@@ -669,7 +691,7 @@ final class AquariumNet {
         let rise = tau < 0.8 ? v * tau * tau / 1.6 : v * (tau - 0.4)
         let b = scoopEnd.b + (min(1.53, scoopEnd.b + 0.05) - scoopEnd.b) * aqSmoothstep(0, 1.2, tau)
         let q = hoopFrame(b)
-        var B = scoopEnd.B + Y * rise
+        var B = scoopEnd.B + Y * rise - nh * (liftBack * aqSmoothstep(0, 0.9, tau))
         B.y = max(B.y, barSand(B) + bindR + 0.05)
         let c = B + q.act(SIMD3(0, L, 0)) + wobble(t, aqSmoothstep(0.5, 2.0, tau) * 0.5)
         let inAir = c.y - L > tank.waterline
@@ -1345,7 +1367,8 @@ final class AquariumNet {
             m.writesToDepthBuffer = false
             m.readsFromDepthBuffer = true
             let mods: [SCNShaderModifierEntryPoint: String] = [.surface: AquariumNet.meshSurface]
-            if water { scene.medium.apply(to: m, fragment: AquariumNet.meshFragment, extra: mods) } else { m.shaderModifiers = mods }
+            if water { scene.medium.apply(to: m, fragment: AquariumNet.meshFragment, extra: mods) }
+            else { var am = mods; am[.fragment] = AquariumNet.meshAirFragment; m.shaderModifiers = am }
             m.setValue(NSNumber(value: clip), forKey: "nt_clip")
             m.setValue(NSNumber(value: scene.tank.waterline), forKey: "nt_waterline")
             return m
@@ -1538,11 +1561,27 @@ final class AquariumNet {
 
     #pragma body
     """
-        + "\n" + AQShaders.worldPos + "\n" + """
+        + "\n" + AQShaders.worldPos + "\n" + clothCap + "\n" + """
     float3 nt_h = aq_medium(float3(0.0), aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0);
     float3 nt_t = aq_medium(float3(1.0), aq_wp, aq_cam, aq_zScale, aq_waterY, aq_sigma, aq_haze, 0.0) - nt_h;
     _output.color.rgb = _output.color.rgb * nt_t + nt_h * _output.color.a;
     """
+
+    /// net-3: the mesh lit as dyed nylon cloth, not as a glow. Folds seen edge-on stack up the threads (the surface
+    /// modifier raises their alpha), and under the key light and the bar they came out as bright neon streaks across
+    /// the album's face. Cap the lit colour to what green cloth under this light reaches and take some of the
+    /// saturation out (the output is premultiplied).
+    static let clothCap = """
+    {
+        float nt_ca = max(_output.color.a, 1e-3);
+        float3 nt_cc = _output.color.rgb / nt_ca;
+        float nt_cl = dot(nt_cc, float3(0.2126, 0.7152, 0.0722));
+        nt_cc = mix(float3(nt_cl), nt_cc, 0.7);
+        nt_cc *= min(1.0, 0.075 / max(nt_cl, 1e-4));
+        _output.color.rgb = nt_cc * _output.color.a;
+    }
+    """
+    static let meshAirFragment = "#pragma body\n" + clothCap
 
     /// Wire: clip at the waterline (the copy in the water draws below it, the copy in the air above it).
     static let clipSurface = """
