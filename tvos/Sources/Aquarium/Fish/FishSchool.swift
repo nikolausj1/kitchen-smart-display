@@ -517,6 +517,19 @@ public final class AquariumFishSchool: AquariumAnimals {
                 society?.resolveSolids(&mp, &mv, radius: fish[i].motor.L * 0.25)
                 if let nv = netNow { netResolve(nv, i, &mp, &mv) }
                 bodyResolve(&mp, &mv, forward: fish[i].motor.forward, L: fish[i].motor.L, keel: fish[i].keel)
+                if species.lengthCM >= 5 {
+                    // fish fix 2: the whole body and its fins out of every album (a discus is as tall as it is long)
+                    let Lb = fish[i].motor.L
+                    FishAlbumKeepOut.resolve(scene, pos: &mp, vel: &mv, forward: fish[i].motor.forward, halfLength: 0.4 * Lb, reach: max(0.2 * Lb, halfBL * Lb),
+                                             zMax: -0.55 * Lb * 0.6, yMin: floorY(fish[i].motor, keel: fish[i].keel), xAbs: tank.width / 2 - 0.55 * Lb)
+                    if species.lengthCM >= 8 {
+                        let low = mp.y - FishTemplate.topAbove(L: Lb, halfBL: halfBL, pitch: fish[i].motor.pitch)
+                        FishAlbumKeepOut.trackBed("\(species.id)\(i)", gap: low - (sandHeight?(mp.x, mp.z) ?? 3), pos: mp, t: simTime)
+                        FishAlbumKeepOut.track("\(species.id)\(i)", scene, pos: mp, forward: fish[i].motor.forward, halfLength: 0.4 * Lb, reach: max(0.2 * Lb, halfBL * Lb), t: simTime)
+                    } else if i < 2 {
+                        FishAlbumKeepOut.track("\(species.id)\(i)", scene, pos: mp, forward: fish[i].motor.forward, halfLength: 0.4 * Lb, reach: max(0.2 * Lb, halfBL * Lb), t: simTime)
+                    }
+                }
                 if AQMotionLog.on && species.lengthCM >= 8 {
                     if pushAcc.count != fish.count { pushAcc = Array(repeating: 0, count: fish.count) }
                     pushAcc[i] += simd_length(mp - preResolve)
@@ -636,10 +649,20 @@ public final class AquariumFishSchool: AquariumAnimals {
     /// Each fish's fear (0...1), for look development of the return.
     public var fears: [Float] { fish.map { $0.fear } }
 
+    /// The lowest a fish's centre may go (cm). Fish fix 2: a mid-water fish keeps its lower half height (fins included)
+    /// and a centimetre off the gravel, as it does under the surface (the discus's low fin was in the gravel at 0.3 L);
+    /// the loaches, kuhlis and mandarins still rest on the bed.
+    private func floorY(_ m: FishMotor, keel: Float) -> Float {
+        let sand = sandHeight?(m.pos.x, m.pos.z) ?? 3
+        var floor = sand + m.L * keel
+        if species.depthBand.lowerBound >= 6 { floor = max(floor, sand + 1 + FishTemplate.topAbove(L: m.L, halfBL: halfBL, pitch: m.pitch)) }
+        return floor
+    }
+
     private func constrain(_ m: inout FishMotor, keel: Float = 0.3) {
         let half = m.L * 0.55
         let xMax = tank.width / 2 - half
-        let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L * keel
+        let floor = floorY(m, keel: keel)
         // fish fix: no part of the body through the surface (the discus's back broke it at waterline - 0.4 L); a fish
         // rising eases off over the last body length or so instead of being stopped by the surface
         let top = tank.waterline - 1 - FishTemplate.topAbove(L: m.L, halfBL: halfBL, pitch: m.pitch)
@@ -1001,6 +1024,14 @@ public final class AquariumFishSchool: AquariumAnimals {
                 var face = intent.direction * 0.4
                 if simd_length(align) > 0.2 { face += align * 2 }
                 if fs > 0.3 { face += -SIMD3(fl.x, 0, fl.z) / fs * 1.6 }
+                // fish fix 2: the filter's current runs toward the front glass, so a hovering shoal nose into it was
+                // held tail-on to the room: a row of thin upright silver slivers standing in front of the album. It
+                // hovers quartering across the current instead (never within about 40 degrees of end-on)
+                let hz = SIMD2<Float>(face.x, face.z)
+                if simd_length(hz) > 1e-3 && abs(face.z) > 0.75 * simd_length(hz) {
+                    let sx: Float = abs(face.x) > 0.02 ? (face.x > 0 ? 1 : -1) : (fish[i].side >= 0 ? 1 : -1)
+                    face.x = sx * abs(face.z) * 0.95
+                }
                 if simd_length(face) > 1e-3 { intent.direction = simd_normalize(face) }
                 if sp.lengthCM > 12 {
                     // fish fix: a big disc at rest still looks about: its heading wanders (a new one every few seconds),
@@ -1022,6 +1053,12 @@ public final class AquariumFishSchool: AquariumAnimals {
             intent.gait = .hover
             intent.speed = 0.15 * L + fs * 0.6
             if fs > 0.3 { intent.direction = simd_normalize(-SIMD3(fl.x, 0, fl.z) / fs * 1.5 + intent.direction * 0.4) }
+            // (fish fix 2: and never held end-on to the room while it hangs there)
+            let dz = intent.direction
+            if abs(dz.z) > 0.75 * simd_length(SIMD2(dz.x, dz.z)) {
+                let sx: Float = abs(dz.x) > 0.02 ? (dz.x > 0 ? 1 : -1) : (fish[i].side >= 0 ? 1 : -1)
+                intent.direction = simd_normalize(SIMD3(sx * abs(dz.z) * 0.95, dz.y, dz.z))
+            }
         } else if mode == .mill && relaxed && simd_length(SIMD2(fish[i].flow.x, fish[i].flow.z)) > 0.5 {
             // milling fish drift into the current more than across it
             let fl = fish[i].flow
@@ -1101,6 +1138,12 @@ public final class AquariumFishSchool: AquariumAnimals {
         // front and the back glass from one think to the next (cohesion against the glass push), the slow disc turned
         // to and fro and never got way on: 0.3 to 2 cm/s for tens of seconds. Smoothed over a second or so it commits,
         // and at least a little way on keeps the fins and the tail working (calm, never frozen).
+        // fish fix 2: out of the path of a board on the move (falling, rising in the net, knocked): across it, quickly
+        if sp.lengthCM >= 5, let dd = FishAlbumKeepOut.dodge(scene, pos: me.pos, reach: max(0.2 * L, halfBL * L), L: L) {
+            intent.direction = dd; intent.speed = max(intent.speed, 2.5 * L); intent.urgency = max(intent.urgency, 0.8)
+            if sp.gait == .scull { intent.gait = .scull; fish[i].dirSmooth = dd; if fish[i].motor.scull.dart <= 0 { fish[i].motor.scull.dartRequest = 0.8 } }
+            else { intent.gait = .burstCoast }
+        }
         if sp.gait == .scull && sp.lengthCM > 12 {
             let calmNow = intent.urgency < 0.3
             let k = calmNow ? min(1, dt / 1.4) : 1
@@ -1109,6 +1152,16 @@ public final class AquariumFishSchool: AquariumAnimals {
             fish[i].dirSmooth = simd_normalize(ds)
             intent.direction = fish[i].dirSmooth
             if calmNow && nightK < 0.5 { intent.speed = max(intent.speed, 0.28 * L) }
+            // fish fix 2: never held rigidly end-on to the room (head-on it is a sliver with fins, for 12 s): a calm
+            // disc wanting to face the glass or the back turns most of the way side-on and drifts along it
+            if calmNow && abs(intent.direction.z) > 0.6 {
+                // (toward the middle when it is near an end of the tank: it had turned side-on into the end glass, its wish
+                // flipping each second, and hung there end-on for 7 s)
+                let nearEnd = abs(me.pos.x) > tank.width / 2 - 1.6 * L
+                let sx: Float = nearEnd ? (me.pos.x > 0 ? -1 : 1) : (abs(intent.direction.x) > 0.05 ? (intent.direction.x > 0 ? 1 : -1) : (me.pos.x > 0 ? -1 : 1))
+                intent.direction = simd_normalize(SIMD3(intent.direction.x + sx * 0.9, intent.direction.y, intent.direction.z * 0.5))
+                fish[i].dirSmooth = simd_normalize(fish[i].dirSmooth + (intent.direction - fish[i].dirSmooth) * min(1, dt / 1.4))
+            }
         }
         fish[i].intent = intent
     }

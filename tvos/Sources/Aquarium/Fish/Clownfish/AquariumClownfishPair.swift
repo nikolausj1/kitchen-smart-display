@@ -150,10 +150,18 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
             }
             if stepIndex % 4 == 0 { think(h * 4) }
             for i in fish.indices {
-                let it = intent(i, h)
+                var it = intent(i, h)
                 let before = fish[i].motor.pos
+                // fish fix 2: the album is a solid for the pair too (they knew of it only as a reason to hide): round it,
+                // and nothing of either fish inside it
+                let Lc = fish[i].motor.L
+                it.direction = FishAlbumKeepOut.steer(scene, pos: fish[i].motor.pos, dir: it.direction, reach: 0.32 * Lc, look: 1.2 * Lc)
                 fish[i].motor.step(h, intent: it, flow: .zero)
                 keepInside(&fish[i].motor)
+                var cp = fish[i].motor.pos, cv = fish[i].motor.vel
+                FishAlbumKeepOut.resolve(scene, pos: &cp, vel: &cv, forward: fish[i].motor.forward, halfLength: 0.4 * Lc, reach: 0.32 * Lc)
+                fish[i].motor.pos = cp; fish[i].motor.vel = cv
+                FishAlbumKeepOut.track("clownfish\(i)", scene, pos: fish[i].motor.pos, forward: fish[i].motor.forward, halfLength: 0.4 * Lc, reach: 0.32 * Lc, t: simTime)
                 // (nothing may jump: never more than a bolting fish's step in one tick)
                 let dp = fish[i].motor.pos - before, mx = 12 * fish[i].motor.L * h
                 if simd_length(dp) > mx { fish[i].motor.pos = before + simd_normalize(dp) * mx }

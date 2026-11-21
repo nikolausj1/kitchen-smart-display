@@ -387,6 +387,8 @@ public final class AquariumPleco: AquariumAnimals {
                 letGo(to: rock ? pickRock(awayFrom: nil, low: false) : nil)
             }
             stepOnce(h, flow: context.flow.flow(at: pos, time: simTime))
+            // fish fix 2 (audit): how close its body comes to an album (the swim path is lifted over them when planned)
+            FishAlbumKeepOut.track("pleco", scene, pos: pos + fwd * (0.1 * lengthCM), forward: fwd, halfLength: 0.4 * lengthCM, reach: 0.18 * lengthCM, t: simTime)
             if AQMotionLog.on && (mode != .cling || tailT > 0) && Int(simTime * 60) % 6 == 0 {
                 AQMotionLog.write(simTime, "pleco", String(format: "%@ cling %.2f speed %.1f", "\(mode)", cling, simd_length(vel)), pos)
             }
@@ -654,7 +656,16 @@ public final class AquariumPleco: AquariumAnimals {
             pathS = min(pathLen, pathS + max(0.05 * vEnd, pathV) * h)
             let t = pathParam(pathS)
             pathT = t
-            let q = bez(path.0, path.1, path.2, path.3, t)
+            var q = bez(path.0, path.1, path.2, path.3, t)
+            // fish fix 2: an album that came down across the planned swim (it was planned before the album fell) is
+            // a solid: the body is moved out of it and the rest of the curve moved with it, so the swim bends round
+            var qv = SIMD3<Float>.zero
+            let fq = simd_normalize(bez(path.0, path.1, path.2, path.3, min(1, t + 0.02)) - q + SIMD3(0, 1e-5, 0))
+            let q0 = q
+            if FishAlbumKeepOut.resolve(scene, pos: &q, vel: &qv, forward: fq, halfLength: 0.4 * lengthCM, reach: 0.18 * lengthCM) > 0 {
+                let dq = q - q0
+                path.0 += dq; path.1 += dq; path.2 += dq
+            }
             vel = (q - pos) / h
             pos = q
             let tn = simd_normalize(bez(path.0, path.1, path.2, path.3, min(1, t + 0.02)) - bez(path.0, path.1, path.2, path.3, max(0, t - 0.005)) + SIMD3(0, 1e-5, 0))

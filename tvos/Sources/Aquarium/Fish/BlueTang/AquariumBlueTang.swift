@@ -230,8 +230,14 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             // the heading eases toward the wish (no swing in one frame)
             heading = simd_normalize(heading + (want - heading) * min(1, h * 3.2))
             speedWish += (speed - speedWish) * min(1, h * 1.5)
-            it.direction = heading
+            // fish fix 2: round the album, its tall fins included
+            it.direction = FishAlbumKeepOut.steer(scene, pos: motor.pos, dir: heading, reach: 0.42 * L, look: 1.2 * L)
             it.speed = speedWish
+            // (and a quick swim out of the path of a board on the move: the album rising in the net swept it out of the
+            // top front corner)
+            if !hide.active, let dd = FishAlbumKeepOut.dodge(scene, pos: motor.pos, reach: 0.42 * L, L: L) {
+                it.direction = dd; it.speed = 3 * L; it.urgency = 0.8; heading = dd; speedWish = 3 * L
+            }
             it.gait = near || act == .sleep ? .hover : .steady
             if hide.active { it = hide.intent(for: motor) }
             // grazing: tilted over toward the rock; asleep: lying a little over
@@ -249,6 +255,10 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             // hard limits: the rock (out along its normal, never up through it) and the glass
             var p = motor.pos, v = motor.vel
             field.resolve(position: &p, velocity: &v, radius: L * 0.27)
+            // fish fix 2: the whole body and its fins out of every album (the centre alone was kept 0.27 L off)
+            let pushedT = FishAlbumKeepOut.resolve(scene, pos: &p, vel: &v, forward: motor.forward, halfLength: 0.4 * L, reach: 0.42 * L,
+                                                   zMax: -L * 0.5 * 0.7, yMin: L * 0.5 * 0.6 + 1.5, xAbs: (scene?.tank.width ?? 144) / 2 - L * 0.5)
+            if pushedT > 0.3 && hide.active { release() }
             if let hc = scene?.plantBed?.reef?.hostCrown {
                 // (never into the host's crown: eased out of it, a few body lengths a second at most)
                 let d = p - hc.centre, l = simd_length(d), need = hc.crownRadius + L * 0.5
@@ -271,6 +281,7 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             let rowHz = (1.5 + 2.2 * min(1.5, vf / L)) / species.timeScale
             rowPhase += 2 * .pi * rowHz * h
             if rowPhase > 2000 { rowPhase -= 2 * .pi * 300 }
+            FishAlbumKeepOut.track(species.id, scene, pos: motor.pos, forward: motor.forward, halfLength: 0.4 * L, reach: 0.42 * L, t: simTime)
             simTime += Self.step; stepIndex += 1
         }
         hide.stepMurk(position: motor.pos, scene: scene, dt: Float(simTime - lastMurkT)); lastMurkT = simTime
