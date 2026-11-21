@@ -148,6 +148,12 @@ public final class AquariumCast {
         }
         if let p = pts("AQ_LINEUP_ANGEL") { angels?.lineup = p }
         if let p = pts("AQ_LINEUP_RAM"), let r = cast.extras["ram"] as? AquariumFishSchool { r.lineup = p }
+        // (silverdollar) AQ_LINEUP_SILVER pins silver dollars (the odd ones face left: both flanks in one still),
+        // AQ_LINEUP_GOURAMI the pearl gouramis beside them
+        if let p = pts("AQ_LINEUP_SILVER"), let r = cast.extras["silverdollar"] as? AquariumFishSchool {
+            r.lineupGait = .scull; r.lineupFlipOdd = true; r.lineup = p
+        }
+        if let p = pts("AQ_LINEUP_GOURAMI") { cast.gouramis?.lineup = p }
         // round 4: the population manager last, so it sees every fish after its own update this frame
         if let community {
             let pop = AquariumPopulation(scene: scene, community: community, label: "fish.population" + salt)

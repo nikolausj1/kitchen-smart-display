@@ -54,6 +54,8 @@ public struct FishScullSpec {
     public var meshBuiltEyes = true
     /// Round 3: the mesh build's median-fin opacity and body relief strength (the angelfish's 0.55 and 0.7).
     public var meshFinOpacity: Float = 0.55
+    /// (silverdollar) the mesh build's pectoral opacity (0.1 for the others: nearly clear).
+    public var meshPecOpacity: Float = 0.1
     /// Round 3: on the mesh build, draw procedural ventral threads (from `meshVentralRoot` to `meshVentralTip`,
     /// bending through `ventralBend`) instead of the mesh's own (the gourami's came apart from the throat).
     public var meshProceduralVentrals = false

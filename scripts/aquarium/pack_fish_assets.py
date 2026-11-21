@@ -26,6 +26,7 @@ Usage:
 Needs numpy, Pillow and OpenCV (cv2). Deterministic.
 """
 import json
+import os
 import struct
 import sys
 from pathlib import Path
@@ -35,7 +36,15 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "art-src" / "aquarium" / "fish"
+# Sources: AQUARIUM_ART (as gen_fish_assets.py), else this checkout's art-src, else the main checkout's (art-src is
+# gitignored, so a git worktree has none). The shipped files always go to THIS checkout's tvos/.
+_ART = os.environ.get("AQUARIUM_ART")
+if _ART:
+    SRC = Path(_ART) / "fish"
+elif (ROOT / "art-src" / "aquarium" / "fish").exists():
+    SRC = ROOT / "art-src" / "aquarium" / "fish"
+else:
+    SRC = Path("/Users/justinnikolaus/_Developer/Smart Display/art-src/aquarium/fish")
 DST = ROOT / "tvos" / "Resources" / "Aquarium" / "fish"
 
 # Longest side of the shipped photo plates, per species (a 3.5 cm tetra is under 100 px
@@ -63,9 +72,9 @@ TOP_HALF_TO_SIDE = {"angelfish": True, "gourami": True}
 # from the mesh), no plates shipped (only method C is built for them), the median fins split by the mesh's own
 # thickness (the gourami's test), soft-edged fin alpha, JPEG albedo, and a cheaper TV level (fish_tv.obj ->
 # mesh_tv.bin, a 512 atlas) for the .appleTV preset.
-MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "glowlight", "hatchet", "kuhli", "clownfish", "bluetang", "lionfish", "mandarin", "archerfish", "betta"}
+MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "glowlight", "hatchet", "kuhli", "clownfish", "bluetang", "lionfish", "mandarin", "archerfish", "betta", "silverdollar"}
 # species whose median fins are dense and drawn in the skin (the scull path) keep their fin alpha at 1024
-FIN_TEX = {"discus": 1024}
+FIN_TEX = {"discus": 1024, "silverdollar": 1024}
 
 
 # ----------------------------------------------------------------------------
@@ -290,6 +299,24 @@ def build_mesh(obj_path, outline, body_frac, species=""):
         thick = maximum_filter(thick, size=3)
         fin_v = (thick[sb, yb] < 0.011) & ((y > over[bins] - 0.02) | (y < under[bins] + 0.01) | (s > body_frac - 0.05))
         fin_v |= (s > body_frac + 0.015)
+        if species == "silverdollar":
+            # (silverdollar package) the pectoral stands off the flank as its own sheet; the generic test compares with
+            # the mesh's own 90th-percentile half width, which the pectoral itself raises, so only its tips passed. Here:
+            # wider than the flank just above it at the same station (y 0.02 to 0.08 is clear of the fin), measured on
+            # this mesh (flank 0.04 to 0.045, the pectoral out to 0.08)
+            flank = np.zeros(61)
+            for b in range(61):
+                m = (bins == b) & (y > 0.02) & (y < 0.08)
+                if m.any():
+                    flank[b] = az[m].max()
+            # (the TV level has few vertices per bin: take the neighbours too and a floor, or the gill cover passes)
+            flank = np.maximum(maximum_filter(flank, size=3), 0.044)
+            pec_v = (s > 0.165) & (s < 0.345) & (y > -0.125) & (y < 0.0) & (az > flank[bins] + 0.007)
+            # (the fin's root stays in the body: the mesh has no flank under it, so moving it out left a hole. The
+            # never-seen flank under the right fin is a pale flat patch in the bake; the app draws this pectoral denser,
+            # FishScullSpec.meshPecOpacity, so the sheet covers it)
+            # the pelvics hang below the belly keel (belly line about -0.26 there): membrane, so the fin group
+            fin_v |= (s > 0.285) & (s < 0.385) & (y < -0.272)
         pec_v = pec_v & ~fin_v
     tri_pec = pec_v[tris].sum(1) >= 2
     tri_vent = (vent_v[tris].sum(1) >= 2) & ~tri_pec
@@ -311,6 +338,32 @@ def build_mesh(obj_path, outline, body_frac, species=""):
         rest_angle = 0.0
     return pos, nrm, uv, groups, {"hinge": hinge, "pecRestAngle": rest_angle,
                                   "groups": [int(len(g)) for g in groups]}
+
+
+def pec_uv_to_dorsal(pos, nrm, uv, groups):
+    """(silverdollar) The generated pectoral's UVs land on the flank's texels, so the fin drew as a pale piece of flank.
+    Give the pectoral triangles their own vertices whose UVs sample the dorsal fin's rayed membrane instead: the pectoral's
+    (length, reach) box mapped onto the dorsal's (length, height) box through an affine fit of the dorsal's UVs."""
+    s, y = 0.5 - pos[:, 0], pos[:, 1]
+    fins = np.unique(groups[1])
+    top = fins[(y[fins] > 0.2) & (pos[fins, 2] >= 0)]
+    if len(top) < 6 or len(groups[2]) == 0:
+        return pos, nrm, uv, groups
+    A = np.c_[s[top], y[top], np.ones(len(top))]
+    coef, *_ = np.linalg.lstsq(A, uv[top], rcond=None)
+    ds0, ds1 = np.percentile(s[top], [10, 90]); dy0, dy1 = np.percentile(y[top], [10, 90])
+    pv = np.unique(groups[2])
+    az = np.abs(pos[pv, 2])
+    ps0, ps1 = s[pv].min(), s[pv].max(); pz0, pz1 = az.min(), az.max()
+    a = (s[pv] - ps0) / max(1e-6, ps1 - ps0)
+    b = (az - pz0) / max(1e-6, pz1 - pz0)
+    q = np.c_[ds0 + a * (ds1 - ds0), dy0 + b * (dy1 - dy0), np.ones(len(pv))]
+    new_uv = q @ coef
+    base = len(pos)
+    remap = {int(v): base + k for k, v in enumerate(pv)}
+    pos = np.vstack([pos, pos[pv]]); nrm = np.vstack([nrm, nrm[pv]]); uv = np.vstack([uv, new_uv])
+    g2 = np.vectorize(remap.get)(groups[2])
+    return pos, nrm, uv, [groups[0], groups[1], g2] + list(groups[3:])
 
 
 def write_mesh(path, pos, nrm, uv, groups):
@@ -490,6 +543,8 @@ def pack(species):
         obj = lod
     if obj.exists():
         pos, nrm, uv, groups, minfo = build_mesh(obj, outline, body_frac, species)
+        if species == "silverdollar":
+            pos, nrm, uv, groups = pec_uv_to_dorsal(pos, nrm, uv, groups)
         write_mesh(dst / "mesh.bin", pos, nrm, uv, groups)
         tsz = MESH_TEX_MAX.get(species, 2048)
         if mesh_only:   # (the decimated atlas is baked at 1024, the mandarin's at 2048: never upsample it)
@@ -543,6 +598,8 @@ def pack(species):
         if mesh_only and tvobj.exists():
             # the TV level: its own decimation (about 1.4 k triangles) and a 512 atlas, no normal or ORM map
             p2, n2, u2, g2, i2 = build_mesh(tvobj, outline, body_frac, species)
+            if species == "silverdollar":
+                p2, n2, u2, g2 = pec_uv_to_dorsal(p2, n2, u2, g2)
             write_mesh(dst / "mesh_tv.bin", p2, n2, u2, g2)
             a2 = np.asarray(Image.open(od / "fish_tv_albedo.png").convert("RGB"))
             tvs = 1024 if species == "mandarin" else 512   # the mandarin's pattern is the whole point

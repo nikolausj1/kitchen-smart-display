@@ -238,9 +238,9 @@ public struct AquariumCommunity {
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.8, band: 46...64, boldness: 0.4, netCatchable: 0.4),
         Member(species: "archerfish", role: .resident, count: 3, weight: 3),
         // overnight (brightfish, Justin: "angelfish + german blue ram pair + silver dollars", replacing the arowana): the
-        // angelfish pair in the open water over the arch, the rams low by the plants. The five silver dollars (SilverDollar/,
-        // `paint_silverdollar.py`) are built and registered but OFF the roster: on the TV they still read as clay discs next
-        // to the gouramis and archerfish (reports/brightfish.md). Uncomment the line to see them.
+        // angelfish pair in the open water over the arch, the rams low by the plants. (silverdollar package) the five
+        // silver dollars (SilverDollar/), now a generated mesh (scripts/aquarium/README.md, "Silver dollar"); the
+        // hand-painted reshaped discus they replace read as clay discs.
         Member(species: "angelfish", role: .pair, count: 2, weight: 6, presence: 0.85, band: 40...60, boldness: 0.45, netCatchable: 0),
         Member(species: "ram", role: .pair, count: 2, weight: 2, presence: 0.9, band: 7...18, boldness: 0.5, netCatchable: 0),
         // Member(species: "silverdollar", role: .pair, count: 5, weight: 5, presence: 0.85, band: 24...48, boldness: 0.3, netCatchable: 0),

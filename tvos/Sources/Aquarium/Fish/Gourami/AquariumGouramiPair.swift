@@ -17,6 +17,8 @@ import simd
 // 1/120 s steps from t = 0, forks of the scene's generator.
 
 public final class AquariumGouramiPair: AquariumAnimals {
+    /// Look development (silverdollar): pin gourami i at lineup[i] (true cm), side on, facing right.
+    public var lineup: [SIMD3<Float>]?
     public let node = SCNNode()
     public let species: FishSpecies
     public var society: FishSociety?
@@ -243,6 +245,15 @@ public final class AquariumGouramiPair: AquariumAnimals {
                     it.direction = simd_normalize(p.cover.spot - fish[i].motor.pos + SIMD3(0, 1e-3, 0))
                     it.speed = 3.4 * fish[i].motor.L; it.urgency = 1; it.gait = .scull
                     fish[i].intent = it
+                }
+                if let lu = lineup, i < lu.count {
+                    // look development (silverdollar, AQ_LINEUP_GOURAMI): pinned side on, sculling in place
+                    var it = FishIntent()
+                    it.direction = SIMD3(1, 0, 0); it.speed = 0; it.gait = .scull
+                    fish[i].motor.scull.faceYaw = 0
+                    fish[i].motor.step(h, intent: it, flow: .zero)
+                    fish[i].motor.pos = lu[i]
+                    continue
                 }
                 if fish[i].visit.isAway { continue }   // round 4: out at the back, not simulated
                 fish[i].motor.scull.faceYaw = fish[i].faceYaw

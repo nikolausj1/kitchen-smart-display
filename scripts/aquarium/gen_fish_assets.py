@@ -220,6 +220,25 @@ SPECIES = {
         ),
         "views": ["side"], "size": "1536x1536",
     },
+    # Bright Water (silverdollar package): replaces the hand-painted reshaped discus
+    "silverdollar": {
+        "name": "silver dollar (Metynnis argenteus), adult",
+        "desc": (
+            "An adult silver dollar, Metynnis argenteus: a round, very strongly laterally "
+            "compressed disc-shaped body, a little longer than it is tall, with a smoothly "
+            "arched back and an equally rounded deep belly that ends in a sharp keel. Bright "
+            "plain silver flanks covered in very small, fine, tightly packed scales with a faint "
+            "green-blue tint, shading to olive-grey along the top of the back; a few faint small "
+            "dusky spots on the upper flank. A small blunt head with a short rounded snout, a "
+            "small closed mouth, a large eye with a silver iris and a big dark pupil, a clear "
+            "gill cover edge. A short but fairly tall dorsal fin standing on top of the disc, a "
+            "tiny fleshy adipose fin behind it, a long low anal fin running along the rear half "
+            "of the belly whose front lobe is red-orange, a forked translucent caudal fin with a "
+            "thin dusky rear edge, small clear pectoral fins, small clear pelvic fins. The fins are "
+            "thin translucent membranes with fine rays, attached to the body, spread naturally."
+        ),
+        "views": ["side"], "size": "1536x1536",
+    },
     "ram": {
         "name": "German blue ram (Mikrogeophagus ramirezi), male",
         "desc": (

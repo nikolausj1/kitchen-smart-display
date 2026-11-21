@@ -50,6 +50,8 @@ public final class AquariumFishSchool: AquariumAnimals {
     public var lineupGait: FishGait = .steady
     /// Look development: the heading of the line-up (0 = facing right, side on).
     public var lineupYaw: Float = 0 { didSet { reset() } }
+    /// Look development (silverdollar): odd line-up fish face the other way, so one still shows both flanks.
+    public var lineupFlipOdd = false { didSet { reset() } }
     /// Round 4: drawn in the mirror passes (the surface underside, the side panes). Off on the lean preset so a big
     /// school fits the GPU budget (each tetra was drawn four more times: shadow and three mirrors).
     public var mirrored = true { didSet { mirrorDirty = true } }
@@ -273,7 +275,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             var p = start + SIMD3(rng.gauss() * 7, rng.gauss() * 3, rng.gauss() * 5) * K
             p.z = min(-3 * K, max(-tank.depth + 3 * K, p.z))
             var yaw0 = heading + rng.gauss() * 0.35
-            if let lu = lineup, i < lu.count { p = lu[i]; yaw0 = lineupYaw }
+            if let lu = lineup, i < lu.count { p = lu[i]; yaw0 = lineupYaw + (lineupFlipOdd && i % 2 == 1 ? .pi : 0) }
             // round 4: never born inside a stone or under a ledge (a rummy-nose spawned under layout C's left ledge stayed
             // wedged there): up and out until the field says it is clear
             if lineup == nil, let ob = obstacle {
@@ -501,9 +503,11 @@ public final class AquariumFishSchool: AquariumAnimals {
                 }
                 if let lu = lineup, i < lu.count {
                     var it = FishIntent()
-                    it.direction = SIMD3(cos(lineupYaw), 0.04 * sin(Float(simTime) * 0.5 + Float(i)), -sin(lineupYaw))
+                    let ly = lineupYaw + (lineupFlipOdd && i % 2 == 1 ? .pi : 0)
+                    it.direction = SIMD3(cos(ly), 0.04 * sin(Float(simTime) * 0.5 + Float(i)), -sin(ly))
                     it.speed = species.cruiseBL * fish[i].motor.L
                     it.gait = lineupGait
+                    if lineupGait == .scull { it.speed = 0; fish[i].motor.scull.faceYaw = ly }
                     fish[i].motor.step(h, intent: it, flow: .zero)
                     fish[i].motor.pos = lu[i]
                     continue

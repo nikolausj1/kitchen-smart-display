@@ -159,7 +159,7 @@ extension FishTemplate {
             } else {
                 mats["fins"] = meshFin(alb, c, part: .medianFin, medium: medium, opacity: sc.meshFinOpacity, backlit: 0.42)
             }
-            mats["pecs"] = meshFin(alb, c, part: .pectoral, medium: medium, opacity: 0.1, backlit: 0.2)
+            mats["pecs"] = meshFin(alb, c, part: .pectoral, medium: medium, opacity: sc.meshPecOpacity, backlit: 0.2)
             if sc.meshProceduralVentrals {
                 let vm = finMat(AngelfishPainter.filament(), c, part: .ventral, medium: medium, backlit: 0.35)
                 vm.multiply.contents = AQColor.aq(CGFloat(sc.ventralTint.x), CGFloat(sc.ventralTint.y), CGFloat(sc.ventralTint.z))
