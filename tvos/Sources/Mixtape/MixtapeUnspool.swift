@@ -25,9 +25,13 @@ import simd
 //
 // Units: the simulation and every length here are px in a 1920 x 1080 frame,
 // y down (the prototype's), mapped onto the view through MixFrame.
-// Not wired to the vibration sensor or the hub yet: debug hooks only
-// (debug.mixtapeKnock, debug.mixtapeMess, debug.mixtapeSeed,
-// debug.mixtapeHoldAt, debug.mixtapeRibbon; and `debug.remote knock`).
+// By default the tape and pencil on screen are the pre-rendered Blender video
+// (MixtapeUnspoolVideo.swift); the live ribbon and drawn pencil here are the
+// debug fallback (debug.mixtapeLiveRibbon YES, or no video in the bundle).
+// The real knock comes from the hub's tap queue (MixtapeModel.realKnock,
+// `mixtape.knockEnabled`, default on). Debug hooks: debug.mixtapeKnock,
+// debug.mixtapeMess, debug.mixtapeSeed, debug.mixtapeHoldAt,
+// debug.mixtapeRibbon, debug.mixtapeLiveRibbon; and `debug.remote knock`.
 
 extension Notification.Name {
     /// Sim debug: `debug.remote knock` (RootView) asks the Mixtape deck for the gag.

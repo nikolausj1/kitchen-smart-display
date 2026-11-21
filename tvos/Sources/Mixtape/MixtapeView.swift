@@ -22,7 +22,10 @@ import UIKit
 //      during the swing), then the door frame and its top edge, tilted
 //      together on the hinge;
 //   5. the pressed PLAY cap (150 ms dip), the VU needles and the tape
-//      counter's roller digits under their glass.
+//      counter's roller digits under their glass;
+//   then, outside the TimelineView again:
+//   6. the knock gag's tape and pencil, a pre-rendered video with alpha
+//      over the whole deck (MixtapeUnspoolVideo), hidden between gags.
 // The per-frame values (reel angles with spin-up, coast, rock-back, wow and
 // flutter; the lamp flicker; the reflection drift; the needle springs) all
 // come from MixtapeClock.
@@ -52,13 +55,22 @@ struct MixtapeView: View {
                 TimelineView(.animation(minimumInterval: nil, paused: model.timelinePaused)) { ctx in
                     MixtapeAnimatedLayer(model: model, now: ctx.date, F: F)
                 }
+                // The knock gag's tape and pencil (pre-rendered), over the
+                // whole deck; hidden except while the gag runs.
+                if let video = model.unspoolVideo {
+                    MixtapeUnspoolVideoLayer(video: video)
+                        .frame(width: F.frameRect.width, height: F.frameRect.height)
+                        .offset(x: F.frameRect.minX, y: F.frameRect.minY)
+                        .allowsHitTesting(false)
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
             .animation(.easeIn(duration: 0.4), value: model.deckImages != nil)
         }
         .ignoresSafeArea()
-        .onAppear { model.ingest(state) }
+        .onAppear { model.ingest(state); model.startKnockListener() }
+        .onDisappear { model.stopKnockListener() }
         .onChange(of: state) { _, s in model.ingest(s) }
         .onChange(of: remote.seq) { _, _ in model.press() }
         .onReceive(NotificationCenter.default.publisher(for: .mixtapeKnock)) { _ in model.debugKnock(hold: false) }
