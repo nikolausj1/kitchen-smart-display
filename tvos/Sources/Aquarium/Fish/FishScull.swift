@@ -221,8 +221,17 @@ extension FishMotor {
 
         // ---- heading: face what the brain asks, or the way it is going
         let dRaw = intent.direction
-        let d = simd_length(dRaw) > 1e-5 ? simd_normalize(dRaw) : forward
+        var d = simd_length(dRaw) > 1e-5 ? simd_normalize(dRaw) : forward
         let moving = intent.speed > 0.12 * L
+        // fish fix: a disc cannot row itself straight up or down (its fins push up and down at 0.4, and the pitch is
+        // capped), so a brain goal mostly above or below left the discus and the angelfish rowing in place for tens of
+        // seconds. Like a real one it swims there on a slant: forward way on, the depth changing as it goes.
+        if moving && !darting && scull.faceYaw == nil && abs(d.y) > 0.45 {
+            var hz = SIMD3<Float>(d.x, 0, d.z)
+            if simd_length(hz) < 0.15 { hz = SIMD3(forward.x, 0, forward.z) }
+            hz = simd_length(hz) > 1e-4 ? simd_normalize(hz) : SIMD3(1, 0, 0)
+            d = simd_normalize(hz * 0.8 + SIMD3(0, d.y > 0 ? 0.6 : -0.6, 0))
+        }
         var wantYaw = yaw
         if darting || (moving && scull.faceYaw == nil) { wantYaw = atan2(-d.z, d.x) }
         else if let fy = scull.faceYaw { wantYaw = fy }

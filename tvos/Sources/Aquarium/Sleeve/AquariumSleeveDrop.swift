@@ -2146,7 +2146,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 net.drops.emit(p: SIMD3(sp.x + cos(a) * r0, wl + 0.3, sp.z + sin(a) * r0 * 0.8),
                                v: SIMD3(cos(a) * out, up, sin(a) * out * 0.8), r: rng.unit() < 0.3 ? rng.range(0.14, 0.26) : rng.range(0.05, 0.14))
             }
-            scene?.disturb(AquariumDisturbance(position: SIMD3(sp.x, wl - 2, sp.z), strength: min(0.8, 0.3 + 0.5 * k), time: TimeInterval(simTime)))
+            // (fish fix: a cory's gulp or a pinch of food (0.04 to 0.2) was floored to k 0.1 and startled the whole tank
+            // at 0.35: every gulp sent the angelfish, the puffer and the discus off to hide. Small dimples are felt as
+            // what they are; the net, the album and a leaping fish still scare.)
+            let felt = sp.strength < 0.25 ? sp.strength : min(0.8, 0.3 + 0.5 * k)
+            scene?.disturb(AquariumDisturbance(position: SIMD3(sp.x, wl - 2, sp.z), strength: felt, time: TimeInterval(simTime)))
         }
         sc.splashes.removeAll()
     }

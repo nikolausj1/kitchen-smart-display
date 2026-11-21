@@ -55,6 +55,7 @@ public final class AquariumCorydoras: AquariumAnimals {
         var airY: Float = 1e4
         var airClear: Float = 0
         var airStuck: Float = 0
+        var descYaw: Float = 0      // fish fix: the heading of the dive back down (across the view)
     }
     enum Mode { case forage, rest, airUp, airGulp, airDown, flee, hide }
     var fish: [Cory] = []
@@ -194,7 +195,7 @@ public final class AquariumCorydoras: AquariumAnimals {
         // sideways, before it lands; and the net's hoop sweeping close does the same
         var threats: [(SIMD3<Float>, Float)] = []
         for o in scene?.movingObstacles ?? [] where o.falling && !o.animal { threats.append((o.center, 0)) }
-        for i in fish.indices where fish[i].mode != .flee {
+        for i in fish.indices where fish[i].mode != .flee && fish[i].mode != .airUp && fish[i].mode != .airGulp {
             var hit: SIMD3<Float>? = nil
             for o in scene?.movingObstacles ?? [] where o.falling && !o.animal {
                 if o.distance(to: fish[i].pos, ahead: 0.6) < 0.5 * L + 2 || o.distance(to: fish[i].pos) < 0.5 * L + 2 { hit = o.center; break }
@@ -204,6 +205,12 @@ public final class AquariumCorydoras: AquariumAnimals {
             if let c = hit {
                 var away = fish[i].pos - c; away.y = 0
                 away = simd_length(away) > 1e-3 ? simd_normalize(away) : SIMD3(1, 0, 0)
+                if fish[i].mode == .airDown {
+                    // fish fix: diving, it keeps swimming its slanted dive and just bends it away (a flee here was a
+                    // straight servo drop, nose down)
+                    fish[i].landAt = openSpot(near: fish[i].pos + away * 25)
+                    continue
+                }
                 fish[i].vel = away * 34 * kk.squareRoot()
                 fish[i].mode = .flee; fish[i].t = rng.range(0.6, 1.0); fish[i].fear = 0.8
             }
@@ -246,8 +253,8 @@ public final class AquariumCorydoras: AquariumAnimals {
                     // a slanted climb (a real cory shoots up at 60 to 75 degrees, drifting forward), not an elevator
                     let wl = scene?.tank.waterline ?? 77
                     let rise = wl - 0.3 * L - f.pos.y
-                    let ang = f.yaw + rng.range(-0.7, 0.7)
-                    let run = rise * rng.range(0.22, 0.45)
+                    let run = rise * rng.range(0.5, 0.75)   // (fish fix: 53 to 63 degrees, a slant, not a lift)
+                    let ang = acrossYaw(f.yaw + rng.range(-0.7, 0.7), at: f.pos, need: run + rise * 1.4)
                     var to = f.pos + SIMD3(cos(ang), 0, -sin(ang)) * run
                     to.x = min(60, max(-60, to.x)); to.z = min(-6, max(-44, to.z))
                     f.airTo = SIMD3(to.x, wl - 0.3 * L, to.z)
@@ -314,7 +321,7 @@ public final class AquariumCorydoras: AquariumAnimals {
                 let to = f.airTo - f.pos
                 let dist = simd_length(to)
                 let sp = min(40 * kk.squareRoot(), 7 + dist * 2.6)
-                airSwim(&f, toward: to, speed: sp, pitchLimit: 1.38, h: h)
+                airSwim(&f, toward: to, speed: sp, pitchLimit: 1.1, h: h)
                 pitchT = f.pitch
                 let nose = f.pos.y + sin(f.pitch) * 0.45 * L
                 if nose > wl - 0.12 * L || f.t < -6 { f.mode = .airGulp; f.t = rng.range(0.28, 0.45) }
@@ -330,9 +337,34 @@ public final class AquariumCorydoras: AquariumAnimals {
                     f.mode = .airDown
                     // it lands ahead of where it turns over (a curve down, not a U-turn or a corkscrew round a point),
                     // leaning toward the gang
+                    // fish fix: a real cory comes down in a fast slanted dart (body at most about 40 degrees), so the
+                    // spot is well ahead (1.3 to 1.7 times the drop), on a heading across the view: from the couch a dive
+                    // along z read as a straight drop
                     let drop = f.pos.y - sand(f.pos.x, f.pos.z)
-                    let ahead = f.pos + forward(f.yaw) * drop * rng.range(0.45, 0.8)
-                    f.landAt = openSpot(near: SIMD3(ahead.x, 0, ahead.z) * 0.7 + (patch + f.offset) * 0.3)
+                    let run = drop * rng.range(1.3, 1.7)
+                    let y0 = acrossYaw(f.yaw + rng.range(-0.35, 0.35), at: f.pos, need: run)
+                    // the first heading whose slanted path down is clear of albums, stone and wood (it ran into the
+                    // standing album and was pushed back up)
+                    var pick = y0, best: Float = -1e9
+                    for dy in [Float(0), .pi, 0.45, -0.45, .pi + 0.45, .pi - 0.45] {
+                        let yw = y0 + dy
+                        let fw = forward(yw)
+                        var lo: Float = 1e9
+                        for k in 1...8 {
+                            let s = Float(k) / 8
+                            var q = f.pos + fw * run * s
+                            q.y = f.pos.y - drop * (1 - (1 - s) * (1 - s)) + 1   // (steep first, flattening)
+                            lo = min(lo, solidD(q))
+                        }
+                        let x1 = f.pos.x + fw.x * run, z1 = f.pos.z + fw.z * run
+                        if abs(x1) > 58 || z1 > -6 || z1 < -46 { lo -= 6 }
+                        if lo > 0.8 * L { pick = yw; best = lo; break }
+                        if lo > best { best = lo; pick = yw }
+                    }
+                    f.descYaw = pick
+                    var ahead = f.pos + forward(f.descYaw) * run
+                    ahead.x = min(56, max(-56, ahead.x)); ahead.z = min(-8, max(-42, ahead.z))
+                    f.landAt = openSpot(near: SIMD3(ahead.x, 0, ahead.z) * 0.85 + (patch + f.offset) * 0.15)
                     f.t = 0; f.airY = 1e4; f.airStuck = 0
                     // round 4: the gulp dimples the surface (the water worker turns splashes into rings)
                     let nose = f.pos + forward(f.yaw) * cos(f.pitch) * 0.45 * L
@@ -349,7 +381,9 @@ public final class AquariumCorydoras: AquariumAnimals {
                 var dir = horiz > max(0.8 * L, 0.35 * above) ? to / horiz : forward(f.yaw)
                 // stuck (on an album, against wood): a new spot, out from under whatever holds it
                 // no progress down (held up by an album, wood, the glass): a new spot; near the bottom, it just settles
-                if f.pos.y < f.airY - 1 || f.airClear > 0 { f.airY = f.pos.y; f.airStuck = 0 } else { f.airStuck += h }
+                // (fish fix: sliding slowly down the face of the wood with no way on counts as held up too)
+                let wayOn = simd_length(SIMD2(f.vel.x, f.vel.z)) > 6 * kk.squareRoot() || above < 1.0 * L || f.t > -1.2
+                if (f.pos.y < f.airY - 1 && wayOn) || f.airClear > 0 { f.airY = f.pos.y; f.airStuck = 0 } else { f.airStuck += h * (wayOn ? 1 : 2) }
                 if f.airStuck > 1.0 && above < 1.0 * L { f.mode = .forage; f.t = rng.range(1, 2); f.hop = 0; f.vel.y = 0; f.airStuck = 0 }
                 else if f.airStuck > 1.0 {
                     f.airY = f.pos.y
@@ -358,13 +392,43 @@ public final class AquariumCorydoras: AquariumAnimals {
                     dir = SIMD3(f.landAt.x - f.pos.x, 0, f.landAt.z - f.pos.z)
                     dir = simd_length(dir) > 1e-3 ? simd_normalize(dir) : forward(f.yaw)
                 }
+                // fish fix: the path bends away from the glass ahead (a curve, never a drop at the pane)
+                let la = f.pos + dir * 14
+                var push = SIMD3<Float>.zero
+                if la.x > 58 { push.x -= (la.x - 58) / 10 }
+                if la.x < -58 { push.x += (-58 - la.x) / 10 }
+                if la.z > -7 { push.z -= (la.z + 7) / 10 }
+                if la.z < -44 { push.z += (-44 - la.z) / 10 }
+                if simd_length(push) > 1e-3 { dir = simd_normalize(dir + push * 1.5) }
+                // and round an album, stone or wood ahead (sideways, keeping its slant)
+                let ahead3 = f.pos + (dir * 0.77 + SIMD3(0, -0.63, 0)) * 10
+                let dA = solidD(ahead3)
+                if dA < 0.9 * L {
+                    let e: Float = 0.6
+                    var g = SIMD3<Float>(solidD(ahead3 + SIMD3(e, 0, 0)) - solidD(ahead3 - SIMD3(e, 0, 0)), 0,
+                                         solidD(ahead3 + SIMD3(0, 0, e)) - solidD(ahead3 - SIMD3(0, 0, e)))
+                    if simd_length(g) > 1e-4 {
+                        g = simd_normalize(g)
+                        dir = simd_normalize(dir + g * (1.5 * (0.9 * L - dA) / (0.9 * L) + 0.3))
+                        if f.airClear <= 0 { f.landAt = f.pos + dir * max(8, horiz) }
+                    }
+                }
                 let flare = 1 - min(1, max(0, (above - 0.25 * L) / (1.1 * L)))
-                let steep = min(1.05, atan2(above, max(4, horiz)) + 0.2)
-                var pitchWant = -steep * (1 - flare) - 0.16 * flare
+                // body pitched at most 0.68 rad (39 degrees), steeper at first, flattening over the bed
+                let steep = max(0.3, min(Self.maxDive, atan2(above, max(4, horiz)) + 0.12))
+                var pitchWant = -steep * (1 - flare) - 0.17 * flare
                 if f.airClear > 0 { f.airClear -= h; pitchWant = 0.12 }
                 dir = dir * cos(pitchWant) + SIMD3(0, sin(pitchWant), 0)
-                let sp = (24 - 15 * flare) * kk.squareRoot()
-                airSwim(&f, toward: dir, speed: sp, pitchLimit: 1.15, h: h)
+                var sp = (26 - 16 * flare) * kk.squareRoot()
+                // while it tips over and turns onto its new heading it hardly drives (it had swum on along the climb's
+                // heading into the back glass and slid down it, end-on to the couch like a dropped pin)
+                let yawErr = abs(angleDiff(atan2(-dir.z, dir.x), f.yaw))
+                if f.pitch > -0.25 || yawErr > 0.7 { sp = min(sp, 6 * kk.squareRoot()) }
+                airSwim(&f, toward: dir, speed: sp, pitchLimit: Self.maxDive, h: h)
+                f.pitch = max(f.pitch, -Self.maxDive - 0.04)
+                // the sink is the swim: never faster down than the body's slant carries it
+                let along = max(0, simd_length(SIMD2(f.vel.x, f.vel.z)))
+                f.vel.y = max(f.vel.y, -(along * tan(Self.maxDive + 0.04) + 1))
                 pitchT = f.pitch
                 if above < 0.55 || f.t < -14 { f.mode = .forage; f.t = rng.range(1, 2); f.hop = 0; f.vel.y = min(0, f.vel.y) }
             case .flee where f.knockRelease != nil:
@@ -400,6 +464,15 @@ public final class AquariumCorydoras: AquariumAnimals {
             // horizontal motion: hops accelerate with tail beats, stops brake on the fins
             let horiz = SIMD3(f.vel.x, 0, f.vel.z)
             let inAir = f.mode == .airUp || f.mode == .airGulp || f.mode == .airDown
+            // fish fix: caught high (a startle, a timed-out dive), it swims down at a slant: forward way on, never a
+            // vertical sink
+            var high: Float = 0
+            if let wy = wantY, !inAir {
+                high = f.pos.y - (sand(f.pos.x, f.pos.z) + wy)
+                let hs = simd_length(SIMD2(want.x, want.z))
+                let needH: Float = 12 * kk.squareRoot()
+                if high > 2.5 && hs < needH { want += forward(f.yaw) * (needH - hs) }
+            }
             let k: Float = f.mode == .flee ? (f.knockRelease != nil ? 5 : 1.5) : (f.hop > 0 ? 5 : 3.5)
             var nv = inAir ? horiz + want * h : horiz + (want - horiz) * min(1, h * k)
             // obstacles: stone and wood, the glass, the sleeves (and the crayfish, a moving box)
@@ -437,8 +510,11 @@ public final class AquariumCorydoras: AquariumAnimals {
                 // (overnight motion pass: a cory caught high by a startle swims down to the sand nose first at a fish's
                 // speed; the old servo dropped it from mid-water in half a second)
                 let maxV: Float = 24 * kk.squareRoot()
-                np.y += max(-maxV * h, min(maxV * h, (gy - np.y) * min(1, h * 6)))
-                if np.y - gy > 2.5 { f.pitch += (-0.75 - f.pitch) * min(1, h * 4) }
+                // (down no faster than the forward way carries it at a 35 degree slant)
+                let hs = simd_length(SIMD2(nv.x, nv.z))
+                let maxDown = high > 1 ? min(maxV, max(1.5, hs * 0.7)) : maxV
+                np.y += max(-maxDown * h, min(maxV * h, (gy - np.y) * min(1, h * 6)))
+                if np.y - gy > 2.5 { f.pitch += (-0.55 - f.pitch) * min(1, h * 4) }
                 f.vel.y = 0
             } else {
                 np.y = max(np.y, sand(np.x, np.z) + 1.0 * kk)
@@ -461,8 +537,9 @@ public final class AquariumCorydoras: AquariumAnimals {
             if !inAir { f.pitch += (pitchT - f.pitch) * min(1, h * 5) }
             f.pec = f.mode == .rest || f.hop <= 0 ? 0.6 : 0.2
             solidify(&f)
-            if AQMotionLog.on && ((inAir && Int((now * 30).rounded()) % 5 == 0) || f.mode != fish[i].mode) {
-                AQMotionLog.write(now, "cory\(i)", String(format: "%@ pitch %.2f vel (%.1f %.1f %.1f)", "\(f.mode)", f.pitch, f.vel.x, f.vel.y, f.vel.z), f.pos)
+            if AQMotionLog.on && (((inAir || high > 2.5) && Int((now * 30).rounded()) % 5 == 0) || f.mode != fish[i].mode) {
+                let hsp = simd_length(SIMD2(f.vel.x, f.vel.z))
+                AQMotionLog.write(now, "cory\(i)", String(format: "%@ pitch %.2f vel (%.1f %.1f %.1f) hspeed %.1f slope %.0fdeg above %.1f", "\(f.mode)", f.pitch, f.vel.x, f.vel.y, f.vel.z, hsp, atan2(-f.vel.y, max(0.01, hsp)) * 180 / .pi, f.pos.y - sand(f.pos.x, f.pos.z)), f.pos)
             }
             fish[i] = f
         }
@@ -476,6 +553,22 @@ public final class AquariumCorydoras: AquariumAnimals {
     }
 
     func forward(_ yaw: Float) -> SIMD3<Float> { SIMD3(cos(yaw), 0, -sin(yaw)) }
+
+    /// Fish fix: the steepest a cory's body dives (rad, about 39 degrees).
+    static let maxDive: Float = 0.68
+
+    /// Fish fix: a heading mostly across the view (along x), turned toward the end with `need` cm of room when the
+    /// near one is short. Seen from the couch, a dash toward or away from the glass reads as a straight rise or drop.
+    func acrossYaw(_ yaw: Float, at p: SIMD3<Float>, need: Float) -> Float {
+        var fx = cos(yaw), fz = -sin(yaw)
+        let minX: Float = 0.85
+        if abs(fx) < minX { fx = (fx < 0 ? -1 : 1) * minX; fz = (fz < 0 ? -1 : 1) * (1 - minX * minX).squareRoot() }
+        let ahead = fx > 0 ? 58 - p.x : p.x + 58, behind = fx > 0 ? p.x + 58 : 58 - p.x
+        if ahead < need && behind > ahead { fx = -fx }
+        // (and toward the middle in depth, so the run stays clear of the front and back glass)
+        if (p.z > -18 && fz > 0) || (p.z < -30 && fz < 0) { fz = -fz }
+        return atan2(-fz, fx)
+    }
 
     /// Overnight motion pass: one step of a swum 3D path (the air dash). The head turns first (yaw and pitch toward
     /// `toward`, rate and acceleration limited), the tail's thrust acts along the body's own axis, sideways and

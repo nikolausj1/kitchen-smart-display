@@ -57,6 +57,8 @@ public final class AquariumGouramiPair: AquariumAnimals {
     }
 
     private let templates: [FishTemplate]
+    /// Fish fix: half height in body lengths, kept under the waterline when not gulping.
+    private var halfBL: Float = 0.4
     private let tank: AquariumTankSpec
     private let baseRandom: AquariumRandom
     private var rng: AquariumRandom
@@ -97,6 +99,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
         var t = [FishTemplate]()
         for m in methods { guard let tp = FishTemplate.make(species, method: m, scene: scene) else { return nil }; t.append(tp) }
         templates = t
+        halfBL = t.map { $0.halfHeightBL }.max() ?? 0.4
         field = FishObstacleField(scene: scene)
         let cps = scene.plants?.coverPoints ?? []
         cover = cps.filter { $0.position.y >= 15 }
@@ -284,7 +287,7 @@ public final class AquariumGouramiPair: AquariumAnimals {
         let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L
         // the mouth may reach the meniscus for a gulp; otherwise a body's height under it
         // (nose up for a gulp, the mouth is half a length ahead of the centre: keep it at the meniscus, never through)
-        let top = tank.waterline - (gulping ? max(0.32 * m.L * cos(m.pitch), 0.5 * m.L * sin(max(0, m.pitch))) + 0.3 : m.L * 0.45)
+        let top = tank.waterline - (gulping ? max(0.32 * m.L * cos(m.pitch), 0.5 * m.L * sin(max(0, m.pitch))) + 0.3 : 1 + FishTemplate.topAbove(L: m.L, halfBL: halfBL, pitch: m.pitch))
         if m.pos.x < -xMax { m.pos.x = -xMax; m.vel.x = max(0, m.vel.x) }
         if m.pos.x > xMax { m.pos.x = xMax; m.vel.x = min(0, m.vel.x) }
         if m.pos.z < -tank.depth + half { m.pos.z = -tank.depth + half; m.vel.z = max(0, m.vel.z) }
