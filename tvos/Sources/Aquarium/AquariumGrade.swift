@@ -53,6 +53,11 @@ public struct AquariumGrade: Equatable {
     /// Additive tints in the shadows and the highlights (encoded units, small).
     public var shadowTint = SIMD3<Float>(0, 0, 0)
     public var highlightTint = SIMD3<Float>(0, 0, 0)
+    /// Brightfish-2: the pale fish (`paleFishIDs`) under this tank's light: their bright albedo is scaled toward this
+    /// (and their unlit sheen and fin self-light mostly dropped) so a strong key and a steep curve do not burn them to
+    /// white. 0: off (the build look).
+    public var paleFish: Float = 0
+    public static let paleFishIDs = ["angelfish", "ram"]
 
     public init(name: String) { self.name = name }
 
@@ -88,6 +93,7 @@ public struct AquariumGrade: Equatable {
         g.blackPoint = 0.04; g.curve = 0.38; g.vibrance = 0.16
         g.gain = SIMD3(1.02, 1.0, 0.97)
         g.shadowTint = SIMD3(-0.006, 0.0, 0.008); g.highlightTint = SIMD3(0.006, 0.004, -0.002)
+        g.paleFish = 0.6   // brightfish-2: the angelfish and the rams washed out to grey-white under this key
         return g
     }
 
@@ -190,6 +196,19 @@ extension AquariumScene {
         let shadow = AQColor.aq(0, 0, 0, Double(g.shadowAlpha))
         lighting.key.shadowColor = shadow
         lighting.keyClean.shadowColor = shadow
+        let pale = ProcessInfo.processInfo.environment["AQ_PALE_FISH"].flatMap({ Float($0) }) ?? g.paleFish   // (AQ_PALE_FISH: look development)
+        if pale > 0 {
+            // (the cast is built by now: every pale fish's own material copies, and its school's batch)
+            let ids = AquariumGrade.paleFishIDs.map { "fish.\($0)." }
+            var paleSet: [String] = []
+            scene.rootNode.enumerateHierarchy { n, _ in
+                guard let name = n.name, ids.contains(where: { name.hasPrefix($0) }) else { return }
+                for m in n.geometry?.materials ?? [] { m.setValue(NSNumber(value: pale), forKey: "fs_bright"); paleSet.append(name) }
+            }
+            // (a school drawn as one batch adds its batch node at its first update: set those copies now)
+            for a in animals { if let s = a as? AquariumFishSchool, AquariumGrade.paleFishIDs.contains(s.species.id) { paleSet += s.setBatchMaterialValue(NSNumber(value: pale), forKey: "fs_bright").map { _ in "fish.\(s.species.id).batch" } } }
+            if AQMotionLog.on { AQMotionLog.write(0, "grade", "pale fish materials \(paleSet.count): \(Set(paleSet).sorted())", .zero) }
+        }
         lighting.key.intensity *= CGFloat(g.key)
         lighting.bar.intensity *= CGFloat(g.bar)
         scene.lightingEnvironment.intensity *= CGFloat(g.ambient)

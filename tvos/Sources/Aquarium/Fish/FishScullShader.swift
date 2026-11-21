@@ -158,6 +158,7 @@ enum FishScullShader {
     static let membraneSurface = FishLookShader.inject("""
     #pragma arguments
     float fs_backlit;
+    float fs_bright;
 
     #pragma body
     float3 N = normalize(_surface.normal);
@@ -165,9 +166,13 @@ enum FishScullShader {
     float3 Lup = normalize((scn_frame.viewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz);
     float nl = dot(N, Lup), nv = dot(N, V);
     float through = clamp(-nl * sign(nv), 0.0, 1.0) * smoothstep(0.05, 0.4, abs(nv)) * 0.8;
+    // brightfish-2: in a bright tank (fs_bright > 0) the pale membrane loses its constant self-light (against bright
+    // water it read as glass) and takes a little more pigment; light coming through it still glows
+    if (fs_bright > 0.0) { _surface.diffuse.rgb *= fs_bright; }
     float3 d = _surface.diffuse.rgb;
     float pale = smoothstep(0.08, 0.5, max(d.r, max(d.g, d.b)));
-    _surface.emission.rgb += d * float3(1.06, 1.04, 0.96) * (0.14 + 0.8 * pale + through) * fs_backlit;
+    float paleK = fs_bright > 0.0 ? 0.15 : 1.0;
+    _surface.emission.rgb += d * float3(1.06, 1.04, 0.96) * ((0.14 + 0.8 * pale) * paleK + through) * fs_backlit;
     // dark pigment is still a wet, thin membrane: a smoky grey where light comes through it, a sheen where
     // its rays catch the light from above, and a faint rim at grazing angles, so black fins read against
     // the dark water as a real angelfish's do
@@ -187,9 +192,14 @@ enum FishScullShader {
     float fs_sheen;
     float fs_mirror;
     float fs_metal;
+    float fs_bright;
 
     #pragma body
     float3 c = _surface.diffuse.rgb;
+    // brightfish-2: a bright tank's pale albedo held below the tone curve's shoulder, and most of the unlit sheen
+    // fill gone, so the key's shading and the scale relief show (0: off, the build look)
+    float shK = 1.0;
+    if (fs_bright > 0.0) { shK = 0.35; }
     float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
     float sat = (mx - mn) / max(mx, 1e-3);
     float silver = clamp((0.34 - sat) * 4.0, 0.0, 1.0) * smoothstep(0.16, 0.45, mx);
@@ -200,11 +210,12 @@ enum FishScullShader {
     float ndv = clamp(dot(N, V), 0.0, 1.0);
     float sky = clamp(dot(R, up) * 0.5 + 0.5, 0.0, 1.0);
     float lobe = pow(sky, 2.5) + 0.25 * pow(sky, 12.0);
-    _surface.emission.rgb += c * silver * fs_sheen * (0.12 + lobe) * (0.75 + 0.25 * (1.0 - ndv));
+    _surface.emission.rgb += c * silver * fs_sheen * shK * (0.12 * shK + lobe) * (0.75 + 0.25 * (1.0 - ndv));
     float3 film = 0.5 + 0.5 * cos(6.2831 * (float3(0.0, 0.33, 0.67) + ndv * 1.4 + 0.15));
-    _surface.emission.rgb += film * silver * pow(1.0 - ndv, 3.0) * 0.06 * fs_sheen;
+    _surface.emission.rgb += film * silver * pow(1.0 - ndv, 3.0) * 0.06 * fs_sheen * shK;
     _surface.metalness = mix(_surface.metalness, fs_metal, silver * fs_mirror);
     _surface.roughness = mix(_surface.roughness, 0.28, silver * fs_mirror);
     _surface.roughness = mix(_surface.roughness, 0.6, (1.0 - silver) * smoothstep(0.25, 0.08, mx));
+    if (fs_bright > 0.0) { _surface.diffuse.rgb *= mix(1.0, fs_bright, smoothstep(0.06, 0.35, dot(c, float3(0.3, 0.59, 0.11)))); }
     """)
 }

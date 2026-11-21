@@ -136,6 +136,18 @@ public final class AquariumCast {
             cast.extras[m.species] = c
         }
         if tetra == nil && angels == nil && puff == nil && cast.gouramis == nil && cast.extras.isEmpty { return nil }
+        // look development (brightfish-2): AQ_LINEUP_ANGEL / AQ_LINEUP_RAM = "x,y,z;x,y,z" pins those fish side-on
+        // there (true cm), to judge their skins in a still frame
+        func pts(_ k: String) -> [SIMD3<Float>]? {
+            guard let s = env[k] else { return nil }
+            let p = s.split(separator: ";").compactMap { q -> SIMD3<Float>? in
+                let c = q.split(separator: ",").compactMap { Float($0) }
+                return c.count == 3 ? SIMD3(c[0], c[1], c[2]) : nil
+            }
+            return p.isEmpty ? nil : p
+        }
+        if let p = pts("AQ_LINEUP_ANGEL") { angels?.lineup = p }
+        if let p = pts("AQ_LINEUP_RAM"), let r = cast.extras["ram"] as? AquariumFishSchool { r.lineup = p }
         // round 4: the population manager last, so it sees every fish after its own update this frame
         if let community {
             let pop = AquariumPopulation(scene: scene, community: community, label: "fish.population" + salt)

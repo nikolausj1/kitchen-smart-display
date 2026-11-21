@@ -27,6 +27,14 @@ public final class AquariumFishSchool: AquariumAnimals {
     /// Integration: the one-line switch for the batched schools (`FishBatch`: two draws per school). false: a node per
     /// fish, the old way (`AQ_FISH_BATCH=0` does the same for one run).
     public static var batchByDefault = true
+    /// Brightfish-2: set a shader value on the batch's own material copies (the grade's pale-fish level); returns the
+    /// materials set (none when the school is not batched).
+    @discardableResult
+    public func setBatchMaterialValue(_ v: Any, forKey k: String) -> [SCNMaterial] {
+        let ms = batch?.node.geometry?.materials ?? []
+        for m in ms { m.setValue(v, forKey: k) }
+        return ms
+    }
     public let node = SCNNode()
     public let species: FishSpecies
     /// Optional signed distance to the hardscape (cm, positive outside), for avoidance.

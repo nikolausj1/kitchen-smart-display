@@ -305,6 +305,7 @@ enum FishSwimShader {
     float fs_iridGlow;
     float fs_silver;
     float fs_flash;
+    float fs_bright;
 
     #pragma body
     float3 c = _surface.diffuse.rgb;
@@ -320,6 +321,16 @@ enum FishSwimShader {
     _surface.emission.rgb += irid * cy * (fs_iridGlow * (0.5 + 0.5 * ndv) + 2.5 * fs_flash);
     _surface.metalness = mix(_surface.metalness, 0.55, max(cy * 0.6, silver * fs_silver));
     _surface.roughness = mix(_surface.roughness, 0.22, cy * 0.7);
+    // brightfish-2: in a bright tank (fs_bright > 0) the pale albedo is scaled down (linear luminance over about 0.06
+    // to 0.35), so a strong key and a steep curve keep it under the shoulder; 0 leaves the build look exactly
+    // (and its colour held: the strong key and the shoulder of the curve bleach a pale-yellow and lilac flank toward
+    // white, so the hues are pushed back out by the same share; a grey or silver flank is unchanged by this)
+    if (fs_bright > 0.0) {
+        float3 dd = _surface.diffuse.rgb;
+        float dl = dot(dd, float3(0.3, 0.59, 0.11));
+        dd = max(float3(0.0), dl + (dd - dl) * (1.0 + 1.2 * (1.0 - fs_bright)));
+        _surface.diffuse.rgb = dd * mix(1.0, fs_bright, smoothstep(0.06, 0.35, dot(c, float3(0.3, 0.59, 0.11))));
+    }
     """)
 
     /// Surface modifier for fins: a warm glow when the light comes through the membrane toward the
@@ -327,6 +338,7 @@ enum FishSwimShader {
     static let finSurface = FishLookShader.inject("""
     #pragma arguments
     float fs_backlit;
+    float fs_bright;
 
     #pragma body
     float3 N = normalize(_surface.normal);
@@ -334,7 +346,10 @@ enum FishSwimShader {
     float3 Lup = normalize((scn_frame.viewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz);
     // light gets through to the viewer only when the light and the eye are on opposite sides of the sheet
     float nl = dot(N, Lup), nv = dot(N, V);
-    float through = clamp(-nl * sign(nv), 0.0, 1.0) * smoothstep(0.05, 0.4, abs(nv)) * 0.8 + 0.12;
+    // (brightfish-2: in a bright tank no constant share: lit only where light really comes through, and a little
+    // denser pigment, so a pale fin reads as tissue against the bright water, not as glass)
+    float through = clamp(-nl * sign(nv), 0.0, 1.0) * smoothstep(0.05, 0.4, abs(nv)) * 0.8 + (fs_bright > 0.0 ? 0.0 : 0.12);
+    if (fs_bright > 0.0) { _surface.diffuse.rgb *= fs_bright; }
     _surface.emission.rgb += _surface.diffuse.rgb * float3(1.12, 1.05, 0.85) * through * fs_backlit;
     _surface.roughness = mix(1.0, _surface.roughness, smoothstep(0.03, 0.35, abs(nv)));
     """)
