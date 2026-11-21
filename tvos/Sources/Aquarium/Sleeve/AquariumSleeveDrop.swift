@@ -465,7 +465,18 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // the ease off a stone the baked field let the board sink into: one cheap twig test per update
         if let e = sleeves.first(where: { $0.easeLeft > 0 && $0.state == .resting }) {
             e.easeLeft -= 1
-            if twigThrough(e.body.x, e.body.q) { e.body.x += e.body.normal * 0.25 } else { e.easeLeft = 0 }
+            if twigThrough(e.body.x, e.body.q) {
+                // album landing: stood up a little about its foot (it stays on the bed) rather than slid off its foot
+                // along its face: on the reef the spire's rock showed through the card's face near its top
+                // (-0.6 cm on the exact rock), and 12 slides of 0.25 cm were not enough
+                let b = e.body
+                if leanDegrees(b) < 84 {
+                    let foot = b.x - b.up * physics.half
+                    let r = simd_quatf(angle: 0.6 * .pi / 180, axis: b.right)
+                    b.x = foot + r.act(b.x - foot); b.q = simd_normalize(r * b.q)
+                } else { b.x += b.normal * 0.25 }
+                if log && e.easeLeft == 0 { print(String(format: "  album %d: still through the hardscape after easing (lean %.1f)", e.id, leanDegrees(b))) }
+            } else { e.easeLeft = 0 }
         }
         hPre = DispatchTime.now().uptimeNanoseconds - pre0
         while simTime + dt <= t + 1e-6 {
@@ -1187,8 +1198,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private func twigThrough(_ center: SIMD3<Float>, _ q: simd_quatf) -> Bool {
         guard let sc = ground as? AquariumScape else { return false }
         for j in 0...14 { for i in 0...14 {
-            let l = SIMD3<Float>((Float(i) / 14 - 0.5) * physics.side * 0.96, (Float(j) / 14 - 0.5) * physics.side * 0.96, physics.thickness / 2 + 0.35)
-            if sc.exactDistance(to: center + q.act(l)) < 0.2 { return true }
+            let l = SIMD3<Float>((Float(i) / 14 - 0.5) * physics.side * 0.96, (Float(j) / 14 - 0.5) * physics.side * 0.96, physics.thickness / 2 + 0.6)
+            // (album landing: 0.2 at 0.35 let the live rock show through the face: its drawn mesh (surface nets, 0.9 cm
+            // cells) stands up to a centimetre proud of the field. A sample 0.6 cm in front of the face within 0.9 cm of
+            // the field means the field is within 0.3 cm of the face, which a card resting on its back never is)
+            if sc.exactDistance(to: center + q.act(l)) < 0.9 { return true }
         } }
         return false
     }
@@ -1999,7 +2013,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // millimetres through the board; ease it off along its face normal (round 3b; at most 3 cm)
                 // (round 4, the stutter: this was a loop of full checks inside one update, up to 50 ms; now one
                 // cheap twig test per update until it is clear, at most 12 steps of 0.25 cm)
-                s.easeLeft = 12
+                s.easeLeft = 30
                 stampShade(s, 1)
                 if log {
                     let foot = b.x - b.up * physics.half
