@@ -21,7 +21,7 @@ extension FishSpecies {
         s.cruiseBL = 0.35
         s.schoolRadiusBL = 4; s.separationBL = 1.3
         s.alignW = 0.6; s.cohesionW = 0.5; s.wanderW = 0.3
-        s.dartEvery = 25...60; s.dartSpeed = 1.6
+        s.dartEvery = 12...30; s.dartSpeed = 1.6   // (fish fix: an occasional short move; was 25 to 60 s)
         s.escapeSpeedBL = 2.6
         var sc = FishScullSpec()
         sc.dorsalFold = 0.2; sc.analFold = 0.18

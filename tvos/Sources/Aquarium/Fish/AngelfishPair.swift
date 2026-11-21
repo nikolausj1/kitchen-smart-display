@@ -74,6 +74,10 @@ public final class AquariumAngelfishPair: AquariumAnimals {
     }
 
     private let templates: [FishTemplate]
+    /// Fish fix: half height in body lengths (the tall fins included), kept under the waterline.
+    private var halfBL: Float = 0.6
+    private var pushAcc: [Float] = [0, 0, 0, 0]
+    private var dbg: [String] = ["", "", "", ""]
     private let tank: AquariumTankSpec
     private let baseRandom: AquariumRandom
     private let count: Int
@@ -118,6 +122,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         var t = [FishTemplate]()
         for m in methods { guard let tp = FishTemplate.make(species, method: m, scene: scene) else { return nil }; t.append(tp) }
         templates = t
+        halfBL = t.map { $0.halfHeightBL }.max() ?? 0.6
         if let hs = scene.hardscape { obstacle = { hs.distance(to: $0) } } else { obstacle = nil }
         field = FishObstacleField(scene: scene)
         let cps = scene.plants?.coverPoints ?? []
@@ -314,6 +319,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 }
                 // a tall, thin disc: keep a body's half height off wood, rock and sleeves
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
+                let preResolve = mp
                 field.resolve(position: &mp, velocity: &mv, radius: L * 0.42)
                 society?.resolveSolids(&mp, &mv, radius: L * 0.3)
                 // round 4: nor through a discus (two tall discs crossing read as one fish swimming through the other)
@@ -336,17 +342,30 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     if q.z < -tank.depth + 0.4 { mp.z += -tank.depth + 0.4 - q.z }
                     if abs(q.x) > tank.width / 2 - 0.4 { mp.x -= (abs(q.x) - (tank.width / 2 - 0.4)) * (q.x > 0 ? 1 : -1) }
                 }
+                if i < pushAcc.count { pushAcc[i] += simd_length(mp - preResolve) }
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
+                let capY = tank.waterline - 1 - FishTemplate.topAbove(L: L, halfBL: halfBL, pitch: fish[i].motor.pitch)
+                if fish[i].motor.pos.y > capY { fish[i].motor.pos.y = capY; fish[i].motor.vel.y = min(0, fish[i].motor.vel.y) }
                 let wants = fish[i].intent.speed > 0.2 * L && fish[i].act != .hide
                 if simd_length(mp - fish[i].anchor) > 0.6 || !wants {
                     fish[i].anchor = mp; fish[i].pinT = 0
                 } else {
                     fish[i].pinT += h
-                    if fish[i].pinT > 3 && field.probe(mp, obstacles: field.moving(), normalWithin: 0, stemsToo: false).d < 0.5 * L {
+                    // (fish fix: held fast in the stems or against wood too, not only by a sleeve: one sat against the end
+                    // of the tank rowing in place for 10 s while the plants pushed it back as fast as it swam)
+                    if fish[i].pinT > 3 {
                         fish[i].ghostDir = field.escapeDirection(from: mp, reach: 0.5 * L)
                         fish[i].ghost = 1.4
                         fish[i].pinT = 0
                     }
+                }
+            }
+            if AQMotionLog.on && stepIndex % 60 == 0 {
+                for (k, f) in fish.enumerated() where !f.visit.isAway {
+                    let m = f.motor
+                    AQMotionLog.write(simTime, "\(species.id)\(k)", String(format: "big speed %.1f yaw %.2f act %@ ispeed %.1f top %.1f wl %.1f fear %.2f push %.1f flow (%.1f %.1f %.1f) target (%.0f %.0f %.0f) dir (%.2f %.2f %.2f) face %.2f %@", simd_length(m.vel), m.yaw,
+                                      "\(f.act)", f.intent.speed, m.pos.y + FishTemplate.topAbove(L: m.L, halfBL: halfBL, pitch: m.pitch), tank.waterline, f.fear, k < pushAcc.count ? pushAcc[k] * 2 : -1, f.flow.x, f.flow.y, f.flow.z, f.target.x, f.target.y, f.target.z, f.intent.direction.x, f.intent.direction.y, f.intent.direction.z, f.faceYaw ?? -9, k < dbg.count ? dbg[k] : ""), m.pos)
+                    if k < pushAcc.count { pushAcc[k] = 0 }
                 }
             }
             simTime += Self.step
@@ -394,13 +413,17 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 fu.x, fu.y, fu.z, fu.w, vu.x, vu.y, vu.z, vu.w, m.pecR, m.pecL, m.pitch, Float(fish[i].act.rawValue)]
     }
 
+    private func b2(_ c: Bool) -> Float { c ? 2 : 0 }
+
     private func constrain(_ m: inout FishMotor) {
         let half = m.L * 0.55
         let xMax = tank.width / 2 - half
         let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L * 0.7
         // round 3: the top few centimetres of its band and the front glass are out of bounds (at 1.8x the pair kept
         // ending pinned against the surface or the glass, filling the top of the picture)
-        let top = min(tank.waterline - m.L * 0.6, species.depthBand.upperBound - 3)
+        // (fish fix: and never a fin tip through the surface; a rising fish eases off before it)
+        let top = min(tank.waterline - 1 - FishTemplate.topAbove(L: m.L, halfBL: halfBL, pitch: m.pitch), species.depthBand.upperBound - 3)
+        if m.vel.y > 0 && top - m.pos.y < 1.5 * m.L { m.vel.y = min(m.vel.y, max(0, top - m.pos.y) * 1.2) }
         func clampAxis(_ v: inout Float, _ lo: Float, _ hi: Float, _ vel: inout Float) {
             if v < lo { v = lo; if vel < 0 { vel = 0 } }
             if v > hi { v = hi; if vel > 0 { vel = 0 } }
@@ -458,7 +481,8 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             let partner = fish.count > 1 ? fish[(i + 1) % fish.count].motor : nil
             let leader = i == 0
             f.actLeft -= dt
-            f.fear *= exp(-dt / 14)
+            // (fish fix: a splash or a landing album is a short scare; only a knock keeps it in cover for long)
+            f.fear *= exp(-dt / (f.tapHide ? 14 : 7))
             FishPanic.murkStep(&f.hideMurk, hiding: f.tapHide, inMurk: f.hideInMurk, atBack: me.pos.z < -tank.depth + 0.8 * L + 10, dt: dt)
             f.yawnWait -= dt
             if f.yawnWait <= 0 {
@@ -481,7 +505,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 if simd_length(to) < 6 || f.actLeft <= 0 {
                     f.act = .hide
                     // angelfish are shy: they stay in the stems after the tetras are back out (but not for ever)
-                    f.actLeft = rng.range(8, 13) * (0.6 + 0.5 * f.fear)
+                    // (fish fix: after a splash it was 8 to 13 s and then a long peek-and-creep; the four big fish all
+                    // sat out the first half of every song after the album landed)
+                    f.actLeft = f.tapHide ? rng.range(8, 13) * (0.6 + 0.5 * f.fear) : rng.range(2.5, 5) * (0.6 + 0.5 * f.fear)
                 }
             case .hide:
                 // tucked into the stems, facing out (toward the front glass), barely moving
@@ -523,7 +549,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 it.speed = min(0.4 * L, simd_length(to) * 0.35)
                 f.faceYaw = nil
                 if simd_length(to) < 3 * K || f.actLeft <= 0 {
-                    if simd_length(f.home - me.pos) < 12 * K || f.fear < 0.25 {
+                    if simd_length(f.home - me.pos) < 12 * K || f.fear < 0.4 {
                         f.act = .hover; f.actLeft = rng.range(3, 6); f.target = me.pos
                     } else {
                         f.act = .peek; f.actLeft = rng.range(0.8, 2)
@@ -651,12 +677,13 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             }
             // glass, floor, surface; then wood, rock and sleeves (slide along them, never through); the depth band
             var push = avoid(me)
+            var social = SIMD3<Float>.zero
             // the puffer gets room (a lot of it when it has puffed up); round 4 integration: the discus too
             for b in (society?.puffers ?? []) + (society?.schools["discus"].map { $0.map { var d = $0; d.radius *= 1.25; return d } } ?? []) {
                 let off = me.pos - b.position
                 let d = simd_length(off)
                 let R = b.radius * 1.3 + 0.9 * L + b.threat * b.radius
-                if d < R && d > 1e-3 { push += off / d * pow(1 - d / R, 1.5) * (1.5 + 2 * b.threat) }
+                if d < R && d > 1e-3 { social += off / d * pow(1 - d / R, 1.5) * (1.5 + 2 * b.threat) }
                 // and on the TV: drift up or aside out of its screen disc (whatever the depth between them)
                 // round 3: mostly sideways (an upward push pinned the pair against the surface above a high puffer)
                 var sp = FishSociety.screenPush(me.pos, 0.5 * L, from: b.position, b.radius, margin: 8) * 3
@@ -664,8 +691,15 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 if abs(sp.x) < 0.3 * abs(sp.y) && simd_length(sp) > 1e-3 { sp.x += (me.pos.x > b.position.x ? 1 : -1) * 0.5 * abs(sp.y) }
                 // and never into a side wall: turn the push toward the middle when near one
                 if abs(me.pos.x) > tank.width / 2 - 1.3 * L && sp.x * me.pos.x > 0 { sp.x = -sp.x }
-                push += sp
+                social += sp
             }
+            // fish fix: room for the puffer and the discus shapes the way, it no longer cancels it. Uncapped, these
+            // pushes (up to 3x the screen overlap) outweighed a creep or a glide at 0.4 body lengths a second, and
+            // the angelfish rowed against them on the spot for 10 to 20 s, the discus pair held still beside it.
+            let wantMag = max(0.2, it.speed / max(L, 1e-3))
+            let sl = simd_length(social), cap = max(0.3, 0.7 * wantMag) + b2(f.act == .flee || f.act == .hide)
+            if sl > cap { social *= cap / sl }
+            push += social
             // round 3: drift back into its own half of the picture (the halves swap every few minutes)
             let into = FishSociety.intoAngelHalf(me.pos.x, at: simTime)
             if into < 18 && f.act != .flee && f.act != .hide { push.x += FishSociety.angelSide(at: simTime) * min(1, (18 - into) / 20) * 1.6 }
@@ -706,7 +740,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 if f.act == .hide || f.act == .peek { f.cover = o }
             }
             // round 3, the album rule: out of the cover art's way (up, or past an edge), whatever it was doing
+            var artOn = false
             if f.act != .flee, !FishSociety.mayLinger(simTime, salt: 11 + i), let ex = FishSociety.artExit(me.pos, radius: 0.5 * L, obstacles: field.moving(), ceiling: species.depthBand.upperBound - 3, halfWidth: tank.width / 2 - 0.6 * L) {
+                artOn = true
                 it.direction = simd_normalize(it.direction * 0.3 + ex.dir)
                 it.speed = max(it.speed, 0.6 * L)
                 f.faceYaw = nil
@@ -722,8 +758,23 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             if !bolting {
                 want = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: want, length: L,
                                    radius: L * 0.42, range: 0.8 * L, side: i % 2 == 0 ? 1 : -1, fallingRange: 30)
+                // fish fix: by the glass the stem steering may turn it back into the pane (against its goal and the wall
+                // push alike): an angelfish sat against the end glass for 10 to 20 s rowing into it. Nothing of the
+                // steered wish points into a pane within a body and a half of it; with nothing left, the way to its goal.
+                let hw = tank.width / 2
+                if abs(me.pos.x) > hw - 0.8 * L && want.x * me.pos.x > 0 { want.x = 0 }
+                if me.pos.z < -tank.depth + 0.8 * L && want.z < 0 { want.z = 0 }
+                if me.pos.z > -0.8 * L && want.z > 0 { want.z = 0 }
+                // and it keeps at least a little way on toward where it is going (the steering may turn it aside, never
+                // straight back against its own wish: the stems ahead had sent it back into the end glass)
+                let dd = simd_length(it.direction) > 1e-4 ? simd_normalize(it.direction) : me.forward
+                let along = simd_dot(want, dd), need = 0.2 * max(0.2, it.speed / max(L, 1e-3))
+                if along < need && f.act != .flee { want += dd * (need - along) }
             }
             let bent = simd_length(want - it.direction * max(0.2, it.speed / max(L, 1e-3)))
+            if AQMotionLog.on && i < dbg.count {
+                dbg[i] = String(format: "art %d pre (%.2f %.2f %.2f) push (%.2f %.2f %.2f) want (%.2f %.2f %.2f)", artOn ? 1 : 0, it.direction.x, it.direction.y, it.direction.z, push.x, push.y, push.z, want.x, want.y, want.z)
+            }
             if bent > 1e-4 {
                 it.direction = simd_normalize(want + SIMD3(0, 1e-5, 0))
                 if it.speed < 0.25 * L { it.speed = max(it.speed, 0.25 * L * min(1, bent)) }

@@ -645,7 +645,10 @@ public final class AquariumScene {
     }
 
     /// Raise a startle (sleeve splash, landing). Kept for 90 s.
-    public func disturb(_ d: AquariumDisturbance) { disturbances.append(d) }
+    public func disturb(_ d: AquariumDisturbance) {
+        disturbances.append(d)
+        if AQMotionLog.on { AQMotionLog.write(d.time, "disturb", String(format: "strength %.2f tap %d", d.strength, d.glassTap != nil ? 1 : 0), d.position) }
+    }
 
     /// Round 4, tap the glass (AquariumTapGlass.swift): recent knocks (habituation) and the plant shiver in flight.
     var tapGlassState = AquariumTapGlassState()

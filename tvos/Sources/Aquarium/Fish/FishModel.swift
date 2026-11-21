@@ -23,6 +23,18 @@ public final class FishTemplate {
     /// Triangles in one fish (all parts).
     public var triangleCount: Int { geometry.elements.reduce(0) { $0 + ($1.primitiveType == .triangles ? $1.primitiveCount : 0) } }
 
+    /// Fish fix: the body's own half height (fins included) in body lengths, from the mesh's bounds; what a fish
+    /// keeps under the waterline (a discus is nearly as tall as it is long).
+    public var halfHeightBL: Float {
+        let (lo, hi) = geometry.boundingBox
+        return min(0.9, max(0.12, max(abs(Float(lo.y)), abs(Float(hi.y)))))
+    }
+
+    /// The height of a fish's highest point over its centre (cm): half height level, the nose or tail when pitched.
+    static func topAbove(L: Float, halfBL: Float, pitch: Float) -> Float {
+        L * (halfBL * abs(cos(pitch)) + 0.5 * abs(sin(pitch)))
+    }
+
     /// A new individual: a node (model space scaled to `lengthCM`) with its own geometry copy.
     func instance(lengthCM: Float) -> (SCNNode, SCNGeometry) {
         let g = geometry.copy() as! SCNGeometry

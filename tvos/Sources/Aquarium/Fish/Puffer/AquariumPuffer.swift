@@ -91,6 +91,7 @@ public final class AquariumPuffer: AquariumAnimals {
         var lastPOI = -1
         var glassYaw: Float = -Float.pi / 2
         var stuck: Float = 0
+        var stillT: Float = 0     // fish fix: how long it has barely moved
         // round 3: wedged (pinned between a sleeve and a stone): it slips out along the roomiest way
         var anchor = SIMD3<Float>.zero
         var pinT: Float = 0
@@ -367,6 +368,14 @@ public final class AquariumPuffer: AquariumAnimals {
                     }
                 }
             }
+            if AQMotionLog.on && stepIndex % 60 == 0 {
+                for f in fish {
+                    let m = f.motor
+                    AQMotionLog.write(simTime, "puffer", String(format: "big speed %.1f yaw %.2f act %@ top %.1f wl %.1f target (%.0f %.0f %.0f) cspeed %.1f pinT %.1f", simd_length(m.vel), m.yaw,
+                                      String(describing: f.act).components(separatedBy: "(").first ?? "", m.pos.y + m.L * 0.3, tank.waterline,
+                                      f.cmd.target?.x ?? -99, f.cmd.target?.y ?? -99, f.cmd.target?.z ?? -99, f.cmd.speed, f.pinT), m.pos)
+                }
+            }
             simTime += Self.step
             stepIndex += 1
         }
@@ -418,7 +427,7 @@ public final class AquariumPuffer: AquariumAnimals {
         let half = m.L * 0.5
         let xMax = tank.width / 2 - half
         let floor = (sandHeight?(m.pos.x, m.pos.z) ?? 3) + m.L * 0.16 + rB * (squeeze ? 0.5 : 1)
-        let top = tank.waterline - m.L * 0.15 - rB
+        let top = tank.waterline - 1 - m.L * 0.15 - rB   // (fish fix: a centimetre under the surface)
         func clampAxis(_ v: inout Float, _ lo: Float, _ hi: Float, _ vel: inout Float) {
             if v < lo { v = lo; if vel < 0 { vel = 0 } }
             if v > hi { v = hi; if vel > 0 { vel = 0 } }
@@ -868,6 +877,15 @@ public final class AquariumPuffer: AquariumAnimals {
             switch f.act { case .startled, .puffing: free = true; case .inspect(let pi, _): free = pois[pi].name == "sleeve"; default: break }
             if !free && FishSociety.intoAngelHalf(tg.x, at: simTime) > -0.55 * L {
                 tg.x = ownHalf(tg.x, L); cmd.target = tg
+                // fish fix: a cruise goal over in the angelfish's half was pulled back onto the edge of its own, where
+                // the puffer already sat: it hung there facing one way for 10 s. A new goal well inside its own half.
+                if case .cruise = f.act, simd_length(SIMD2(tg.x - m.pos.x, tg.z - m.pos.z)) < 0.6 * L {
+                    let side = -FishSociety.angelSide(at: simTime)
+                    let g = SIMD3<Float>(side * rng.range(22, 56), rng.range(spec.heightBand.lowerBound + 2, spec.heightBand.upperBound - 1), rng.range(-34, -12))
+                    let ng = freeGoal(g, L)
+                    f.act = .cruise(goal: ng); f.actLeft = 14; f.actTime = 0
+                    cmd.target = ng
+                }
             }
         }
         // round 3: a way out, once chosen, is held for a moment (re-deciding every think between the give-way, the
@@ -935,6 +953,20 @@ public final class AquariumPuffer: AquariumAnimals {
         }
         // round 3: stuck (pressed on a stone or a sleeve, its goal on the far side): after 4 s without getting
         // anywhere, a fresh goal in open water toward the middle of the tank
+        // fish fix: a calm puffer that has hardly moved for 5 s (parked at the end glass with its goal clipped onto
+        // itself, or nosed into the equipment) swims off to open water in its own half: calm, never frozen
+        if simd_length(m.vel) < 0.08 * L && !m.puffing { f.stillT += dt } else { f.stillT = max(0, f.stillT - 2 * dt) }
+        var parked = true
+        switch f.act { case .hide, .puffing, .faceGlass: parked = false; default: break }
+        if parked && f.stillT > 5 {
+            f.stillT = 0
+            let side = -FishSociety.angelSide(at: simTime)
+            let g = SIMD3<Float>(side * rng.range(12, 40), rng.range(spec.heightBand.lowerBound + 2, spec.heightBand.upperBound - 1), rng.range(-32, -14))
+            let ng = freeGoal(g, L)
+            f.act = .cruise(goal: ng); f.actLeft = 12; f.actTime = 0
+            cmd.target = ng; f.commitGoal = ng; f.commitT = 2.5
+            cmd.speed = max(cmd.speed, 0.6 * L); cmd.faceYaw = nil
+        }
         var cruising = false
         if case .cruise = f.act { cruising = true }
         // round 3: dithering in one patch of water (perched on a stone, its goals below it) counts as stuck too:
