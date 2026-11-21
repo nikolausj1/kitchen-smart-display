@@ -179,9 +179,11 @@ final class AquariumSleevePull {
             let lowY = cs.map(\.y).min() ?? p.y
             let hiY = cs.map(\.y).max() ?? p.y
             let breaking = hiY > wl && lowY < wl
-            let target = breaking ? vMax * 0.8 : vMax
-            v.y = min(target, v.y + accel * dt)
-            if v.y > target { v.y += (target - v.y) * min(1, dt * 6) }
+            // net-3: once its top is out the lift eases (a hand slows as the weight comes clear of the water), so the
+            // album is seen leaving the top of the picture whole, not gone from one frame to the next
+            let outFrac = max(0, min(1, (hiY - wl) / 20))
+            let target = (breaking ? vMax * 0.8 : vMax) * (1 - 0.55 * outFrac)
+            if v.y < target { v.y = min(target, v.y + accel * dt) } else { v.y += (target - v.y) * min(1, dt * 5) }
             // a slight drift, settling
             let d = drift * exp(-t * 1.5)
             v.x = rh.x * d.x + nh.x * d.y
