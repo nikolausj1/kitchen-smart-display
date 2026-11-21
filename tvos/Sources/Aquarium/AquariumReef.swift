@@ -984,7 +984,8 @@ public final class AquariumReef {
                 var bd: Float = .greatestFiniteMagnitude
                 for p in lastPushers {
                     let d = simd_distance(p.position, c.centre) - p.radius
-                    if d < 14 * c.size && d < bd { bd = d; best = (p.position, p.radius) }
+                    let reach = c.maxClose < 1 ? (hostCrown?.crownRadius ?? 14 * c.size) : 14 * c.size
+                    if d < reach && d < bd { bd = d; best = (p.position, p.radius) }
                 }
                 if let (pp, pr) = best {
                     let lp = c.node.simdOrientation.inverse.act(pp - c.node.simdPosition)
@@ -1024,6 +1025,12 @@ public final class AquariumReef {
             }
             for p in pushers {
                 let dist = simd_distance(p.position, c.centre) - p.radius
+                // the host anemone does not flinch at every fish over it: only a body touching the crown
+                if c.maxClose < 1, let hc = hostCrown {
+                    let dc = simd_distance(p.position, hc.centre) - p.radius
+                    if dc < hc.crownRadius * 0.55 { stim = max(stim, 0.6 * (1 - max(0, dc) / (hc.crownRadius * 0.55))) }
+                    continue
+                }
                 let reach: Float = (c.kind == .worm ? 7 : 9) * c.size + simd_length(p.velocity) * 0.15
                 // graded by how close and how big: a tetra flicking past gives a twitch, a big fish brushing the
                 // tips a small flinch, a body pressing into it (a sleeve, the puffer nosing in) the full retract
@@ -1177,11 +1184,26 @@ enum AQReefShaders {
                 float k = smoothstep(aq_push.w + L, aq_push.w * 0.5, d);
                 disp += dv / max(d, 0.5) * k * L * 0.45 * h * h;
             }
-            disp *= 1.0 - 0.92 * rr;
-            // keep the length: pull back along the tentacle as it bends
-            float rl = max(length(rel), 0.3);
-            disp -= rel / rl * (dot(disp, disp) / (2.0 * rl));
-            P = root2 + rel + fold + disp;
+            // a tentacle pulled in (its own threshold, ri) no longer streams: the motion goes with it, not just with
+            // the crown's average state
+            disp *= (1.0 - 0.92 * rr) * (1.0 - ri);
+            // keep the length: the bent vertex goes back onto the sphere of its rest distance from the root. (Fix,
+            // "spider" spike: this was disp -= rel * |disp|^2 / (2 |rel|^2), unbounded as |rel| -> 0; a pulled-in
+            // tentacle has |rel| under a centimetre while a passing shark's push still bent it, so single vertices
+            // were thrown tens of centimetres out of the crown.)
+            float rl = length(rel);
+            float3 bent = rel + disp;
+            float bl = length(bent);
+            if (bl > 1e-3 && rl > 1e-3) { bent *= min(1.0, rl / bl); }
+            // second line of defence: no vertex more than 0.6 L from where it rests, nor further than L from its root
+            float3 off = bent - rel;
+            float ol = length(off);
+            float om = 0.6 * L;
+            if (ol > om) { bent = rel + off * (om / ol); }
+            float tl = length(bent);
+            float tm = L * 1.05 + 1.5;
+            if (tl > tm) { bent *= tm / tl; }
+            P = root2 + bent + fold;
         }
         } else if (aq_kind < 1.5) {
         // feather duster: the radioles fold to the axis and the crown pulls down into the tube
