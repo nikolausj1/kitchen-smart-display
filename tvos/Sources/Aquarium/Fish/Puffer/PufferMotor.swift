@@ -170,7 +170,7 @@ struct PufferMotor {
     mutating func startPuff() {
         guard puff == .none else { return }
         puff = .inflating; puffT = 0
-        puffHold = rng.range(4.5, 8.5)
+        puffHold = rng.range(1.5, 3)   // (motion 3: brief, was 4.5 to 8.5 s held as a spiky ball)
         gulps = rng.unit() < 0.5 ? 3 : 4
         // the water goes out in three or four spurts, each a quick release and then a pause, the last the
         // longest; the whole deflation takes four to seven seconds
