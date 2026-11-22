@@ -31,7 +31,7 @@ extension FishSpecies {
         s.quadDrag = 0.012
         s.turnHover = 0.9; s.turnBeat = 3
         s.cruiseBL = 0.55
-        s.depthBand = 46...68
+        s.depthBand = 52...68
         // a dark eye with a thin gold-bronze ring (the plate's), the pupil large
         s.eyeLook = FishEyeLook(inner: SIMD3(0.62, 0.42, 0.16), outer: SIMD3(0.22, 0.12, 0.05), pupil: 0.24, iris: 0.5,
                                 rim: SIMD3(0.12, 0.05, 0.05))
@@ -119,7 +119,9 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
             let m = g.materials[bi]
             var mods = m.shaderModifiers ?? [:]
             mods[.geometry] = (mods[.geometry] ?? "") + "\n_geometry.color = float4(1.0);\n"
-            mods[.surface] = FishLookShader.inject(Self.skinSurface) + "\n"
+            // (fishlook's FishSkinLight appended as on every fish skin: top light against the fill, caustic dapple; the
+            // template material copy already carries its bound values)
+            mods[.surface] = FishSkinLight.inject(FishLookShader.inject(Self.skinSurface), caustics: FishSkinLight.causticsOn(scene)) + "\n"
                 + FishTemplate.mergedEyeSurface(FishTemplate.meshEyeLook(sp.eyeLook, bulge: sp.eyeBulge))
             m.shaderModifiers = mods
             m.metalness.contents = NSNumber(value: 0.04)
@@ -127,6 +129,8 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
             m.clearCoatRoughness.contents = NSNumber(value: 0.3)
             m.setValue(NSNumber(value: Self.iridGlow), forKey: "bt_irid")
             m.setValue(NSNumber(value: Self.skinLift), forKey: "bt_lift")
+            // (a dark iridescent fish: FishSkinLight's belly shade at 0.6 of the fill, not 0.45, or the flank went navy)
+            m.setValue(NSNumber(value: 0.6), forKey: "fs_topShade")
             bodyMaterial = m
         } else { bodyMaterial = nil }
         if let fi {
@@ -269,7 +273,7 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
     static let reach: Float = 0.3            // fins above and below the axis
     static let lagRad: Float = 1.6           // the fin edge's delay behind the body wave (rad at a fin length of 0.3)
     static let iridGlow: Float = 0.55
-    static let skinLift: Float = 1.3
+    static let skinLift: Float = 1.42
     static let finBacklit: Float = 0.45
 
     private func stepFins(_ h: Float) {
@@ -379,7 +383,10 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
         // watchdog: anywhere but a hover, a rest or a gulp, it does not stay put for long (sweep 6: it sat at the top of
         // the album card for half a minute), and it does not hang about near the album
         if simd_length(motor.pos - lingerFrom) > 6 { lingerFrom = motor.pos; lingerT = 0 } else { lingerT += dt }
-        nearAlbumT = albumClear(motor.pos, 8) ? 0 : nearAlbumT + dt
+        // (by the bent body's clearance: the centre's distance stayed over 8 cm while the fins slid along the card)
+        let clear = FishAlbumKeepOut.clearanceBody(scene, pos: motor.pos, forward: motor.forward, L: L, bend: motor.bend, amp: motor.amp,
+                                                   pivot: species.pivot, reach: Self.reach * L)
+        nearAlbumT = clear > 6 ? 0 : nearAlbumT + dt
         if (act == .cruise || act == .flare || act == .hover) && (lingerT > 7 || nearAlbumT > 2.5) { nearAlbumT = 0; pickCruise(); return }
         if act == .breathe {
             if gulp > 0 {
