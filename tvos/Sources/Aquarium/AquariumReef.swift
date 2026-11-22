@@ -157,8 +157,19 @@ public final class AquariumReef {
         return true
     }
 
+    /// critters2 round 2 (2026-11-21): sea anemones, urchins, the starfish, feather dusters and zoanthids are marine
+    /// animals. In the freshwater tanks (Bright Water, Cardinal Stream and every other non-marine composition) an
+    /// outside reviewer scored the long-spined urchin 3/10 as "a sea animal in a freshwater tank" and could not tell
+    /// what the pink bubble-tip anemone on the sand was. So the reef builds nothing unless the composition is marine.
+    /// To put them back in freshwater: launch with `AQ_FRESH_REEF=1`, or set `freshwaterReef` to true.
+    public static var freshwaterReef = ProcessInfo.processInfo.environment["AQ_FRESH_REEF"] == "1"
+
     func build(medium: AquariumMedium) {
         guard let sc = scape else { return }
+        if !comp.marine && !AquariumReef.freshwaterReef {
+            print("Aquarium: reef skipped (freshwater composition; AQ_FRESH_REEF=1 builds it)")
+            return
+        }
         let t0 = Date()
         var anchors = sc.rockAnchors
         // shuffle (seeded) so picks spread over the stones
@@ -338,8 +349,14 @@ public final class AquariumReef {
             // bubble tips have their own seats on the live rock
             let marineMix = sc.liveRock != nil
                 // (anemones pass: no toadstool or xenia, they read as cups and bare cylinders)
-                ? ["torch", "bta_orange", "gsp", "bta_purple", "mushroom", "torch", "bta_green", "sebae", "mushroom",
-                   "gsp", "bta_cream", "torch", "mushroom", "bta_orange", "gsp", "bta_purple", "mushroom", "torch"]
+                // (critters2 round 2, 2026-11-21: the four "mushroom" corals are out. Two outside reviews in a row could
+                // not tell what they were: "a flat orange paper cut-out" (2/10), then after a rebuild as domed caps "an
+                // orange-red lump on the rock ... it looks painted on" (3/10). To put them back, restore the entries:
+                // ["torch", "bta_orange", "gsp", "bta_purple", "mushroom", "torch", "bta_green", "sebae", "mushroom",
+                //  "gsp", "bta_cream", "torch", "mushroom", "bta_orange", "gsp", "bta_purple", "mushroom", "torch"];
+                // their look, `AnemoneLook.named("mushroom")`, is kept.)
+                ? ["torch", "bta_orange", "gsp", "bta_purple", "torch", "bta_green", "sebae",
+                   "gsp", "bta_cream", "torch", "bta_orange", "gsp", "bta_purple", "torch"]
                 : ["bta_rose", "toadstool", "bta_orange", "gsp", "mushroom", "sebae", "xenia", "bta_green", "mushroom", "bta_purple",
                    "gsp", "bta_cream", "mushroom", "xenia", "bta_rose", "magnifica", "gsp", "bta_orange", "mushroom", "toadstool", "bta_purple", "xenia"]
             let name = hostNow ? "magnifica" : (comp.marine ? marineMix[(placed - (comp.reefHost != nil ? 1 : 0)) % marineMix.count] : meshNames[placed % meshNames.count])

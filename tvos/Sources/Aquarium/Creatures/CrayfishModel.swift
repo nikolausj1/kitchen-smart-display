@@ -375,9 +375,11 @@ enum CrayfishModel {
         m.normal.contentsTransform = SCNMatrix4MakeScale(6, 6, 1)
         // round 4: wet chitin, not plastic: a rougher base with the fine pitting showing, a thin sharp wet film
         m.normal.intensity = 0.55
-        m.roughness.contents = NSNumber(value: 0.52)
-        m.clearCoat.contents = NSNumber(value: 0.28)
-        m.clearCoatRoughness.contents = NSNumber(value: 0.1)
+        // (critters2 round 2: reviewer, "a uniform plastic blue with no shell gloss": a stronger, sharper wet film so the
+        // carapace and the claws catch the light bar in highlights)
+        m.roughness.contents = NSNumber(value: 0.46)
+        m.clearCoat.contents = NSNumber(value: 0.65)
+        m.clearCoatRoughness.contents = NSNumber(value: 0.08)
         return m
     }
 

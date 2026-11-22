@@ -92,6 +92,10 @@ public final class AquariumCorydoras: AquariumAnimals {
             m.diffuse.wrapS = .clamp; m.diffuse.wrapT = .clamp
             m.metalness.contents = NSNumber(value: 0.05)
             m.roughness.contents = NSNumber(value: 0.38)
+            // (critters2 round 2: under Bright Water's bright light the 0.6 clear coat washed them out pale; less film,
+            // a slightly deeper albedo)
+            m.clearCoat.contents = NSNumber(value: 0.25)
+            m.diffuse.intensity = 0.82
             meshMat = m
         }
         self.asset = asset

@@ -410,6 +410,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         s.modeT += h
         s.breath += h
         reactToDisturbances(ctx)
+        dodgeFallingAlbum()
         if Self.logFile != nil || AQMotionLog.on, Int(simTime * 60) % 30 == 0 {
             say(String(format: "%@ pos (%.1f %.1f %.1f) over sand %.2f pitch %.2f", s.mode.rawValue, s.pos.x, s.pos.y, s.pos.z, s.pos.y - sand(s.pos.x, s.pos.z), s.pitch))
         }
@@ -505,6 +506,27 @@ public final class AquariumCrayfish: AquariumAnimals {
         }
     }
     var netFlipUntil: Double = -1
+
+    /// critters2 round 2: an album coming down on it (falling, or knocked) within about half a second: the tail-flip out
+    /// of its path (FishAlbumKeepOut.dodge, the fish's own test). Called every step.
+    func dodgeFallingAlbum() {
+        guard s.mode != .flip, simTime > albumFlipUntil,
+              let away = FishAlbumKeepOut.dodge(scene, pos: s.pos + SIMD3(0, 1.5 * k, 0), reach: 10 * k, L: 18 * k) else { return }
+        albumFlipUntil = simTime + 3
+        if case .haul = s.mode { endHaul(outOfView: false) }
+        if s.mode == .haulGrip || s.mode == .haulApproach { endHaul(outOfView: false) }
+        var a = away; a.y = 0
+        if simd_length(a) < 1e-3 { a = -forward }
+        s.flipDir = simd_normalize(a); s.flipBoost = 1.2
+        s.flipsLeft = Int(rng.range(2, 4))
+        s.flipT = -rng.range(0.02, 0.06)
+        s.flipPeriod = rng.range(0.22, 0.27)
+        s.hideUntil = simTime + Double(rng.range(10, 18))
+        s.calmSince = simTime
+        setMode(.flip)
+        say("album falling: tail-flip out of its way")
+    }
+    var albumFlipUntil: Double = -1
     var lastMorsel: Double = -10
 
     // MARK: Brain
@@ -805,6 +827,8 @@ public final class AquariumCrayfish: AquariumAnimals {
                 if d < 6 * k && d > 1e-3 { want += SIMD3(off.x, 0, off.y) / (d + st.radius) * (1 - d / (6 * k)) * 0.8 }
             }
         }
+        // critters2 round 2: bend the wish along an album ahead before the probes have to push (the fish's own helper)
+        want = FishAlbumKeepOut.steer(scene, pos: s.pos + SIMD3(0, 1.5 * k, 0), dir: want, reach: 9 * k, look: 10 * k)
         // critters2: corydoras ahead: step round them
         if let cs = corys {
             let head = s.pos + forward * 6 * k
@@ -859,6 +883,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             // body, head, tail and the reach of the claws (round 4: the albums and the glass are solid too)
             let probes: [(SIMD3<Float>, Float)] = [(SIMD3(5.5, 0.4, 0), 1.7), (SIMD3(0, 0.4, 0), 1.7), (SIMD3(-6.5, 0.2, 0), 1.5),
                                                    (SIMD3(9.5, 0.6, 2.6), 0.9), (SIMD3(9.5, 0.6, -2.6), 0.9), (SIMD3(-10, 0.2, 0), 1.0),
+                                                   (SIMD3(12.5, 0.4, 2.9), 0.7), (SIMD3(12.5, 0.4, -2.9), 0.7),   // (critters2: the claw tips)
                                                    (SIMD3(2, 0.4, 3.8), 1.0), (SIMD3(2, 0.4, -3.8), 1.0), (SIMD3(-2.5, 0.4, 3.6), 1.0), (SIMD3(-2.5, 0.4, -3.6), 1.0)]
             for (b, rr) in probes {
                 var p = flatWorld(b, pos: np, yaw: s.yaw)
@@ -1252,7 +1277,8 @@ public final class AquariumCrayfish: AquariumAnimals {
                 var knee = hip + dn * a + pole * hk
                 // round 4: a knee that would poke into stone, an album or the glass (under a leaning board, beside
                 // a rock) folds out sideways and low instead, as a crayfish crouches
-                if solid3D(toWorld(knee, q: q)) < 0.25 {
+                // (critters2 round 2: or the shin, knee to foot, crosses one: the album board's edge showed legs through it)
+                if solid3D(toWorld(knee, q: q)) < 0.25 || solid3D(toWorld((knee + foot) * 0.5, q: q)) < 0.15 {
                     var pole2 = out * 1.0 - up * 0.15
                     pole2 -= dn * simd_dot(pole2, dn)
                     if simd_length(pole2) > 1e-4 {
@@ -1299,7 +1325,11 @@ public final class AquariumCrayfish: AquariumAnimals {
                     let tm = toWorld(c.hip + R * (c.tip - c.hip) * 0.55, q: q)
                     let gap = min(tw.y - (sand(tw.x, tw.z) + 0.35), tm.y - (sand(tm.x, tm.z) + 0.6))
                     // round 4: stone, wood, the album and the glass stop the claw too (not the sleeve it is hauling)
-                    let wall = min(solid3D(tw, sleeves: !hauling) - 0.3, solid3D(tm, sleeves: !hauling) - 0.5)
+                    // (critters2 round 2: four points along the arm, not two: the thin album board slipped between
+                    // them and a claw showed on the card's front, cut off from the body)
+                    let t3 = toWorld(c.hip + R * (c.tip - c.hip) * 0.3, q: q), t8 = toWorld(c.hip + R * (c.tip - c.hip) * 0.8, q: q)
+                    let wall = min(solid3D(tw, sleeves: !hauling) - 0.3, solid3D(tm, sleeves: !hauling) - 0.5,
+                                   solid3D(t3, sleeves: !hauling) - 0.5, solid3D(t8, sleeves: !hauling) - 0.4)
                     if gap >= 0 && wall >= 0 { break }
                     if gap < 0 { pitch = min(1.2, pitch + min(0.4, -gap / (5 * k)) + 0.03) }
                     // (critters2: folded in at most about 50 degrees and raised at most 1.2 rad: blocked by a wall it
