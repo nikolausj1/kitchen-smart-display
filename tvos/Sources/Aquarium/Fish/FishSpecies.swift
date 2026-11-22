@@ -165,6 +165,9 @@ public struct FishSpecies {
     /// Fishlook: how far the skin's silver texels go toward a mirror (the community skin's `fs_silver`; nil 0.35). The
     /// hatchetfish's flank is a mirror like the silver dollar's.
     public var meshSilver: Float?
+    /// Fishlook follow-up: the community skin's neon-stripe test (cyan texels as a tetra's structural stripe: reflective,
+    /// angle-shifting, bright in shade) scaled per species; 1 as before, 0 for a fish that is simply blue (the blue tang).
+    public var meshNeon: Float = 1
 
     /// Round 4: the built eye laid over the generated mesh's painted one (where `fish.json` has a measured `mesh.eye`),
     /// its look, and how freely the eyes roam (Eyes/FishGaze.swift).

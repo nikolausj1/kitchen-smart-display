@@ -18,8 +18,8 @@ import simd
 //    applies to the image-based light only) falls from 1 on the back to `fs_topShade` on the belly, so the back is
 //    bright and the belly shaded, as under a real tank light; the key's own shading is untouched;
 // 2. caustics on the upper body: the live caustic texture, projected down the light's slant (so a vertical flank
-//    gets a moving dapple, not streaks), local contrast only (fine detail minus its own blur, so the mean light is
-//    unchanged), weighted toward surfaces that face up, added as the light it is: albedo times the ripple.
+//    gets a moving dapple, not streaks), the bright filaments only (fine detail above its own blur; never subtracted,
+//    follow-up), weighted toward surfaces that face up, added as the light it is: albedo times the ripple.
 // `-debug.aqFishCaustics 0` (or `AQ_FISH_CAUSTICS=0`) leaves part 2 out of the shader; `AQ_FISH_SKINLIGHT=0` both.
 enum FishSkinLight {
     static var shadeOn: Bool { ProcessInfo.processInfo.environment["AQ_FISH_SKINLIGHT"] != "0" }
@@ -59,7 +59,10 @@ enum FishSkinLight {
             float slC = fs_caustic.sample(slS, slQ, level(1.5)).r;
             float slM = fs_caustic.sample(slS, slQ, level(5.0)).r;
             float slTop = smoothstep(-0.35, 0.7, slUp);
-            float slR = clamp(slC - slM, -0.3, 1.6);
+            // (follow-up: light only ever added. The negative half of the ripple was subtracted as albedo-scaled emission,
+            // independent of how lit the skin is: under Night Reef's dim light it took more than the light gave and left
+            // dark olive blotches on the yellow tang; a caustic's dark cells are just the unconcentrated light)
+            float slR = clamp(slC - slM, 0.0, 1.2);
             _surface.emission.rgb += _surface.diffuse.rgb * slR * slTop * fs_causticGain;
         """ : "") + "\n}\n"
     }

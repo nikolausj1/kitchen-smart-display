@@ -169,6 +169,7 @@ public final class FishTemplate {
             if sp.meshSkinGlow > 0 { body.emission.contents = alb; body.emission.intensity = CGFloat(sp.meshSkinGlow) }   // reeffish
             if sp.meshSkinGlow > 0 { body.setValue(NSNumber(value: 0.3), forKey: "fs_glowShade") }   // fishlook: the glow shaded with the body
             if let sv = sp.meshSilver { body.setValue(NSNumber(value: sv), forKey: "fs_silver") }   // fishlook: a mirror-silver flank
+            body.setValue(NSNumber(value: sp.meshNeon), forKey: "fs_neon")   // (fishlook follow-up)
             mats["body"] = body
             // round 4: the community species ship a fin texture whose alpha fades over the rim (no saw teeth)
             let pecK: Float? = merge && md.groups.count > 2 && !md.groups[2].isEmpty ? min(1, 0.2 / max(0.05, sp.meshFinOpacity)) : nil
@@ -211,6 +212,7 @@ public final class FishTemplate {
                     if sp.meshSkinGlow > 0 { bm.emission.contents = alb; bm.emission.intensity = CGFloat(sp.meshSkinGlow); bm.emission.wrapS = .repeat }   // reeffish
                     if sp.meshSkinGlow > 0 { bm.setValue(NSNumber(value: 0.3), forKey: "fs_glowShade") }   // fishlook
                     if let sv = sp.meshSilver { bm.setValue(NSNumber(value: sv), forKey: "fs_silver") }
+                    bm.setValue(NSNumber(value: sp.meshNeon), forKey: "fs_neon")   // (fishlook follow-up)
                     mats["body"] = bm
                 } else {
                 // only the cap that can show (what stands out of the head plus the turn): 192 triangles an eye, 96 on the TV
@@ -321,6 +323,7 @@ public final class FishTemplate {
                                     .surface: eyes.map { skin + "\n" + FishTemplate.mergedEyeSurface($0) } ?? skin])
         if let scene { FishSkinLight.bind(m, scene: scene, caustics: cau) }
         m.setValue(NSNumber(value: 1.1), forKey: "fs_iridGlow")   // (fishlook: from 0.55)
+        m.setValue(NSNumber(value: 1), forKey: "fs_neon")   // (fishlook follow-up: the stripe test's scale; FishSpecies.meshNeon)
         m.setValue(NSNumber(value: 0.35), forKey: "fs_silver")
         return m
     }
