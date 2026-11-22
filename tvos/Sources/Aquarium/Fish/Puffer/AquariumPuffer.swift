@@ -120,6 +120,8 @@ public final class AquariumPuffer: AquariumAnimals {
         /// Seconds an angelfish has sat on top of it on screen while it holds station.
         var crowded: Float = 0
         var stalled: Float = 0
+        /// Motion 3 follow-up: how long it has faced a glass from within a body length of it (it turns away after 1.5 s).
+        var wallT: Float = 0
     }
 
     /// The longest one inspection lasts, going there included (s): a new sleeve gets a good look, then the
@@ -205,7 +207,7 @@ public final class AquariumPuffer: AquariumAnimals {
             let L = spec.lengthCM * max(0.9, 1 + 0.03 * rng.gauss())
             var p = start + SIMD3(Float(i) * 25, 0, 0)
             var yaw0: Float = rng.unit() < 0.5 ? 0.15 : .pi - 0.15
-            if let lu = lineup, i < lu.count { p = lu[i]; yaw0 = lineupYaw }
+            if let lu = lineup, i < lu.count { p = lu[i]; yaw0 = lineupYaw } else { p = keepOffGlass(p, L) }   // (motion 3 follow-up: it spawned 10 cm off the front glass)
             let (n, g) = tp.instance(lengthCM: L)
             node.addChildNode(n)
             let m = PufferMotor(spec: spec, length: L, position: p, yaw: yaw0, rng: rng.fork("puffer\(i)"))
@@ -386,9 +388,10 @@ public final class AquariumPuffer: AquariumAnimals {
             if AQMotionLog.on && stepIndex % 60 == 0 {
                 for f in fish {
                     let m = f.motor
-                    AQMotionLog.write(simTime, "puffer", String(format: "big speed %.1f yaw %.2f act %@ top %.1f wl %.1f target (%.0f %.0f %.0f) cspeed %.1f pinT %.1f inflate %.2f album %.1f med %.2f %.1fHz pec %.2f %.2f yawrate %.2f", simd_length(m.vel), m.yaw,
+                    AQMotionLog.write(simTime, "puffer", String(format: "big speed %.1f yaw %.2f act %@ top %.1f wl %.1f target (%.0f %.0f %.0f) cspeed %.1f pinT %.1f inflate %.2f album %.1f med %.2f %.1fHz pec %.2f %.2f yawrate %.2f glass xm %.1f xp %.1f back %.1f front %.1f wallT %.1f", simd_length(m.vel), m.yaw,
                                       String(describing: f.act).components(separatedBy: "(").first ?? "", m.pos.y + m.L * 0.3, tank.waterline,
-                                      f.cmd.target?.x ?? -99, f.cmd.target?.y ?? -99, f.cmd.target?.z ?? -99, f.cmd.speed, f.pinT, m.inflate, FishAlbumKeepOut.distance(scene, m.pos), m.medAmp, m.medHz, m.pecAmpR, m.pecAmpL, m.yawRate), m.pos)
+                                      f.cmd.target?.x ?? -99, f.cmd.target?.y ?? -99, f.cmd.target?.z ?? -99, f.cmd.speed, f.pinT, m.inflate, FishAlbumKeepOut.distance(scene, m.pos), m.medAmp, m.medHz, m.pecAmpR, m.pecAmpL, m.yawRate,
+                                      m.pos.x + tank.width / 2, tank.width / 2 - m.pos.x, m.pos.z + tank.depth, -m.pos.z, f.wallT), m.pos)
                 }
             }
             simTime += Self.step
@@ -557,6 +560,11 @@ public final class AquariumPuffer: AquariumAnimals {
                 fish[i].cmd.faceYaw = nil
                 fish[i].cmd.allowBack = false
                 fish[i].cmd.burst = false
+            } else if lineup == nil, !m.puffing, let t = fish[i].cmd.target {
+                // motion 3 follow-up: the overrides above (the net's way out, food) are kept off the glass too
+                var hiding = false
+                if case .hide = fish[i].act { hiding = true }
+                if !hiding { fish[i].cmd.target = keepOffGlass(t, m.L) }
             }
         }
     }
@@ -1103,8 +1111,48 @@ public final class AquariumPuffer: AquariumAnimals {
             AQMotionLog.write(simTime, "puffer", "NaN target in act \(String(describing: f.act).components(separatedBy: "(").first ?? "")", m.pos)
             cmd.target = m.pos
         }
+        // motion 3 follow-up (it hovered head-on at the right wall for 10 s, its cruise goal at x 91, beyond the end glass):
+        // every target it is given, whatever the act, stays a body length off every glass and off the album; if it faces a
+        // glass from within a body length for 1.5 s it turns away and leaves toward the middle
+        if lineup == nil, !m.puffing, var t = cmd.target {
+            t = keepOffGlass(t, L)
+            cmd.target = t
+        }
+        if lineup == nil, !m.puffing {
+            let fw = m.forward, hx = tank.width / 2
+            var facing = false
+            if fw.x > 0.7 && m.pos.x > hx - L { facing = true }
+            if fw.x < -0.7 && m.pos.x < -hx + L { facing = true }
+            if fw.z > 0.7 && m.pos.z > -L { facing = true }
+            if fw.z < -0.7 && m.pos.z < -tank.depth + L { facing = true }
+            f.wallT = facing ? f.wallT + dt : 0
+            if f.wallT > 1.5 {
+                f.wallT = 0
+                let g = keepOffGlass(SIMD3(m.pos.x * 0.4 + rng.range(-12, 12), m.pos.y, -tank.depth * 0.45), L)
+                // a turn on the fins toward the open water first (backing off while facing the glass read as a hold), then on
+                let st = keepOffGlass(m.pos, L)
+                let to = g - m.pos
+                let yawOut = atan2(-to.z, to.x)
+                f.act = .pivot(station: st, yaw: yawOut); f.actLeft = 4; f.actTime = 0
+                f.commitT = 0
+                cmd.target = st; cmd.faceYaw = yawOut
+                AQMotionLog.write(simTime, "puffer", "turns away from the glass", m.pos)
+            }
+        }
         f.cmd = cmd
         fish[i] = f
+    }
+
+    /// Motion 3 follow-up: a point a body length off every glass (centre), under the surface, off the album.
+    private func keepOffGlass(_ p: SIMD3<Float>, _ L: Float) -> SIMD3<Float> {
+        var t = p
+        t.x = min(tank.width / 2 - L, max(-tank.width / 2 + L, t.x))
+        t.z = min(-L, max(-tank.depth + L, t.z))
+        for o in scene?.sleeveObstacles ?? [] where !o.falling {
+            for _ in 0..<12 where o.distance(to: t) < L { t += SIMD3(0, 0.8, -2.0) }
+        }
+        t.z = min(-L, max(-tank.depth + L, t.z))
+        return t
     }
 
     /// The station with small corrections every second or two (the slow, precise station keeping).
