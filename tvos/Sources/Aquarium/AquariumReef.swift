@@ -157,8 +157,19 @@ public final class AquariumReef {
         return true
     }
 
+    /// critters2 round 2 (2026-11-21): sea anemones, urchins, the starfish, feather dusters and zoanthids are marine
+    /// animals. In the freshwater tanks (Bright Water, Cardinal Stream and every other non-marine composition) an
+    /// outside reviewer scored the long-spined urchin 3/10 as "a sea animal in a freshwater tank" and could not tell
+    /// what the pink bubble-tip anemone on the sand was. So the reef builds nothing unless the composition is marine.
+    /// To put them back in freshwater: launch with `AQ_FRESH_REEF=1`, or set `freshwaterReef` to true.
+    public static var freshwaterReef = ProcessInfo.processInfo.environment["AQ_FRESH_REEF"] == "1"
+
     func build(medium: AquariumMedium) {
         guard let sc = scape else { return }
+        if !comp.marine && !AquariumReef.freshwaterReef {
+            print("Aquarium: reef skipped (freshwater composition; AQ_FRESH_REEF=1 builds it)")
+            return
+        }
         let t0 = Date()
         var anchors = sc.rockAnchors
         // shuffle (seeded) so picks spread over the stones
