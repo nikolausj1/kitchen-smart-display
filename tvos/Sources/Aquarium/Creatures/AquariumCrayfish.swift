@@ -1005,7 +1005,9 @@ public final class AquariumCrayfish: AquariumAnimals {
                 // thrust: tail first, a little up
                 let fade = 1 - Float(n) * 0.12
                 // (critters2: less lift, 45 was 95: the flips threw it up onto the top of the cave's slab)
-                s.vel += (backDir * 520 * s.flipBoost + SIMD3(0, 45, 0)) * k.squareRoot() * fade * h
+                // (critters2 round 3: no lift at all near the cave: it shot up under the slab and lay against the roof)
+                let nearCave = den.cave && simd_length(SIMD2(s.pos.x - den.mouth.x, s.pos.z - den.mouth.z)) < 22 * k
+                s.vel += (backDir * 520 * s.flipBoost + SIMD3(0, nearCave ? 0 : 45, 0)) * k.squareRoot() * fade * h
                 // face away from where it is going (it swims backwards)
                 let want = atan2(backDir.z, -backDir.x)
                 s.yaw += angleDiff(want, s.yaw) * min(1, h * 10)
@@ -1035,6 +1037,11 @@ public final class AquariumCrayfish: AquariumAnimals {
         var np = s.pos + s.vel * h
         let g = ground(np.x, np.z, from: s.pos.y)
         if np.y < g + 1.6 * k { np.y = g + 1.6 * k; if s.vel.y < 0 { s.vel.y = 0 }; s.vel.x *= 0.9; s.vel.z *= 0.9 }
+        // (critters2 round 3: in or at the cave it stays low, under the roof, on the floor)
+        if den.cave && simd_length(SIMD2(np.x - den.mouth.x, np.z - den.mouth.z)) < 18 * k {
+            let floor = sand(np.x, np.z)
+            if np.y > floor + 2.2 * k { np.y = floor + 2.2 * k; if s.vel.y > 0 { s.vel.y = 0 } }
+        }
         if let hs = hardscape as? AquariumScape {
             for b in [SIMD3<Float>(0, 0, 0), SIMD3(-8, 0, 0), SIMD3(6, 0, 0)] {
                 let p = np + orientation.act(b * k)
@@ -1065,6 +1072,8 @@ public final class AquariumCrayfish: AquariumAnimals {
     var siltNode: CrayfishSilt?
     func kickSilt() {
         guard s.pos.y < ground(s.pos.x, s.pos.z) + 6 else { if log { say("silt: too high") }; return }
+        // (critters2 round 3: none inside the cave: the puff filled the dark cave and glowed pale blue)
+        if den.cave && simd_length(SIMD2(s.pos.x - den.inside.x, s.pos.z - den.inside.z)) < 12 * k { return }
         if log { say("silt puff, \(siltNode?.count ?? -1) grains") }
         let tail = toWorld(SIMD3(-8.5, -1.2, 0))
         siltNode?.puff(at: SIMD3(tail.x, sand(tail.x, tail.z) + 0.3, tail.z), push: -s.flipDir * 30 + SIMD3(0, 8, 0), strength: 1, time: simTime, count: 45)
