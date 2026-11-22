@@ -122,10 +122,14 @@ extension AquariumReef {
                                    glow: 0.85, trans: SIMD3(0.4, 0.6, 0.2), stalkH: 0.01, discR: 0.46)
             case "mushroom":
                 // round 4c: a mushroom coral (Discosoma): a flat fluorescent disc, orange or red with a pale rim, few bumps
-                return AnemoneLook(stalk: SIMD3(0.40, 0.12, 0.06), body: SIMD3(0.85, 0.30, 0.10), band: SIMD3(0.90, 0.45, 0.20),
-                                   tip: SIMD3(0.95, 0.60, 0.30), disc: SIMD3(0.80, 0.24, 0.08), mouth: SIMD3(0.50, 0.10, 0.06),
-                                   column: SIMD3(0.45, 0.14, 0.07), form: .finger, count: 60, length: 0.02...0.035, radius: 0.012,
-                                   glow: 0.8, trans: SIMD3(0.7, 0.3, 0.1), stalkH: 0.03, discR: 0.48, dome: 0.06)
+                // critters2 (2026-11-21): an outside reviewer read the old one (12 cm, a strongly folded thin rim, glow 0.8
+                // so it was lit flat, white-hot bumps) as "a flat orange paper cut-out with white dots". A real Discosoma
+                // is 4 to 8 cm, a fleshy dome with the rim rolled down, small bumps the colour of the disc, shaded like
+                // flesh. Smaller (AquariumReef: D 5.5 to 7.5), domed, rim curled under, little glow, bumps in body colour.
+                return AnemoneLook(stalk: SIMD3(0.30, 0.08, 0.05), body: SIMD3(0.62, 0.20, 0.08), band: SIMD3(0.70, 0.28, 0.12),
+                                   tip: SIMD3(0.66, 0.22, 0.09), disc: SIMD3(0.66, 0.20, 0.08), mouth: SIMD3(0.36, 0.07, 0.05),
+                                   column: SIMD3(0.40, 0.11, 0.06), form: .finger, count: 50, length: 0.012...0.022, radius: 0.015,
+                                   glow: 0.1, trans: SIMD3(0.12, 0.06, 0.02), stalkH: 0.03, discR: 0.48, dome: 0.17)   // (low trans: the tissue glow lit it flat)
             default:
                 // rose bubble tip: red rose, paler bulbs, a pale band under a whitish tip (02, 03, 05)
                 return AnemoneLook(stalk: SIMD3(0.40, 0.12, 0.14), body: SIMD3(0.78, 0.38, 0.42), band: SIMD3(0.86, 0.58, 0.60),
@@ -173,8 +177,12 @@ extension AquariumReef {
         let discY: Float = st.stalkH * D, Rd: Float = st.discR * D * (anemoneBody && st.form == .bubble ? 1.15 : 1)
         let seed = UInt32(truncatingIfNeeded: rng.next())
         // the disc margin undulates (strongly on the magnificent: its crown folds like a skirt); r: 0 centre, 1 rim
-        let foldAmp: Float = (st.form == .finger ? 0.11 : 0.025) * D
-        func fold(_ a: Float, _ r: Float) -> Float { foldAmp * sin(a * 3 + Float(seed % 11)) * r * r }
+        let mushroom = species == "mushroom"
+        let foldAmp: Float = (mushroom ? 0.03 : (st.form == .finger ? 0.11 : 0.025)) * D
+        // (critters2: a mushroom's rim rolls down over its edge, so the disc reads as a fleshy cap, not a sheet)
+        func fold(_ a: Float, _ r: Float) -> Float {
+            foldAmp * sin(a * 3 + Float(seed % 11)) * r * r - (mushroom ? 0.11 * D * pow(r, 5) : 0)
+        }
 
         // the column: a knobbly flared cylinder from well inside the rock up to the disc
         do {
@@ -184,8 +192,10 @@ extension AquariumReef {
             for j in 0...rings {
                 let f = Float(j) / Float(rings)
                 let y = footY + (discY + 0.2 - footY) * f
+                // (critters2: a mushroom coral sits low on a short, broad foot: on the thin column it read as an umbrella)
+                let r0c: Float = isHost ? 0.11 * D : (mushroom ? 0.34 * D : 0.15 * D)
                 let rad = anemoneBody && !isHost ? Rd * (0.42 + 0.55 * pow(f, 0.7))
-                    : (isHost ? 0.11 * D : 0.15 * D) + (Rd - (isHost ? 0.11 * D : 0.15 * D)) * pow(f, 2.5)
+                    : r0c + (Rd * (mushroom ? 0.9 : 1) - r0c) * pow(f, mushroom ? 1.2 : 2.5)
                 rows.append(UInt32(m.vertexCount))
                 for i in 0...segs {
                     let a = Float(i) / Float(segs) * 2 * .pi
@@ -211,8 +221,12 @@ extension AquariumReef {
                     let rr = Rd * r * (1 + 0.04 * sin(a * 3 + Float(seed % 7)))
                     let lip = exp(-pow((r - 0.1) / 0.05, 2))
                     let y = discY + 0.2 + D * st.dome * (1 - r * r) + D * 0.012 * lip + fold(a, r)
-                    let c = simd_mix(st.disc, st.mouth, SIMD3(repeating: aqSmoothstep(0.22, 0.06, r))) * (0.6 + 0.4 * aqSmoothstep(0.0, 0.5, r))
-                    m.add(SIMD3(cos(a) * rr, y, sin(a) * rr), simd_normalize(SIMD3(cos(a) * r * 0.4, 1, sin(a) * r * 0.4)),
+                    var c = simd_mix(st.disc, st.mouth, SIMD3(repeating: aqSmoothstep(0.22, 0.06, r))) * (0.6 + 0.4 * aqSmoothstep(0.0, 0.5, r))
+                    // (critters2: the mushroom's cap is paler on the crown and darker where the rim rolls under)
+                    if mushroom { c = simd_mix(st.disc, st.mouth, SIMD3(repeating: aqSmoothstep(0.16, 0.04, r))) * (1.15 - 0.3 * r - 0.35 * aqSmoothstep(0.8, 1.0, r)) }
+                    // (critters2: the mushroom's normal follows its dome and rolled rim, so the cap shades round)
+                    let sl: Float = mushroom ? (2 * D * st.dome * r + 0.55 * D * pow(r, 4)) / max(0.1, Rd) : r * 0.4
+                    m.add(SIMD3(cos(a) * rr, y, sin(a) * rr), simd_normalize(SIMD3(cos(a) * sl, 1, sin(a) * sl)),
                           SIMD2(Float(j) / Float(ns) * 0.999, -max(0.001, r)), SIMD4(c, 1), h: 0, phase: 0, root: SIMD3(0, 1, 0), amp: 0)
                 }
             }
@@ -413,9 +427,19 @@ extension AquariumReef {
         c.material.setValue(NSValue(scnVector4: SCNVector4(Rd, discY + 0.2 + D * 0.03, 0, 0)), forKey: "aq_mouth")
         c.material.setValue(NSNumber(value: shells ? 0 : -1), forKey: "aq_shell")
         // the white-hot nipple belongs to the bubble tips; the others' tips only glow a little
-        c.material.setValue(NSNumber(value: st.form == .bubble ? 1.2 : 0.15), forKey: "aq_tipHot")
+        c.material.setValue(NSNumber(value: st.form == .bubble ? 1.2 : (mushroom ? 0 : 0.15)), forKey: "aq_tipHot")
         c.mesh = true
         c.pulse = st.pulse
+        if mushroom {
+            // critters2: a mushroom breathes, slowly swelling and slackening over a few seconds (an SCNAction on the
+            // node: no per-frame CPU, no new draw)
+            let per = Double(rng.range(5.5, 8.5))
+            let swell = SCNAction.customAction(duration: per) { n, e in
+                let u = Float(sin(Double(e) / per * 2 * .pi))
+                n.simdScale = SIMD3(1 + 0.05 * u, 1 + 0.12 * u, 1 + 0.05 * u)
+            }
+            c.node.runAction(.repeatForever(swell))
+        }
         c.openK = rng.range(0.13, 0.19)
         if md.vertexCount > 0 {
             // the dense layer: the same material (one set of uniforms), its own draw call, main pass only
@@ -513,7 +537,9 @@ enum AQAnemoneShaders {
         float anM = an_vn(float2(anA * 4.0 + anId * 1.7, anH * 5.0 + anId * 0.37));
         anC *= 0.86 + 0.28 * anM;
         float anMk = smoothstep(0.6, 0.85, an_vn(float2(anA * 7.0 + anId * 3.1, anH * 14.0))) * smoothstep(0.5, 0.8, anH);
-        anC = mix(anC, float3(0.85, 0.85, 0.8) * max(anC.r, max(anC.g, anC.b)) * 1.3 + 0.03, anMk * 0.3);
+        // (critters2: aq_tipHot 0 marks the mushroom coral: its bumps stay the disc's colour, no milky or white flecks)
+        float anPale = step(0.001, aq_tipHot);
+        anC = mix(anC, float3(0.85, 0.85, 0.8) * max(anC.r, max(anC.g, anC.b)) * 1.3 + 0.03, anMk * 0.3 * anPale);
         // white flecks (nematocyst clusters), a few per tentacle
         float2 anG = float2(anA * 18.0, anH * 60.0);
         float2 anCell = floor(anG);
@@ -521,7 +547,7 @@ enum AQAnemoneShaders {
         float2 anOff = fract(anG) - 0.5 - (float2(fract(anHs * 7.1), fract(anHs * 13.7)) - 0.5) * 0.4;
         float anFl = step(0.965, anHs) * smoothstep(0.32, 0.18, length(anOff * float2(1.0, 0.8))) * smoothstep(0.25, 0.6, anH);
         float anMx = max(anC.r, max(anC.g, anC.b));
-        anC = mix(anC, float3(0.95, 0.93, 0.88) * min(1.0, anMx * 1.5 + 0.12), anFl * 0.3);
+        anC = mix(anC, float3(0.95, 0.93, 0.88) * min(1.0, anMx * 1.5 + 0.12), anFl * 0.3 * anPale);
         anGlow = smoothstep(0.55, 1.0, anH);
         // frosted glass, not rubber (reef photographs): the tissue scatters light, so a bulb is evenly bright with no
         // terminator. The lighting normal is bent toward the viewer (wrap lighting); face on the core is paler and
@@ -551,7 +577,10 @@ enum AQAnemoneShaders {
         // disc: radial lines out from the mouth
         float anRd = -anUV.y;
         float anLn = 0.5 + 0.5 * cos(anA * 6.2832 * 40.0);
-        anC *= 0.8 + 0.35 * smoothstep(0.55, 1.0, anLn) * smoothstep(0.12, 0.3, anRd);
+        // (critters2: the mushroom coral, aq_tipHot 0: faint lines under a fleshy mottle; 40 crisp lines read as a paper fan)
+        float anMu = 1.0 - step(0.001, aq_tipHot);
+        anC *= 0.8 + mix(0.35, 0.08, anMu) * smoothstep(0.55, 1.0, anLn) * smoothstep(0.12, 0.3, anRd) + 0.2 * anMu;
+        anC *= mix(1.0, 0.7 + 0.5 * an_vn(float2(anA * 16.0, anRd * 7.0)) * (0.8 + 0.4 * an_vn(float2(anA * 41.0, anRd * 15.0))), anMu);
     } else {
         // column: pale verrucae speckle
         float anF = -anUV.y - 2.0;
