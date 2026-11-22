@@ -2,7 +2,7 @@
 title: Aquarium fish asset scripts
 created: 2026-11-11
 modified: 2026-11-21
-version: 1.7
+version: 1.8
 author: Claude (for Justin Nikolaus)
 tags: [aquarium, tvos, scenekit, assets, openai-images, meshy, blender]
 ---
@@ -211,4 +211,28 @@ Mesh: 3.66 k triangles (body 1087, fins 2272, pectorals 300); TV level 1.37 k (4
 `tvos/Sources/Aquarium/Fish/Betta/AquariumBetta.swift`.
 
 Spend: 2 OpenAI images (medium, 1536 x 1024) and 1 Meshy task (30 credits).
+
+## Night Reef: yellow tang, royal gramma, blue tang (reefremake, 2026-11-21)
+
+Replaces the hand-painted yellow tang (blue tang mesh) and royal gramma (ram mesh), and the blue tang's painted-over skin,
+with generated models under the same species ids. `paint_reef_skins.py` now paints only the chromis (off the roster).
+
+```sh
+python3 scripts/aquarium/gen_fish_assets.py gen yellowtang side --n 2 --quality medium   # kept side_a2.png
+python3 scripts/aquarium/gen_fish_assets.py gen royalgramma side --n 2 --quality medium  # kept side_a1.png
+python3 scripts/aquarium/gen_fish_assets.py gen bluetang side --n 2 --quality medium --tag b   # kept side_b1.png
+# keep, cut, mesh --views side, convert, decimate 0.12 / 1024 and 0.045 / 1024 fish_tv, pack, measure the eye
+```
+
+- The first blue tang source (a stylised plate with a cartoon cheek crease) is kept in `art-src/.../bluetang/_v1/`.
+- `pack_fish_assets.py`: the three are in `MESH_ONLY`. `REEF_PEC` gives each a pectoral box (station window, height
+  window, half width beyond the flank) and a pelvic box. The generic test caught only the pectoral tips, so the rowing
+  gait moved a sliver of fin, and the pelvics were in the body group.
+- `pec_uv_to_tail`: the pectorals sample a square inside the deepest part of the median fins' largest UV island (the
+  silver dollar's dorsal fit landed on empty texels on these meshes: a white flake). All three draw their full level on
+  the TV (`FishDetail.fullOnTV`).
+- Eyes: `measure_mesh_eye.py` found the centres. The iris radius was set by hand in `fish.json` for all three: the
+  gramma's eye line and the blue tang's dark mask fail the ring test, and the tang's iris read too wide.
+
+Spend: 6 OpenAI images (medium, 1536 x 1024) and 3 Meshy tasks (90 credits).
 

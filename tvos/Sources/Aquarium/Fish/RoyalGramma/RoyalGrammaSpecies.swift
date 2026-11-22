@@ -1,29 +1,32 @@
 import Foundation
 import simd
 
-// Overnight (reeffish): the royal gramma (Gramma loreto), 7 cm. The front half vivid magenta-violet, the back half gold,
-// the colours meeting in a speckled slant; a black line through the eye and a black spot at the front of the dorsal fin.
-// Under the actinic light the violet glows. The cheap species path: the German blue ram's mesh (an elongate body with a
-// long dorsal and anal fin, the closest shape shipped) with its own painted skin (`paint_reef_skins.py royalgramma`).
-// A shy cave fish: it hangs near the rock low in the tank, each one alone, hovering and turning, darting back to the rock
-// (an AquariumFishSchool of two that hardly school: low cohesion, wide separation, the grazers' pecking errand).
+// The royal gramma (Gramma loreto), 7 cm: the front half violet to magenta, the rear half golden yellow, meeting in a
+// band of mixed spots; a dark line through the eye, a dark spot at the front of the dorsal fin, violet pelvics.
+// Reefremake (2026-11-21): a generated model of its own (gen_fish_assets.py royalgramma: a photoreal side plate, Meshy
+// image-to-3D, decimated to 3.6 k and 1.4 k triangles), replacing the painted skin on the ram's body, and its own brain
+// (AquariumRoyalGramma.swift): each fish keeps a home on the rock, hovers belly to the rock (upside down under a ledge),
+// hops a short way along it and darts back in when a bigger fish comes. No skin glow (its violet went neon with it).
 extension FishSpecies {
     public static var royalGramma: FishSpecies {
         var s = FishSpecies.communityBase(id: "royalgramma", lengthCM: 7)
         s.lengthSpread = 0.06
-        s.tailAmp = 0.08; s.wavelength = 1.0; s.beatF0 = 2.4; s.beatF1 = 4.5
-        s.thrustBL = 7; s.glideTau = 0.45
+        // a basslet: short quick beats of a fairly stiff body, the pectorals fanning all the time it hovers
+        s.tailAmp = 0.085; s.wavelength = 1.0; s.beatF0 = 2.6; s.beatF1 = 5.0
+        s.waveE0 = 0.05
+        s.thrustBL = 8; s.glideTau = 0.3
         s.coastLow = 0.3...0.55; s.coastHigh = 1.2...1.6
-        s.turnHover = 1.4
-        s.cruiseBL = 0.6
-        s.pitchMax = 0.5
-        s.depthBand = 8...30
-        s.schoolRadiusBL = 14; s.separationBL = 5
-        s.alignW = 0.05; s.cohesionW = 0.05; s.separationW = 1.6; s.wanderW = 0.8
-        s.dartEvery = 6...16; s.dartSpeed = 1.8
-        s.eyeLook = FishEyeLook(inner: SIMD3(0.75, 0.6, 0.25), outer: SIMD3(0.3, 0.15, 0.3), pupil: 0.16)
-        s.meshFinOpacity = 0.85
-        s.meshSkinGlow = 0.16
+        s.turnHover = 1.5; s.turnBeat = 6
+        s.pecHz = 5.5
+        s.cruiseBL = 1.0
+        s.pitchMax = 0.45
+        s.depthBand = 4...30
+        s.dartSpeed = 2.0
+        s.escapeSpeedBL = 10
+        s.eyeLook = FishEyeLook(inner: SIMD3(0.55, 0.45, 0.32), outer: SIMD3(0.2, 0.12, 0.2), pupil: 0.24)
+        s.eyeScale = 1.0
+        s.meshFinOpacity = 0.8
+        s.meshSkinGlow = 0
         return s
     }
 }

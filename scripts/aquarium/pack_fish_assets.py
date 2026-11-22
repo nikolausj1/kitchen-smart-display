@@ -75,6 +75,67 @@ TOP_HALF_TO_SIDE = {"angelfish": True, "gourami": True}
 MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram", "clownloach", "glowlight", "hatchet", "kuhli", "clownfish", "bluetang", "lionfish", "mandarin", "archerfish", "betta", "silverdollar"}
 # species whose median fins are dense and drawn in the skin (the scull path) keep their fin alpha at 1024
 FIN_TEX = {"discus": 1024, "silverdollar": 1024}
+# ---- reefremake (2026-11-21): Night Reef's yellow tang, royal gramma and blue tang, generated models replacing the painted skins ----
+MESH_ONLY |= {"yellowtang", "royalgramma"}
+# pectoral box (s, y window, |z| beyond the flank) and pelvic box (s0, s1, below y, |z| above) per species
+REEF_PEC = {
+    "yellowtang": {"s": (0.235, 0.415), "y": (-0.11, 0.15), "az": 0.092, "pelvic": (0.30, 0.47, -0.165, 0.004)},
+    "royalgramma": {"s": (0.245, 0.375), "y": (-0.075, 0.04), "az": 0.068, "pelvic": (0.22, 0.37, -0.078, 0.0)},
+    "bluetang": {"s": (0.225, 0.35), "y": (-0.07, 0.10), "az": 0.088, "pelvic": (0.26, 0.40, -0.152, 0.0)},
+}
+# the pectoral's UVs point into the dorsal fin's membrane (as the silver dollar's): the dorsal's lowest height per species
+REEF_PEC_UV = {"yellowtang", "royalgramma", "bluetang"}
+
+
+def pec_uv_to_tail(pos, nrm, uv, groups, body_frac):
+    """(reefremake) The pectoral's own UVs land on flank texels (a pale flake), and the silver dollar's dorsal fit
+    collapsed to a line of empty texels on these meshes. Instead the pectoral samples the inside of the median fins'
+    largest UV island: the fin triangles are rasterised in UV, and the pectoral's (length, reach) box is laid on a
+    square inside the deepest part of that island (the distance transform's maximum), where every texel is membrane."""
+    from PIL import ImageDraw
+    from scipy.ndimage import distance_transform_edt
+    if len(groups[2]) == 0 or len(groups[1]) == 0:
+        return pos, nrm, uv, groups
+    R = 512
+    im = Image.new("L", (R, R), 0)
+    dr = ImageDraw.Draw(im)
+    for t in groups[1]:
+        p = uv[t] % 1.0
+        if np.ptp(p[:, 0]) > 0.5 or np.ptp(p[:, 1]) > 0.5:
+            continue
+        dr.polygon([(float(a * R), float(b * R)) for a, b in p], fill=255)
+    m = np.asarray(im) > 0
+    dist = distance_transform_edt(m)
+    cy, cx = np.unravel_index(int(np.argmax(dist)), dist.shape)
+    half = max(1.0, dist[cy, cx] * 0.6) / R
+    pv = np.unique(groups[2])
+    s = 0.5 - pos[pv, 0]
+    az = np.abs(pos[pv, 2])
+    a = (s - s.min()) / max(1e-6, s.max() - s.min())
+    b = (az - az.min()) / max(1e-6, az.max() - az.min())
+    new_uv = np.c_[(cx + 0.5) / R + (b * 2 - 1) * half, (cy + 0.5) / R + (a * 2 - 1) * half]
+    base = len(pos)
+    remap = {int(v): base + k for k, v in enumerate(pv)}
+    pos = np.vstack([pos, pos[pv]]); nrm = np.vstack([nrm, nrm[pv]]); uv = np.vstack([uv, new_uv])
+    g2 = np.vectorize(remap.get)(groups[2])
+    return pos, nrm, uv, [groups[0], groups[1], g2] + list(groups[3:])
+
+
+def reef_grade(species, alb):
+    """(reefremake) Per-species albedo grade. bluetang: the shared skin shader reads a blue whose green is well above its
+    red as a neon-tetra stripe (diffuse pulled to a flat cyan, plus iridescent emission); the green is eased toward the
+    red (a royal, slightly violet blue) so the test hardly fires and the bake's own scale and shading detail stays."""
+    if species != "bluetang":
+        return alb
+    a = alb.astype(np.float32) / 255
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    blue = np.clip((b - np.maximum(r, g)) * 4, 0, 1)   # only the blue skin, not the black mark or the yellow tail
+    g2 = np.where(g > r, r + (g - r) * 0.4, g)
+    a[..., 1] = g * (1 - blue) + g2 * blue
+    # and a little deeper: under the actinic light the bake's bright blue clipped into a flat plastic blue
+    a *= (1 - 0.2 * blue)[..., None]
+    return (a * 255).clip(0, 255).astype(np.uint8)
+# ---- end reefremake block ----
 
 # ---- betta (aqm/betta remake, 2026-11-21) -------------------------------------------------------------------------
 # The plate (raw/side_b1.png) shows the whole fish with its long fins spread. Its fins are as opaque as the body, so the
@@ -365,6 +426,14 @@ def build_mesh(obj_path, outline, body_frac, species=""):
             # FishScullSpec.meshPecOpacity, so the sheet covers it)
             # the pelvics hang below the belly keel (belly line about -0.26 there): membrane, so the fin group
             fin_v |= (s > 0.285) & (s < 0.385) & (y < -0.272)
+        # ---- reefremake: per-species pectoral and pelvic splits, read off these two meshes (flank half width 0.083
+        # tang, 0.065 gramma, at the pectoral's station; the generic test caught only the pectoral tips, and the pelvics
+        # hung in the body group) ----
+        if species in REEF_PEC:
+            q = REEF_PEC[species]
+            pec_v = (s > q["s"][0]) & (s < q["s"][1]) & (y > q["y"][0]) & (y < q["y"][1]) & (az > q["az"])
+            ps = q["pelvic"]
+            fin_v |= (s > ps[0]) & (s < ps[1]) & (y < ps[2]) & (az > ps[3])
         pec_v = pec_v & ~fin_v
     if species == "betta" and os.environ.get("BETTA_DEBUG"):
         for s0 in np.arange(0.0, 0.70, 0.03):
@@ -639,6 +708,8 @@ def pack(species):
         pos, nrm, uv, groups, minfo = build_mesh(obj, outline, body_frac, species)
         if species == "silverdollar":
             pos, nrm, uv, groups = pec_uv_to_dorsal(pos, nrm, uv, groups)
+        if species in REEF_PEC_UV:   # (reefremake)
+            pos, nrm, uv, groups = pec_uv_to_tail(pos, nrm, uv, groups, body_frac)
         write_mesh(dst / "mesh.bin", pos, nrm, uv, groups)
         tsz = MESH_TEX_MAX.get(species, 2048)
         if mesh_only:   # (the decimated atlas is baked at 1024, the mandarin's at 2048: never upsample it)
@@ -648,6 +719,7 @@ def pack(species):
         lodtex = obj == lod and (od / "fish_lod_albedo.png").exists()
         names = ("fish_lod_albedo.png", "fish_lod_normal.png", "fish_lod_orm.png") if lodtex else ("Image_0.png", "normal.png", "Image_1.png")
         alb = np.asarray(Image.open(od / names[0]).convert("RGB"))
+        alb = reef_grade(species, alb)   # (reefremake)
         fixed = 0
         if not lodtex:
             alb, fixed = fix_dorsal_streak(alb, pos, uv, groups, outline)
@@ -701,8 +773,11 @@ def pack(species):
             p2, n2, u2, g2, i2 = build_mesh(tvobj, outline, body_frac, species)
             if species == "silverdollar":
                 p2, n2, u2, g2 = pec_uv_to_dorsal(p2, n2, u2, g2)
+            if species in REEF_PEC_UV:   # (reefremake)
+                p2, n2, u2, g2 = pec_uv_to_tail(p2, n2, u2, g2, body_frac)
             write_mesh(dst / "mesh_tv.bin", p2, n2, u2, g2)
             a2 = np.asarray(Image.open(od / "fish_tv_albedo.png").convert("RGB"))
+            a2 = reef_grade(species, a2)   # (reefremake)
             if species == "betta":
                 a2 = betta_scale_contrast(a2)   # (betta remake)
             tvs = 1024 if species in ("mandarin", "silverdollar", "betta") else 512   # the mandarin's pattern is the whole point
