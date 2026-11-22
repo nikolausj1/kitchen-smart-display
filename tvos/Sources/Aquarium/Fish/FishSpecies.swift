@@ -156,6 +156,15 @@ public struct FishSpecies {
     /// colour under the blue actinic light (the white channels of a real reef light; orange pigment fluoresces a little).
     /// 0 off. The murk's `multiply` dims it with the rest of the fish.
     public var meshSkinGlow: Float = 0
+    /// Fishlook: pectorals left inside a generated body group (the archerfish's TV level ships no pectoral group, so they
+    /// drew as opaque white paddles of flank): body triangles with their centre between model x0 and x1 (nose +0.5) and
+    /// more than zMin from the midline become a translucent fin part. nil: none.
+    public var meshPecSplit: SIMD3<Float>?
+    /// Fishlook: that split part's opacity.
+    public var meshPecSplitOpacity: Float = 0.38
+    /// Fishlook: how far the skin's silver texels go toward a mirror (the community skin's `fs_silver`; nil 0.35). The
+    /// hatchetfish's flank is a mirror like the silver dollar's.
+    public var meshSilver: Float?
 
     /// Round 4: the built eye laid over the generated mesh's painted one (where `fish.json` has a measured `mesh.eye`),
     /// its look, and how freely the eyes roam (Eyes/FishGaze.swift).

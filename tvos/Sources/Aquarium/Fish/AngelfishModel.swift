@@ -21,7 +21,7 @@ extension FishTemplate {
 
     static func makeScull(_ sp: FishSpecies, method: FishMethod, scene: AquariumScene) -> FishTemplate? {
         // round 4: the .appleTV preset takes the species' cheaper mesh where it ships one (the discus)
-        let tv = scene.baseQuality.fishLOD >= 1 ? AquariumFishAssets.info(sp.id)?.mesh?.tv : nil
+        let tv = FishDetail.useTVLevel(sp.id, scene: scene) ? AquariumFishAssets.info(sp.id)?.mesh?.tv : nil   // (fishlook: FishDetail.fullOnTV)
         let key = "\(sp.id).\(method.rawValue).\(ObjectIdentifier(scene).hashValue)" + (tv != nil ? ".tv" : "")
         if let t = scullCache[key] { return t }
         guard let sc = sp.scull, let info = AquariumFishAssets.info(sp.id) else {
@@ -45,7 +45,7 @@ extension FishTemplate {
             FishGeometry.eyes(sp.eye, into: &b, name: "eyes")
             if method == .procedural {
                 let skin = AngelfishPainter.body()
-                mats["body"] = silverSkin(skin.albedo, skin.normal, c, medium: medium, sheen: 0.4, mirror: 0.55)
+                mats["body"] = silverSkin(skin.albedo, skin.normal, c, medium: medium, sheen: 0.4, mirror: 0.55, scene: scene)
                 // dorsal, anal, caudal in one atlas (one draw call)
                 for (i, f) in sp.fins.enumerated() {
                     var tmp = FishMeshBuilder()
@@ -63,7 +63,7 @@ extension FishTemplate {
                 guard let side = AquariumFishAssets.image(sp.id, info.side.image), let top = AquariumFishAssets.image(sp.id, info.top.image) else { return nil }
                 let alb = FishPhotoSkin.bakeBody(info, o, sp: sp, side: side, top: top, width: 1024, height: 1024)
                 let bm = silverSkin(alb, FishSkinPainter.scaleNormal(width: 1024, height: 1024, nu: 64, nv: 90, headU: 0.3), c,
-                                    medium: medium, sheen: 0.9, mirror: 0.8)
+                                    medium: medium, sheen: 0.9, mirror: 0.8, scene: scene)
                 bm.normal.intensity = 0.25
                 mats["body"] = bm
                 for f in sp.fins {
@@ -139,7 +139,7 @@ extension FishTemplate {
             let orm = tv == nil ? AquariumFishAssets.image(sp.id, mi.orm) : nil
             let finTex = tv == nil ? mi.finAlbedo : tv?.finAlbedo
             let body = silverSkin(alb, nrm, c, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, metal: sc.silverMetal,
-                                  scales: sc.silverScales)
+                                  scales: sc.silverScales, scene: scene)
             body.roughness.contents = orm ?? NSNumber(value: 0.45); body.roughness.textureComponents = .green
             body.normal.intensity = CGFloat(sc.meshNormalIntensity)
             mats["body"] = body
@@ -151,7 +151,7 @@ extension FishTemplate {
             } else if let fa = finTex, let ft = AquariumFishAssets.image(sp.id, fa) {
                 // round 3 (the gourami): the fins in the body's own silvery skin (no seam where the fin was split
                 // from the flank), with soft edges from the texture alpha
-                let fm = silverSkin(ft, nrm, c, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, part: .medianFin, metal: sc.silverMetal)
+                let fm = silverSkin(ft, nrm, c, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, part: .medianFin, metal: sc.silverMetal, scene: scene)
                 fm.normal.intensity = CGFloat(sc.meshNormalIntensity)
                 fm.roughness.contents = orm ?? NSNumber(value: 0.45); fm.roughness.textureComponents = .green
                 fm.blendMode = .alpha
@@ -192,7 +192,7 @@ extension FishTemplate {
                     let base = sc.meshEyeLook ?? angel
                     let look = mi.eye != nil ? FishTemplate.meshEyeLook(base, bulge: sp.eyeBulge) : base
                     let bm = silverSkin(old.diffuse.contents, old.normal.contents, ce, medium: medium, sheen: sc.silverSheen, mirror: sc.silverMirror, eyes: look, metal: sc.silverMetal,
-                                        scales: sc.silverScales)
+                                        scales: sc.silverScales, scene: scene)
                     bm.roughness.contents = old.roughness.contents; bm.roughness.textureComponents = old.roughness.textureComponents
                     bm.normal.intensity = old.normal.intensity
                     bm.diffuse.wrapS = .repeat; bm.normal.wrapS = .repeat; bm.roughness.wrapS = .repeat
@@ -209,7 +209,14 @@ extension FishTemplate {
         if let hide = env["AQ_FISH_HIDE"] {
             for k in hide.split(separator: ",") { for (n, m) in mats where n.hasPrefix(String(k)) { m.transparency = 0; m.writesToDepthBuffer = false } }
         }
-        let g = b.geometry(materials: mats)
+        // fishlook: the generated fins' rims fade out over the last 0.02 of a length (FishFinEdge)
+        var rim: [SIMD2<Float>]? = nil
+        if method == .mesh || method == .meshPhoto {
+            FishDetail.smoothBody(&b)
+            rim = FishFinEdge.soften(&b, fins: ["fins", "pecs"])
+            if rim != nil { for n in ["fins", "pecs"] { if let m = mats[n] { FishFinEdge.apply(to: m) } } }
+        }
+        let g = FishFinEdge.geometry(b, materials: mats, uv2: rim)
         g.name = "fish.\(sp.id).\(method.rawValue)"
         let t = FishTemplate(species: sp, method: method, geometry: g, constants: c)
         scullCache[key] = t
@@ -218,7 +225,7 @@ extension FishTemplate {
 
     static func silverSkin(_ albedo: Any?, _ normal: Any?, _ c: FishShaderConstants, medium: AquariumMedium, sheen: Float, mirror: Float,
                            part: FishShaderPart = .body, eyes: FishEyeLook? = nil, metal: Float = 0.5,
-                           scales: SIMD3<Float>? = nil) -> SCNMaterial {
+                           scales: SIMD3<Float>? = nil, scene: AquariumScene? = nil) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = albedo
@@ -233,7 +240,9 @@ extension FishTemplate {
         m.clearCoatRoughness.contents = NSNumber(value: 0.18)
         // (silverdollar round 2) `scales` (base, band, flash): the scale mirror (FishScullShader.silverScaleSurface) in
         // place of the sky lobe; the normal map carries a tilt per scale
-        let surf = scales == nil ? FishScullShader.silverSurface : FishScullShader.silverScaleSurface
+        let cau = scene.map { FishSkinLight.causticsOn($0) } ?? false
+        let surf0 = scales == nil ? FishScullShader.silverSurface : FishScullShader.silverScaleSurface
+        let surf = scene != nil ? FishSkinLight.inject(surf0, caustics: cau) : surf0   // fishlook: the tank's light on the skin
         if scales != nil {
             m.normal.mipFilter = .linear   // (.none: the scale tilts aliased into grit at 1080p)
             // a soft, low coat: a sharp one lit single tilted texels as white glitter
@@ -250,6 +259,12 @@ extension FishTemplate {
         m.setValue(NSNumber(value: sheen), forKey: "fs_sheen")
         m.setValue(NSNumber(value: mirror), forKey: "fs_mirror")
         m.setValue(NSNumber(value: metal), forKey: "fs_metal")
+        if let scene {
+            FishSkinLight.bind(m, scene: scene, caustics: cau)
+            // the silver sheen's sky lobe is emission: shaded with the body, so the belly is not self-lit (Cardinal Stream's
+            // angelfish read as printed cardboard, evenly bright back to belly)
+            if sheen > 0 { m.setValue(NSNumber(value: 0.35), forKey: "fs_glowShade") }
+        }
         return m
     }
 

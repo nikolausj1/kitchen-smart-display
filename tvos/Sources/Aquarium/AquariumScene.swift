@@ -330,6 +330,9 @@ public final class AquariumScene {
         /// (`applyPerformanceTier` turns both off from tier 1). Strength of each.
         public var aoIntensity: Float = 0.75
         public var dofFStop: Float = 0.0016
+        /// Fishlook (2026-11-21): the live caustics rippling over the fishes' upper bodies (FishSkinLight; two texture taps
+        /// per skin fragment, built into the skin shaders at template build). `-debug.aqFishCaustics 0` leaves it out.
+        public var fishCaustics = true
         public init() {}
         public static let mac = Quality()
         /// Apple TV 4K (A15), round 2 frame budget (tvos/Sources/Aquarium/README.md, "In the app"): 30 fps at 1080p
@@ -404,6 +407,7 @@ public final class AquariumScene {
             if let v = f("Plants") { plantDensity = v }
             if let v = f("Reef") { reefDensity = v }
             if let v = i("GravelPOM") { gravelParallaxSteps = v }
+            if let v = i("FishCaustics") { fishCaustics = v != 0 }   // fishlook
         }
         /// The preset before the round 2 budget (render tool `--quality tv` history).
         public static var appleTVRound1: Quality { var q = Quality(); q.mirrorWidth = 1920; q.mirrorRefreshInterval = 2; q.causticSize = 512; q.depthOfField = false; q.plantDensity = 0.5; return q }
