@@ -362,6 +362,9 @@ extension AquariumCommunity {
         // brain, each keeping a home on the rock: RoyalGramma/AquariumRoyalGramma.swift)
         out["yellowtang"] = { scene, scale, label, _ in AquariumBlueTang(scene: scene, scale: scale, species: .yellowTang, label: label) }
         out["royalgramma"] = { scene, scale, label, count in AquariumRoyalGramma(scene: scene, scale: scale, count: max(1, count), label: label) }
+        // (reefremake r2: the mandarins on the gramma's brain in its bottom mode: on top of the rock and the sand, short hops,
+        // pecking, never cruising in open water; it replaces their school)
+        out["mandarin"] = { scene, scale, label, count in AquariumRoyalGramma(scene: scene, scale: scale, count: max(1, count), label: label, species: .mandarin, bottom: true) }
         for (id, base) in [("chromis", FishSpecies.chromis)] {
             out[id] = { scene, scale, label, count in
                 var sp0 = base

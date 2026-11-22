@@ -20,6 +20,8 @@ extension FishSpecies {
         s.dartEvery = 4...10; s.dartSpeed = 1.6
         s.eyeLook = FishEyeLook(inner: SIMD3(0.95, 0.55, 0.3), outer: SIMD3(0.55, 0.25, 0.4), pupil: 0.15)
         s.meshFinOpacity = 0.85
+        s.meshPecOpacity = 0.6   // (reefremake r2: the fluttering pectorals must show: at 0.2 they vanished)
+        s.cruiseBL = 0.9; s.dartSpeed = 1.5   // (r2: its hops on the gramma brain's bottom mode, quick and short)
         s.meshSkinGlow = 0.32   // (overnight, reeffish: its orange maze stays orange under the actinic blue; fishlook: 0.15 to 0.32,
                                 // the night's fish light dims what it reflects, the glow is shaded with the body)
         return s
