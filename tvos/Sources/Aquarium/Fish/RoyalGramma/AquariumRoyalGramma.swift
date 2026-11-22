@@ -154,7 +154,7 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
             let surf = q - n * d
             let s = surf + n * (wantLedge ? 0.34 : 0.45) * L
             guard hs.distance(to: s) > 0.26 * L,
-                  field.probe(s, obstacles: [], normalWithin: 0, firmStemsOnly: true).d > 0.3 * L,
+                  field.probe(s, obstacles: sc.movingObstacles, normalWithin: 0, firmStemsOnly: true).d > 0.4 * L,   // (the critters' boxes too)
                   FishAlbumKeepOut.distance(sc, s) > 1.3 * L,
                   !inCrown(s, margin: L),
                   s.z < -0.7 * L, s.z > -t.depth + 0.7 * L,
@@ -291,6 +291,20 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
                                length: L, radius: 0.22 * L, range: 1.6 * L, side: f.index % 2 == 0 ? 1 : -1)
         }
         want += room.push + wallRoom(f) + crownRoom(f)
+        // the animals on the rock (their published boxes) and the stems: eased off them while it hovers, never through
+        if f.act == .hover || f.act == .sleep {
+            let p0 = f.motor.pos
+            for o in sc.movingObstacles {
+                let d = o.distance(to: p0, ahead: 0)
+                guard d < 0.8 * L else { continue }
+                let e: Float = 0.5
+                var n = SIMD3(o.distance(to: p0 + SIMD3(e, 0, 0), ahead: 0) - o.distance(to: p0 - SIMD3(e, 0, 0), ahead: 0),
+                              o.distance(to: p0 + SIMD3(0, e, 0), ahead: 0) - o.distance(to: p0 - SIMD3(0, e, 0), ahead: 0),
+                              o.distance(to: p0 + SIMD3(0, 0, e), ahead: 0) - o.distance(to: p0 - SIMD3(0, 0, e), ahead: 0))
+                n = simd_length(n) > 1e-5 ? simd_normalize(n) : SIMD3(0, 1, 0)
+                want += n * (1 - max(0, d) / (0.8 * L)) * 2.5
+            }
+        }
         if simd_length(want) < 1e-4 { want = f.motor.forward }
         want = simd_normalize(want)
         // the heading eases toward the wish: quick in a dart, unhurried when it hovers (it turns its head, not spins)
@@ -341,7 +355,8 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
         if f.hide.active { f.hide.drive(&f.motor, h) }
         var p = f.motor.pos, v = f.motor.vel
         field.resolve(position: &p, velocity: &v, radius: L * 0.2)
-        _ = FishAlbumKeepOut.resolve(scene, pos: &p, vel: &v, forward: f.motor.forward, halfLength: 0.42 * L, reach: 0.3 * L,
+        FishAlbumKeepOut.resolveBody(scene, pos: &p, vel: &v, forward: f.motor.forward, L: L, bend: f.motor.bend + f.motor.cstart,
+                                     amp: f.motor.amp, pivot: species.pivot, reach: 0.3 * L,
                                      zMax: -L * 0.35, yMin: L * 0.3 + 1, xAbs: sc.tank.width / 2 - L * 0.5)
         if let hc = sc.plantBed?.reef?.hostCrown {
             let dd = p - hc.centre, l = simd_length(dd), need = hc.crownRadius + L * 0.45

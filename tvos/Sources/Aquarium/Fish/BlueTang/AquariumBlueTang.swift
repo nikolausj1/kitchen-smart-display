@@ -279,8 +279,10 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             var p = motor.pos, v = motor.vel
             field.resolve(position: &p, velocity: &v, radius: L * 0.27)
             // fish fix 2: the whole body and its fins out of every album (the centre alone was kept 0.27 L off)
-            let pushedT = FishAlbumKeepOut.resolve(scene, pos: &p, vel: &v, forward: motor.forward, halfLength: 0.4 * L, reach: 0.42 * L,
-                                                   zMax: -L * 0.5 * 0.7, yMin: L * 0.5 * 0.6 + 1.5, xAbs: (scene?.tank.width ?? 144) / 2 - L * 0.5)
+            // (reefremake: along the bent spine to the tail tip, motion 3's resolveBody)
+            let pushedT = FishAlbumKeepOut.resolveBody(scene, pos: &p, vel: &v, forward: motor.forward, L: L, bend: motor.bend + motor.cstart,
+                                                       amp: motor.amp, pivot: species.pivot, reach: 0.42 * L,
+                                                       zMax: -L * 0.5 * 0.7, yMin: L * 0.5 * 0.6 + 1.5, xAbs: (scene?.tank.width ?? 144) / 2 - L * 0.5)
             if pushedT > 0.3 && hide.active { release() }
             if let hc = scene?.plantBed?.reef?.hostCrown {
                 // (never into the host's crown: eased out of it, a few body lengths a second at most)
