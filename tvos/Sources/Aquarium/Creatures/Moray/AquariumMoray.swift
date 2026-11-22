@@ -482,14 +482,14 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
 
     func step(_ ctx: AquariumContext, brain: Bool) {
         // breathing: the mouth opens and closes about every 3 s, a wide gape now and then
-        gapePhase += h * 2 * .pi / 3.1
+        gapePhase += h * 2 * .pi / 2.3   // (reefremake r2: a visible pump, about every 2.3 s)
         let g = 0.5 + 0.5 * sin(gapePhase)
         if wideGape <= 0, rng.unit() < h / 25 { wideGape = 1 }
         wideGape = max(0, wideGape - h * 0.45)
         let wide = sin(min(1, wideGape) * .pi)
-        let gWant: Float = 0.05 + 0.2 * pow(g, 1.6) + 0.28 * wide
+        let gWant: Float = 0.06 + 0.36 * pow(g, 1.4) + 0.28 * wide
         gape += (gWant - gape) * min(1, h * 6)
-        swayPhase += h * 2 * .pi * 0.21
+        swayPhase += h * 2 * .pi * 0.33
         // knocks: back into the den at once, out again when the fright clock says
         for d in ctx.disturbances where d.time > lastDisturb && d.time <= simTime {
             lastDisturb = d.time
@@ -523,7 +523,8 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
             lookTarget = nil
             if !hiding, let s = society {
                 var best: Float = 46
-                for f in s.community + s.tetras + s.angelfish + s.puffers + s.gouramis {
+                // (reefremake r2: the reef fish with their own brains publish as schools: the tangs, the grammas, the mandarins)
+                for f in s.community + s.tetras + s.angelfish + s.puffers + s.gouramis + s.schools.values.flatMap({ $0 }) {
                     let v = f.position - d.mouth
                     let dist = simd_length(v)
                     if dist < best && simd_dot(v, -d.inward) > -4 { best = dist; lookTarget = f.position }
@@ -547,7 +548,7 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
         // ease: slow out, fast in; the bend follows slowly (a moray's head moves deliberately)
         let rate: Float = outTarget < out ? 22 : 2.6
         out += max(-rate * h, min(rate * h, outTarget - out))
-        let turn: Float = 0.7 * h
+        let turn: Float = 1.3 * h
         yawB += max(-turn, min(turn, (yawT - yawB) * h * 2.2))
         pitchB += max(-turn, min(turn, (pitchT - pitchB) * h * 2.2))
         cap = min(40, cap + h * 1.5)
@@ -563,7 +564,7 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
         guard out > 0.05 else { return }
         let D0 = -d.inward
         let az0 = atan2(D0.z, D0.x), e0 = asin(max(-1, min(1, D0.y)))
-        let sway = 0.08 * sin(swayPhase) + 0.03 * sin(gapePhase)
+        let sway = 0.17 * sin(swayPhase) + 0.05 * sin(gapePhase)   // (reefremake r2: the head sways so it reads)
         let tries: [(Float, Float)] = [(1, 0), (0.7, 0), (0.4, 0.15), (0.15, 0.3), (0, 0.45)]
         var pts = [SIMD3<Float>]()
         var ok = false
@@ -690,6 +691,7 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
     }
 
     func computeSpine() {
+
         var pts = [SIMD3<Float>](), sh = [Float]()
         for s in pivots {
             switch mode {
@@ -697,7 +699,12 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
                 pts.append(bodyPointDen(s))
                 let t = s - out
                 let d = dens[den]
-                sh.append(t > d.depth ? max(0.02, 1 - (t - d.depth) / 2.5) : 1)
+                var k: Float = t > d.depth ? max(0.02, 1 - (t - d.depth) / 2.5) : 1
+                // (reefremake r2: the body behind the den's mouth showed through the cave behind it as a thin, foreshortened
+                // banded tube that did not read as the same animal (a visibility test from inside the narrow tunnel always
+                // hit its wall). It tapers away from 1 to 4 cm inside the mouth: the eel reads as going into the hole)
+                if t > 1 { k = max(0.02, min(k, 1 - (t - 1) / 3)) }
+                sh.append(k)
             case .travel:
                 let a = headArc - s
                 pts.append(railPoint(a))
