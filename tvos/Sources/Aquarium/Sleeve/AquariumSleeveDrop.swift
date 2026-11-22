@@ -297,6 +297,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var stuckSince: Float = -1
         var handOff = false
         var handOffTime: Float = -1
+        /// Albumlook round 2: held in view above the water for a moment before it is let go (a hand above the frame):
+        /// until `holdUntil` the body sits at its planned release pose plus a small hand sway, asleep (no physics, zero
+        /// velocity published); then the planned release state is restored exactly and it falls as planned.
+        var holdStart: Float = -1, holdUntil: Float = -1
+        var release: (x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>)?
         init(id: Int, track: Track, model: AquariumSleeveModel?, body: AquariumSleeveBody, samples: Int) {
             self.id = id; self.track = track; self.model = model; self.body = body
             hitCooldown = [Float](repeating: 0, count: samples)
@@ -518,6 +523,21 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 if s.placeOnly { launchPlaced(s) } else { launch(s) }
             }
             if hitchMs != nil { hPend += DispatchTime.now().uptimeNanoseconds - pe0 }
+            // albumlook round 2: the held album sways in the hand, then is let go in its exact planned release state
+            for h in sleeves where h.holdUntil >= 0 {
+                guard let r = h.release else { h.holdUntil = -1; continue }
+                if simTime >= h.holdUntil {
+                    h.body.x = r.x; h.body.q = r.q; h.body.v = r.v; h.body.w = r.w
+                    h.body.asleep = false; h.body.restTime = 0
+                    h.holdUntil = -1; h.release = nil
+                } else {
+                    let u = (simTime - h.holdStart) / max(0.01, h.holdUntil - h.holdStart)
+                    let env = sin(Float.pi * u)   // eases in and out: exactly the release pose when it is let go
+                    let ph = simTime * 6.3 + Float(h.id)
+                    h.body.x = r.x + SIMD3(0.35 * sin(ph * 0.7), 0.25 * sin(ph * 1.3), 0.2 * sin(ph * 0.9)) * env
+                    h.body.q = simd_normalize(simd_quatf(angle: 0.025 * sin(ph * 0.8) * env, axis: SIMD3(0, 0, 1)) * simd_quatf(angle: 0.02 * sin(ph * 1.1) * env, axis: SIMD3(1, 0, 0)) * r.q)
+                }
+            }
             let live = sleeves.filter { $0.state != .buried && $0.state != .netted }
             let pt0 = (prof || hitchMs != nil) ? DispatchTime.now().uptimeNanoseconds : 0
             // (a sleeve being buried moves on its own, down into the bed: no contacts for it)
@@ -529,7 +549,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let ps0 = DispatchTime.now().uptimeNanoseconds
             if hitchMs != nil { hSolver += ps0 - pt0 }
             if prof { profTimes[0] += Double(DispatchTime.now().uptimeNanoseconds - pt0) * 1e-6 }
-            for s in live { postStep(s, world: world) }
+            for s in live where s.holdUntil < 0 { postStep(s, world: world) }
             if hitchMs != nil { hPost += DispatchTime.now().uptimeNanoseconds - ps0 }
             particleClock += dt
             // (round 4, the stutter: the bubbles, grains and silt step at 60 Hz, was 120; half the cost, same look)
@@ -563,7 +583,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if hitchMs != nil { hPhys = DispatchTime.now().uptimeNanoseconds }
         // obstacles for the fish: every sleeve in the water
         scene?.movingObstacles = sleeves.compactMap { s in
-            guard s.state != .buried, s.body.immersion > 0.05 else { return nil }
+            // (albumlook round 2: from the first frame it is in view: held over the water, and falling to it)
+            guard s.state != .buried, s.body.immersion > 0.05 || (s.state == .falling && !s.entered) else { return nil }
             let moving = (s.state == .falling && s.contactTime < 0) || s.state == .knocked || s.state == .netted
             return AquariumMovingObstacle(center: s.body.x, orientation: s.body.q,
                                           half: SIMD3(physics.half, physics.half, physics.thickness / 2 + 0.3),
@@ -636,13 +657,17 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             }
             m.node.simdPosition = s.body.x
             m.node.simdOrientation = s.body.q
-            m.setBed(baseSand.height(s.body.x.x, s.body.x.z))
+            // (albumlook: the sand under the foot, dent included, not under the centre: the foot is bedded in it)
+            let foot = s.body.x - s.body.up * physics.half
+            m.setBed(baseSand.height(foot.x, foot.z) + dents.offset(x: foot.x, z: foot.z))
+            if let sc = scene { m.followLight(sc, bed: SIMD3(fx.uniforms.silt.x, fx.uniforms.silt.y, fx.uniforms.silt.z)) }
             // (attaching the component to the scene marks it reflected, which also adds bit 0: undo that)
             if m.node.categoryBitMask != AquariumScene.sleeveCategory | AquariumScene.reflectedCategory { scene?.markSleeve(m.node) }
             m.setSilt(s.siltAmount, bottomWeighted: s.state == .resting || s.state == .propped)
 
             // soaking: none while dry, then over a minute or so (placed sleeves have been in a while)
-            let wet: Float = !s.entered ? 0 : (s.entryTime < 0 ? 1 : (s.fullyIn ? aqSmoothstep(0, 70, t - s.entryTime) : 0))
+            // (albumlook: linear over a minute, so the soak creeping in from the edges shows within seconds)
+            let wet: Float = !s.entered ? 0 : (s.entryTime < 0 ? 1 : (s.fullyIn ? min(1, max(0, t - s.entryTime) / 60) : 0))
             if abs(wet - s.wetShown) > 0.01 { m.setWet(wet); s.wetShown = wet }
             // above the water: the air copy (true depth, no haze), the water copy clipped at the surface
             // (round 4: and the old album lifted out in the net, from its top edge breaking the surface on)
@@ -865,7 +890,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let seed = UInt32(truncatingIfNeeded: AquariumSleeveSticker.hash(s.track.key) &+ UInt64(s.id) &* 7919)
         let m = AquariumSleeveModel(cover: s.track.cover, title: s.track.title, artist: s.track.artist, physics: physics, seed: seed, scene: sc)
         s.model = m
-        s.body.warp = m.warp
+        s.body.warp = m.physicsWarp   // (albumlook: the drawn bow stays out of the physics)
         // live: shaders and textures ready before it enters (this runs on the preparation queue)
         if asynchronous {
             sc.markSleeve(m.node); sc.prepare(m.node)
@@ -957,7 +982,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let right = SIMD3<Float>(cos(sp.yaw), 0, -sin(sp.yaw))
             // the plate settles a few degrees flatter than planned (the foot slides as it braces): plan steep
             let lo = max(65 * Float.pi / 180, min(sp.leanAngle, 74 * Float.pi / 180) - 0.10)
-            let hi = min(81 * Float.pi / 180, max(sp.leanAngle, 70 * Float.pi / 180) + 0.10)
+            // (albumlook: never steeper than 77 degrees from the floor, at least 13 back from upright: an upright board
+            // read as a panel pasted on the picture; it settles a little flatter still)
+            let hi = min(77 * Float.pi / 180, max(sp.leanAngle, 70 * Float.pi / 180) + 0.10)
             var nSolved = 0, nReadable = 0, nClear = 0
             defer { if log { print("  spot '\(sp.name)': \(nSolved) poses, \(nReadable) readable, \(nClear) with a clear corridor") } }
             // round 3b: never a billboard. Turned 6 to 20 degrees off the glass, toward the middle of the tank (the
@@ -968,7 +995,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             var loG = lo, hiG = hi
             if s.imperfect {
                 // shallow (52 to 62 degrees, it slid out a little) or steep (80 to 86, nearly upright against the stone)
-                if ctx.rng.unit() < 0.55 { lo3 = 52 * .pi / 180; hi3 = 62 * .pi / 180 } else { lo3 = 80 * .pi / 180; hi3 = 86 * .pi / 180 }
+                // (albumlook: the steep one is 72 to 77, no longer 80 to 86: nearly upright read as a billboard)
+                if ctx.rng.unit() < 0.55 { lo3 = 52 * .pi / 180; hi3 = 62 * .pi / 180 } else { lo3 = 72 * .pi / 180; hi3 = 77 * .pi / 180 }
                 loG = lo3; hiG = hi3
             }
             // (album landing: three times the tries where animals rule out most poses, the reef)
@@ -989,7 +1017,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // (round 3c: turned either way; toward the middle on even tries, away on odd: a stone at the end of
                 // the tank (D's feet, E's spire) often only takes a board turned away from the middle)
                 let side: Float = attempt % 2 == 0 ? toward : -toward
-                var turn = brisk ? ctx.rng.range(-0.10, 0.10) * wide : side * ctx.rng.range(0.18, 0.36) * (attempt < 8 ? 1 : 0.7)
+                // (albumlook: the gentle pose of a dive or a glide is turned too, was within 6 degrees either
+                // way: those were the square, upright rests in Night Reef and Bright Water; round 2: 15 to 21 degrees,
+                // since a board the steering lets go settles a few degrees squarer than planned)
+                var turn = brisk ? side * ctx.rng.range(0.26, 0.36) : side * ctx.rng.range(0.26, 0.40) * (attempt < 8 ? 1 : 0.8)
                 if s.imperfect { turn = side * ctx.rng.range(0.2, 0.62) }
                 let yaw = sp.yaw + turn
                 let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -(s.imperfect ? ctx.rng.range(4, 16) : (brisk ? 0 : ctx.rng.range(2, 10)) * wide)
@@ -1021,6 +1052,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // composed off-centre like a photograph (a third of the way in, not dead centre)
                 score += scoreGentle ? 0 : max(0, 22 - abs(r.center.x)) * 0.12
                 if corridor < 1.5 { score += 6 + (1.5 - corridor) * 2 }
+                // albumlook: square to the glass (under 10 degrees off it) or within 12 degrees of upright wins only when
+                // no other pose exists
+                if ry < 0.175 || lean > 78 * .pi / 180 { score += 15 }
                 if !readable { score += mostlySeen ? (s.imperfect ? -1.5 : partlyHiddenCost) : 50 }
                 if s.imperfect && !scoreGentle {
                     // (none of the composition penalties: it lies as it fell)
@@ -1495,10 +1529,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 let roll = ctx.rng.range(st.roll.lowerBound, st.roll.upperBound) + s.cornerRoll
                 var q = AquariumSleevePose.leaning(lean: pitch, yaw: yaw) * simd_quatf(angle: roll, axis: SIMD3(0, 0, 1))
                 if ctx.rng.unit() < st.flipChance { q = q * simd_quatf(angle: Float.pi, axis: SIMD3(0, 1, 0)) }   // cover-down: it turns over on the way
-                var v = SIMD3<Float>(ctx.rng.range(-8, 8), -ctx.rng.range(25, 55), ctx.rng.range(-6, 6))
+                // (albumlook round 2: let go from a hand held just over the water, its lower part in view: a gentle
+                // start, 12 to 28 cm/s down, was 25 to 55 from 8 cm up; the fish see it held before it drops)
+                var v = SIMD3<Float>(ctx.rng.range(-8, 8), -ctx.rng.range(12, 28), ctx.rng.range(-6, 6))
                 if st.sideOffset > 0 { v.x = -glideSide * ctx.rng.range(6, 14) }
                 let w = SIMD3<Float>(ctx.rng.gauss(), ctx.rng.gauss(), ctx.rng.gauss()) * 0.5
-                var x = SIMD3<Float>(aim0.x + glideSide * st.sideOffset, tank.waterline + 7 + physics.half * sin(pitch) + 1, aim0.z)
+                var x = SIMD3<Float>(aim0.x + glideSide * st.sideOffset, tank.waterline + 2.5 + physics.half * sin(pitch) + 1, aim0.z)
                 // refine the release by the measured miss (the prediction is the real fall up to touchdown)
                 for _ in 0..<4 {
                     x.x = max(-tank.width / 2 + physics.half + 4, min(tank.width / 2 - physics.half - 4, x.x))
@@ -1568,6 +1604,15 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         s.body.immersion = 0
         s.state = .falling
         s.steerStart = simTime
+        // albumlook round 2: a beat in view first (0.5 to 0.8 s, seeded per song), then let go exactly as planned
+        if AquariumSleeveModel.lookOn && ProcessInfo.processInfo.environment["AQ_SLEEVE_HOLD"] != "0" {
+            let u = Float((AquariumSleeveSticker.hash(s.track.key + "#hold") &* 0x9E37_79B9_7F4A_7C15) >> 54) / 1024
+            s.release = (s.body.x, s.body.q, s.body.v, s.body.w)
+            s.holdStart = simTime; s.holdUntil = simTime + 0.5 + 0.3 * u
+            s.steerStart = s.holdUntil
+            s.body.asleep = true; s.body.v = .zero; s.body.w = .zero
+            print(String(format: "Aquarium: album %d held %.2f s above the water before it is let go", s.id, s.holdUntil - s.holdStart))
+        }
         if log { print(String(format: "sleeve %d '%@' %@ at t=%.2f -> spot %d", s.id, s.track.title, s.arrival.rawValue, simTime, s.spot)) }
         activate(s)
     }
@@ -1866,7 +1911,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(hit.p.x, hit.p.z), t0: simTime + 0.30, amp: a0 * 0.6, k: 1.5, speed: 26, decay: 2.8, width: 3.2))
                 c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(hit.p.x, hit.p.z), t0: simTime + 0.75, amp: a0 * 0.4, k: 1.1, speed: 30, decay: 3.4, width: 4.0))
             }
-            particles.emitSheet(host: sleeves.firstIndex { $0 === s } ?? 0, half: physics.half, halfThick: physics.thickness / 2, count: 900)
+            particles.emitSheet(host: sleeves.firstIndex { $0 === s } ?? 0, half: physics.half, halfThick: physics.thickness / 2, count: 180)   // (albumlook: was 900 specks)
             // the burst of entrained air at the break: a broad spread of sizes, driven down a little way
             // with the plate, then rising; the fine ones linger for many seconds
             particles.emitPlume(at: SIMD3(hit.p.x, wl - 1.2, hit.p.z), along: hit.e, length: physics.side * 1.1,
@@ -1928,14 +1973,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // it rest where it is rather than hold it for seconds more at 600 Hz while the hand straightens it
         // toward the plan (that slow righting read as a hand, and cost 2 to 6 ms a frame)
         if s.state == .falling, !s.handOff, s.bracedTime >= 0, simTime - s.bracedTime > 0.7, !b.asleep,
-           simd_length(b.v) < 1.5, simd_length(b.w) < 0.06, leanDegrees(b) >= 63, b.normal.z > 0.5 {
+           simd_length(b.v) < 1.5, simd_length(b.w) < 0.06, leanDegrees(b) >= 63, b.normal.z > 0.5, restPoseOK(b) || simTime - s.bracedTime > 5 {
             b.asleep = true; b.v = .zero; b.w = .zero
         }
         // round 3: on the sand, nearly still, standing readable and its back within a centimetre of the stone
         // or wood (it rests on it): let it rest. The hand used to keep righting such a plate toward the plan for
         // seconds (5 to 6 s at 600 Hz contacts: the landing's cost, and a slow push that read as a hand)
         if s.state == .falling, !s.handOff, s.contactTime >= 0, simTime - s.contactTime > 0.6, !b.asleep, b.touchedSand,
-           simd_length(b.v) < 1.2, simd_length(b.w) < 0.05, leanDegrees(b) >= 63, b.normal.z > 0.5,
+           simd_length(b.v) < 1.2, simd_length(b.w) < 0.05, leanDegrees(b) >= 63, b.normal.z > 0.5, restPoseOK(b) || simTime - s.contactTime > 5,
            Int((simTime / physics.substep).rounded()) % 12 == 0, hideChecksLeft > 0, simTime - s.lastHideCheck > 0.4 {
             var gap: Float = 1e3
             for j in 1...4 { for i in 0...4 {
@@ -2015,6 +2060,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             switch s.state {
             case .falling:
                 s.state = .resting; s.settledTime = simTime
+                // albumlook: every rest is logged (the app's console is captured): lean from the floor and from upright,
+                // turn off the glass, the spot, the arrival
+                do {
+                    let ld = leanDegrees(b), td = abs(atan2(b.normal.x, b.normal.z)) * 180 / .pi
+                    print(String(format: "Aquarium: album %d rests t=%.1f: lean %.0f deg (%.0f back from upright), turned %.0f deg off the glass, spot '%@', %@%@%@%@",
+                                 s.id, simTime, ld, 90 - ld, td, s.spot >= 0 ? spots[s.spot].name : (s.flat ? "flat on the bed" : "none"), s.arrival.rawValue,
+                                 s.imperfect ? ", imperfect" : "", s.handOff ? ", steering let go" : "", (ld > 78 || td < 10) && !s.flat ? ", OUTSIDE the pose rule" : ""))
+                }
                 // the contacts use the baked hardscape field: a hard landing can leave a stone's exact surface a few
                 // millimetres through the board; ease it off along its face normal (round 3b; at most 3 cm)
                 // (round 4, the stutter: this was a loop of full checks inside one update, up to 50 ms; now one
@@ -2046,6 +2099,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if s.state == .resting || s.state == .propped {
             s.siltAmount = min(0.35, s.deposit)
         }
+    }
+
+    /// Albumlook: a standing rest leans at least 12 degrees back from upright and stands at least about 9 degrees off the
+    /// glass (the early rests used to accept any pose 63 degrees or steeper, so a board could settle square and upright).
+    /// After 5 s braced the early rests accept any pose again (so a board never stays awake at 600 Hz for a whole song).
+    private func restPoseOK(_ b: AquariumSleeveBody) -> Bool {
+        leanDegrees(b) <= 78.5 && abs(atan2(b.normal.x, b.normal.z)) >= 0.16
     }
 
     /// The least gap (cm) between a standing plate's back and the hardscape (the contacts' field), over the upper
@@ -2638,7 +2698,7 @@ final class AquariumSandDents {
             let t = max(0, min(1, simd_dot(q - p0, ab) / L2))
             let d = q - (p0 + ab * t)
             let behind = simd_dot(d, back) > 0
-            let w = width * (behind ? 1.6 : 0.7)
+            let w = width * (behind ? 1.6 : 1.05)   // (albumlook: a wider shade in front of the foot, was 0.7)
             let k = j * W + i
             shade[k] = max(0, shade[k] + amount * exp(-simd_dot(d, d) / (w * w)))
         } }
