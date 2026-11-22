@@ -349,8 +349,14 @@ public final class AquariumReef {
             // bubble tips have their own seats on the live rock
             let marineMix = sc.liveRock != nil
                 // (anemones pass: no toadstool or xenia, they read as cups and bare cylinders)
-                ? ["torch", "bta_orange", "gsp", "bta_purple", "mushroom", "torch", "bta_green", "sebae", "mushroom",
-                   "gsp", "bta_cream", "torch", "mushroom", "bta_orange", "gsp", "bta_purple", "mushroom", "torch"]
+                // (critters2 round 2, 2026-11-21: the four "mushroom" corals are out. Two outside reviews in a row could
+                // not tell what they were: "a flat orange paper cut-out" (2/10), then after a rebuild as domed caps "an
+                // orange-red lump on the rock ... it looks painted on" (3/10). To put them back, restore the entries:
+                // ["torch", "bta_orange", "gsp", "bta_purple", "mushroom", "torch", "bta_green", "sebae", "mushroom",
+                //  "gsp", "bta_cream", "torch", "mushroom", "bta_orange", "gsp", "bta_purple", "mushroom", "torch"];
+                // their look, `AnemoneLook.named("mushroom")`, is kept.)
+                ? ["torch", "bta_orange", "gsp", "bta_purple", "torch", "bta_green", "sebae",
+                   "gsp", "bta_cream", "torch", "bta_orange", "gsp", "bta_purple", "torch"]
                 : ["bta_rose", "toadstool", "bta_orange", "gsp", "mushroom", "sebae", "xenia", "bta_green", "mushroom", "bta_purple",
                    "gsp", "bta_cream", "mushroom", "xenia", "bta_rose", "magnifica", "gsp", "bta_orange", "mushroom", "toadstool", "bta_purple", "xenia"]
             let name = hostNow ? "magnifica" : (comp.marine ? marineMix[(placed - (comp.reefHost != nil ? 1 : 0)) % marineMix.count] : meshNames[placed % meshNames.count])
