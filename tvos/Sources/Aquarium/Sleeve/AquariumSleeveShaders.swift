@@ -105,11 +105,21 @@ enum AQSleeveShaders {
         // never smaller than ~0.8 px, so tiny bubbles shimmer instead of vanishing
         float pxPerCm = scn_frame.projectionTransform[1][1] * scn_frame.viewportSize.y * 0.5 / max(1.0, -cv.z);
         float rpx = R * pxPerCm;
-        float Rs = max(R, 0.8 / pxPerCm);
+        // (a clinging bubble may go below the floor: it shrinks with distance; its light is spread by `cover`)
+        float Rs = max(R, (abs(in.color.y - 0.25) < 0.1 ? 0.55 : 0.8) / pxPerCm);
         float aspect = in.normal.x, spin = in.normal.y;
         float2 e = float2(c.x * Rs * (1.0 + 0.5 * (aspect - 1.0)), c.y * Rs / max(0.4, aspect));
         float cs = cos(spin), sn = sin(spin);
         e = float2(cs * e.x - sn * e.y, sn * e.x + cs * e.y);
+        // albumlook: a bubble clinging to the album (type 0.25, normal = the face's normal): a low dome on the face,
+        // so it foreshortens with the board, squashed along the face's tilt as seen from the camera
+        if (abs(in.color.y - 0.25) < 0.1) {
+            float3 nv = normalize((scn_node.modelViewTransform * float4(in.normal, 0.0)).xyz);
+            float2 nd = length(nv.xy) > 1e-3 ? normalize(nv.xy) : float2(0.0, 1.0);
+            float2 td = float2(-nd.y, nd.x);
+            float sq = clamp(abs(nv.z), 0.3, 1.0);
+            e = td * (c.x * Rs) + nd * (c.y * Rs * sq);
+        }
         cv.xy += e;
         o.pos = scn_frame.projectionTransform * cv;
         o.corner = c;
@@ -295,9 +305,17 @@ enum AQSleeveShaders {
     float sl_bedY;
     float sl_printGain;
     float sl_causGain;
+    float3 sl_light;
+    float4 sl_look;
+    float4 sl_bed;
 
     #pragma body
     constexpr sampler sl_s(filter::linear, address::clamp_to_edge);
+    // albumlook (2026-11-22): sl_light is the tank's key on the album relative to its own gobo-free key
+    // (colour and level: Night Reef's blue, a dim tank's dim light); sl_look x: soak creep (1 on the board's
+    // faces, 0 on the sticker and the rim), y: additive caustic gain (0: off), z: 1 on the copy in the air,
+    // w: the board's side (cm); sl_bed rgb: the bed's colour, w: 1 to bed the foot in grains
+    float sl_isAir = sl_look.z;
     // A sleeve crossing the surface is drawn twice: the copy in the water discards what is above the
     // waterline (sl_clip 1), the copy in the air what is below (sl_clip -1).
     if (sl_clip != 0.0) {
@@ -322,7 +340,25 @@ enum AQSleeveShaders {
         // (most on the raw edge, least behind the shrink wrap)
         float sl_wl = dot(_surface.diffuse.rgb, float3(0.2126, 0.7152, 0.0722));
         _surface.diffuse.rgb = _surface.diffuse.rgb * (1.0 - sl_wet * sl_wetGain); (void)sl_wl;
+        // albumlook: the soak creeps in from the edges (a diffusion front, about 9 cm x sqrt(wet): a couple of
+        // centimetres in the first seconds), ragged, the soaked card darker and a touch richer, a faint tide line
+        // at the front
+        if (sl_look.x > 0.0 && sl_wet > 0.001) {
+            float2 sl_tu = _surface.diffuseTexcoord;
+            float sl_e = min(min(sl_tu.x, 1.0 - sl_tu.x), min(sl_tu.y, 1.0 - sl_tu.y)) * sl_look.w;
+            float sl_rag = (sl_vnoise(sl_tu * 9.0) - 0.5) * 3.0 + (sl_vnoise(sl_tu * 41.0) - 0.5) * 1.0;
+            float sl_front = 11.0 * sqrt(sl_wet) * sl_look.x;
+            float sl_d = sl_e + sl_rag - sl_front;
+            float sl_soaked = 1.0 - smoothstep(-0.8, 0.8, sl_d);
+            float3 sl_sd = _surface.diffuse.rgb;
+            float sl_sl = dot(sl_sd, float3(0.2126, 0.7152, 0.0722));
+            sl_sd = max(float3(0.0), mix(float3(sl_sl), sl_sd, 1.12)) * 0.55;
+            _surface.diffuse.rgb = mix(_surface.diffuse.rgb, sl_sd, sl_soaked);
+            _surface.diffuse.rgb *= 1.0 - 0.10 * exp(-sl_d * sl_d / 0.5) * step(0.05, sl_front);
+        }
     }
+    // albumlook: the album in the tank's own light (not in its gobo-free key's near white): only under water
+    if (sl_isAir < 0.5) { _surface.diffuse.rgb *= sl_light; }
     // The key light's caustic gobo does not change with depth, so on a steep face it lays down perfectly
     // straight, even streaks (a real caustic refocuses with depth and breaks up down a vertical face),
     // which read as brushed metal. Divide the gobo's pattern out of the albedo and put back a version
@@ -346,6 +382,18 @@ enum AQSleeveShaders {
         _surface.diffuse.rgb *= sl_ratio;
         // the film's highlights follow the same soft light (no straight caustic streaks in the gloss)
         _surface.clearCoat *= sl_ratio;
+        // albumlook: the tank's moving caustic net on the face, as on the fish (FishSkinLight): the live texture
+        // looked up down the light's slant (so it runs over a steep face, not down it in streaks), its bright
+        // filaments only (above their own blur), sharper near the surface and softer with depth, added as the
+        // light it is. sl_look.y carries the key's level, so a dim tank gets a dim dapple.
+        if (sl_look.y > 0.0) {
+            float sl_dep = max(0.0, sl_waterline - sl_wp.y);
+            float2 sl_q = (float2(sl_wp.x + 0.22 * sl_wp.y, sl_wp.z - 0.4 * sl_wp.y) - sl_causRect.xy) / sl_causRect.zw;
+            float sl_cl = sl_caus.sample(sl_cs, sl_q, level(0.4 + sl_dep * 0.03)).r;
+            float sl_cm2 = sl_caus.sample(sl_cs, sl_q, level(3.0)).r;
+            float sl_rip = clamp(sl_cl - sl_cm2, 0.0, 1.2) * mix(0.55, 1.0, sl_lit);
+            _surface.emission.rgb += _surface.diffuse.rgb * sl_rip * sl_look.y;
+        }
     }
     // Light in the water comes from above: a steep face sees less of the bright surface the lower it is, the
     // bed beside it shades its foot, and where it meets the sand it is in the crease's shadow (round 3: the
@@ -355,16 +403,34 @@ enum AQSleeveShaders {
         float3 sl_wno = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
         float sl_h = max(0.0, sl_wpo.y - sl_bedY);
         float sl_up = 1.0 - abs(sl_wno.y);
-        float sl_sky = mix(0.80, 1.0, smoothstep(0.0, 38.0, sl_h));
-        float sl_crease = mix(0.50, 1.0, smoothstep(0.0, 6.0, sl_h));
+        // (albumlook: a stronger fall from the top edge to the foot: 0.62 at the bed, was 0.80; the crease a
+        // little wider; sl_bedY is now the sand under the foot, not under the centre)
+        float sl_sky = mix(0.62, 1.0, smoothstep(0.0, 42.0, sl_h));
+        float sl_crease = mix(0.42, 1.0, smoothstep(0.0, 7.0, sl_h));
         _surface.diffuse.rgb *= mix(1.0, sl_sky * sl_crease, sl_up);
         _surface.clearCoat *= mix(1.0, sl_crease, sl_up);
+        // albumlook: the foot sits in the bed: grains heaped against it over the last few millimetres (ragged, the
+        // bed's own colour, damp and matte), and nothing of the board's edge shows below the sand line
+        if (sl_bed.w > 0.0 && sl_isAir < 0.5) {
+            float sl_hb = sl_wpo.y - sl_bedY;
+            float2 sl_gq = float2(sl_wpo.x + sl_wpo.z, sl_wpo.y) * 3.1;
+            float sl_gn = sl_vnoise(sl_gq) * 0.6 + sl_vnoise(sl_gq * 3.7) * 0.4;
+            float sl_g = 1.0 - smoothstep(0.15, 0.85, sl_hb + (sl_gn - 0.5) * 0.7);
+            float sl_gr = 0.7 + 0.6 * sl_vhash(floor(sl_gq * 6.0));
+            _surface.diffuse.rgb = mix(_surface.diffuse.rgb, sl_bed.rgb * 0.62 * sl_gr * sl_light, sl_g * sl_bed.w);
+            _surface.roughness = mix(_surface.roughness, 1.0, sl_g);
+            _surface.clearCoat *= 1.0 - sl_g;
+        }
     }
     // the laminate's sheen: broad and soft, and only toward grazing (Fresnel); face-on it barely veils the print
     {
         float3 sl_vv = normalize(-_surface.position);
         float sl_ndv = saturate(dot(normalize(_surface.normal), sl_vv));
         _surface.clearCoat *= mix(0.25, 1.0, pow(1.0 - sl_ndv, 3.0));
+        // albumlook: the film's gloss no wetter than a soaked laminate: at the build's 0.14 to 0.3 the record's ring in
+        // the wrap caught the bright surround as a pale disc that popped in and out for a frame or two as the board
+        // rocked (gone with the coat off, AQ_SLEEVE_EXP=nocoat); blurred, it is a broad soft sheen
+        if (sl_bed.w > 0.0) { _surface.clearCoatRoughness = max(_surface.clearCoatRoughness, 0.45); }
     }
     float2 sl_uv = _surface.diffuseTexcoord;
     float4 sl_cm = sl_coat.sample(sl_s, sl_uv);
@@ -394,6 +460,89 @@ enum AQSleeveShaders {
     _surface.roughness = mix(_surface.roughness, 0.95, sl_cov);
     _surface.metalness *= 1.0 - sl_cov;
     _surface.clearCoat *= 1.0 - sl_cov;
+    // albumlook: while it crosses the surface, the meniscus where the water climbs the board, seen from below: a
+    // thin silvery line (the underside of the surface mirrors the lit water) right across the join with the part
+    // in the air, wavering a little
+    if (sl_clip > 0.0 && sl_bed.w > 0.0) {
+        float3 sl_mp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+        float sl_md = sl_waterline - sl_mp.y - 0.08 * sin(sl_mp.x * 0.9 + scn_frame.time * 5.0);
+        float sl_mb = exp(-sl_md * sl_md / 0.10) * step(-0.2, sl_md);
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.62, 0.66, 0.66) * sl_light, sl_mb * 0.8);
+        _surface.clearCoat = mix(_surface.clearCoat, 1.0, sl_mb);
+    }
+    """
+
+    /// albumlook: the copy of the album in the AIR (above the waterline, while it crosses the surface, going in or
+    /// coming out). No SceneKit light reaches it: the key and the bar are the light under the water, and the bar
+    /// hangs behind it, shining down past its back. It is lit as the tank's other things in the air are
+    /// (`AquariumTank.airLitFragment`): the dim room, the lit water glowing up at it from just below (strongest
+    /// near the surface), the fixture only where the board's top edge and back face it. So its room-side face is
+    /// much darker than the part under water (in a blue night tank close to a silhouette), crisp (no haze, no
+    /// caustics, no water tint), and when it has been under water (sl_airP.w) it is wet: a glossier film with water
+    /// running off it in thin moving streaks that catch the water's glow. Discards below the waterline, so every
+    /// part of the copy (the sticker's edge too) clips.
+    static let sleeveAirFragment = """
+    float sl_ahash(float2 p) {
+        float3 p3 = fract(float3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+    }
+    float sl_anoise(float2 p) {
+        float2 i = floor(p), f = fract(p);
+        float2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(sl_ahash(i), sl_ahash(i + float2(1, 0)), u.x), mix(sl_ahash(i + float2(0, 1)), sl_ahash(i + float2(1, 1)), u.x), u.y);
+    }
+
+    #pragma arguments
+    float4 aq_fixLight;
+    float4 sl_airP;
+    float sl_airRoom;
+
+    #pragma body
+    float3 aWp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    if (aWp.y < sl_airP.x) discard_fragment();
+    float3 aN = normalize(_surface.normal);
+    float3 aV = normalize(-_surface.position);
+    float3 aNw = normalize((scn_frame.inverseViewTransform * float4(aN, 0.0)).xyz);
+    float3 aVw = normalize((scn_frame.inverseViewTransform * float4(aV, 0.0)).xyz);
+    float aWet = sl_airP.w;
+    float aUp = aWp.y - sl_airP.x;                       // cm above the water
+    float3 aL = aq_fixLight.rgb;
+    float aLv = max(max(aL.r, aL.g), aL.b);
+    float3 aTank = (float3(0.06, 0.11, 0.11) + aL * 0.07) * (0.25 + 0.75 * aLv);
+    float3 aRoom = float3(0.018, 0.016, 0.014) * sl_airRoom;
+    float3 aCeil = float3(0.008, 0.008, 0.009) + aL * 0.012;
+    // the fixture: a long bar at (any x, sl_airP.y, sl_airP.z)
+    float3 aToBar = float3(0.0, sl_airP.y - aWp.y, sl_airP.z - aWp.z);
+    float aBarD = length(aToBar);
+    float3 aLb = aToBar / max(1e-3, aBarD);
+    // running water: thin streaks down the face, wavering, sliding down at a few cm/s and thinning out above
+    // (world space, cm: the copy's materials include the sticker's edge, which has no texture coordinates)
+    float aCol = (aWp.x + 0.3 * aWp.z) * 1.1 + 0.9 * sin(aWp.y * 0.15 + aWp.x * 0.3);
+    float aStreak = smoothstep(0.80, 0.98, sl_anoise(float2(aCol, aWp.y * 0.05 + scn_frame.time * 0.16)));
+    aStreak *= smoothstep(0.35, 0.65, sl_anoise(float2(aCol * 0.13, 3.1))) * aWet;
+    float3 aNs = normalize(aNw + float3(0.35, -0.25, 0.0) * aStreak * (sl_anoise(float2(aCol * 3.0, aWp.y * 0.9)) - 0.5));
+    // light: the room, the water's glow from below (a horizontal bright plane just under it), the fixture's spill
+    float aNear = exp(-aUp / 3.5);
+    float3 aIrr = aRoom * 2.2 + aTank * (0.08 + 0.60 * max(0.0, -aNw.y) + 0.30 * aNear) + aL * 0.40 * max(0.0, dot(aNw, aLb)) / (1.0 + aBarD * 0.04);
+    float3 aBase = _surface.diffuse.rgb * (1.0 - 0.22 * aWet);
+    // the film: a dry shrink wrap is a little glossy; a wet board is a wet mirror
+    float3 aR = reflect(-aVw, aNs);
+    float aRough = mix(0.35, 0.10, aWet);
+    float aDown = smoothstep(0.03, 0.22 + aRough * 0.35, -aR.y);
+    float aUpR = smoothstep(0.05, 0.55 + aRough * 0.3, aR.y);
+    float3 aEnv = mix(mix(aRoom, aTank * 1.4, aDown), aCeil, aUpR);
+    aEnv += aL * pow(max(0.0, dot(aR, aLb)), mix(30.0, 160.0, aWet)) * 1.6;
+    float aNV = clamp(dot(aNs, aVw), 0.0, 1.0);
+    float aF5 = pow(1.0 - aNV, 5.0);
+    float aF = (0.04 + 0.96 * aF5) * mix(0.5, 1.0, aWet);
+    float3 aOut = aBase * aIrr + aF * aEnv;
+    // the streaks catch the water's glow and the room as a bright thread each
+    aOut += aStreak * (aTank * 0.55 + aRoom * 3.0) * (0.4 + 0.6 * aNear);
+    // the meniscus climbing the board just above the waterline: a fine bright wet line
+    float aMen = exp(-aUp * aUp / 0.04);
+    aOut = mix(aOut, aTank * 1.6 + aRoom * 4.0, aMen * 0.75);
+    _output.color = float4(aOut, 1.0);
     """
 
     /// The sand bed follows the dent map: height in r (cm), fresh silt deposit in g.

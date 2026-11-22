@@ -631,13 +631,17 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             }
             m.node.simdPosition = s.body.x
             m.node.simdOrientation = s.body.q
-            m.setBed(baseSand.height(s.body.x.x, s.body.x.z))
+            // (albumlook: the sand under the foot, dent included, not under the centre: the foot is bedded in it)
+            let foot = s.body.x - s.body.up * physics.half
+            m.setBed(baseSand.height(foot.x, foot.z) + dents.offset(x: foot.x, z: foot.z))
+            if let sc = scene { m.followLight(sc, bed: SIMD3(fx.uniforms.silt.x, fx.uniforms.silt.y, fx.uniforms.silt.z)) }
             // (attaching the component to the scene marks it reflected, which also adds bit 0: undo that)
             if m.node.categoryBitMask != AquariumScene.sleeveCategory | AquariumScene.reflectedCategory { scene?.markSleeve(m.node) }
             m.setSilt(s.siltAmount, bottomWeighted: s.state == .resting || s.state == .propped)
 
             // soaking: none while dry, then over a minute or so (placed sleeves have been in a while)
-            let wet: Float = !s.entered ? 0 : (s.entryTime < 0 ? 1 : (s.fullyIn ? aqSmoothstep(0, 70, t - s.entryTime) : 0))
+            // (albumlook: linear over a minute, so the soak creeping in from the edges shows within seconds)
+            let wet: Float = !s.entered ? 0 : (s.entryTime < 0 ? 1 : (s.fullyIn ? min(1, max(0, t - s.entryTime) / 60) : 0))
             if abs(wet - s.wetShown) > 0.01 { m.setWet(wet); s.wetShown = wet }
             // above the water: the air copy (true depth, no haze), the water copy clipped at the surface
             // (round 4: and the old album lifted out in the net, from its top edge breaking the surface on)
@@ -1860,7 +1864,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(hit.p.x, hit.p.z), t0: simTime + 0.30, amp: a0 * 0.6, k: 1.5, speed: 26, decay: 2.8, width: 3.2))
                 c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(hit.p.x, hit.p.z), t0: simTime + 0.75, amp: a0 * 0.4, k: 1.1, speed: 30, decay: 3.4, width: 4.0))
             }
-            particles.emitSheet(host: sleeves.firstIndex { $0 === s } ?? 0, half: physics.half, halfThick: physics.thickness / 2, count: 900)
+            particles.emitSheet(host: sleeves.firstIndex { $0 === s } ?? 0, half: physics.half, halfThick: physics.thickness / 2, count: 180)   // (albumlook: was 900 specks)
             // the burst of entrained air at the break: a broad spread of sizes, driven down a little way
             // with the plate, then rising; the fine ones linger for many seconds
             particles.emitPlume(at: SIMD3(hit.p.x, wl - 1.2, hit.p.z), along: hit.e, length: physics.side * 1.1,
@@ -2602,7 +2606,7 @@ final class AquariumSandDents {
             let t = max(0, min(1, simd_dot(q - p0, ab) / L2))
             let d = q - (p0 + ab * t)
             let behind = simd_dot(d, back) > 0
-            let w = width * (behind ? 1.6 : 0.7)
+            let w = width * (behind ? 1.6 : 1.05)   // (albumlook: a wider shade in front of the foot, was 0.7)
             let k = j * W + i
             shade[k] = max(0, shade[k] + amount * exp(-simd_dot(d, d) / (w * w)))
         } }

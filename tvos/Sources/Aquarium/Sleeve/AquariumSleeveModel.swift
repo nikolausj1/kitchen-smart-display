@@ -79,6 +79,24 @@ final class AquariumSleeveModel {
     /// dapple plays over it (it was a third, now about as strong as on the stones). AQ_SLEEVE_PRINT / AQ_SLEEVE_CAUS.
     static var printGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_PRINT"] ?? "") ?? 0.70
     static var causticGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_CAUS"] ?? "") ?? 0.55
+    /// Albumlook (2026-11-22) launch switches, the `FishSkinLight` pattern: `-debug.aqSleeveLook 0` (env
+    /// `AQ_SLEEVE_LOOK=0`) goes back to the old look (the album in its own near-white key, no soak creep, no bedded
+    /// foot, the air copy lit by the water's lights); `-debug.aqSleeveCaustics 0` (env `AQ_SLEEVE_CAUSTICS=0`)
+    /// drops the added caustic net (two texture taps per album fragment).
+    static func flag(_ name: String, env: String) -> Bool {
+        if ProcessInfo.processInfo.environment[env] == "0" { return false }
+        let d = UserDefaults.standard
+        if d.object(forKey: "debug.aq" + name) != nil { return d.integer(forKey: "debug.aq" + name) != 0 }
+        return true
+    }
+    static let lookOn = flag("SleeveLook", env: "AQ_SLEEVE_LOOK")
+    static let causticsOn = lookOn && flag("SleeveCaustics", env: "AQ_SLEEVE_CAUSTICS")
+    /// The album's share of the tank's key (tuned in pictures: white art no brighter than the lit bed beside it).
+    /// `AQ_SLEEVE_LIGHT`. The caustic net's gain, `AQ_SLEEVE_CAUSADD`. The room's light on the part in the air,
+    /// `AQ_SLEEVE_AIRROOM` (1: the level the tank's other things in the air are lit by).
+    static let lightGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_LIGHT"] ?? "") ?? 0.50
+    static let causticAdd: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_CAUSADD"] ?? "") ?? 0.30
+    static let airRoom: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_AIRROOM"] ?? "") ?? 1.0
     let node = SCNNode()
     let physics: AquariumSleevePhysics
     let seed: UInt32
@@ -92,11 +110,17 @@ final class AquariumSleeveModel {
 
     init(cover: CGImage?, title: String, artist: String, physics: AquariumSleevePhysics, seed: UInt32, scene: AquariumScene) {
         tankTop = scene.tank.height + 0.3
+        airGeom = SIMD3(scene.tank.waterline, scene.tank.height + AquariumTank.fixtureLift + AquariumTank.fixtureThick / 2,
+                        AquariumTank.fixtureCentreZ(scene.tank))
         self.physics = physics
         self.seed = seed
         var r = AquariumRandom(seed: UInt64(seed) &* 0x9E37_79B9 &+ 17)
         let a = physics.half
-        let bowX = r.range(-0.16, 0.16), bowY = r.range(-0.10, 0.10), twist = r.range(-0.10, 0.10)
+        // albumlook: a soaked board bows: its paper back takes up water and swells against the laminated front, so the
+        // edges come forward a few millimetres (was +-0.16 cm either way, invisible at the TV preset)
+        let bowX = AquariumSleeveModel.lookOn ? r.range(0.30, 0.55) : r.range(-0.16, 0.16)
+        let bowY = AquariumSleeveModel.lookOn ? r.range(0.10, 0.25) : r.range(-0.10, 0.10)
+        let twist = r.range(-0.10, 0.10)
         let dog = Int(r.unit() * 4) % 4
         let dogAmt = r.range(0.10, 0.28), dogSize = r.range(2.5, 5.0)
         warp = { x, y in
@@ -164,6 +188,7 @@ final class AquariumSleeveModel {
             m.setValue(NSNumber(value: AquariumSleeveModel.printGain), forKey: "sl_printGain")
             m.setValue(NSNumber(value: AquariumSleeveModel.causticGain), forKey: "sl_causGain")
             AquariumSleeveModel.setCaustic(on: m, scene: scene)
+            AquariumSleeveModel.setLookDefaults(on: m, soak: 1, side: physics.side)
         }
         // The board is fully rough: with the key straight overhead and the face turned to the camera, a
         // glossier base laid a broad grey sheen over the whole print (a dark cover read as grey). The
@@ -177,6 +202,7 @@ final class AquariumSleeveModel {
         rimMaterial.setValue(NSNumber(value: 0.30), forKey: "sl_wetGain")
         backMaterial.setValue(NSNumber(value: 0.16), forKey: "sl_wetGain")
         rimMaterial.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_coat")
+        rimMaterial.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, physics.side)), forKey: "sl_look")
 
         // Round 3b: the environment light (the underwater env map at 2.4) lit the steep printed face as much as
         // the key lights the sand, so the cover glowed against the dark rocks beside it. A board standing in the
@@ -210,12 +236,14 @@ final class AquariumSleeveModel {
         if let a = airCopy { return a }
         let c = node.clone()
         c.name = "sleeve.air"
+        var airMats: [SCNMaterial] = []
         c.enumerateHierarchy { n, _ in
             guard let g = n.geometry?.copy() as? SCNGeometry else { return }
             g.materials = g.materials.map { m0 in
                 let m = m0.copy() as! SCNMaterial
                 var mods = m.shaderModifiers ?? [:]
-                mods[.fragment] = nil          // no water medium
+                // no water medium; albumlook: lit as a thing in the air (AQSleeveShaders.sleeveAirFragment)
+                mods[.fragment] = AquariumSleeveModel.lookOn ? AQSleeveShaders.sleeveAirFragment : nil
                 m.shaderModifiers = mods
                 if mods[.surface] != nil {
                     m.setValue(NSNumber(value: -1), forKey: "sl_clip")
@@ -224,13 +252,105 @@ final class AquariumSleeveModel {
                     // at its true depth, in front of the bar; the old cut at the rim read as the album going into it
                     m.setValue(NSNumber(value: 1e4), forKey: "sl_ceiling")
                     m.setValue(NSNumber(value: 0), forKey: "sl_causMode")
+                    // (albumlook: no tank light, no fall toward the bed, no grains: it is in the air)
+                    var look = (m.value(forKey: "sl_look") as? NSValue)?.scnVector4Value ?? SCNVector4(0, 0, 0, physics.side)
+                    look.y = 0; look.z = 1
+                    m.setValue(NSValue(scnVector4: look), forKey: "sl_look")
+                    m.setValue(NSNumber(value: -100), forKey: "sl_bedY")
+                }
+                if AquariumSleeveModel.lookOn {
+                    m.setValue(NSNumber(value: AquariumSleeveModel.airRoom), forKey: "sl_airRoom")
+                    airMats.append(m)
                 }
                 return m
             }
             n.geometry = g
         }
+        airMaterials = airMats
         airCopy = c
+        pushAir()
         return c
+    }
+
+    // MARK: albumlook: the tank's light on the album
+
+    private(set) var airMaterials: [SCNMaterial] = []
+    private var wetNow: Float = 0
+    private var fixLight = SIMD4<Float>(1, 0.98, 0.95, 0)
+    private var airGeom = SIMD3<Float>(0, 0, 0)   // waterline, the bar's height, the bar's z
+    private var lightShown = SIMD3<Float>(-1, -1, -1), causShown: Float = -1, fixShown = SIMD4<Float>(-1, -1, -1, -1), wetAirShown: Float = -1
+    private var bedTint = SIMD3<Float>(0.46, 0.42, 0.36), bedShownTint = SIMD3<Float>(-1, -1, -1)
+
+    /// The new uniforms' starting values on one of the album's materials (also the sticker's).
+    static func setLookDefaults(on m: SCNMaterial, soak: Float, side: Float) {
+        m.setValue(NSValue(scnVector3: SCNVector3(1, 1, 1)), forKey: "sl_light")
+        m.setValue(NSValue(scnVector4: SCNVector4(lookOn ? soak : 0, 0, 0, side)), forKey: "sl_look")
+        m.setValue(NSValue(scnVector4: SCNVector4(0.46, 0.42, 0.36, lookOn ? 1 : 0)), forKey: "sl_bed")
+    }
+
+    private var lookMaterials: [SCNMaterial] { [frontMaterial, backMaterial, rimMaterial] + (sticker.map { [$0.material] } ?? []) }
+
+    /// Each update (cheap: a few colour reads; materials only when a value moves): the tank's key on the album
+    /// relative to the album's own gobo-free key (`AquariumLighting.keyClean`, near white and floored so the cover
+    /// read at night: it lit the board brighter and whiter than anything round it, warm white in Night Reef's blue),
+    /// the key's level for the caustic net, the fixture's light for the part in the air, the bed's colour.
+    func followLight(_ scene: AquariumScene, bed: SIMD3<Float>) {
+        guard AquariumSleeveModel.lookOn else { return }
+        let lit = scene.lighting
+        func rgb(_ c: Any?) -> SIMD3<Float> {
+            var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
+            #if os(macOS)
+            (c as? AQColor)?.usingColorSpace(.sRGB)?.getRed(&r, green: &g, blue: &b, alpha: &a)
+            #else
+            _ = (c as? AQColor)?.getRed(&r, green: &g, blue: &b, alpha: &a)
+            #endif
+            return SIMD3(Float(r), Float(g), Float(b))
+        }
+        let k = rgb(lit.key.color) * Float(lit.key.intensity)
+        let kc = rgb(lit.keyClean.color) * Float(max(1, lit.keyClean.intensity))
+        var ratio = simd_clamp(k / simd_max(kc, SIMD3(repeating: 1e-3)), SIMD3(repeating: 0.02), SIMD3(repeating: 2.5)) * AquariumSleeveModel.lightGain
+        // (the cover must stay recognisable from the couch: never below a fifth of its own key in brightness)
+        let lum = simd_dot(ratio, SIMD3<Float>(0.2126, 0.7152, 0.0722))
+        if lum < 0.2 { ratio *= 0.2 / max(1e-3, lum) }
+        if simd_reduce_max(simd_abs(ratio - lightShown)) > 0.004 {
+            lightShown = ratio
+            let v = NSValue(scnVector3: SCNVector3(ratio))
+            for m in lookMaterials { m.setValue(v, forKey: "sl_light") }
+        }
+        let caus = AquariumSleeveModel.causticsOn ? AquariumSleeveModel.causticAdd * min(1.5, Float(lit.key.intensity) / 1500) : 0
+        if abs(caus - causShown) > 0.004 {
+            causShown = caus
+            for (i, m) in lookMaterials.enumerated() {
+                let soak: Float = i < 2 ? 1 : 0
+                m.setValue(NSValue(scnVector4: SCNVector4(soak, caus, 0, physics.side)), forKey: "sl_look")
+            }
+        }
+        if simd_reduce_max(simd_abs(bed - bedShownTint)) > 0.004 {
+            bedShownTint = bed
+            let v = NSValue(scnVector4: SCNVector4(bed.x, bed.y, bed.z, 1))
+            for m in lookMaterials { m.setValue(v, forKey: "sl_bed") }
+        }
+        // the fixture's light, as AquariumScene.pushFixtureLight hands it to the tank's things in the air
+        let bc = rgb(lit.bar.color), lv = Float(lit.bar.intensity / 900)
+        let mx = max(bc.x, max(bc.y, bc.z), 1e-3)
+        let blue = max(0, min(1, (bc.z - max(bc.x, bc.y)) / mx * 1.5))
+        fixLight = SIMD4(bc * lv, blue)
+        pushAir()
+    }
+
+    private func pushAir() {
+        guard !airMaterials.isEmpty else { return }
+        let w: Float = wetNow > 0.001 ? 1 : 0
+        if simd_reduce_max(simd_abs(fixLight - fixShown)) > 0.004 || w != wetAirShown {
+            fixShown = fixLight; wetAirShown = w
+            let fv = NSValue(scnVector4: SCNVector4(fixLight))
+            let pv = NSValue(scnVector4: SCNVector4(airGeom.x, airGeom.y, airGeom.z, w))
+            for m in airMaterials {
+                m.setValue(fv, forKey: "aq_fixLight")
+                m.setValue(pv, forKey: "sl_airP")
+                m.setValue(NSNumber(value: wetNow), forKey: "sl_wet")
+            }
+        }
     }
 
     /// Clip the in-water node at the waterline (while it crosses) or not.
@@ -260,6 +380,10 @@ final class AquariumSleeveModel {
     func setWet(_ amount: Float) {
         for m in [frontMaterial, backMaterial, rimMaterial] { m.setValue(NSNumber(value: amount), forKey: "sl_wet") }
         sticker?.setWet(amount)
+        // (albumlook: the copy in the air follows: dry going in, soaked and running with water coming out)
+        wetNow = amount
+        wetAirShown = -1
+        pushAir()
     }
 
     /// The bed height under the sleeve (true cm): its foot darkens toward it (contact shade, less skylight).
@@ -600,7 +724,9 @@ enum AquariumSleeveArt {
                 var c: SIMD3<Float>
                 switch seg {
                 case 1:   // the opening: front sheet, a dark gap, back sheet; raw board on the cut
-                    if abs(v - 0.5) < 0.09 { c = SIMD3(0.05, 0.05, 0.05) }
+                    // (albumlook: the gap between the sheets is a hairline of shadow, not a black band: at the TV
+                    // preset it drew a dark line down the whole right edge, read as a seam beside the album)
+                    if abs(v - 0.5) < 0.035 { c = board * 0.35 }
                     else { c = board * (0.9 + 0.2 * n) }
                 case 3:   // the spine: printed band in the accent with tiny type marks
                     c = accent * 0.8

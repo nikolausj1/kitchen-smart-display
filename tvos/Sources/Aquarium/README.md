@@ -1,8 +1,8 @@
 ---
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
-modified: 2026-11-13
-version: 2.9
+modified: 2026-11-22
+version: 2.10
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -1237,6 +1237,40 @@ at most 2400 particles, one draw call.
 - Round 3: a sleeve at rest stops being righted once it stands readable, touching its support, within 4 cm and 10
   degrees of the plan with nothing across the art (the slow push toward the plan read as a hand and kept the 600 Hz
   contacts running for 5 to 6 s).
+
+### Albumlook (overnight, 2026-11-22): the album in the tank's light, in the air, wet, bedded
+
+- **In the tank's light.** The album keeps its own gobo-free key (`keyClean`, near white, floored so a cover read at
+  night), but its printed albedo is multiplied by `sl_light`, the scene key's colour and level over `keyClean`'s
+  (read from the two lights every update, times `AQ_SLEEVE_LIGHT`, default 0.50, never under a fifth in brightness):
+  Night Reef's album takes its blue night, a dim tank's album is dim, and white art is no brighter than the lit bed.
+  The fall from the top edge to the foot is stronger (0.62 at the bed, was 0.80), and `sl_bedY` is the sand under
+  the FOOT (dent included), not under the centre.
+- **Caustics.** The live caustic texture, looked up down the light's slant (as `FishSkinLight`), its bright filaments
+  only (level 0 to 3 against level 3), added as emission scaled by the key's level (`AQ_SLEEVE_CAUSADD`, 0.30). Two
+  texture taps per album fragment; `-debug.aqSleeveCaustics 0` / `AQ_SLEEVE_CAUSTICS=0` drops them.
+- **The part in the air** (`AQSleeveShaders.sleeveAirFragment` on every material of the air copy): no SceneKit light
+  (the key and the bar are the light under the water, and the bar hangs behind the board), lit as the tank's other
+  things in the air (`AquariumTank.airLitFragment`): the room (`AQ_SLEEVE_AIRROOM`, 1.0), the lit water glowing up
+  from just below, the fixture's spill only where the top edge and the back face it (`aq_fixLight`, computed as
+  `pushFixtureLight` does). So the room-side face is far darker than the part under water (Night Reef: a silhouette
+  with a lit top edge against the bar), crisp, no haze, caustics or tint. An album that has been under water is wet
+  in the air: a glossier film and thin streaks of water running down it at about 3 cm/s. The water copy draws the
+  meniscus across the join: a thin silvery line just under the waterline, wavering.
+- **Wet.** The soak creeps in from the edges: a ragged front at 11 cm x sqrt(wet), wet now linear over 60 s (a couple
+  of centimetres within the first seconds), the soaked card 0.55 as bright and a touch richer, a faint tide line. The
+  board bows a few millimetres (its paper back swells against the laminated front, the edges come forward).
+- **Clinging air.** 180 bubbles (was 900 specks), 0.5 to 3.4 mm, in loose clusters, drawn as domes lying on the face
+  (sprite type 0.25: foreshortened with the board, shrinking with distance). They let go at 0.09 / stick a second at
+  rest (stick log-uniform 0.5 to 2.6; 4 percent 5 to 9), faster in the shear of the fall: few are left 10 to 15 s
+  after the landing, the last within about a minute. Before, 5 percent were stuck for good.
+- **The foot.** Within the last few millimetres above the sand the board takes the bed's colour (`fx.uniforms.silt`),
+  grainy and ragged, matte; the contact shade in front of the foot is wider (1.05 of its width, was 0.7). The open
+  edge's gap between the sheets is a hairline of shadow (it drew a dark line down the whole right edge).
+- `-debug.aqSleeveLook 0` / `AQ_SLEEVE_LOOK=0`: all of the above off (the old look).
+- **The pale disc.** The record's ring in the wrap's normal map caught the bright surround in the clear coat as a pale
+  disc that popped in for a frame or two while the board rocked (gone with `AQ_SLEEVE_EXP=nocoat`); the coat's
+  roughness is now at least 0.45 (a broad soft sheen).
 
 ### Flags and cost
 
