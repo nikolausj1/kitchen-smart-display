@@ -1259,7 +1259,8 @@ at most 2400 particles, one draw call.
   meniscus across the join: a thin silvery line just under the waterline, wavering.
 - **Wet.** The soak creeps in from the edges: a ragged front at 11 cm x sqrt(wet), wet now linear over 60 s (a couple
   of centimetres within the first seconds), the soaked card 0.55 as bright and a touch richer, a faint tide line. The
-  board bows a few millimetres (its paper back swells against the laminated front, the edges come forward).
+  board is drawn bowed a few millimetres (its paper back swells against the laminated front, the edges come
+  forward); the physics keeps the build's warp (`physicsWarp`), so falls, plans and landings are unchanged.
 - **Clinging air.** 180 bubbles (was 900 specks), 0.5 to 3.4 mm, in loose clusters, drawn as domes lying on the face
   (sprite type 0.25: foreshortened with the board, shrinking with distance). They let go at 0.09 / stick a second at
   rest (stick log-uniform 0.5 to 2.6; 4 percent 5 to 9), faster in the shear of the fall: few are left 10 to 15 s

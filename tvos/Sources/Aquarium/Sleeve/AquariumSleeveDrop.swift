@@ -863,7 +863,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let seed = UInt32(truncatingIfNeeded: AquariumSleeveSticker.hash(s.track.key) &+ UInt64(s.id) &* 7919)
         let m = AquariumSleeveModel(cover: s.track.cover, title: s.track.title, artist: s.track.artist, physics: physics, seed: seed, scene: sc)
         s.model = m
-        s.body.warp = m.warp
+        s.body.warp = m.physicsWarp   // (albumlook: the drawn bow stays out of the physics)
         // live: shaders and textures ready before it enters (this runs on the preparation queue)
         if asynchronous {
             sc.markSleeve(m.node); sc.prepare(m.node)

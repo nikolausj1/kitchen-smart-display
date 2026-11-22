@@ -102,6 +102,8 @@ final class AquariumSleeveModel {
     let seed: UInt32
     /// Gentle bend (cm out of plane) at local (x, y): a bow, a slight twist and one softened corner.
     let warp: (Float, Float) -> Float
+    /// The warp the physics uses (albumlook: the build's, without the soaked bow that `warp` draws).
+    let physicsWarp: (Float, Float) -> Float
     let frontMaterial = SCNMaterial()
     let backMaterial = SCNMaterial()
     let rimMaterial = SCNMaterial()
@@ -118,11 +120,23 @@ final class AquariumSleeveModel {
         let a = physics.half
         // albumlook: a soaked board bows: its paper back takes up water and swells against the laminated front, so the
         // edges come forward a few millimetres (was +-0.16 cm either way, invisible at the TV preset)
-        let bowX = AquariumSleeveModel.lookOn ? r.range(0.30, 0.55) : r.range(-0.16, 0.16)
-        let bowY = AquariumSleeveModel.lookOn ? r.range(0.10, 0.25) : r.range(-0.10, 0.10)
+        // (drawn only: the physics keeps the build's warp, `physicsWarp`, so the fall, the plan and the landing are
+        // exactly what they were; the bow is a couple of millimetres against the support at most)
+        let ub = r.unit(), vb = r.unit()
+        let bowX0: Float = -0.16 + 0.32 * ub, bowY0: Float = -0.10 + 0.20 * vb
+        let bowX = AquariumSleeveModel.lookOn ? 0.30 + 0.25 * ub : bowX0
+        let bowY = AquariumSleeveModel.lookOn ? 0.10 + 0.15 * vb : bowY0
         let twist = r.range(-0.10, 0.10)
         let dog = Int(r.unit() * 4) % 4
         let dogAmt = r.range(0.10, 0.28), dogSize = r.range(2.5, 5.0)
+        physicsWarp = { x, y in
+            let u = x / a, v = y / a
+            var w = bowX0 * (u * u - 0.33) + bowY0 * (v * v - 0.33) + twist * u * v
+            let cx: Float = (dog == 1 || dog == 2) ? a : -a, cy: Float = dog >= 2 ? a : -a
+            let d = max(0, dogSize - (abs(x - cx) + abs(y - cy)) * 0.7)
+            w += dogAmt * pow(d / dogSize, 2)
+            return w
+        }
         warp = { x, y in
             let u = x / a, v = y / a
             var w = bowX * (u * u - 0.33) + bowY * (v * v - 0.33) + twist * u * v
