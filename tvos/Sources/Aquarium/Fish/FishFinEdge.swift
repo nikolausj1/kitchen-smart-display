@@ -156,7 +156,7 @@ enum FishDetail {
     /// the TV's cost; estimate: +2.2 k triangles a fish (+27 k in all if every listed fish were in one tank, about
     /// 12 fish, and the same again in the shadow pass) and +2 maps a species (about 11 MB of GPU memory each with mips).
     /// `-debug.aqFishFull 0` (or `AQ_FISH_FULL=0`) keeps the TV levels.
-    static let fullOnTV: Set<String> = ["lionfish", "discus", "mandarin", "archerfish", "ram", "clownfish"]
+    static let fullOnTV: Set<String> = ["lionfish", "discus", "mandarin", "archerfish", "ram", "clownfish", "betta"]   // (aqm/betta: a single fish)
     static func useTVLevel(_ id: String, scene: AquariumScene) -> Bool {
         guard scene.baseQuality.fishLOD >= 1 else { return false }
         guard fullOnTV.contains(id) else { return true }

@@ -76,6 +76,54 @@ MESH_ONLY = {"rummynose", "harlequin", "tigerbarb", "zebradanio", "discus", "ram
 # species whose median fins are dense and drawn in the skin (the scull path) keep their fin alpha at 1024
 FIN_TEX = {"discus": 1024, "silverdollar": 1024}
 
+# ---- betta (aqm/betta remake, 2026-11-21) -------------------------------------------------------------------------
+# The plate (raw/side_b1.png) shows the whole fish with its long fins spread. Its fins are as opaque as the body, so the
+# cut-out's fin test keeps them in the body (side_body.png came back as the whole silhouette). The body is hand-read
+# from the plate instead, where the scale lattice ends and the fin rays begin (pixels of the 1536 x 1024 plate): it
+# becomes side_body.png (so plate_mapping finds the tail base) and the outline override. The fins are split from the
+# mesh by that outline, not by the mesh's thickness (Meshy's fin slabs are thick near the root).
+BETTA_BODY_TOP = [(100, 445), (120, 425), (150, 412), (200, 393), (250, 376), (300, 362), (350, 351), (400, 343),
+                  (450, 337), (500, 333), (550, 330), (600, 329), (650, 330), (700, 334), (800, 342), (900, 352),
+                  (1000, 365)]
+BETTA_BODY_BOTTOM = [(100, 452), (120, 462), (150, 480), (200, 520), (250, 540), (300, 549), (350, 555), (400, 558),
+                     (430, 556), (500, 546), (600, 541), (700, 536), (800, 530), (900, 520), (1000, 505)]
+BETTA_FIN_MARGIN = 0.004     # a vertex this far (TL units) outside the body outline is fin
+FIN_TEX["betta"] = 1024      # the long fins are most of the fish: their soft-edged alpha at 1024 on both levels
+
+
+def betta_body(src):
+    """Writes side_body.png from the hand-read body and returns the outline override (t, upper, lower)."""
+    rgba = np.asarray(Image.open(src / "side.png").convert("RGBA")).copy()
+    H, W = rgba.shape[:2]
+    sx = W / 1536.0
+    poly = np.array([(x * sx, y * sx) for x, y in BETTA_BODY_TOP + BETTA_BODY_BOTTOM[::-1]], np.int32)
+    m = np.zeros((H, W), np.uint8)
+    cv2.fillPoly(m, [poly], 255)
+    rgba[..., 3] = np.minimum(rgba[..., 3], m)
+    Image.fromarray(rgba, "RGBA").save(src / "side_body.png")
+    tx, ty = np.array(BETTA_BODY_TOP, float).T
+    bx, by = np.array(BETTA_BODY_BOTTOM, float).T
+    x0, x1 = tx[0], tx[-1]
+    L = x1 - x0
+    axis0, axis1 = (ty[0] + by[0]) / 2, (ty[-1] + by[-1]) / 2
+    t = np.linspace(0, 1, 21)
+    xs = x0 + t * L
+    ax = axis0 + (axis1 - axis0) * t
+    upper = (ax - np.interp(xs, tx, ty)) / L
+    lower = (np.interp(xs, bx, by) - ax) / L
+    upper[0] = lower[0] = 0.003
+    return {"t": t.tolist(), "upper": upper.tolist(), "lower": lower.tolist()}
+
+
+def betta_scale_contrast(alb, sigma=1.6, amount=0.7):
+    """The scale lattice is fine and soft in the bake (about 6 texels a scale at 1024): an unsharp mask on the luminance
+    alone, so the rows of scales and the fin rays survive the mip chain at tank distance; the hue is untouched."""
+    a = alb.astype(np.float32)
+    lum = a @ np.array([0.3, 0.59, 0.11], np.float32)
+    hp = lum - cv2.GaussianBlur(lum, (0, 0), sigma)
+    return np.clip(a + (hp * amount)[..., None], 0, 255).astype(np.uint8)
+# ---- end betta
+
 
 # ----------------------------------------------------------------------------
 # Outline
@@ -318,6 +366,26 @@ def build_mesh(obj_path, outline, body_frac, species=""):
             # the pelvics hang below the belly keel (belly line about -0.26 there): membrane, so the fin group
             fin_v |= (s > 0.285) & (s < 0.385) & (y < -0.272)
         pec_v = pec_v & ~fin_v
+    if species == "betta" and os.environ.get("BETTA_DEBUG"):
+        for s0 in np.arange(0.0, 0.70, 0.03):
+            m = (s > s0) & (s < s0 + 0.03) & (az > 0.025)
+            k = np.abs(st - (s0 + 0.015)).argmin()
+            if m.any():
+                print("  s %.2f mesh y %.3f..%.3f  outline -%.3f..%.3f  max az %.3f" % (s0, y[m].min(), y[m].max(), lw[np.abs(s - s0 - 0.015).argmin()], up[np.abs(s - s0 - 0.015).argmin()], az[(s > s0) & (s < s0 + 0.03)].max()))
+    if species == "betta":
+        # (betta remake) the generic thickness split finds the long fins; the head needs two fixes, measured on this mesh
+        # (BETTA_DEBUG=1 prints it): the narrow pelvic fins hang below the belly line under the throat and splay out
+        # sideways, so they pass the thickness test's width and stayed body; the small pectoral fans stand out past the
+        # head's half width (0.045) behind the gill cover
+        fin_v |= (s > 0.14) & (s < 0.27) & (y < -lw - 0.005)
+        # Meshy left the dorsal's thick leading edge as body (an opaque spike standing out of the back in the app):
+        # anything well clear of the hand-read outline behind the head is fin
+        fin_v |= (s > 0.3) & ((y > up + 0.025) | (y < -lw - 0.025))
+        pec_v = (s > 0.165) & (s < 0.27) & (az > 0.052) & (y > -lw) & ~fin_v
+    if species == "betta" and os.environ.get("BETTA_SPLIT") == "outline":
+        # (betta remake) the fins by the hand-read body outline (see BETTA_BODY_TOP); the pectoral by the generic test
+        fin_v = (y > up + BETTA_FIN_MARGIN) | (y < -lw - BETTA_FIN_MARGIN) | (s > body_frac + BETTA_FIN_MARGIN)
+        pec_v = pec_v & ~fin_v
     tri_pec = pec_v[tris].sum(1) >= 2
     tri_vent = (vent_v[tris].sum(1) >= 2) & ~tri_pec
     tri_fin = (fin_v[tris].sum(1) >= 2) & ~tri_pec & ~tri_vent
@@ -513,6 +581,8 @@ def resize_tex(arr, size):
 def pack(species):
     src, dst = SRC / species, DST / species
     dst.mkdir(parents=True, exist_ok=True)
+    if species == "betta":
+        OUTLINE_OVERRIDE["betta"] = betta_body(src)   # (betta remake) writes side_body.png
     ol = json.loads((src / "outline.json").read_text())
     side_m = plate_mapping(src / "side.png", src / "side_body.png", "side")
     mesh_only = species in MESH_ONLY
@@ -581,6 +651,8 @@ def pack(species):
         fixed = 0
         if not lodtex:
             alb, fixed = fix_dorsal_streak(alb, pos, uv, groups, outline)
+        if species == "betta":
+            alb = betta_scale_contrast(alb)   # (betta remake)
         if mesh_only:
             Image.fromarray(resize_tex(alb, tsz)).save(dst / "mesh_albedo.jpg", quality=85)
         else:
@@ -599,10 +671,10 @@ def pack(species):
         else:
             nm = np.asarray(Image.open(od / names[1]).convert("RGB"))
         orm = np.asarray(Image.open(od / names[2]).convert("RGB"))
-        if species == "silverdollar":
+        if species in ("silverdollar", "betta"):   # (betta remake: its scales tilt too)
             nm, ncells = scale_tilt_normal(alb)
             print("  scale cells (LOD):", ncells)
-        if species == "silverdollar":
+        if species in ("silverdollar", "betta"):
             Image.fromarray(nm).save(dst / "mesh_normal.jpg", quality=92)
         elif mesh_only:
             Image.fromarray(resize_tex(nm, 512)).save(dst / "mesh_normal.jpg", quality=90)
@@ -631,17 +703,21 @@ def pack(species):
                 p2, n2, u2, g2 = pec_uv_to_dorsal(p2, n2, u2, g2)
             write_mesh(dst / "mesh_tv.bin", p2, n2, u2, g2)
             a2 = np.asarray(Image.open(od / "fish_tv_albedo.png").convert("RGB"))
-            tvs = 1024 if species in ("mandarin", "silverdollar") else 512   # the mandarin's pattern is the whole point
+            if species == "betta":
+                a2 = betta_scale_contrast(a2)   # (betta remake)
+            tvs = 1024 if species in ("mandarin", "silverdollar", "betta") else 512   # the mandarin's pattern is the whole point
             Image.fromarray(resize_tex(a2, tvs)).save(dst / "mesh_tv_albedo.jpg", quality=88)
             # (second pass: the TV level gets its own soft-rimmed fin texture; the hard slab rims showed on the TV)
-            fin_alpha_texture(dst, a2, p2, u2, g2[1], 512, body=g2[0], out="mesh_tv_fin.png")
+            fin_alpha_texture(dst, a2, p2, u2, g2[1], FIN_TEX["betta"] if species == "betta" else 512, body=g2[0], out="mesh_tv_fin.png")
             minfo["tv"] = {"file": "mesh_tv.bin", "albedo": "mesh_tv_albedo.jpg", "finAlbedo": "mesh_tv_fin.png", "groups": i2["groups"],
                            "hinge": i2["hinge"], "pecRestAngle": i2["pecRestAngle"],
                            "triangles": int(sum(len(g) for g in g2))}
-            if species == "silverdollar":
+            if species in ("silverdollar", "betta"):   # (betta remake: the TV level keeps its scale tilts too)
                 # (silverdollar round 2) the TV level keeps a normal map: the scale tilts (sampled without mips in the app, so
                 # single scales glint) and the relief; 1024 like its atlas
                 n2m, nc2 = scale_tilt_normal(resize_tex(a2, 1024))
+                if species == "betta":
+                    n2m = resize_tex(n2m, 512)   # (betta remake) the TV's scale tilts at 512: 1.3 MB on the GPU, not 5.3
                 Image.fromarray(n2m).save(dst / "mesh_tv_normal.jpg", quality=92)
                 minfo["tv"]["normal"] = "mesh_tv_normal.jpg"
                 print("  scale cells (TV):", nc2)

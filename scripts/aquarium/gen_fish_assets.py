@@ -340,16 +340,28 @@ SPECIES = {
         ),
         "views": ["side"], "size": "1536x1024",
     },
+    # ---- betta (aqm/betta remake, 2026-11-21): the whole fish with its long fins spread, for a generated mesh whose
+    # fins are split from the body by the packer (the angelfish route). The first betta (2026-11-13, fins trimmed to
+    # stubs for procedural fin sheets) is archived in art-src/aquarium/fish/betta/v1-stub/.
     "betta": {
-        "name": "male Siamese fighting fish (Betta splendens), body only",
+        "name": "male Siamese fighting fish (Betta splendens), veiltail, fins spread",
         "desc": (
-            "An adult male betta, Betta splendens, deep royal blue body with a metallic blue-green iridescent sheen on "
-            "the scales and a dark red-maroon head and throat, shown for a 3D body model: the long fins are "
-            "TRIMMED SHORT, only short stubs of the dorsal, anal and caudal fins at their bases (no flowing fins), "
-            "small pelvic fins, slender elongated body, upturned mouth, dark eye. Fine visible scales."
+            "An adult male veiltail betta, Betta splendens, displaying with every fin fully spread flat in the "
+            "plane of the picture. Slender elongated body; bright metallic royal blue to turquoise iridescent "
+            "flanks where every scale is clearly outlined in a regular diagonal lattice, each scale with a paler "
+            "turquoise-green iridescent rim and a darker blue centre; a soft red-maroon wash over the head, throat and belly; a "
+            "large round dark eye with a thin gold-bronze ring, clearly visible; a distinct curved gill cover "
+            "edge; a small upturned mouth at the tip of the snout. Long flowing fins: a tall dorsal fin rising "
+            "from the middle of the back and streaming back over the tail, a long deep anal fin hanging along the "
+            "whole rear half of the belly, a large drooping veil caudal fin; each fin is a thin translucent "
+            "membrane, deep blue with red rays and a red wash near the body, clearly visible fine rays running "
+            "from the root to the edge, the outer edges slightly ragged and frayed and paler, attached to the body "
+            "along their whole base. Small blue-red pectoral fins and two narrow red pelvic fins hanging below the "
+            "throat. The three long fins do not overlap the body and only just touch each other."
         ),
         "views": ["side"], "size": "1536x1024",
     },
+    # ---- end betta
     "glowlight": {
         "name": "glowlight tetra (Hemigrammus erythrozonus)",
         "desc": (
