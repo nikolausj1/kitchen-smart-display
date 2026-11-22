@@ -150,6 +150,8 @@ final class AquariumSleeveParticles {
         var host: Int = -1
         var local = SIMD3<Float>(repeating: 0)
         var stick: Float = 1
+        /// The face's normal while attached (world), so the sprite lies on the face (albumlook).
+        var n = SIMD3<Float>(0, 0, 1)
     }
     struct Grain {
         var p: SIMD3<Float>
@@ -210,19 +212,27 @@ final class AquariumSleeveParticles {
         }
     }
 
-    /// The silvery sheet of micro-bubbles a dry surface carries under: attached to sleeve `host` at local
-    /// points on both faces, denser toward the edges.
+    /// The air a dry surface carries under, clinging to sleeve `host` at local points on both faces, denser
+    /// toward the edges and in loose clusters (albumlook: fewer, millimetre-sized bubbles that sit on the face and
+    /// let go over 10 to 15 s, a few lingering for up to about a minute; they used to be 900 specks, 5 percent of
+    /// them stuck for good).
     func emitSheet(host: Int, half: Float, halfThick: Float, count: Int) {
-        for _ in 0..<count {
+        var cluster = SIMD2<Float>(0, 0)
+        for i in 0..<count {
             var x = rng.range(-1, 1), y = rng.range(-1, 1)
             if rng.unit() < 0.5 { if rng.unit() < 0.5 { x = (x < 0 ? -1 : 1) * rng.range(0.82, 0.99) } else { y = (y < 0 ? -1 : 1) * rng.range(0.82, 0.99) } }
+            // every few bubbles a new cluster centre; most bubbles sit near the current one (air gathers in the wrap's crinkles)
+            if i % 6 == 0 { cluster = SIMD2(x, y) }
+            if rng.unit() < 0.6 { x = max(-0.99, min(0.99, cluster.x + rng.gauss() * 0.05)); y = max(-0.99, min(0.99, cluster.y + rng.gauss() * 0.05)) }
             let face: Float = rng.unit() < 0.5 ? 1 : -1
-            let r = rng.unit() < 0.85 ? rng.range(0.012, 0.035) : rng.range(0.035, 0.09)
+            let u = rng.unit()
+            let r = u < 0.70 ? rng.range(0.025, 0.06) : (u < 0.95 ? rng.range(0.06, 0.11) : rng.range(0.11, 0.17))
             guard bubbles.count < maxBubbles else { return }
             var b = Bubble(p: .zero, v: .zero, r: r, phase: rng.range(0, 6.283))
             b.host = host
-            b.local = SIMD3(x * (half - 0.3), y * (half - 0.3), face * (halfThick + r))
-            b.stick = rng.unit() < 0.05 ? 40 : rng.range(0.5, 2.5)   // a few cling for a long time
+            b.local = SIMD3(x * (half - 0.3), y * (half - 0.3), face * (halfThick + r * 0.6))
+            // how firmly it clings: log-uniform, so release times spread from a second to a minute
+            b.stick = rng.unit() < 0.04 ? rng.range(5, 9) : exp(rng.range(log(Float(0.5)), log(Float(2.6))))
             bubbles.append(b)
         }
     }
@@ -258,9 +268,11 @@ final class AquariumSleeveParticles {
                 guard b.host < hosts.count, let h = hosts[b.host] else { b.host = -1; out.append(b); continue }
                 let wp = h.world(b.local)
                 let rel = hostRel[b.host]
-                // shed by the shear of the water running past the face, edges first
+                // shed by the shear of the water running past the face, edges first; still, they let go on their own
+                // in ones and twos (albumlook: 0.09 / stick a second at rest, so few are left after 10 to 15 s)
                 let edge = max(abs(b.local.x), abs(b.local.y)) / half
-                let rate = (0.05 + 0.10 * rel * (0.5 + edge)) / b.stick
+                let rate = (0.09 + 0.012 * rel * (0.5 + edge)) / b.stick
+                b.n = h.normal * (b.local.z < 0 ? -1 : 1)
                 if rng.unit() < rate * dt {
                     b.host = -1
                     b.p = wp
@@ -345,6 +357,8 @@ final class AquariumSleeveParticles {
                 let fade = min(1, b.age * 8 + (b.host >= 0 ? 1 : 0))
                 let tone = 0.7 + 0.45 * (0.5 + 0.5 * sin(b.phase * 9.17))
                 let bright: Float = (b.host >= 0 ? 0.8 : 1) * tone
+                // (albumlook: one clinging to a face lies on it: type 0.25 and the face's normal, see sl_sprite_vertex)
+                if b.host >= 0 { return (b.p, b.n, SIMD4(b.r, 0.25, bright, fade), .zero) }
                 return (b.p, SIMD3(wob, tilt, 0), SIMD4(b.r, 0, bright, fade), .zero)
             }
             let g = self.grains[i - nb]
