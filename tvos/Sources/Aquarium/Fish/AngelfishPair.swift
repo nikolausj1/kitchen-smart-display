@@ -202,8 +202,10 @@ public final class AquariumAngelfishPair: AquariumAnimals {
         let m = fish[i].motor
         guard let sc = scene else { return FishCover(spot: m.pos, murk: false) }
         let lo = m.L + 6      // (its floor, with the margin its steering keeps off the sand)
-        return FishPanic.cover(sc, from: m.pos, band: lo...max(lo + 10, 60), reach: 120, claim: fid(i) &+ 1, length: m.L, tall: true,
-                               inset: 0.85 * m.L, clearance: 0.4 * m.L)
+        var cv = FishPanic.cover(sc, from: m.pos, band: lo...max(lo + 10, 60), reach: 120, claim: fid(i) &+ 1, length: m.L, tall: true,
+                                 inset: 0.85 * m.L, clearance: 0.4 * m.L)
+        if let bl = backLimit, !cv.murk { cv.spot.z = max(cv.spot.z, bl + 2) }   // (motion 3: as coverAway)
+        return cv
     }
 
     private func coverAway(from danger: SIMD3<Float>, me: SIMD3<Float>, salt: Int) -> SIMD3<Float> {
@@ -223,6 +225,10 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             var a = me - danger; a.y = 0
             best = me + (simd_length(a) > 1e-3 ? simd_normalize(a) : SIMD3(1, 0, 0)) * 35
         }
+        // motion 3 ("both angels hang almost motionless"): the cover was in the stem curtain behind the back limit, so a
+        // fleeing angel swam into the limit and hung there, rowing on the spot at 1 cm/s with the clamp pushing it back
+        // 30 cm a second (motion log: act flee, z -38.0, push 30). Cover in front of the limit it can reach
+        if let bl = backLimit { best.z = max(best.z, bl + 2) }
         return best
     }
 
@@ -377,11 +383,11 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                     }
                 }
             }
-            if AQMotionLog.on && stepIndex % 60 == 0 {
+            if AQMotionLog.on && stepIndex % AquariumFishSchool.motionLogEvery(species.id) == 0 {
                 for (k, f) in fish.enumerated() where !f.visit.isAway {
                     let m = f.motor
-                    AQMotionLog.write(simTime, "\(species.id)\(k)", String(format: "big speed %.1f yaw %.2f act %@ ispeed %.1f top %.1f wl %.1f fear %.2f push %.1f flow (%.1f %.1f %.1f) target (%.0f %.0f %.0f) dir (%.2f %.2f %.2f) face %.2f %@", simd_length(m.vel), m.yaw,
-                                      "\(f.act)", f.intent.speed, m.pos.y + FishTemplate.topAbove(L: m.L, halfBL: halfBL, pitch: m.pitch), tank.waterline, f.fear, k < pushAcc.count ? pushAcc[k] * 2 : -1, f.flow.x, f.flow.y, f.flow.z, f.target.x, f.target.y, f.target.z, f.intent.direction.x, f.intent.direction.y, f.intent.direction.z, f.faceYaw ?? -9, k < dbg.count ? dbg[k] : ""), m.pos)
+                    AQMotionLog.write(simTime, "\(species.id)\(k)", String(format: "big speed %.1f yaw %.2f act %@ ispeed %.1f top %.1f wl %.1f fear %.2f push %.1f flow (%.1f %.1f %.1f) target (%.0f %.0f %.0f) dir (%.2f %.2f %.2f) face %.2f amp %.3f pecamp %.2f rip %.3f yawrate %.2f %@", simd_length(m.vel), m.yaw,
+                                      "\(f.act)", f.intent.speed, m.pos.y + FishTemplate.topAbove(L: m.L, halfBL: halfBL, pitch: m.pitch), tank.waterline, f.fear, k < pushAcc.count ? pushAcc[k] * 2 : -1, f.flow.x, f.flow.y, f.flow.z, f.target.x, f.target.y, f.target.z, f.intent.direction.x, f.intent.direction.y, f.intent.direction.z, f.faceYaw ?? -9, m.amp, m.scull.pecAmp, m.scull.ripple, m.yawRate, k < dbg.count ? dbg[k] : ""), m.pos)
                     if k < pushAcc.count { pushAcc[k] = 0 }
                 }
             }
@@ -407,7 +413,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
             m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
             if f.visit.murk < 0.6 {
                 bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.55,
-                                       threat: f.act == .chase ? 1 : 0))
+                                       threat: f.act == .chase ? 1 : 0, halfHeight: halfBL * m.L, halfWidth: 0.1 * m.L))
             }
             // tall fins part the leaves on both sides
             if lineup == nil { scene?.pushPlants(at: m.pos, radius: m.L * 0.7, velocity: m.vel) }
@@ -533,7 +539,7 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 let to = f.cover - me.pos
                 it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
                 it.speed = min(0.25 * L, simd_length(to) * 0.3)
-                f.faceYaw = me.pos.x > 0 ? Float.pi * 0.85 : Float.pi * 0.15   // three-quarter toward the open water
+                f.faceYaw = (me.pos.x > 0 ? Float.pi * 0.85 : Float.pi * 0.15) + (i == 0 ? 0.2 : -0.45) * (me.pos.x > 0 ? 1 : -1)   // three-quarter toward the open water (motion 3: each its own)
                 f.motor.scull.pitchBias -= 0.06
                 // round 5: after a knock it stays until the shared fright clock lets it out (then the usual peek and creep)
                 if f.tapHide {
@@ -845,6 +851,13 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 let k = max(0, min(1, (0.6 - act) / 0.35))
                 it.speed *= 0.3 + 0.7 * act
                 if me.pos.y > tank.waterline * 0.4 { it.direction.y -= 0.35 * k }
+            }
+            // motion 3: at the back limit a wish into it is turned along it (the motion log had a fleeing angel at z -38.0 for
+            // seconds, rowing into the limit at 0.3 to 1 cm/s with the clamp holding it: "hangs almost motionless")
+            if let bl = backLimit, me.pos.z < bl + 0.6 * L, it.direction.z < 0 {
+                let k = min(1, (bl + 0.6 * L - me.pos.z) / (0.6 * L))
+                it.direction.z *= 1 - k
+                if simd_length(SIMD2(it.direction.x, it.direction.z)) < 0.3 { it.direction.x += me.pos.x > 0 ? -0.5 : 0.5 }
             }
             if simd_length(it.direction) < 1e-4 { it.direction = me.forward }
             it.direction = simd_normalize(it.direction)
