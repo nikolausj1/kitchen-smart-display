@@ -755,8 +755,24 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
         for i in 0..<n { let a = rows[i], b = rows[i + 1]; m.quad(a, a + 1, b, b + 1) }
     }
 
+    /// critters2 round 2 (2026-11-21): an Amazon sword planted close behind a cover's landing spot leans a leaf on the
+    /// album, and its sway carries the tip through the thin board: seen from the couch, a dark edge-on line with a green
+    /// triangle on the front of the card, in the same place under every cover (an outside reviewer: "green-tailed sliver
+    /// in front of the card, a flat cut-out seen edge-on", 3/10; found by a hit test: `plants.sword` 0.2 cm behind the
+    /// board). No sword is planted across a landing spot's width plus 6 cm, from its front to 12 cm behind its board, now. `AQ_SWORD_BY_COVER=1` (or
+    /// `swordsByCovers = true`) plants them as before.
+    static var swordsByCovers = ProcessInfo.processInfo.environment["AQ_SWORD_BY_COVER"] == "1"
+
     private func rosette(_ m: inout AQMesh, at p: SIMD2<Float>, scale: Float, kind: Rosette) {
         let sword = kind == .sword
+        if sword && !AquariumPlantBed.swordsByCovers, let sc = scape {
+            // every landing spot, whatever its kind (inSleeveVolume only asks the leaning ones; this one stood on the sand)
+            for l in sc.landingSpots {
+                let lx = (p.x - l.base.x) * cos(l.yaw) - (p.y - l.base.z) * sin(l.yaw)
+                let lz = (p.x - l.base.x) * sin(l.yaw) + (p.y - l.base.z) * cos(l.yaw)
+                if abs(lx) < sc.sleeveSide / 2 + 6 && lz > -(sc.sleeveSide * cos(l.leanAngle) + 12) { return }
+            }
+        }
         let pf = profile(sword ? "textures/sword_rgba.png" : "textures/crypt_rgba.png")
         let root = SIMD3<Float>(p.x, sandHeight(p.x, p.y) - 0.2, p.y)
         let n = sword ? Int(r.range(18, 25.99)) : Int(r.range(11, 18))
