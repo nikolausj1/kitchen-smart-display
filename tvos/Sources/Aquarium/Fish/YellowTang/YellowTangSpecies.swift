@@ -24,7 +24,10 @@ extension FishSpecies {
         // under the night light the lemon skin went beige and mustard: the lit colour is lifted in red and green and the
         // blue veil taken out of it (a grade of the reflected light, not light of its own: in the dark it is as dark as
         // any other fish)
-        s.meshBodyTint = SIMD3(1.25, 1.18, 0.78)
+        // (r2: the brass came from the clear coat and metal on the skin, now off in the brain; at 1.06 the night light left
+        // it khaki, so the lift stays strong on a matte skin)
+        s.meshBodyTint = SIMD3(1.4, 1.3, 0.72)
+        s.meshPecOpacity = 0.75   // (r2: the rowing paddles visible against the flank)
         // the tall disc turns on the pectorals in a tight arc, hardly bending
         s.turnHover = 1.0
         s.waveE0 = 0.025
