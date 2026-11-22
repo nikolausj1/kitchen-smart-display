@@ -27,6 +27,7 @@ extension FishSpecies {
         s.eyeScale = 1.0
         s.meshFinOpacity = 0.8
         s.meshSkinGlow = 0
+        s.meshPecOpacity = 0.55   // (reefremake r2: the quivering pectorals visible)
         return s
     }
 }
