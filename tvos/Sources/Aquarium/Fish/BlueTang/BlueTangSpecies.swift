@@ -9,6 +9,7 @@ extension FishSpecies {
     public static var blueTang: FishSpecies {
         var s = FishSpecies.communityBase(id: "bluetang", lengthCM: 15)
         s.lengthSpread = 0.04
+        s.meshNeon = 0   // (fishlook follow-up: simply blue, not a neon stripe; replaces the fs_iridGlow workaround in AquariumBlueTang)
         s.tailAmp = 0.075; s.wavelength = 1.1; s.beatF0 = 2.2; s.beatF1 = 4.0
         s.thrustBL = 6; s.glideTau = 0.6
         s.coastLow = 0.75...0.9; s.coastHigh = 1.05...1.2   // nearly steady: it always moves

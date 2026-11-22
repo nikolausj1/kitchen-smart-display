@@ -303,13 +303,16 @@ enum FishSwimShader {
     static let skinSurface = FishLookShader.inject("""
     #pragma arguments
     float fs_iridGlow;
+    float fs_neon;
     float fs_silver;
     float fs_flash;
     float fs_bright;
 
     #pragma body
     float3 c = _surface.diffuse.rgb;
-    float cy = clamp((min(c.g, c.b) - c.r) * 3.2 - 0.12, 0.0, 1.0);
+    // (fishlook follow-up: `fs_neon` scales the stripe test per material, FishSpecies.meshNeon; 1 the tetras' as before,
+    // 0 for fish that are simply blue: any saturated blue texel passed it, and the blue tang was lit like daylight)
+    float cy = clamp((min(c.g, c.b) - c.r) * 3.2 - 0.12, 0.0, 1.0) * fs_neon;
     float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
     float sat = (mx - mn) / max(mx, 1e-3);
     float silver = clamp((0.3 - sat) * 4.0, 0.0, 1.0) * smoothstep(0.28, 0.55, mx);

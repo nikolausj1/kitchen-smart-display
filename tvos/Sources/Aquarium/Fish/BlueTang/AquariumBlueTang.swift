@@ -77,11 +77,6 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
         field = FishObstacleField(scene: scene)
         let (n, g) = tp.instance(lengthCM: sp.lengthCM)
         fishNode = n; geometry = g; masks = tp.uniformMasks
-        // (reefremake: no iridescent emission on the skin: it is for a tetra's neon stripe, and on the tang's blue it lit
-        // the fish like daylight in the night tank)
-        for m in g.materials where (m.shaderModifiers?.values.joined() ?? "").contains("fs_iridGlow") {
-            m.setValue(NSNumber(value: 0), forKey: "fs_iridGlow")
-        }
         // a start in clear water (each tang its own, from its label's stream)
         var r0 = scene.random.fork(label + ".start")
         var s0 = SIMD3<Float>(-30, 40, -20)
