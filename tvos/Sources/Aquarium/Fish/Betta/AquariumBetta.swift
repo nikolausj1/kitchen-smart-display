@@ -294,7 +294,8 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
         droop += (droopT - droop) * min(1, h * 0.6)
         // the ripple: always a slow billow; more when the fish turns, and when it stops (the water it dragged goes on)
         let decel = max(0, prevSpeed - speed) / max(h, 1e-4); prevSpeed = speed
-        let ampT = 0.45 + 0.9 * min(1, abs(motor.yawRate) * 0.8) + 0.6 * min(1, decel * 0.6) + 0.3 * min(1, speed)
+        // (motion 3 round 2, sweep 8 "fins barely stirring": a resting billow of 0.8, was 0.45)
+        let ampT = 0.8 + 0.9 * min(1, abs(motor.yawRate) * 0.8) + 0.6 * min(1, decel * 0.6) + 0.3 * min(1, speed)
         rippleAmp += (min(1.8, ampT) - rippleAmp) * min(1, h * 1.5)
         ripple += h * 2 * .pi * (0.55 + 0.25 * speed + 0.15 * flare) / ts
         shimmy = flaring ? 0.1 * sin(Float(simTime) * 9) * flare : shimmy * 0.95
@@ -543,6 +544,11 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
                 n = normalize(n + float3(-g * dir.x, -g * dir.y, 0.0) * sg * 0.6);
                 p.z += dz;
                 p.y += sin(bt_flow.z * 0.7 - r * 14.0 + fd.y * 5.0) * 0.004 * amp * rn;
+                // motion 3 round 2: a slow wave in the fin's own plane, travelling out to the free edge and along it, so the
+                // veil billows seen side-on too (the ripple above moves it sideways, toward the camera, where it hardly shows)
+                float2 tn = float2(-dir.y, dir.x);
+                float wv = sin(bt_flow.z * 0.8 - r * 16.0 + fd.y * 7.0);
+                p.xy += (tn * wv * 0.026 + dir * sin(bt_flow.z * 0.6 - r * 11.0 + fd.y * 4.0) * 0.012) * amp * rn * rn * (1.0 - 0.4 * flare);
             }
         }
         """

@@ -92,14 +92,14 @@ public final class PufferTemplate {
                 var dd = ps.dorsal, aa = ps.anal
                 dd.base0.y -= 0.01; dd.base1.y -= 0.01; aa.base0.y += 0.012; aa.base1.y += 0.012
                 for f in [dd, aa] { paddle(f, o, uvPlate: nil, grow: 1, into: &b) }
-                mats["fins"] = finMaterial(PufferSkin.fin(rays: 14, baseAlpha: 0.78, tipAlpha: 0.32, membrane: SIMD3(0.6, 0.6, 0.47)), c, part: .fins, medium: medium)
+                mats["fins"] = finMaterial(PufferSkin.fin(rays: 14, baseAlpha: 0.92, tipAlpha: 0.62, membrane: SIMD3(0.46, 0.47, 0.31)), c, part: .fins, medium: medium)
                 _ = side
                 // round 3: painted too (the plate's matte left a square of flank in it); its root starts a little
                 // inside the peduncle and is denser there, so the mesh's torn tail end is covered by fin
                 var cc = ps.caudal
                 cc.base0.x -= 0.03; cc.base1.x -= 0.03
                 paddle(cc, o, uvPlate: nil, grow: 1, into: &b, name: "caudal")
-                mats["caudal"] = finMaterial(PufferSkin.fin(rays: 16, baseAlpha: 0.8, tipAlpha: 0.22, membrane: SIMD3(0.55, 0.56, 0.42)), c, part: .fins, medium: medium)
+                mats["caudal"] = finMaterial(PufferSkin.fin(rays: 16, baseAlpha: 0.9, tipAlpha: 0.5, membrane: SIMD3(0.45, 0.46, 0.32)), c, part: .fins, medium: medium)
             }
         case .mesh, .meshPhoto:
             guard let mi = info.mesh, let md = AquariumFishAssets.mesh(sp.id) else { return nil }
@@ -108,7 +108,11 @@ public final class PufferTemplate {
                 // centre: in from the painted pupil along the surface normal
                 let n = ex?.meshEyeNormal ?? SIMD3(0, 0, 1)
                 let r = max(ps.eyeRadius, me.w * 1.02)
-                let cen = SIMD3<Float>(me.x, me.y, abs(me.z)) - SIMD3(-n.x, n.y, abs(n.z)) * r * 0.92
+                // (motion 3 round 2, sweep 8 "no visible eye": the ball sat 0.92 of its radius inside the head, so only a
+                // cap of 23 degrees stood out, smaller than the pupil: from the couch a black dot under the skin, at three
+                // quarters nothing. Now 0.45 in: a 63 degree cap, pupil, the gold iris ring and its dark rim all proud of the
+                // skin, the big mobile eye a Mbu shows)
+                let cen = SIMD3<Float>(me.x, me.y, abs(me.z)) - SIMD3(-n.x, n.y, abs(n.z)) * r * 0.45
                 ec = SIMD3(cen.x, cen.y, cen.z)
                 c.eye = SIMD4(ec.x, ec.y, ec.z, r)
             }
@@ -260,14 +264,14 @@ public final class PufferTemplate {
                 var dd = ps.dorsal, aa = ps.anal
                 dd.base0.y -= 0.01; dd.base1.y -= 0.01; aa.base0.y += 0.012; aa.base1.y += 0.012
                 for f in [dd, aa] { paddle(f, o, uvPlate: nil, grow: 1, into: &b) }
-                mats["fins"] = finMaterial(PufferSkin.fin(rays: 14, baseAlpha: 0.78, tipAlpha: 0.32, membrane: SIMD3(0.6, 0.6, 0.47)), c, part: .fins, medium: medium)
+                mats["fins"] = finMaterial(PufferSkin.fin(rays: 14, baseAlpha: 0.92, tipAlpha: 0.62, membrane: SIMD3(0.46, 0.47, 0.31)), c, part: .fins, medium: medium)
                 _ = side
                 // round 3: painted too (the plate's matte left a square of flank in it); its root starts a little
                 // inside the peduncle and is denser there, so the mesh's torn tail end is covered by fin
                 var cc = ps.caudal
                 cc.base0.x -= 0.03; cc.base1.x -= 0.03
                 paddle(cc, o, uvPlate: nil, grow: 1, into: &b, name: "caudal")
-                mats["caudal"] = finMaterial(PufferSkin.fin(rays: 16, baseAlpha: 0.8, tipAlpha: 0.22, membrane: SIMD3(0.55, 0.56, 0.42)), c, part: .fins, medium: medium)
+                mats["caudal"] = finMaterial(PufferSkin.fin(rays: 16, baseAlpha: 0.9, tipAlpha: 0.5, membrane: SIMD3(0.45, 0.46, 0.32)), c, part: .fins, medium: medium)
             }
         }
         var pecZ = hingeZ
@@ -279,7 +283,9 @@ public final class PufferTemplate {
             if mz > 0 { pecZ = mz + 0.01; c.pecHinge.z = pecZ }
         }
         pectorals(ps, hingeZ: pecZ, into: &b)
-        mats["pecs"] = finMaterial(PufferSkin.fin(rays: 11, baseAlpha: 0.4, tipAlpha: 0.17, membrane: SIMD3(0.6, 0.6, 0.5)), c, part: .pectoral, medium: medium)
+        // (motion 3 round 2: the fins denser and a darker olive with their rays, so they read against the green skin and the
+        // dark water; they were 0.4 to 0.17 alpha in pale grey, transparent smudges at couch distance)
+        mats["pecs"] = finMaterial(PufferSkin.fin(rays: 11, baseAlpha: 0.88, tipAlpha: 0.6, membrane: SIMD3(0.4, 0.41, 0.28)), c, part: .pectoral, medium: medium)
         if ProcessInfo.processInfo.environment["AQ_PUFFER_SPINES"] != "off", let bodyIdx = b.parts.first(where: { $0.1 == "body" })?.2 {
             // owner, round 4: "it's actual little spikes that come out" (Puffer/PufferModel.spines)
             spines(from: bodyIdx, eye: c.eye, into: &b)
