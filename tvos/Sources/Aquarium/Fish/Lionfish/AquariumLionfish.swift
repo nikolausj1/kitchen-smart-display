@@ -27,8 +27,9 @@ extension FishSpecies {
         // overnight (reeffish): the mesh's own folded pectorals were a stiff dark plate over the flank; the ray fans replace
         // them, so they shrink into the hinge. A little skin response so the maroon bands read under the actinic blue.
         s.meshPecScale = 0.04
-        s.meshPecSplit = SIMD3(-0.28, 0.2, 0.095)   // fishlook: and its fans inside the body group (an opaque dark sheet
-        s.meshPecSplitOpacity = 0                   // behind the see-through webs) go too
+        // (reefremake r3: fishlook dropped the folded fans left in the body group (meshPecSplit, opacity 0), but the
+        // generated body has no flank under them, so the cut showed as a dark wedge-shaped slit behind the gill. They stay
+        // in the body now, lying flat on the flank under the membranes.)
         s.meshSkinGlow = 0.2
         return s
     }
@@ -106,6 +107,48 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
 
     /// Fish fix 2: how far its spread fans and spines reach from the body's axis (cm): the pectoral rays run 0.4 to 0.56
     /// body lengths from a hinge just behind the head, out to the side and down; folded (bolting, hiding) about a third.
+    /// Reefremake r3 ("its body swims into the pink anemone"): the reef's keep-out shapes (every coral and anemone
+    /// publishes a vertical capsule in `scene.stemObstacles`, the host's crown a sphere), inflated by the tentacles'
+    /// reach. Distance and outward direction from p (cm).
+    private var reefObs: [AquariumStemObstacle] = []
+    private var reefLow: [Int: Float] = [:]
+    private var reefLogT: Double = 0
+    private var reefNoCrown = false
+    private func reefGap(_ p: SIMD3<Float>) -> (d: Float, n: SIMD3<Float>) {
+        var best: Float = 1e4, bn = SIMD3<Float>(0, 1, 0)
+        for o in reefObs {
+            let top = o.base.y + o.height
+            var h = SIMD2(p.x - o.base.x, p.z - o.base.z)
+            let hl = simd_length(h)
+            if hl > 1e-4 { h /= hl } else { h = SIMD2(1, 0) }
+            let dr = hl - (o.radius + 2.5)
+            let dy: Float = p.y > top + 2.5 ? p.y - (top + 2.5) : (p.y < o.base.y ? o.base.y - p.y : 0)
+            let d: Float, n: SIMD3<Float>
+            if dy > 0 && dr > 0 { d = sqrt(dr * dr + dy * dy); n = simd_normalize(SIMD3(h.x * dr, p.y > top ? dy : -dy, h.y * dr)) }
+            else if dy > 0 { d = dy; n = SIMD3(0, p.y > top ? 1 : -1, 0) }
+            else { d = dr; n = SIMD3(h.x, 0, h.y) }
+            if d < best { best = d; bn = n }
+        }
+        if !reefNoCrown, let hc = scene?.plantBed?.reef?.hostCrown {
+            let v = p - hc.centre, l = simd_length(v)
+            let d = l - hc.crownRadius - 2
+            if d < best { best = d; bn = l > 1e-4 ? v / l : SIMD3(0, 1, 0) }
+        }
+        return (best, bn)
+    }
+    /// The body's test points: nose, middle, tail on the axis (radius about a fifth of a length) and the two spread fans
+    /// below and to each side (the drawn bob and yaw drift included in the margin).
+    private func bodyPoints() -> [(SIMD3<Float>, Float)] {
+        let L = motor.L, f = motor.forward
+        var side = simd_cross(f, SIMD3<Float>(0, 1, 0)); side = simd_length(side) > 1e-4 ? simd_normalize(side) : SIMD3(0, 0, 1)
+        let fr = finReach * 0.8
+        return [(motor.pos + f * 0.42 * L, 0.14 * L), (motor.pos, 0.22 * L), (motor.pos - f * 0.42 * L, 0.14 * L),
+                (motor.pos - f * 0.1 * L + side * fr - SIMD3(0, 0.25 * L, 0), 0.08 * L),
+                (motor.pos - f * 0.1 * L - side * fr - SIMD3(0, 0.25 * L, 0), 0.08 * L)]
+    }
+    /// The least clearance of the whole fish (body and fans) from the reef's corals and anemones (cm), for the log.
+    var reefClearance: Float { bodyPoints().map { reefGap($0.0).d - $0.1 }.min() ?? 1e4 }
+
     private var finReach: Float { motor.L * (0.18 + 0.36 * min(1, spread)) }
 
     public init?(scene: AquariumScene, scale: Float, start: SIMD3<Float> = SIMD3(-20, 42, -12), label: String = "fish.lionfish") {
@@ -155,6 +198,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         while simTime + Self.step <= context.time + 1e-7 {
             if let d = taps.next(at: simTime, position: motor.pos) { knocked(d) }
             if hide.active && !hide.holding(scene: scene, at: simTime) { release() }
+            if stepIndex % 60 == 0 || reefObs.isEmpty { reefObs = scene?.stemObstacles ?? [] }   // (r3: the reef's shapes, twice a second)
             if stepIndex % 4 == 0 && !hide.active { think(h * 4) }
             var it = FishIntent()
             let to = goal - motor.pos, d = simd_length(to)
@@ -190,6 +234,19 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             // fish fix 2: round the album (its fans reach half a body to each side), never into it; and out of the way of a
             // board on the move (the old album rising in the net swept through it in the corner): fans folded, a few
             // real tail beats across the board's path
+            // (reefremake r3: off the corals and anemones, its fans included, a body length before it gets there)
+            if !hide.active && act != .lunge {
+                var push = SIMD3<Float>.zero
+                for (q, r) in bodyPoints() {
+                    let g = reefGap(q + it.direction * 0.4 * motor.L)
+                    let room = g.d - r, care = 0.6 * motor.L
+                    if room < care { push += g.n * (1 - max(0, room) / care) * 2 }
+                }
+                if simd_length(push) > 1e-4 {
+                    it.direction = simd_normalize(it.direction + push)
+                    it.speed = max(it.speed, 0.12 * motor.L)
+                }
+            }
             if !hide.active { it.direction = FishAlbumKeepOut.steer(scene, pos: motor.pos, dir: it.direction, reach: finReach, look: 0.9 * motor.L) }
             if !hide.active, stepIndex % 4 == 0 { boardDodge = dodgeDirection() ?? (boardDodgeT > 0 ? boardDodge : nil); if boardDodge != nil && boardDodgeT <= 0 { boardDodgeT = 0.8 } }
             if boardDodgeT > 0 { boardDodgeT -= h }
@@ -197,6 +254,15 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                 it.direction = bd; it.speed = 2.6 * motor.L; it.gait = .burstCoast; it.urgency = 0.8
             } else if boardDodgeT <= 0 { boardDodge = nil }
             if hide.active { it = hide.intent(for: motor) }
+            if hide.active || boardDodgeT > 0 {
+                // (r3: a bolt or a dodge bends round the corals too)
+                var push = SIMD3<Float>.zero
+                for (q, r) in bodyPoints() {
+                    let g = reefGap(q + it.direction * 0.4 * motor.L)
+                    if g.d - r < 0.5 * motor.L { push += g.n * (1 - max(0, g.d - r) / (0.5 * motor.L)) * 2 }
+                }
+                if simd_length(push) > 1e-4 { it.direction = simd_normalize(it.direction + push) }
+            }
             motor.step(h, intent: it, flow: .zero)
             if hide.active { hide.drive(&motor, h) }
             if let hs = scene?.hardscape {
@@ -210,6 +276,20 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                     let n = simd_length(g) > 1e-5 ? simd_normalize(g) : SIMD3<Float>(0, 1, 0)
                     motor.pos += n * (r - dd)
                     let vn = simd_dot(motor.vel, n); if vn < 0 { motor.vel -= n * vn }
+                }
+            }
+            // (reefremake r3: and never inside a coral or anemone: the deepest overlap of any test point pushes the whole fish
+            // out along that shape's normal, at most three body lengths a second, the speed into it taken away; also while
+            // it bolts for cover or dodges a board: the log showed every overlap came from a bolt or a dodge)
+            do {
+                var worst: Float = 0, wn = SIMD3<Float>(0, 1, 0)
+                for (q, r) in bodyPoints() { let g = reefGap(q); if r - g.d > worst { worst = r - g.d; wn = g.n } }
+                if worst > 0 {
+                    // (a bolt for cover sets its position along the bolt's own path every step, so a capped push never kept
+                    // up: the log's one overlap, at the start-up bolt; while it bolts the push is whole, and it still changes
+                    // continuously with the overlap, so nothing jumps)
+                    motor.pos += wn * (hide.active || boardDodgeT > 0 ? worst : min(worst, 4 * motor.L * h))
+                    let vn = simd_dot(motor.vel, wn); if vn < 0 { motor.vel -= wn * vn }
                 }
             }
             // fish fix 2: no part of it inside an album (it drifted into a resting album's edge and was sliced by it)
@@ -246,6 +326,24 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             flowLift += (motor.vel.y / motor.L - flowLift) * min(1, h * 2.5)
             if AQMotionLog.on && stepIndex % 60 == 0 {
                 AQMotionLog.write(simTime, "lionfish", String(format: "big act %@ speed %.1f yaw %.2f hoveryaw %.2f yawrate %.2f fan %.2f", "\(act)", simd_length(motor.vel), motor.yaw, hoverYaw, motor.yawRate, spread), motor.pos)
+            }
+            if AQMotionLog.on && stepIndex % 12 == 0 {
+                // (r3: the closest approach of the whole fish to each coral and anemone, one line per shape every 10 s)
+                let pts = bodyPoints()
+                for (k, o) in reefObs.enumerated() {
+                    let one = [o]
+                    let keep = reefObs; reefObs = one; reefNoCrown = true
+                    let c = pts.map { reefGap($0.0).d - $0.1 }.min() ?? 1e4
+                    reefObs = keep; reefNoCrown = false
+                    reefLow[k] = min(reefLow[k] ?? 1e4, c)
+                }
+                if simTime - reefLogT >= 10 {
+                    reefLogT = simTime
+                    for (k, v) in reefLow.sorted(by: { $0.key < $1.key }) where k < reefObs.count {
+                        let o = reefObs[k]
+                        AQMotionLog.write(simTime, "lionfish", String(format: "reef shape %d r %.1f h %.1f least clearance %.1f cm", k, o.radius, o.height, v), o.base)
+                    }
+                }
             }
             simTime += Self.step; stepIndex += 1
         }
@@ -314,7 +412,8 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                         // (motion 3: z -34 to -16, was -22 to -9: the front clamp holds its centre at about -11, so goals in front
                         // of it were never reached and it hung pressed to the front glass facing the room, 45 s head-on)
                         goal = SIMD3(rng.range(-halfW, halfW), rng.range(24, 48), rng.range(-34, -16))
-                        if (scene?.hardscape?.distance(to: goal) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, goal) > motor.L * 0.9 { break }
+                        if (scene?.hardscape?.distance(to: goal) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, goal) > motor.L * 0.9
+                            && reefGap(goal).d > motor.L * 1.1 { break }   // (r3: and clear of the corals)
                     }
                 }
             }
@@ -339,7 +438,8 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                 goal = motor.pos
                 for _ in 0..<10 {
                     let g = SIMD3<Float>(max(-halfW, min(halfW, motor.pos.x + rng.range(-25, 25))), rng.range(24, 48), rng.range(-34, -16))
-                    if (scene?.hardscape?.distance(to: g) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, g) > motor.L * 0.9 { goal = g; break }
+                    if (scene?.hardscape?.distance(to: g) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, g) > motor.L * 0.9
+                        && reefGap(g).d > motor.L * 1.1 { goal = g; break }   // (r3: and clear of the corals)
                 }
                 goal.z = min(goal.z, -16)
             }
@@ -551,18 +651,21 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     float nRays = part < 1.5 ? 14.0 : 12.0;
     float across = fract(f * nRays + 0.0001);
     float sc = sin(3.14159 * across);
-    float tMax = part < 1.5 ? 0.74 : 0.42;
+    float tMax = part < 1.5 ? 0.8 : 0.42;   // (r3: the membrane reaches 80 percent up the rays; the rest are free spines)
     float edge = tMax * (1.0 - (part < 1.5 ? 0.42 : 0.55) * sc);
     float inside = 1.0 - smoothstep(edge - 0.06, edge, t);
     float bt = t * (part < 1.5 ? 9.0 : 7.0) + f * 3.7;
     float bands = smoothstep(0.42, 0.72, abs(fract(bt) - 0.5) * 2.0);
-    float3 c = mix(float3(0.5, 0.1, 0.07), float3(0.9, 0.85, 0.8), bands);
+    // (reefremake r3: a membrane you can see, tinted like the fish: a smoky maroon-brown, darker toward the root, the
+    // ray bands only faint across it; the rays on top stay the stronger element)
+    float3 tint = mix(float3(0.5, 0.34, 0.36), float3(0.8, 0.68, 0.7), smoothstep(0.0, 0.6, t));   // (the body's own greyed mauve)
+    float3 c = mix(tint, mix(float3(0.5, 0.12, 0.08), float3(0.82, 0.76, 0.7), bands), 0.3);
     // dark speckles near the root of the pectoral membranes
     float sp = step(0.82, fract(sin(dot(float2(floor(t * 40.0), floor(across * 6.0 + f * 90.0)), float2(12.99, 78.23))) * 43758.5));
     c = mix(c, float3(0.15, 0.05, 0.05), sp * (1.0 - smoothstep(0.1, 0.35, t)) * (part < 1.5 ? 0.8 : 0.0));
-    float alpha = inside * mix(0.3, 0.1, smoothstep(0.0, edge, t));   // (fishlook: from 0.42 to 0.16; a clear membrane)
+    float alpha = inside * mix(0.8, 0.5, smoothstep(0.0, edge, t));   // (r3: 0.3 to 0.1 left the rays floating in nothing)
     _surface.diffuse = float4(c * alpha, alpha);
     _surface.ambientOcclusion = 1.0;
-    _surface.emission.rgb += c * 0.08 * alpha;
+    _surface.emission.rgb += c * 0.03 * alpha;   // (r3: lit by the tank, little light of its own)
     """
 }
