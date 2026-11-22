@@ -84,7 +84,41 @@ REEF_PEC = {
     "bluetang": {"s": (0.225, 0.35), "y": (-0.07, 0.10), "az": 0.088, "pelvic": (0.26, 0.40, -0.152, 0.0)},
 }
 # the pectoral's UVs point into the dorsal fin's membrane (as the silver dollar's): the dorsal's lowest height per species
-REEF_PEC_UV = {"yellowtang": 0.2, "royalgramma": 0.09, "bluetang": 0.15}
+REEF_PEC_UV = {"yellowtang", "royalgramma", "bluetang"}
+
+
+def pec_uv_to_tail(pos, nrm, uv, groups, body_frac):
+    """(reefremake) The pectoral's own UVs land on flank texels (a pale flake), and the silver dollar's dorsal fit
+    collapsed to a line of empty texels on these meshes. Instead the pectoral samples the inside of the median fins'
+    largest UV island: the fin triangles are rasterised in UV, and the pectoral's (length, reach) box is laid on a
+    square inside the deepest part of that island (the distance transform's maximum), where every texel is membrane."""
+    from PIL import ImageDraw
+    from scipy.ndimage import distance_transform_edt
+    if len(groups[2]) == 0 or len(groups[1]) == 0:
+        return pos, nrm, uv, groups
+    R = 512
+    im = Image.new("L", (R, R), 0)
+    dr = ImageDraw.Draw(im)
+    for t in groups[1]:
+        p = uv[t] % 1.0
+        if np.ptp(p[:, 0]) > 0.5 or np.ptp(p[:, 1]) > 0.5:
+            continue
+        dr.polygon([(float(a * R), float(b * R)) for a, b in p], fill=255)
+    m = np.asarray(im) > 0
+    dist = distance_transform_edt(m)
+    cy, cx = np.unravel_index(int(np.argmax(dist)), dist.shape)
+    half = max(1.0, dist[cy, cx] * 0.6) / R
+    pv = np.unique(groups[2])
+    s = 0.5 - pos[pv, 0]
+    az = np.abs(pos[pv, 2])
+    a = (s - s.min()) / max(1e-6, s.max() - s.min())
+    b = (az - az.min()) / max(1e-6, az.max() - az.min())
+    new_uv = np.c_[(cx + 0.5) / R + (b * 2 - 1) * half, (cy + 0.5) / R + (a * 2 - 1) * half]
+    base = len(pos)
+    remap = {int(v): base + k for k, v in enumerate(pv)}
+    pos = np.vstack([pos, pos[pv]]); nrm = np.vstack([nrm, nrm[pv]]); uv = np.vstack([uv, new_uv])
+    g2 = np.vectorize(remap.get)(groups[2])
+    return pos, nrm, uv, [groups[0], groups[1], g2] + list(groups[3:])
 
 
 def reef_grade(species, alb):
@@ -375,13 +409,13 @@ def build_mesh(obj_path, outline, body_frac, species=""):
                                   "groups": [int(len(g)) for g in groups]}
 
 
-def pec_uv_to_dorsal(pos, nrm, uv, groups, y_min=0.2):
+def pec_uv_to_dorsal(pos, nrm, uv, groups):
     """(silverdollar) The generated pectoral's UVs land on the flank's texels, so the fin drew as a pale piece of flank.
     Give the pectoral triangles their own vertices whose UVs sample the dorsal fin's rayed membrane instead: the pectoral's
     (length, reach) box mapped onto the dorsal's (length, height) box through an affine fit of the dorsal's UVs."""
     s, y = 0.5 - pos[:, 0], pos[:, 1]
     fins = np.unique(groups[1])
-    top = fins[(y[fins] > y_min) & (pos[fins, 2] >= 0)]
+    top = fins[(y[fins] > 0.2) & (pos[fins, 2] >= 0)]
     if len(top) < 6 or len(groups[2]) == 0:
         return pos, nrm, uv, groups
     A = np.c_[s[top], y[top], np.ones(len(top))]
@@ -605,7 +639,7 @@ def pack(species):
         if species == "silverdollar":
             pos, nrm, uv, groups = pec_uv_to_dorsal(pos, nrm, uv, groups)
         if species in REEF_PEC_UV:   # (reefremake)
-            pos, nrm, uv, groups = pec_uv_to_dorsal(pos, nrm, uv, groups, REEF_PEC_UV[species])
+            pos, nrm, uv, groups = pec_uv_to_tail(pos, nrm, uv, groups, body_frac)
         write_mesh(dst / "mesh.bin", pos, nrm, uv, groups)
         tsz = MESH_TEX_MAX.get(species, 2048)
         if mesh_only:   # (the decimated atlas is baked at 1024, the mandarin's at 2048: never upsample it)
@@ -668,7 +702,7 @@ def pack(species):
             if species == "silverdollar":
                 p2, n2, u2, g2 = pec_uv_to_dorsal(p2, n2, u2, g2)
             if species in REEF_PEC_UV:   # (reefremake)
-                p2, n2, u2, g2 = pec_uv_to_dorsal(p2, n2, u2, g2, REEF_PEC_UV[species])
+                p2, n2, u2, g2 = pec_uv_to_tail(p2, n2, u2, g2, body_frac)
             write_mesh(dst / "mesh_tv.bin", p2, n2, u2, g2)
             a2 = np.asarray(Image.open(od / "fish_tv_albedo.png").convert("RGB"))
             a2 = reef_grade(species, a2)   # (reefremake)
