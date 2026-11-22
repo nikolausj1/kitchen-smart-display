@@ -21,6 +21,9 @@ public final class AquariumPleco: AquariumAnimals {
     public let node = SCNNode()
     public var society: FishSociety?
     public let lengthCM: Float
+    /// Albumfish: its memory of the album (FishAlbumFear; read for the trace, its own `react` does the clamping).
+    private var albumFear = FishAlbumFearState(label: "albumfear.pleco")
+    private let albumTemper = FishTemperament.named("pleco")
 
     struct Landmarks: Decodable {
         var belly: Float
@@ -391,6 +394,7 @@ public final class AquariumPleco: AquariumAnimals {
                 letGo(to: rock ? pickRock(awayFrom: nil, low: false) : nil)
             }
             stepOnce(h, flow: context.flow.flow(at: pos, time: simTime))
+            if FishAlbumFear.trace { FishAlbumFear.read(scene, &albumFear, pos: pos, L: lengthCM, speed: simd_length(vel), albumTemper, kind: "pleco") }   // albumfish (trace)
             // fish fix 2 (audit): how close its body comes to an album (the swim path is lifted over them when planned)
             FishAlbumKeepOut.track("pleco", scene, pos: pos + fwd * (0.1 * lengthCM), forward: fwd, halfLength: 0.4 * lengthCM, reach: 0.18 * lengthCM, t: simTime)
             if AQMotionLog.on && mode == .cling && tailT <= 0 && Int(simTime * 60) % 30 == 0 {
@@ -415,10 +419,13 @@ public final class AquariumPleco: AquariumAnimals {
         let r = simd_length(d.position - pos)
         let reach = (35 + 50 * d.strength) * sqrt(lengthCM / 12)
         guard r < reach, mode == .cling || mode == .settle else { return }
-        calmUntil = simTime + Double(rng.range(6, 12))
+        // albumfish: an album event (no knock, strength >= 0.5): a pleco clamps down and sits tight; only one right under
+        // the splash lets go, and it is out again in 10 to 20 s (it is a bottom fish, not a bolter)
+        let album = d.strength >= 0.5 && FishAlbumFear.enabled
+        calmUntil = simTime + Double(album ? rng.range(4, 9) : rng.range(6, 12))
         // far away: it clamps down and keeps still; close: it lets go and darts to a low stone
-        if r < reach * 0.55 && pinGlass == nil {
-            hideUntil = simTime + Double(rng.range(25, 50))
+        if r < reach * (album ? 0.3 : 0.55) && pinGlass == nil {
+            hideUntil = simTime + Double(album ? rng.range(10, 20) : rng.range(25, 50))
             letGo(to: pickRock(awayFrom: d.position, low: true), danger: d.position, fast: true)
         } else {
             rasping = false

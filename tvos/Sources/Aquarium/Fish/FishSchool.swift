@@ -88,6 +88,8 @@ public final class AquariumFishSchool: AquariumAnimals {
         /// Personal fright (0...1) and how fast it fades (s): bold fish rejoin first, shy ones last.
         var fear: Float = 0
         var fearTau: Float = 10
+        /// Albumfish: its own memory of the album (FishAlbumFear: the startle, the berth from a moving board, the visit).
+        var albumFear = FishAlbumFearState(salt: 0)
         /// Which way it turns when it meets a surface head-on.
         var side: Float = 1
         var errand = Errand.none
@@ -178,6 +180,8 @@ public final class AquariumFishSchool: AquariumAnimals {
     private var alarmPoint = SIMD3<Float>.zero
     private var seenDisturbances: Set<String> = []
     private var external: [AquariumDisturbance] = []
+    /// Albumfish: how this species takes the album coming and going (FishAlbumFear).
+    private lazy var temper = FishTemperament.named(species.id)
     private var sandHeight: ((Float, Float) -> Float)?
     private var flowField: AquariumFlowField?
     private let field: FishObstacleField
@@ -306,6 +310,7 @@ public final class AquariumFishSchool: AquariumAnimals {
             let m = FishMotor(species: species, length: L, position: p, yaw: yaw0, rng: rng.fork("fish\(i)"))
             var f = Fish(motor: m, node: n, geometry: g, masks: tp.uniformMasks, id: i, personal: 0.85 + 0.3 * rng.unit())
             f.dartWait = rng.range(2, 14)
+            f.albumFear = FishAlbumFearState(salt: hideSalt &+ i)
             // boldness: a few bold fish get over a fright in seconds, the shy ones take most of a minute
             // (round 3: a wider spread, so two or three bold scouts peek out within 10 to 15 s, most are back by a minute)
             let bu = rng.unit()
@@ -347,6 +352,9 @@ public final class AquariumFishSchool: AquariumAnimals {
             let r = simd_length(m.pos - d.position)
             if r > reach && !glass { continue }
             any = true
+            // albumfish: the album's events reach each fish through FishAlbumFear (scaled by its distance, the event's
+            // violence, how recently the tank was last scared, the species); the school keeps its alarm and refuge below
+            if tap == nil && d.strength >= 0.5 && FishAlbumFear.enabled { continue }
             let k = max(0, 1 - r / reach)
             // latency: a Mauthner reflex is fast; neighbours copy the movement a beat later
             let lat = Double(0.012 + 0.03 * rng.unit() + r / 320)
@@ -368,7 +376,9 @@ public final class AquariumFishSchool: AquariumAnimals {
             // look at the glass once their fright is over.
             curiosity = SIMD3(d.position.x, min(d.position.y, 30), max(-30, min(-12, d.position.z + 6)))
         } else if any && d.strength >= alarm * 0.5 {
-            alarm = max(alarm, min(1, d.strength * 1.1))
+            // (albumfish: less of a whole-school alarm when the tank was scared under a minute ago)
+            let hab: Float = tap == nil && d.strength >= 0.5 && FishAlbumFear.enabled ? FishAlbumFear.habituation(scene) : 1
+            alarm = max(alarm, min(1, d.strength * 1.1 * hab))
             alarmPoint = d.position
             // shelter on the far side of the tank from the scare, low, toward the back plants
             let farX: Float = d.position.x > 0 ? -1 : 1
@@ -533,7 +543,16 @@ public final class AquariumFishSchool: AquariumAnimals {
                     continue
                 }
                 // (the flow is sampled when the fish thinks, 30 times a second: it changes slowly)
-                fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
+                var itS = fish[i].intent
+                if !fish[i].hideHold && fish[i].bolt == nil && FishAlbumFear.needs(scene, fish[i].albumFear) {
+                    // albumfish: the album's startle, flee, berth and the curious visit (FishAlbumFear); the school's own
+                    // fear follows it, so the school tightens and the shy fish come back last
+                    var mS = fish[i].motor, stS = fish[i].albumFear
+                    FishAlbumFear.apply(scene, &itS, &mS, &stS, temper, kind: species.id)
+                    fish[i].motor = mS; fish[i].albumFear = stS
+                    if FishAlbumFear.enabled { fish[i].fear = max(fish[i].fear, fish[i].albumFear.fear) }
+                }
+                fish[i].motor.step(h, intent: itS, flow: fish[i].flow)
                 fish[i].keel += (fish[i].keelT - fish[i].keel) * min(1, h * 1.5)
                 constrain(&fish[i].motor, keel: fish[i].keel)
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel

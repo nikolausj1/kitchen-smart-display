@@ -44,6 +44,9 @@ public final class AquariumShrimp: AquariumAnimals {
         var hideTo = SIMD3<Float>.zero
     }
     var shrimp: [S] = []
+    /// Albumfish: each shrimp's memory of the album (FishAlbumFear; read for the trace).
+    private var albumFear: [FishAlbumFearState] = []
+    private let albumTemper = FishTemperament.named("shrimp")
     var simTime: Double = 0
     // rig: bones 0 body, 1-3 abdomen, then legs (2 per leg, 10 legs), antennae (3 per side), antennules (1 per side)
     let abdPivots: [SIMD3<Float>] = [SIMD3(0, 0.75, 0), SIMD3(-1.25, 0.6, 0), SIMD3(-2.5, 0.4, 0)]
@@ -170,6 +173,10 @@ public final class AquariumShrimp: AquariumAnimals {
     }
 
     func step(_ ctx: AquariumContext, h: Float) {
+        if FishAlbumFear.trace {
+            while albumFear.count < shrimp.count { albumFear.append(FishAlbumFearState(label: "albumfear.shrimp\(albumFear.count)")) }
+            for i in shrimp.indices { FishAlbumFear.read(scene, &albumFear[i], pos: shrimp[i].pos, L: 3 * k, speed: simd_length(shrimp[i].vel), albumTemper, kind: "shrimp") }
+        }
         for i in shrimp.indices {
             var s = shrimp[i]
             s.t -= h
@@ -191,7 +198,9 @@ public final class AquariumShrimp: AquariumAnimals {
                     }
                     if s.mode == .hold || s.mode == .scurry { s.mode = .scurry; s.from = s.pos; s.to = s.hideTo; s.dur = simd_length(s.to - s.from) / (16 * k.squareRoot()) + 0.3; s.u = 0; continue }
                 }
-                if (knock || d.strength * max(0, 1 - dist / 70) > 0.15) && s.mode != .flick {
+                // (albumfish: an album event startles less when the tank was scared under a minute ago, FishAlbumFear)
+                let hab: Float = !knock && d.strength >= 0.5 ? FishAlbumFear.habituation(scene) : 1
+                if (knock || d.strength * hab * max(0, 1 - dist / 70) > 0.15) && s.mode != .flick {
                     let back = SIMD3<Float>(-cos(s.yaw), 0, sin(s.yaw))
                     s.vel = back * rng.range(38, 55) * k.squareRoot() + SIMD3(0, rng.range(6, 14), 0)
                     s.mode = .flick; s.t = 0.35; s.curl = 1

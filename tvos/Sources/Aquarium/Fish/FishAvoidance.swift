@@ -257,6 +257,7 @@ struct FishObstacleField {
             // only firm stems are a hard limit; softer ones bend aside (the plants' pushers)
             let pr = probe(p, obstacles: obs, normalWithin: radius, firmStemsOnly: true)
             guard pr.d < radius else { return }
+            if FishAlbumFear.trace, let o = obs.first(where: { !$0.animal && $0.falling && simd_length($0.velocity) > 3 && $0.distance(to: p) < radius }) { FishAlbumFear.noteContact(o.velocity, at: p, board: o.center) }
             p += pr.n * (radius - pr.d)
             let vn = simd_dot(v, pr.n)
             if vn < 0 { v -= pr.n * vn }

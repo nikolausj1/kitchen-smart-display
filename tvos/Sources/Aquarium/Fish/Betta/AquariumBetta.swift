@@ -50,6 +50,8 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
     public let node = SCNNode()
     public var society: FishSociety?
     public let species: FishSpecies
+    /// Albumfish: each animal's memory of the album and the species' temperament (FishAlbumFear).
+    private lazy var albumFear = FishAlbumFearBank(species.id)
     private weak var scene: AquariumScene?
     private var motor: FishMotor
     private let fishNode: SCNNode
@@ -218,7 +220,7 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
             }
             // round the album, with the long fins' reach (fish fix 2)
             it.direction = FishAlbumKeepOut.steer(scene, pos: motor.pos, dir: it.direction, reach: Self.reach * L, look: 1.2 * L)
-            if hide.active { it = hide.intent(for: motor) }
+            if hide.active { it = hide.intent(for: motor) } else { albumFear.apply(scene, &it, &motor, 0) }   // albumfish
             motor.step(h, intent: it, flow: .zero)
             if hide.active { hide.drive(&motor, h) }
             if let lp = lineup {

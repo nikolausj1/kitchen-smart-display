@@ -30,6 +30,8 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
     public let node = SCNNode()
     public var society: FishSociety?
     public let species: FishSpecies
+    /// Albumfish: each animal's memory of the album and the species' temperament (FishAlbumFear).
+    private lazy var albumFear = FishAlbumFearBank(species.id)
     private weak var scene: AquariumScene?
     private let template: FishTemplate
     private struct Fish {
@@ -146,6 +148,7 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
                 var itA = fish[i].hide.active ? fish[i].hide.intent(for: fish[i].motor) : intent(i)
                 // fish fix 2: the album is a solid under the surface too (it had no test for it outside a hide)
                 if !fish[i].hide.active { itA.direction = FishAlbumKeepOut.steer(scene, pos: fish[i].motor.pos, dir: itA.direction, reach: 0.3 * fish[i].motor.L, look: 1.2 * fish[i].motor.L) }
+                if !fish[i].hide.active { albumFear.apply(scene, &itA, &fish[i].motor, i) }   // albumfish (FishAlbumFear)
                 fish[i].motor.step(h, intent: itA, flow: .zero)
                 if fish[i].hide.active { var hd = fish[i].hide; hd.drive(&fish[i].motor, h); fish[i].hide = hd }
                 if fish[i].hide.active {

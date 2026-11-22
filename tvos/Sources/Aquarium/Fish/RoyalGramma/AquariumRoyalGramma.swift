@@ -21,6 +21,8 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
     public let node = SCNNode()
     public var society: FishSociety?
     public let species: FishSpecies
+    /// Albumfish: each animal's memory of the album and the species' temperament (FishAlbumFear).
+    private lazy var albumFear = FishAlbumFearBank(species.id)
     private weak var scene: AquariumScene?
     private let template: FishTemplate
     private let field: FishObstacleField
@@ -409,6 +411,7 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
         // a long body under a ledge pitches with the ceiling's slope a little, never steeply
         it.pitchLimit = species.pitchMax
         let before = f.motor.pos
+        if !f.hide.active { albumFear.apply(scene, &it, &f.motor, f.index) }   // albumfish (FishAlbumFear)
         f.motor.step(h, intent: it, flow: .zero)
         if f.hide.active { f.hide.drive(&f.motor, h) }
         var p = f.motor.pos, v = f.motor.vel

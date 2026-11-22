@@ -137,6 +137,9 @@ public final class AquariumPuffer: AquariumAnimals {
     private let count: Int
     private let start: SIMD3<Float>
     private var fish: [Puffer] = []
+    /// Albumfish: each puffer's memory of the album (FishAlbumFear).
+    private var albumFear: [FishAlbumFearState] = []
+    private let albumTemper = FishTemperament.named("puffer")
     private var simTime: Double = 0
     private var stepIndex = 0
     private var pois: [POI] = []
@@ -334,7 +337,19 @@ public final class AquariumPuffer: AquariumAnimals {
                     let m = fish[i].motor
                     print(String(format: "pufferdbg t=%.0f pos %.0f %.0f %.0f flow %.1f %.1f %.1f vel %.1f %.1f %.1f tgt %@ speed %.1f yaw %.2f face %@ commit %.1f", simTime, m.pos.x, m.pos.y, m.pos.z, flow.x, flow.y, flow.z, m.vel.x, m.vel.y, m.vel.z, fish[i].cmd.target.map { String(format: "%.0f %.0f %.0f", $0.x, $0.y, $0.z) } ?? "-", fish[i].cmd.speed, m.yaw, fish[i].cmd.faceYaw.map { String(format: "%.2f", $0) } ?? "-", fish[i].commitT))
                 }
-                fish[i].motor.step(h, cmd: fish[i].cmd, flow: lineup == nil ? flow : .zero,
+                var cmdA = fish[i].cmd
+                if lineup == nil && fish[i].bolt == nil && netCatch?.fish != i {
+                    // albumfish (FishAlbumFear): a short scoot away and a berth from a moving board; then, the most
+                    // curious fish in the tank, over to look at the new album
+                    while albumFear.count <= i { albumFear.append(FishAlbumFearState(label: "albumfear.puffer\(albumFear.count)")) }
+                    let mA = fish[i].motor
+                    var tg = cmdA.target, spd = cmdA.speed, bu = cmdA.burst
+                    if FishAlbumFear.applyTarget(scene, target: &tg, speed: &spd, burst: &bu, pos: mA.pos, vel: mA.vel, L: mA.L, cruise: 0.6 * mA.L,
+                                                 &albumFear[i], albumTemper, kind: "puffer") {
+                        cmdA.target = tg; cmdA.speed = spd; cmdA.burst = bu; cmdA.faceYaw = nil; cmdA.allowBack = false
+                    }
+                }
+                fish[i].motor.step(h, cmd: cmdA, flow: lineup == nil ? flow : .zero,
                                    eyeSH: fish[i].template.eyeSH, eyeZ: fish[i].template.eyeZ)
                 // round 5: bolting to cover, the position follows the scripted dash (the motor only animates the swim)
                 if var b = fish[i].bolt { let r = b.advance(h); fish[i].motor.pos = r.pos; fish[i].motor.vel = r.vel; fish[i].bolt = b }

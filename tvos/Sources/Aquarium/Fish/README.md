@@ -1,8 +1,8 @@
 ---
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
-modified: 2026-11-21
-version: 3.2
+modified: 2026-11-22
+version: 3.3
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -1247,3 +1247,26 @@ schools now cost about what the round 3 tank did in draw time.
   wedged under layout C's left ledge had spawned there).
 - **Feeding's tail.** Flakes sink at 2.4 to 4 cm/s after soaking (the last ones are down 15 to 30 s after the frenzy),
   pellets after 1.5 to 4 s at the surface; more pellets, and the puffer goes for them faster and chews for less time.
+
+## Albumfish: how the animals react to the album coming and going (`FishAlbumFear.swift`)
+
+One shared helper every brain reads. Per frame the first brain to ask refreshes it from what the sleeve code already
+publishes; per animal it keeps a small `FishAlbumFearState` (fear, flee direction, freeze, berth, the curious visit).
+
+- **Contract for whoever moves the album** (the sleeve, the exit tool, the net): every board and tool in the water in
+  `AquariumScene.movingObstacles` (read through `sleeveObstacles`) with its `velocity` and `falling = true` while it
+  moves; any disturbance raised through `disturb(_:)` or `splashes` with no `glassTap` and strength >= 0.5 is an album
+  event (entry 1.0, landing ~0.75, lift-out ~0.7). Events within 1.2 s and 45 cm are one event. Nothing else is needed.
+- **Startle**: within `startleRadius` (scaled by the event's violence) a C-start and a burst away, after a latency
+  that grows with distance; out to twice that a turn or twitch. Scaled by a per-fish jitter and the tank's habituation
+  (an event under a minute after the last one reacts less: about 0.7 with a song every 20 s, 1 after three minutes).
+- **Berth**: each moving board's swept box over the next 0.6 s is kept `berth + L/2` (more for a fast board) away,
+  sideways across its path, bent off the glass.
+- **Return**: the fear fades on `returnTime / 3`; the school's own fear (staggered by boldness) follows it. Curious
+  kinds visit the new board 2 to 10 s after it rests. Bottom styles (`freeze`, `tuck`) stop instead of bolting.
+- **Hooks**: FishMotor brains hold a `FishAlbumFearBank("species")` and call `bank.apply(scene, &intent, &motor, i)`
+  before `motor.step`; the puffer uses `applyTarget`; cory, pleco, shrimp and crayfish use `read`.
+- **Switches**: `AQ_ALBUM_FEAR=0` measures but changes nothing; `AQ_ALBUM_FEAR_TRACE=1` prints one line per song
+  change on stderr (peak flee BL/s, seconds back to normal and frames touched by a moving board, per kind).
+- **Cost**: nothing in a quiet tank but one lookup per animal; during a song change about 4 box distances per animal
+  per board at 30 Hz (Bright Water: about 130 animals, 1 to 2 boards: about 1 k box distances a frame, under 0.1 ms).

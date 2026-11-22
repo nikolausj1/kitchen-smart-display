@@ -21,6 +21,8 @@ public final class AquariumGouramiPair: AquariumAnimals {
     public var lineup: [SIMD3<Float>]?
     public let node = SCNNode()
     public let species: FishSpecies
+    /// Albumfish: each animal's memory of the album and the species' temperament (FishAlbumFear).
+    private lazy var albumFear = FishAlbumFearBank(species.id)
     public var society: FishSociety?
     public var positions: [SIMD3<Float>] { fish.filter { !$0.visit.isAway }.map { $0.motor.pos } }
     public private(set) var centroid = SIMD3<Float>(0, 60, -30)
@@ -257,7 +259,9 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 }
                 if fish[i].visit.isAway { continue }   // round 4: out at the back, not simulated
                 fish[i].motor.scull.faceYaw = fish[i].faceYaw
-                fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
+                var itG = fish[i].intent
+                if fish[i].bolt == nil && netCatch?.fish != i { albumFear.apply(scene, &itG, &fish[i].motor, i) }   // albumfish (FishAlbumFear)
+                fish[i].motor.step(h, intent: itG, flow: fish[i].flow)
                 if var b = fish[i].bolt { b.drive(&fish[i].motor, h); fish[i].bolt = b }
                 if let c = netCatch, c.fish == i { netStep(h); continue }
                 constrain(&fish[i].motor, gulping: fish[i].act == .gulp)
