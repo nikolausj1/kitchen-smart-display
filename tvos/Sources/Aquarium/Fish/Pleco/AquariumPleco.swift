@@ -137,7 +137,8 @@ public final class AquariumPleco: AquariumAnimals {
         m.clearCoat.contents = NSNumber(value: 0.18)
         m.clearCoatRoughness.contents = NSNumber(value: 0.35)
         m.isDoubleSided = false
-        scene.medium.apply(to: m, extra: [.geometry: PlecoShader.geometry])
+        scene.medium.apply(to: m, extra: [.geometry: PlecoShader.geometry, .surface: PlecoShader.surface(scene)])   // (fishlook: surface)
+        PlecoShader.bindSurface(m, scene: scene)
         material = m
         geo.materials = [m]
         body = SCNNode(geometry: geo)
