@@ -28,6 +28,7 @@ extension FishSpecies {
         // reefremake (2026-11-21): a regenerated model (a real specimen plate, Meshy, the pectorals and pelvics split
         // for the rowing gait) in place of the painted skin; no skin glow (it lit the blue like daylight in the night tank)
         s.meshSkinGlow = 0
+        s.meshPecOpacity = 0.7   // (reefremake r2: the rowing paddles visible against the flank)
         s.eyeScale = 0.98
         s.eyeLook = FishEyeLook(inner: SIMD3(0.14, 0.16, 0.22), outer: SIMD3(0.06, 0.07, 0.1), pupil: 0.34)
         return s

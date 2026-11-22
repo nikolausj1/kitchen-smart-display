@@ -234,7 +234,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             spread += (spreadT - spread) * min(1, h * (act == .lunge ? 8 : 1.2))
             swing += (swingT - swing) * min(1, h * (act == .lunge ? 8 : 1.0))
             // (motion 3: the big pectorals undulate a little faster at the hover, 0.45 Hz from 0.35, and quicken while it turns)
-            fanPhase += h * 2 * .pi * (act == .herd ? 0.55 : 0.45 + 0.4 * min(1, abs(motor.yawRate)))
+            fanPhase += h * 2 * .pi * (act == .herd ? 0.7 : 0.62 + 0.4 * min(1, abs(motor.yawRate)))   // (reefremake r2: 0.62 Hz, it read frozen)
             gape += ((act == .lunge ? 1 : 0) - gape) * min(1, h * 12)
             // head down when it stalks (and a little at rest), level for the lunge; a slow sway of its own
             let tiltT: Float = act == .herd ? 0.42 : (act == .lunge || hide.active ? 0.05 : 0.1 + 0.05 * sin(Float(simTime) * 0.23))
@@ -252,8 +252,12 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         FishAlbumKeepOut.track("lionfish", scene, pos: motor.pos, forward: motor.forward, halfLength: 0.42 * motor.L, reach: finReach, t: simTime)
         hide.stepMurk(position: motor.pos, scene: scene, dt: Float(simTime - lastMurkT)); lastMurkT = simTime
         shade?.set(hide.murk)
-        fishNode.simdPosition = motor.pos
-        fishNode.simdOrientation = simd_quatf(angle: motor.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: motor.pitch - stalkTilt, axis: SIMD3(0, 0, 1))
+        // (reefremake r2: a hovering lionfish is never still: a slow bob and yaw drift on top of the motor's pose, as drawn)
+        let tt = Float(simTime)
+        let calm: Float = act == .lunge || hide.active ? 0 : 1
+        fishNode.simdPosition = motor.pos + SIMD3(0, calm * 0.025 * motor.L * sin(tt * 0.9), 0)
+        fishNode.simdOrientation = simd_quatf(angle: motor.yaw + calm * (0.1 * sin(tt * 0.31) + 0.04 * sin(tt * 0.83)), axis: SIMD3(0, 1, 0))
+            * simd_quatf(angle: motor.pitch - stalkTilt + calm * 0.04 * sin(tt * 0.9 + 1.2), axis: SIMD3(0, 0, 1))
             * simd_quatf(angle: motor.roll, axis: SIMD3(1, 0, 0))
         var u = motor.uniforms
         u.wave.y *= act == .lunge || hide.active ? 1 : 0.5   // (hovering: the tail only sways)
@@ -479,7 +483,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     float f = clamp((code - part) / 0.98, 0.0, 1.0);
     float3 dir, wdir;
     float ph = lf_fan.x;
-    float flutter = sin(ph - f * 2.4 - t * 2.2) + 0.35 * sin(ph * 1.7 + f * 5.3 - t * 3.1);
+    float flutter = sin(ph - f * 2.4 - t * 2.2) + 0.35 * sin(ph * 1.7 + f * 5.3 - t * 3.1 + part * 1.3);
     float trail = clamp(lf_flow.x, -0.5, 2.5);
     float turn = clamp(lf_flow.y, -1.5, 1.5);
     float lift = clamp(lf_flow.z, -1.0, 1.0);
@@ -489,25 +493,26 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         // the fan: from pointing down and back (f 0) to up and back (f 1), spread with lf_fan.y, swung forward with .z;
         // it breathes slowly (the rays part and close a little)
         float breathe = 0.06 * sin(lf_fan.w * 0.9 + side);
-        float a = mix(-1.0, 0.82, f) * (0.55 + 0.45 * lf_fan.y + breathe);
+        float a = mix(-1.0, 0.82, f) * (0.55 + 0.45 * lf_fan.y + breathe)
+                + 0.13 * sin(ph * 0.8 - f * 2.0 + side * 0.9);   // (reefremake r2: the whole fan rows slowly, each ray behind the last)
         // overnight: held at about 45 degrees out from the flank (it was near square to the body: edge on to the room
         // it read as a striped plate hanging down), wider and forward when it herds
         float yawOut = (0.42 + 0.42 * lf_fan.y) + lf_fan.z;
         // the outer fan in a turn opens, the inner one closes; moving forward folds both back a little
         yawOut += -side * turn * 0.25 - trail * 0.12;
-        float droop = -0.42 * t2 + 0.12 * flutter * t - 0.25 * lift * t2;
+        float droop = -0.42 * t2 + 0.3 * flutter * t - 0.25 * lift * t2;   // (reefremake r2: 0.12 was invisible on screen)
         float3 back = float3(-1.0, 0.0, 0.0);
         float3 out = float3(0.0, 0.0, side);
         float3 up = float3(0.0, 1.0, 0.0);
         float3 d0 = normalize(back * cos(yawOut) + out * sin(yawOut));
-        dir = normalize(d0 * cos(a) + up * sin(a) + up * droop + out * (0.13 * flutter * t)
+        dir = normalize(d0 * cos(a) + up * sin(a) + up * droop + out * (0.2 * flutter * t)
                         + back * (0.35 * trail * t2) + float3(0.0, 0.0, -1.0) * (0.22 * turn * t2));
         wdir = normalize(cross(dir, out));
     } else {
         // dorsal spines: up and back, raked more toward the rear, curving back toward the tip, swaying with a lag; they
         // lay back with speed and lean out of a turn
-        float rake = 0.48 + 0.55 * f - 0.2 * lf_fan.y + 0.35 * t2 + 0.3 * trail * t2;
-        float sway = 0.07 * sin(ph * 0.7 - f * 3.0) * t - 0.25 * turn * t2;
+        float rake = 0.48 + 0.55 * f - 0.2 * lf_fan.y + 0.35 * t2 + 0.3 * trail * t2 + 0.12 * sin(ph * 0.9 - f * 4.0) * t;
+        float sway = 0.2 * sin(ph * 0.7 - f * 3.0) * t - 0.25 * turn * t2;   // (reefremake r2: each spine out of phase, visibly)
         dir = normalize(float3(-sin(rake), cos(rake), sway));
         wdir = float3(1.0, 0.0, 0.0);
     }

@@ -134,7 +134,49 @@ def reef_grade(species, alb):
     a[..., 1] = g * (1 - blue) + g2 * blue
     # and a little deeper: under the actinic light the bake's bright blue clipped into a flat plastic blue
     a *= (1 - 0.2 * blue)[..., None]
+    # (round 2) and less saturated: the reviewer read the full electric blue as a plastic toy
+    lum = (a @ np.array([0.3, 0.59, 0.11], np.float32))[..., None]
+    a = a * (1 - 0.28 * blue[..., None]) + lum * (0.28 * blue[..., None])
     return (a * 255).clip(0, 255).astype(np.uint8)
+
+
+def reef_tail_rays(species, alb, pos, uv, groups, body_frac):
+    """(reefremake round 2) The blue tang's caudal fin came out of the bake as a flat ochre wedge: fine dark rays fanning from
+    the tail base, drawn into the fin texels behind the body (rasterised from the mesh, so they follow the fin's own UVs)."""
+    if species != "bluetang":
+        return alb
+    H, W = alb.shape[:2]
+    out = alb.astype(np.float32)
+    s, y = 0.5 - pos[:, 0], pos[:, 1]
+    for t in groups[1]:
+        if s[t].min() < body_frac + 0.01:
+            continue
+        u = uv[t, 0] % 1.0 * W - 0.5; v = uv[t, 1] % 1.0 * H - 0.5
+        if np.ptp(u) > W / 2 or np.ptp(v) > H / 2:
+            continue
+        x0, x1 = max(0, int(np.floor(u.min()))), min(W - 1, int(np.ceil(u.max())))
+        y0, y1 = max(0, int(np.floor(v.min()))), min(H - 1, int(np.ceil(v.max())))
+        if x1 < x0 or y1 < y0:
+            continue
+        den = (v[1] - v[2]) * (u[0] - u[2]) + (u[2] - u[1]) * (v[0] - v[2])
+        if abs(den) < 1e-9:
+            continue
+        xs, ys = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+        l0 = ((v[1] - v[2]) * (xs - u[2]) + (u[2] - u[1]) * (ys - v[2])) / den
+        l1 = ((v[2] - v[0]) * (xs - u[2]) + (u[0] - u[2]) * (ys - v[2])) / den
+        l2 = 1 - l0 - l1
+        m = (l0 >= -0.02) & (l1 >= -0.02) & (l2 >= -0.02)
+        if not m.any():
+            continue
+        ps = l0 * s[t[0]] + l1 * s[t[1]] + l2 * s[t[2]]
+        py = l0 * y[t[0]] + l1 * y[t[1]] + l2 * y[t[2]]
+        th = np.arctan2(py, ps - body_frac + 0.03)
+        ray = np.abs(np.sin(th * 22)) ** 6                     # thin dark lines, about 14 rays across the fan
+        far = np.clip((ps - body_frac - 0.02) / 0.04, 0, 1)   # from just behind the base
+        k = (0.55 * ray * far)[m]
+        px = out[ys[m], xs[m]]
+        out[ys[m], xs[m]] = px * (1 - k[:, None]) + np.array([40, 30, 10], np.float32) * k[:, None]
+    return out.clip(0, 255).astype(np.uint8)
 # ---- end reefremake block ----
 
 # ---- betta (aqm/betta remake, 2026-11-21) -------------------------------------------------------------------------
@@ -720,6 +762,7 @@ def pack(species):
         names = ("fish_lod_albedo.png", "fish_lod_normal.png", "fish_lod_orm.png") if lodtex else ("Image_0.png", "normal.png", "Image_1.png")
         alb = np.asarray(Image.open(od / names[0]).convert("RGB"))
         alb = reef_grade(species, alb)   # (reefremake)
+        alb = reef_tail_rays(species, alb, pos, uv, groups, body_frac)   # (reefremake round 2)
         fixed = 0
         if not lodtex:
             alb, fixed = fix_dorsal_streak(alb, pos, uv, groups, outline)
@@ -778,6 +821,7 @@ def pack(species):
             write_mesh(dst / "mesh_tv.bin", p2, n2, u2, g2)
             a2 = np.asarray(Image.open(od / "fish_tv_albedo.png").convert("RGB"))
             a2 = reef_grade(species, a2)   # (reefremake)
+            a2 = reef_tail_rays(species, a2, p2, u2, g2, body_frac)   # (reefremake round 2)
             if species == "betta":
                 a2 = betta_scale_contrast(a2)   # (betta remake)
             tvs = 1024 if species in ("mandarin", "silverdollar", "betta") else 512   # the mandarin's pattern is the whole point

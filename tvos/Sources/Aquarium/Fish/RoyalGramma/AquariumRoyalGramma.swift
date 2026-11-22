@@ -29,7 +29,11 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
     private var stepIndex = 0
     public static let step: Double = 1.0 / 120.0
 
-    private enum Act { case hover, hop, dart, sleep }
+    private enum Act { case hover, hop, dart, sleep, sortie }
+    /// Reefremake r2: the mandarins on the same brain: stations on top of the rock and the sand (`bottom`), a hover a
+    /// few centimetres up, short hops, frequent pecks, never open water.
+    private let bottom: Bool
+    private var finPhase: [Float] = []
 
     private final class Gramma {
         let index: Int
@@ -54,6 +58,7 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
         var peckLeft: Float = 0
         var dartWait: Float = 0
         var rehomeWait: Float = 0
+        var sortieTo = SIMD3<Float>.zero
         var taps = FishTapWatch()
         var hide: FishHide
         var shade: FishShade?
@@ -66,8 +71,10 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
         }
     }
 
-    public init?(scene: AquariumScene, scale: Float, count: Int, label: String = "fish.royalgramma") {
-        var sp0 = FishSpecies.royalGramma
+    public init?(scene: AquariumScene, scale: Float, count: Int, label: String = "fish.royalgramma",
+                 species base: FishSpecies = .royalGramma, bottom: Bool = false) {
+        self.bottom = bottom
+        var sp0 = base
         let wl = scene.tank.waterline
         if sp0.depthBand.upperBound > wl - 10 { sp0.depthBand = sp0.depthBand.lowerBound...(wl - 10) }
         let sp = sp0.scaled(by: scale)
@@ -95,6 +102,7 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
             let (n, g) = tp.instance(lengthCM: len)
             let m = FishMotor(species: sp, length: len, position: s0, yaw: hx > 0 ? .pi : 0, rng: rng.fork("motor"))
             let f = Gramma(index: i, node: n, geometry: g, rng: rng, motor: m, start: s0, home: home, label: label)
+            finPhase.append(r0.range(0, 6))
             f.shade = FishShade(node: n)
             node.addChildNode(n)
             fish.append(f)
@@ -111,7 +119,12 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
             f.heading = f.motor.forward; f.lookDir = f.motor.forward; f.lookLeft = 1; f.speedWish = 0
             f.bellyRoll = 0; f.bank = 0; f.driftPhase = f.rng.range(0, 6); f.peckLeft = 0; f.dartWait = 0
             f.taps.reset(); f.hide.end(); f.hide.murk = 0; f.lastMurkT = 0
-            if let s = findStation(f, near: f.home, radius: 14, ledge: f.rng.unit() < 0.6) { f.station = s.p; f.stationN = s.n }
+            if let s = findStation(f, near: f.home, radius: 14, ledge: !bottom && f.rng.unit() < 0.4) {
+                f.station = s.p; f.stationN = s.n
+                // (r2: it starts at its spot, not in open water)
+                f.motor = FishMotor(species: species, length: f.motor.L, position: s.p, yaw: f.home.x > 0 ? .pi : 0, rng: f.baseRandom.fork("motor"))
+                f.heading = f.motor.forward; f.lookDir = f.motor.forward
+            }
         }
     }
 
@@ -137,32 +150,60 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
         guard let sc = scene, let hs = sc.hardscape else { return nil }
         let L = f.motor.L, t = sc.tank
         for attempt in 0..<28 {
-            let wantLedge = ledge && attempt < 18
+            let wantLedge = !bottom && ledge && attempt < 18
             var p = c + SIMD3(f.rng.range(-r, r), f.rng.range(-r * 0.4, r * 0.4), f.rng.range(-6, 6))
             p.y = min(t.waterline - 12, max(4, p.y)); p.z = min(-L, max(-t.depth + L, p.z))
             guard hs.distance(to: p) > 0.6 * L else { continue }
-            let dir = wantLedge ? SIMD3<Float>(0, 1, 0) : simd_normalize(SIMD3<Float>(f.rng.range(-0.4, 0.4), -0.45, -1))
+            let dir = bottom ? SIMD3<Float>(0, -1, 0)
+                : (wantLedge ? SIMD3<Float>(0, 1, 0) : simd_normalize(SIMD3<Float>(f.rng.range(-0.4, 0.4), -0.45, -1)))
             var q = p, hit = false
-            for _ in 0..<40 {
+            for _ in 0..<60 {
                 q += dir * 0.8
                 if hs.distance(to: q) < 0.35 * L { hit = true; break }
+                // (bottom: the sand counts as a floor too)
+                if bottom, q.y < (sc.sandHeight(x: q.x, z: q.z)) + 0.35 * L {
+                    let sy = sc.sandHeight(x: q.x, z: q.z)
+                    let st = SIMD3(q.x, sy + 0.32 * L, q.z)
+                    if hs.distance(to: st) > 0.3 * L, FishAlbumKeepOut.distance(sc, st) > 1.3 * L, !inCrown(st, margin: L),
+                       abs(st.x) < t.width / 2 - L, st.z < -0.7 * L, st.z > -t.depth + 0.7 * L, !behindAlbum(st), seen(st) {
+                        return (st, SIMD3(0, 1, 0))
+                    }
+                    break
+                }
             }
             guard hit else { continue }
+            if bottom && rockNormal(q).y < 0.55 { continue }   // (the top of a rock, not its face)
             let d = hs.distance(to: q)
             let n = rockNormal(q)
             if wantLedge && n.y > -0.35 { continue }
             let surf = q - n * d
-            let s = surf + n * (wantLedge ? 0.34 : 0.45) * L
+            let s = surf + n * (bottom ? 0.3 : (wantLedge ? 0.34 : 0.45)) * L
             guard hs.distance(to: s) > 0.26 * L,
                   field.probe(s, obstacles: sc.movingObstacles, normalWithin: 0, firmStemsOnly: true).d > 0.4 * L,   // (the critters' boxes too)
                   FishAlbumKeepOut.distance(sc, s) > 1.3 * L,
                   !inCrown(s, margin: L),
                   s.z < -0.7 * L, s.z > -t.depth + 0.7 * L,
                   s.y > 3, s.y < t.waterline - 10,
-                  abs(s.x) < t.width / 2 - L, !behindAlbum(s) else { continue }
+                  abs(s.x) < t.width / 2 - L, !behindAlbum(s), seen(s) else { continue }   // (r2: and in sight)
             return (s, n)
         }
         return nil
+    }
+
+    /// Reefremake r2 ("mostly hidden in the rock"): can the couch see p past the rock? A ray march toward the camera.
+    private func seen(_ p: SIMD3<Float>) -> Bool {
+        guard let hs = scene?.hardscape else { return true }
+        let cam = SIMD3<Float>(0, 40.5, 350 / 0.75)
+        let dir = simd_normalize(cam - p)
+        var t: Float = 1.2
+        while t < 70 {
+            let q = p + dir * t
+            if q.z > 0 { return true }
+            let d = hs.distance(to: q)
+            if d < 0.3 { return false }
+            t += max(0.5, d * 0.9)
+        }
+        return true
     }
 
     /// An album between the couch and p (the camera looks along -z).
@@ -242,7 +283,17 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
             f.node.simdPosition = f.motor.pos
             f.node.simdOrientation = simd_quatf(angle: f.motor.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: f.motor.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: f.motor.roll, axis: SIMD3(1, 0, 0))
-            f.motor.uniforms.apply(to: f.geometry, masks: template.uniformMasks)
+            // (reefremake r2: the fins never still while it holds station: the pectorals quiver, a mandarin's a blur, and
+            // the tail sways a little; the motor's hover scull alone was a few pixels)
+            var u = f.motor.uniforms
+            if f.act == .hover || f.act == .sleep || f.act == .hop {
+                let hz: Float = bottom ? 6.3 : 4.2, amp: Float = bottom ? 0.55 : 0.6
+                let ph = Float(simTime) * 2 * .pi * hz + finPhase[f.index]
+                let jit = 1 + 0.25 * sin(Float(simTime) * 1.7 + finPhase[f.index])
+                u.fins.x = 0.85 + amp * jit * sin(ph); u.fins.y = 0.85 + amp * jit * sin(ph + 2.4)
+                if u.wave.y < 0.025 { u.wave.x = Float(simTime) * 2 * .pi * 1.4 + finPhase[f.index]; u.wave.y = 0.025 }
+            }
+            u.apply(to: f.geometry, masks: template.uniformMasks)
             bodies.append(FishBody(position: f.motor.pos, velocity: f.motor.vel, forward: f.motor.forward, radius: f.motor.L * 0.45, threat: 0))
             scene?.pushPlants(at: f.motor.pos, radius: f.motor.L * 0.5, velocity: f.motor.vel)
         }
@@ -284,9 +335,16 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
             want = d > 1e-3 ? to / d : f.motor.forward
             speed = min(species.dartSpeed * species.cruiseBL * L * 2.2, max(0.6 * L, d * 3))
             it.gait = .burstCoast; it.urgency = d > L ? 0.7 : 0.2
+        case .sortie:
+            // (r2) a short dart out from its spot into the open, then straight back
+            let so = f.sortieTo - f.motor.pos, sd = simd_length(so)
+            want = sd > 1e-3 ? so / sd : f.motor.forward
+            speed = min(species.cruiseBL * L * 2.4, max(0.6 * L, sd * 3))
+            it.gait = .burstCoast; it.urgency = 0.3
+            if sd < 0.4 * L { f.act = .dart; f.actLeft = 0 }
         }
         // round the rock, the corals and the stems on the way (not at the station: it lives there)
-        if f.act == .hop || f.act == .dart {
+        if f.act == .hop || f.act == .dart || f.act == .sortie {
             want = field.steer(position: f.motor.pos, velocity: f.motor.vel, forward: f.motor.forward, desire: simd_normalize(want + SIMD3(0, 1e-4, 0)),
                                length: L, radius: 0.22 * L, range: 1.6 * L, side: f.index % 2 == 0 ? 1 : -1)
         }
@@ -308,7 +366,7 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
         if simd_length(want) < 1e-4 { want = f.motor.forward }
         want = simd_normalize(want)
         // the heading eases toward the wish: quick in a dart, unhurried when it hovers (it turns its head, not spins)
-        let turnRate: Float = f.act == .dart ? 8 : (f.act == .hop ? 4.5 : 2.2)
+        let turnRate: Float = f.act == .dart || f.act == .sortie ? 8 : (f.act == .hop ? 4.5 : 2.2)
         f.heading = simd_normalize(f.heading + (want - f.heading) * min(1, h * turnRate))
         f.speedWish += (speed - f.speedWish) * min(1, h * (f.act == .dart ? 6 : 2))
         it.direction = FishAlbumKeepOut.steer(scene, pos: f.motor.pos, dir: f.heading, reach: 0.32 * L, look: 1.2 * L)
@@ -400,10 +458,16 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
         let along = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), out) + SIMD3(0, 0, 1e-3))
         let r = f.rng.unit()
         var dir: SIMD3<Float>
-        if r < 0.45 { dir = out + along * f.rng.range(-0.6, 0.6) }
-        else if r < 0.72 { dir = along + out * 0.3 }
+        if bottom {
+            // (a mandarin: along the reef top, either way, side on to the room)
+            dir = (r < 0.5 ? along : -along) + out * f.rng.range(-0.3, 0.4)
+        } else if r < 0.4 {
+            // (r2: facing the rock, side on to the room, as a gramma holds outside its hole)
+            dir = (f.rng.unit() < 0.5 ? along : -along) - out * 0.6
+        } else if r < 0.65 { dir = out + along * f.rng.range(-0.6, 0.6) }
+        else if r < 0.83 { dir = along + out * 0.3 }
         else { dir = -along + out * 0.3 }
-        dir.y = f.rng.range(-0.25, 0.2)
+        dir.y = bottom ? f.rng.range(-0.15, 0.05) : f.rng.range(-0.25, 0.2)
         f.lookDir = simd_normalize(dir)
         f.lookLeft = f.rng.range(1.2, 4.5)
     }
@@ -432,11 +496,23 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
         switch f.act {
         case .hover:
             if f.lookLeft <= 0 { newLook(f) }
-            if f.peckLeft < -2, arrived, f.rng.unit() < dt / 6 { f.peckLeft = 0.5 }
+            if f.peckLeft < -2, arrived, f.rng.unit() < dt / (bottom ? 1.8 : 6) { f.peckLeft = 0.5 }
+            // (r2) a gramma darts out a little way and back every so often
+            if !bottom, arrived, f.dartWait <= 0, f.rng.unit() < dt / 7 {
+                var out = f.stationN; out.y = 0
+                if simd_length(out) < 0.2 { out = SIMD3(0, 0, 1) }
+                out = simd_normalize(out + SIMD3(0, 0, 0.6))
+                let to = f.station + out * f.rng.range(1.2, 2.2) * f.motor.L + SIMD3(0, f.rng.range(-0.2, 0.5) * f.motor.L, 0)
+                if (scene?.hardscape?.distance(to: to) ?? 99) > 0.6 * f.motor.L, let sc = scene, FishAlbumKeepOut.distance(sc, to) > 1.2 * f.motor.L,
+                   to.z < -f.motor.L {
+                    f.sortieTo = to; f.act = .sortie; f.actLeft = 3; f.dartWait = 4
+                }
+            }
             if f.actLeft <= 0 {
                 // the next spot: mostly a short hop along the rock near where it is, now and then across its home
-                let far = f.rng.unit() < 0.3
-                if let s = findStation(f, near: far ? f.home : f.station, radius: far ? 22 : 12, ledge: f.rng.unit() < 0.55),
+                let far = f.rng.unit() < (bottom ? 0.15 : 0.3)
+                let r: Float = bottom ? (far ? 14 : 6) : (far ? 22 : 12)
+                if let s = findStation(f, near: far ? f.home : f.station, radius: r, ledge: !bottom && f.rng.unit() < 0.4),
                    simd_length(s.p - f.station) > 0.8 * f.motor.L {
                     f.station = s.p; f.stationN = s.n; f.act = .hop; f.actLeft = 8
                 } else {
@@ -444,9 +520,11 @@ public final class AquariumRoyalGramma: AquariumAnimals, FishSocietyMember {
                 }
             }
         case .hop:
-            if arrived || f.actLeft <= 0 { f.act = .hover; f.actLeft = f.rng.range(5, 16); newLook(f) }
+            if arrived || f.actLeft <= 0 { f.act = .hover; f.actLeft = bottom ? f.rng.range(1.2, 4.5) : f.rng.range(5, 14); newLook(f) }
         case .dart:
             if arrived || f.actLeft <= -6 { f.act = .hover; f.actLeft = f.rng.range(8, 16); newLook(f) }
+        case .sortie:
+            if f.actLeft <= 0 { f.act = .dart; f.actLeft = 0 }
         case .sleep:
             break
         }
