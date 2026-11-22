@@ -234,7 +234,9 @@ public struct AquariumCommunity {
         Member(species: "harlequin", role: .schooler, count: 48, countLean: 40, inView: 30...46, groupSize: 6...12, band: 22...46),
         Member(species: "tigerbarb", role: .schooler, count: 18, countLean: 14, inView: 9...16, groupSize: 3...6, weight: 1.3, band: 14...44, boldness: 0.9),
         Member(species: "zebradanio", role: .schooler, count: 20, countLean: 16, inView: 11...18, groupSize: 3...6, band: 52...66, boldness: 0.8),
-        Member(species: "betta", role: .loner, count: 1, weight: 2, presence: 0.95, band: 36...62, boldness: 0.85, netCatchable: 0),
+        // (aqm/betta) the betta remade as one generated mesh with its long fins (Betta/AquariumBetta.swift); its own brain
+        // ranges over the plant tops and the upper water and goes up for air, so the band reaches the surface
+        Member(species: "betta", role: .loner, count: 1, weight: 2, presence: 0.95, band: 34...68, boldness: 0.85, netCatchable: 0),
         Member(species: "gourami", role: .pair, count: 2, weight: 4, presence: 0.8, band: 46...64, boldness: 0.4, netCatchable: 0.4),
         Member(species: "archerfish", role: .resident, count: 3, weight: 3),
         // overnight (brightfish, Justin: "angelfish + german blue ram pair + silver dollars", replacing the arowana): the
