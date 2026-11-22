@@ -765,7 +765,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
 
     private func rosette(_ m: inout AQMesh, at p: SIMD2<Float>, scale: Float, kind: Rosette) {
         let sword = kind == .sword
-        if sword && !AquariumPlantBed.swordsByCovers, let sc = scape {
+        // (critters2 round 3: crypts too: their dark wavy leaves showed through the card as "loose leaf shreds")
+        if !AquariumPlantBed.swordsByCovers, let sc = scape {
             // every landing spot, whatever its kind (inSleeveVolume only asks the leaning ones; this one stood on the sand)
             for l in sc.landingSpots {
                 let lx = (p.x - l.base.x) * cos(l.yaw) - (p.y - l.base.z) * sin(l.yaw)

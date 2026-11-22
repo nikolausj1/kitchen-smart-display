@@ -132,9 +132,12 @@ public final class AquariumShrimp: AquariumAnimals {
             shrimp[i].perch = pi
             shrimp[i].pos = perches[pi].p + perches[pi].n * 0.05
             shrimp[i].up = perches[pi].n
-            shrimp[i].yaw = rng.range(-3, 3)
+            // critters2 round 3: side-on to the glass (heading near +x or -x). Seen nose-on over the slab's edge a
+            // shrimp foreshortens to an upright sliver with its legs hanging below it: "standing on its tail like a
+            // chess piece" (outside review, 2/10)
+            shrimp[i].yaw = (rng.unit() < 0.5 ? 0 : Float.pi) + rng.range(-0.45, 0.45)
             shrimp[i].mode = .pick
-            shrimp[i].t = rng.range(3, 20)
+            shrimp[i].t = rng.range(1, 4)
             shrimp[i].phase = rng.range(0, 6)
             shrimp[i].lastDisturb = -1
         }
@@ -208,12 +211,25 @@ public final class AquariumShrimp: AquariumAnimals {
                 }
                 s.pickPhase += h * 2.6
                 s.swimmeret = max(0, s.swimmeret - h * 2)
+                // (critters2 round 3: it steps round to side-on or three-quarter while it picks)
+                let sn = sin(s.yaw)
+                if abs(sn) > 0.45 {
+                    let c = max(-0.4, min(0.4, sn))
+                    let target = cos(s.yaw) >= 0 ? asin(c) : Float.pi - asin(c)
+                    s.yaw += angleDiff(target, s.yaw) * min(1, h * 1.2)
+                }
                 if s.t <= 0 {
                     let r = rng.unit()
-                    if r < 0.6 {
-                        // a little shuffle along the surface, a turn
-                        s.mode = .shuffle; s.t = rng.range(0.8, 2.0)
-                        s.from = s.pos; s.to = s.pos + SIMD3(rng.range(-1.2, 1.2), 0, rng.range(-0.8, 0.8)) * k
+                    if r < 0.8 {
+                        // a short walk along the surface (critters2 round 3: 1.5 to 4 cm, mostly across the view, every
+                        // few seconds; the old 1 cm shuffle every 4 to 18 s read as frozen from the couch)
+                        s.mode = .shuffle; s.t = 1.5
+                        let dir = SIMD3<Float>(rng.unit() < 0.5 ? 1 : -1, 0, rng.range(-0.35, 0.35))
+                        var to = s.pos + simd_normalize(dir) * rng.range(1.5, 4) * k
+                        // stay on this perch's surface: the ground under the goal no more than 1 cm off
+                        let g = groundBelow(to + SIMD3(0, 1.5, 0))
+                        if abs(g.0.y - s.pos.y) > 1 { to = s.pos - simd_normalize(dir) * 1.5 * k }
+                        s.from = s.pos; s.to = to
                     } else {
                         // off to another perch, not far
                         let cands = perches.indices.filter { j in let d = simd_length(perches[j].p - s.pos); return d > 6 && d < 40 }
@@ -229,10 +245,10 @@ public final class AquariumShrimp: AquariumAnimals {
                 let g = groundBelow(p + SIMD3(0, 1.5, 0))
                 p.y = g.0.y; s.up = simd_normalize(s.up * 0.9 + g.1 * 0.1)
                 let d = s.to - s.from
-                if simd_length(SIMD2(d.x, d.z)) > 0.1 { s.yaw += angleDiff(atan2(-d.z, d.x), s.yaw) * min(1, h * 2) }
+                if simd_length(SIMD2(d.x, d.z)) > 0.1 { s.yaw += angleDiff(atan2(-d.z, d.x), s.yaw) * min(1, h * 6) }
                 s.pos = p
                 s.pickPhase += h * 1.5
-                if s.t <= 0 { s.mode = .pick; s.t = rng.range(4, 18) }
+                if s.t <= 0 { s.mode = .pick; s.t = rng.range(1.5, 5) }
             case .swim:
                 s.u += h / s.dur
                 let u = min(1, s.u)
@@ -245,7 +261,7 @@ public final class AquariumShrimp: AquariumAnimals {
                 s.pos = np
                 s.swimmeret = 1
                 s.up = simd_normalize(s.up * 0.9 + SIMD3(0, 0.1, 0))
-                if u >= 1 { s.mode = .pick; s.t = rng.range(5, 25); s.pitch = 0; s.up = perches[s.perch].n }
+                if u >= 1 { s.mode = .pick; s.t = rng.range(2, 6); s.pitch = 0; s.up = perches[s.perch].n }
             case .flick:
                 s.vel *= exp(-h / 0.12)
                 s.pos += s.vel * h
