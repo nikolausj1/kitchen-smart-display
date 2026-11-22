@@ -133,7 +133,7 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
                     let q = p - n * d            // on the surface
                     // a face it can come at: not a ceiling underneath, with room in front of it
                     if n.y > -0.3, hs.distance(to: q + n * L * 0.9) > L * 0.6, q.z < -L * 0.5, !inCrown(q, margin: L * 0.6),
-                       !behindAlbum(q + n * L * 0.5) { return q }
+                       !behindAlbum(q + n * L * 0.5), clearOfCoral(q + n * L * 0.5) { return q }
                     break
                 }
                 p.y -= 1
@@ -152,6 +152,13 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             q.z += 2
         }
         return false
+    }
+
+    /// (reefremake) No coral or stem within half a body of p: it grazed with a coral head through its belly.
+    private func clearOfCoral(_ p: SIMD3<Float>) -> Bool {
+        let r = species.lengthCM * 0.5
+        guard let st = field.stems.nearest(p, reach: r, firmOnly: false) else { return true }
+        return st.d > r
     }
 
     /// Room from the other big fish (the lionfish, the other tang, the moray or the shark when they come): a push away
@@ -407,7 +414,7 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
                 var q = r + along * rng.range(3, 6) + SIMD3(0, rng.range(-2, 2), 0) + rockN * 2
                 for _ in 0..<3 { let n = rockNormal(q); q -= n * hs.distance(to: q) }
                 let n = rockNormal(q + rockNormal(q) * 0.5)
-                if n.y > -0.3, hs.distance(to: q + n * motor.L * 0.9) > motor.L * 0.5 {
+                if n.y > -0.3, hs.distance(to: q + n * motor.L * 0.9) > motor.L * 0.5, clearOfCoral(q + n * motor.L * 0.5) {
                     rock = q; rockN = n
                 } else { side = -side }
                 pickLeft = rng.range(1.2, 2.2)
