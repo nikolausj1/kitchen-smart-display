@@ -21,7 +21,7 @@ extension FishSpecies {
         s.eyeLook = FishEyeLook(inner: SIMD3(0.95, 0.9, 0.7), outer: SIMD3(0.55, 0.5, 0.35), pupil: 0.15)
         s.meshFinOpacity = 0.85
         // fishlook: the pectorals and pelvics are inside the TV level's body group (they drew as opaque white paddles)
-        s.meshPecSplit = SIMD3(0.02, 0.27, 0.074)
+        s.meshPecSplit = SIMD3(0.02, 0.27, 0.082)   // (0.074 cut a notch of flank on the full level)
         return s
     }
 }
