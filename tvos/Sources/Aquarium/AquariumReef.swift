@@ -748,10 +748,12 @@ public final class AquariumReef {
         let sides = 6
         let hsRings: [Float] = [0, 0.08, 0.22, 0.42, 0.64, 0.84, 0.95]
         func spine(_ into: inout AQMesh, n0: SIMD3<Float>, lengthK: Float, widthK: Float) {
-            let d = simd_normalize(n0 + SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * 0.09 + SIMD3(0, 0.12, 0))
+            // (critters2: an outside reviewer read the even golden-spiral spines as "evenly spaced rods ... looks built":
+            // each spine leans further off its socket's normal, and they vary more in length)
+            let d = simd_normalize(n0 + SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * 0.2 + SIMD3(0, 0.12, 0))
             let root = testPoint(n0) * 0.96
             let low = aqSmoothstep(0.15, -0.45, n0.y)
-            let L = s * rng.range(6.5, 12) * (1 - 0.8 * low) * lengthK * (rng.unit() < 0.1 ? 0.55 : 1)
+            let L = s * rng.range(5.0, 13) * (1 - 0.8 * low) * lengthK * (rng.unit() < 0.18 ? rng.range(0.4, 0.7) : 1)
             let w: Float = 0.19 * s * widthK * rng.range(0.85, 1.15)
             let side = simd_normalize(simd_cross(d, abs(d.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0)))
             let bin = simd_cross(d, side)
@@ -782,7 +784,7 @@ public final class AquariumReef {
             let f = (Float(i) + 0.5) / Float(nsCore)
             let y = 1 - f * 1.35
             let rr = sqrt(max(0, 1 - y * y))
-            let a = Float(i) * 2.39996
+            let a = Float(i) * 2.39996 + rng.gauss() * 0.25
             spine(&m, n0: simd_normalize(SIMD3(cos(a) * rr, y, sin(a) * rr)), lengthK: 1, widthK: 1)
         }
         for i in 0..<nsDense {
