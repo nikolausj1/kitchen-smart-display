@@ -29,12 +29,11 @@ enum PlecoShader {
         #pragma body
         float plNv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
         _surface.ambientOcclusion *= mix(1.0 - pl_contact, 1.0, smoothstep(0.05, 0.55, plNv));
-        _surface.diffuse.rgb *= mix(1.0 - 0.5 * pl_contact, 1.0, smoothstep(0.05, 0.45, plNv));
         _surface.roughness = mix(_surface.roughness, 0.38, smoothstep(0.25, 0.7, plNv));
         """, caustics: FishSkinLight.causticsOn(scene))
     }
     static func bindSurface(_ m: SCNMaterial, scene: AquariumScene) {
-        m.setValue(NSNumber(value: 0.7), forKey: "pl_contact")
+        m.setValue(NSNumber(value: 0.45), forKey: "pl_contact")   // (round 3: from 0.7, and no darkening of the albedo itself)
         FishSkinLight.bind(m, scene: scene, caustics: FishSkinLight.causticsOn(scene), topShade: 0.35)
     }
 

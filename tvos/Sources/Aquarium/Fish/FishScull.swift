@@ -194,6 +194,11 @@ extension FishSpecies {
                         baseAlpha: 0.32, tipAlpha: 0.12)
         ]
         s.scull = FishScullSpec()
+        // fishlook round 3: smoky membranes, not white paper. The generated fins' pale grey carried a constant self-light
+        // (0.42) that read as glowing paper against dark water; pigment mode darkens them to 0.55 and drops the constant,
+        // so only light coming through the sheet glows
+        s.scull?.meshFinBacklit = 0.14
+        s.scull?.meshFinPigment = 0.55
         return s
     }
 

@@ -43,8 +43,15 @@ enum FishSkinLight {
             float3 slN = normalize(_surface.normal);
             float3 slNw = normalize((scn_frame.inverseViewTransform * float4(slN, 0.0)).xyz);
             float slUp = slNw.y;
-            // top light against the fill from below (the surround's share only; a mirror, metal, keeps its reflection)
-            _surface.ambientOcclusion *= mix(fs_topShade, 1.0, max(smoothstep(-0.85, 0.6, slUp), _surface.metalness));
+            // top light against the fill from below (the surround's share only; a mirror, metal, keeps its reflection).
+            // Round 3, countershading: pale, unsaturated skin (a silver flank, a white belly) keeps the full fill. Real fish
+            // are dark above and pale below precisely so that a body lit from above reads flat and even; taking the fill off
+            // a silver belly turned the silver dollars into grey balls. Pigment (the olive back, the bars, an orange loach)
+            // is still shaded toward the belly.
+            float3 slD = _surface.diffuse.rgb;
+            float slMx = max(slD.r, max(slD.g, slD.b)), slMn = min(slD.r, min(slD.g, slD.b));
+            float slPale = clamp((0.34 - (slMx - slMn) / max(slMx, 1e-3)) * 4.0, 0.0, 1.0) * smoothstep(0.22, 0.5, slMx);
+            _surface.ambientOcclusion *= mix(fs_topShade, 1.0, max(max(smoothstep(-0.85, 0.6, slUp), _surface.metalness), slPale));
             // the tank's light on fish (AquariumGrade.fishLight: Night Reef's actinic night blue-shifts and dims what they
             // reflect; 1 elsewhere), and a skin glow (meshSkinGlow, the reef fishes' fluorescence) shaded with the body:
             // full on the back, `fs_glowShade` on the belly and in the fish's own shade
@@ -58,7 +65,9 @@ enum FishSkinLight {
             float2 slQ = (float2(slWp.x + 0.22 * slWp.y, slWp.z - 0.4 * slWp.y) - fs_causticRect.xy) / fs_causticRect.zw;
             float slC = fs_caustic.sample(slS, slQ, level(1.5)).r;
             float slM = fs_caustic.sample(slS, slQ, level(5.0)).r;
-            float slTop = smoothstep(-0.35, 0.7, slUp);
+            // (round 3: the upper body only, and fainter (gain 0.45 to 0.3): the dapple knows no shadow, and on flanks and in
+            // the cave it washed a clown loach out to plastic)
+            float slTop = smoothstep(-0.1, 0.8, slUp);
             // (follow-up: light only ever added. The negative half of the ripple was subtracted as albedo-scaled emission,
             // independent of how lit the skin is: under Night Reef's dim light it took more than the light gave and left
             // dark olive blotches on the yellow tang; a caustic's dark cells are just the unconcentrated light)
@@ -74,7 +83,7 @@ enum FishSkinLight {
     static func templateMaterials(_ scene: AquariumScene) -> [SCNMaterial] { lock.lock(); defer { lock.unlock() }; return registry[ObjectIdentifier(scene)] ?? [] }
 
     /// Bind the values on a skin material built with `inject`.
-    static func bind(_ m: SCNMaterial, scene: AquariumScene, caustics: Bool, topShade: Float = 0.45, gain: Float = 0.45) {
+    static func bind(_ m: SCNMaterial, scene: AquariumScene, caustics: Bool, topShade: Float = 0.45, gain: Float = 0.3) {
         guard shadeOn else { return }
         m.setValue(NSNumber(value: topShade), forKey: "fs_topShade")
         m.setValue(NSValue(scnVector3: SCNVector3(1, 1, 1)), forKey: "fs_fishLight")
