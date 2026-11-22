@@ -350,7 +350,7 @@ public final class AquariumReef {
                 case "toadstool": D = rng.range(18, 23)
                 case "xenia": D = rng.range(12, 16)
                 case "gsp": D = rng.range(14, 19)
-                case "mushroom": D = rng.range(9, 13)
+                case "mushroom": D = rng.range(5.5, 7.5)   // critters2: real Discosoma size (was 9 to 13, read as a paper cut-out)
                 case "torch": D = rng.range(14, 19)
                 default: break
                 }
