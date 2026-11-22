@@ -79,6 +79,9 @@ extension FishSpecies {
         sc.lateralTau = 0.22; sc.verticalTau = 0.55
         sc.yawAccel = 1.4   // (round 2: from 1.9; a turn swung head-on to broadside in 0.2 s, a rigid disc flipping like a card)
         sc.dartDrive = 2.8
+        // (motion 3 round 2, sweep 8 "drift with almost no tail beat": a body-caudal cruiser, it sweeps the tail from a slow
+        // drift, 0.04 BL/s, full at 0.29, where the angelfish rows on its pectorals up to 0.12 and 0.57)
+        sc.cruiseStartBL = 0.04; sc.cruiseFullBL = 0.25
         s.scull = sc
         return s
     }

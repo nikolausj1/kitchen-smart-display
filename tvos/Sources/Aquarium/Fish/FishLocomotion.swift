@@ -242,7 +242,10 @@ public struct FishMotor {
             // way through the water allows, (speed + a little) over a minimum radius of FishMotor.turnRadiusBL lengths, so a
             // slow fish asking for a hairpin bursts (needTurn above) and sweeps round in an arc instead of spinning about its
             // middle. A hovering fish keeps its own small hover rate; an escape is not limited.
-            let radiusCap = intent.gait == .hover ? cap : (max(0, vf) + 0.5 * L) / (Self.turnRadiusBL * L)
+            // (round 2, sweep 8: an archer reversed in 0.4 s, rolling onto its side: at the 0.35 L radius a fish at 1.5 L/s may
+            // turn at 5.5 rad/s. That radius is now for urgency; a calm fish turns on 0.9 L, its bank with it)
+            let rBL = Self.turnRadiusBL + (0.9 - Self.turnRadiusBL) * (1 - min(1, intent.urgency / 0.6))
+            let radiusCap = intent.gait == .hover ? cap : (max(0, vf) + 0.5 * L) / (rBL * L)
             let capR = escape != nil ? cap : min(cap, max(sp.turnHover, radiusCap))
             let want = max(-capR, min(capR, err * gain))
             yawRate += (want - yawRate) * min(1, h * (drive > 0.4 ? 16 : 7))
