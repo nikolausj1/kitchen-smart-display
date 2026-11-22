@@ -150,6 +150,7 @@ public final class AquariumFishSchool: AquariumAnimals {
         var dirSmooth = SIMD3<Float>(1, 0, 0)   // fish fix: the big disc's smoothed wish
         /// Motion 3: how long it has been beating hard while getting nowhere (pressed into a glass corner, a stone)
         var stallT: Float = 0
+        var stallHold: Float = 0
     }
 
     private let templates: [FishTemplate]
@@ -1219,13 +1220,16 @@ public final class AquariumFishSchool: AquariumAnimals {
                 fish[i].dirSmooth = simd_normalize(fish[i].dirSmooth + (intent.direction - fish[i].dirSmooth) * min(1, dt / 1.4))
             }
         }
-        if fish[i].stallT > 0.6 && sp.gait != .scull {
+        if fish[i].stallT > 0.6 { fish[i].stallHold = 1.6; fish[i].stallT = 0 }
+        if fish[i].stallHold > 0 { fish[i].stallHold -= dt }
+        if fish[i].stallHold > 0 && sp.gait != .scull {
             // motion 3: held fast (a glass corner, a stone, the album) and still beating: it stops pushing, hovers on its fins
             // and turns out toward open water instead of thrashing on the spot
             var out = SIMD3<Float>(-me.pos.x, 0, -tank.depth * 0.5 - me.pos.z)
             out = simd_length(out) > 1e-3 ? simd_normalize(out) : -me.forward
             out += field.escapeDirection(from: me.pos, reach: L) * 0.5
             intent.direction = simd_normalize(intent.direction * 0.3 + out + SIMD3(0, 1e-4, 0))
+            // (held for 1.6 s: without the hold it flipped back to full bursts a quarter second later and kept thrashing)
             intent.speed = min(intent.speed, 0.45 * L)
             intent.gait = .hover
             intent.urgency = min(intent.urgency, 0.3)
