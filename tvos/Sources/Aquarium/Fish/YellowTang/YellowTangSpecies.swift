@@ -1,23 +1,33 @@
 import Foundation
 import simd
 
-// Overnight (reeffish, "more fish that are cool and exotic"): the yellow tang (Zebrasoma flavescens), 13 cm. Lemon yellow
-// all over with the white scalpel at the tail base, a tall dorsal and anal fin. The cheap species path: the blue tang's
-// mesh (the same surgeonfish body) with its own painted skin (`scripts/aquarium/paint_reef_skins.py yellowtang`), swum by
-// the tang's brain (AquariumBlueTang: rowing pectorals, a stiff body, grazing along the rock). A little smaller, a more
-// diligent grazer than the blue tang, and it keeps to the middle and lower water.
+// The yellow tang (Zebrasoma flavescens), 13 cm, swum by the tang's brain (BlueTang/AquariumBlueTang.swift: rowing
+// pectorals and a stiff body, the tail only for bursts, banking into tight turns, grazing along the rock). A little
+// smaller than the blue tang and it keeps to the middle and lower water.
+// Reefremake (2026-11-21): a generated model of its own (gen_fish_assets.py yellowtang: a photoreal side plate, Meshy
+// image-to-3D, decimated to 3.6 k and 1.4 k triangles), replacing the painted skin on the blue tang's reshaped body.
+// No skin glow: its yellow is lit by the tank's light like every other fish (the glow made it a flat glowing card).
 extension FishSpecies {
     public static var yellowTang: FishSpecies {
         var s = FishSpecies.blueTang
         s.id = "yellowtang"
         s.lengthCM = 13
         s.lengthSpread = 0.04
-        s.cruiseBL = 1.15
-        s.depthBand = 14...52
-        s.eyeLook = FishEyeLook(inner: SIMD3(0.35, 0.32, 0.26), outer: SIMD3(0.12, 0.1, 0.09), pupil: 0.22)
-        // yellow under the actinic blue goes olive without some response of its own
-        s.meshSkinGlow = 0.45
-        s.eyeScale = 0.82   // (pass 3: the built eye a little smaller: the big round one read as a cartoon)
+        s.cruiseBL = 1.1
+        s.depthBand = 12...50
+        // the dark eye with a thin yellow-brown ring (measured on the mesh; the built eye sits on the painted one)
+        s.eyeLook = FishEyeLook(inner: SIMD3(0.42, 0.32, 0.16), outer: SIMD3(0.16, 0.12, 0.07), pupil: 0.3)
+        s.eyeScale = 0.98
+        // its sails are dense yellow membranes, translucent only at the rims (the fin texture's soft alpha)
+        s.meshFinOpacity = 0.9
+        s.meshSkinGlow = 0
+        // under the night light the lemon skin went beige and mustard: the lit colour is lifted in red and green and the
+        // blue veil taken out of it (a grade of the reflected light, not light of its own: in the dark it is as dark as
+        // any other fish)
+        s.meshBodyTint = SIMD3(1.25, 1.18, 0.78)
+        // the tall disc turns on the pectorals in a tight arc, hardly bending
+        s.turnHover = 1.0
+        s.waveE0 = 0.025
         return s
     }
 }

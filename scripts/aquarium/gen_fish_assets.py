@@ -298,14 +298,52 @@ SPECIES = {
     },
     "bluetang": {
         "name": "blue tang (Paracanthurus hepatus)",
+        # (reefremake, 2026-11-21: regenerated as a real specimen; the first plate, kept in the art folder's _v1/, was a
+        # smooth stylised fish with a cartoon cheek crease, and the shipped skin had been painted over it)
         "desc": (
-            "An adult palette surgeonfish, Paracanthurus hepatus: an oval laterally compressed body, royal electric "
-            "blue, a bold black palette-shaped marking running from the eye along the upper body to the tail and "
-            "looping back, a bright yellow triangle on the tail fin and the tail base, long dorsal and anal fins "
-            "blue with black edges, yellow pectoral fins, small mouth. Saltwater reef fish."
+            "An adult palette surgeonfish, Paracanthurus hepatus, photographed as a real live specimen, not a cartoon: "
+            "an oval, strongly laterally compressed body about twice as long as deep, a small head with a short blunt "
+            "snout and a tiny closed mouth. Deep royal blue skin with fine natural variation, a slightly lighter blue "
+            "belly, tiny scales and a velvety leathery texture. A broad black marking runs from just behind the eye "
+            "along the upper body to the tail base and loops back along the middle of the flank, enclosing a blue "
+            "oval patch above the pectoral fin. The tail base and caudal fin are a bright yellow wedge, the upper and "
+            "lower edges of the caudal fin black. Long low dorsal and anal fins blue with a thin black margin and fine "
+            "rays; small blue pectoral fins with a yellow outer half; small pelvic fins. A large dark eye with a thin "
+            "blue-black ring. No exaggerated features, no smile line. Saltwater reef fish."
         ),
         "views": ["side"], "size": "1536x1024",
     },
+    # ---- Night Reef (reefremake package, 2026-11-21): generated models replace the painted yellow tang and gramma ----
+    "yellowtang": {
+        "name": "yellow tang (Zebrasoma flavescens), adult",
+        "desc": (
+            "An adult yellow tang, Zebrasoma flavescens: a tall, strongly laterally compressed oval disc-shaped "
+            "surgeonfish, almost as tall as it is long without the fins, bright lemon yellow all over with soft natural "
+            "shading, a little deeper golden yellow along the back and paler toward the belly, and a faint pale "
+            "horizontal band along the middle of the flank. A small head with a short protruding pointed snout and a "
+            "tiny closed mouth at its tip, a large dark round eye with a thin yellow-brown iris ring, set high on the "
+            "head. Very tall sail-like dorsal fin running along the whole back and a tall anal fin along the belly, "
+            "both yellow thin membranes with many fine rays, attached to the body; a small white scalpel spine in a "
+            "groove on the side of the tail base; a crescent-shaped yellow caudal fin; small clear yellowish pectoral "
+            "fins. Fine leathery skin with tiny scales, a visible gill cover edge. Saltwater reef fish."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    "royalgramma": {
+        "name": "royal gramma (Gramma loreto), adult",
+        "desc": (
+            "An adult royal gramma, Gramma loreto: a small slender elongated basslet, about three and a half times as "
+            "long as it is deep. The front half of the body, head and breast vivid violet to magenta purple, the rear "
+            "half and the tail golden yellow; the two colours meet in the middle of the body in a short zone of mixed "
+            "small violet and yellow spots. A thin dark line runs from the snout through the eye; a large eye with a "
+            "dark pupil; a small upturned mouth. A long low dorsal fin along the back, purple in front with a small "
+            "dark spot at its front and yellow behind; a long anal fin; long violet pelvic fins under the breast; a "
+            "yellow rounded slightly notched caudal fin; small clear pectoral fins. The fins are thin translucent "
+            "membranes with fine rays, attached to the body. Fine visible scales. Saltwater reef fish."
+        ),
+        "views": ["side"], "size": "1536x1024",
+    },
+    # ---- end reefremake block ----
     "lionfish": {
         "name": "red lionfish (Pterois volitans), body only",
         "desc": (
