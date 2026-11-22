@@ -2,7 +2,7 @@
 title: Aquarium fish asset scripts
 created: 2026-11-11
 modified: 2026-11-21
-version: 1.7
+version: 1.8
 author: Claude (for Justin Nikolaus)
 tags: [aquarium, tvos, scenekit, assets, openai-images, meshy, blender]
 ---
@@ -171,6 +171,47 @@ Round 2, no new generation:
   random tilt on top of the relief. Measured on the simulator: a 0.3 tilt sampled without mips aliased into glitter,
   and with mips it averaged into blotches, so the tilt is a trace (0.07).
 
+## Betta (2026-11-21, aqm/betta)
+
+Replaces the first betta (a generated body with its fins trimmed to stubs, and procedural fin sheets in the app). Now the
+whole fish is one generated mesh with its long fins, split by the packer and drawn with their own soft-edged alpha (the
+angelfish route). The first betta's sources are kept in `art-src/aquarium/fish/betta/v1-stub/`.
+
+```sh
+python3 scripts/aquarium/gen_fish_assets.py gen betta side --n 2 --quality medium --tag b   # kept side_b1.png
+python3 scripts/aquarium/gen_fish_assets.py keep betta side side_b1.png
+python3 scripts/aquarium/gen_fish_assets.py cut betta      # its body cut fails (opaque fins); the packer redraws side_body.png
+python3 scripts/aquarium/gen_fish_assets.py mesh betta --views side
+B=/Applications/Blender.app/Contents/MacOS/Blender
+$B -b --factory-startup --python scripts/aquarium/convert_fish_mesh.py -- art-src/aquarium/fish/betta/mesh/meshy/model.glb art-src/aquarium/fish/betta/mesh
+$B -b --factory-startup --python scripts/aquarium/decimate_fish_mesh.py -- art-src/aquarium/fish/betta/mesh/obj 0.12 1024
+$B -b --factory-startup --python scripts/aquarium/decimate_fish_mesh.py -- art-src/aquarium/fish/betta/mesh/obj 0.045 1024 fish_tv
+python3 scripts/aquarium/pack_fish_assets.py betta
+python3 scripts/aquarium/measure_mesh_eye.py betta && python3 scripts/aquarium/measure_mesh_eye.py betta --tv
+```
+
+Packer (one block, `# ---- betta`, plus small hooks marked "betta remake"):
+
+- `BETTA_BODY_TOP` / `BETTA_BODY_BOTTOM`: the body hand-read from the plate (where the scale lattice ends and the fin rays
+  begin). `betta_body()` writes `side_body.png` from it (so the tail base is found) and the outline override. The plate's
+  fins are as opaque as the body, so the cut-out's translucency test kept them in the body.
+- The long fins: the generic thickness split (Meshy made them thin sheets). The pelvics are moved to the fin group (they
+  splay sideways and passed as body); the pectoral is anything wider than the head's half width (0.052) behind the gill.
+  `BETTA_DEBUG=1` prints the mesh's body extents against the outline.
+- Fin alpha and the TV atlas at 1024 (the fins are most of the fish); `betta_scale_contrast` sharpens the luminance of
+  both atlases a little; `scale_tilt_normal` (the silver dollar's) gives both levels a normal map.
+- The eye: the ring test took the gold rim for the pupil on this mesh, so the radius was read off the `--debug` image
+  (0.022) and written into `fish.json` by hand; a re-pack keeps it.
+
+- The dorsal's thick leading edge (left as body by the thickness test, an opaque spike in the app) goes to the fins:
+  anything 0.025 clear of the hand-read outline behind the head.
+
+Mesh: 3.66 k triangles (body 1087, fins 2272, pectorals 300); TV level 1.37 k (407, 854, 110), drawn only with
+`-debug.aqFishFull 0` since the betta joined `FishDetail.fullOnTV`. App side:
+`tvos/Sources/Aquarium/Fish/Betta/AquariumBetta.swift`.
+
+Spend: 2 OpenAI images (medium, 1536 x 1024) and 1 Meshy task (30 credits).
+
 ## Night Reef: yellow tang, royal gramma, blue tang (reefremake, 2026-11-21)
 
 Replaces the hand-painted yellow tang (blue tang mesh) and royal gramma (ram mesh), and the blue tang's painted-over skin,
@@ -187,6 +228,9 @@ python3 scripts/aquarium/gen_fish_assets.py gen bluetang side --n 2 --quality me
 - `pack_fish_assets.py`: the three are in `MESH_ONLY`. `REEF_PEC` gives each a pectoral box (station window, height
   window, half width beyond the flank) and a pelvic box. The generic test caught only the pectoral tips, so the rowing
   gait moved a sliver of fin, and the pelvics were in the body group.
+- `pec_uv_to_tail`: the pectorals sample a square inside the deepest part of the median fins' largest UV island (the
+  silver dollar's dorsal fit landed on empty texels on these meshes: a white flake). All three draw their full level on
+  the TV (`FishDetail.fullOnTV`).
 - Eyes: `measure_mesh_eye.py` found the centres. The iris radius was set by hand in `fish.json` for all three: the
   gramma's eye line and the blue tang's dark mask fail the ring test, and the tang's iris read too wide.
 

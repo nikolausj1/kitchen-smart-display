@@ -1,8 +1,8 @@
 ---
 title: "Aquarium fish: the shared rig and the cardinal tetra"
 created: 2026-11-11
-modified: 2026-11-13
-version: 3.1
+modified: 2026-11-21
+version: 3.2
 author: Claude Opus 5.5 (claude-opus-5-5); round 3 midwater: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, fish, animation, look-development]
 ---
@@ -1187,14 +1187,17 @@ order without sorting (they are faint; no artefact seen).
 
 ## The betta (`Betta/AquariumBetta.swift`, key `betta`)
 
-One male. The body is the generated mesh (generated with its fins trimmed to stubs); the dorsal, anal and caudal fins are
-procedural grids posed in the vertex shader: the body's own swim wave and bend at each point (the roots move with the
-body), lateral flow and sweep from damped springs on the turn rate and speed (the edges trail and overshoot), two ripples
-travelling out along the fin, droop under their own weight, and flare (spread and stiff) against rest (hanging, folded).
-Deep blue membranes with red bases and a red band near the edge, translucent at the rim, lit as a lambert sheet from
-either side. Brain: slow patrols in the upper water, a flare (fins and gill covers out, a shimmy) at its reflection in a
-side glass or at a resting album, rests near the plant tops. Honest verdict: it reads as a betta from the couch and in a
-close-up; the caudal is still more fan than veil.
+One male veiltail. Remade 2026-11-21 (aqm/betta): the whole fish is one generated mesh with its long fins spread
+(`scripts/aquarium/README.md`, "Betta"), the fins split by the packer and drawn with their own soft-edged alpha (the
+angelfish route); the procedural fin sheets are gone. The fins move like cloth: each fin vertex carries its distance from
+its root on the body outline (a vertex colour computed at load), and the vertex shader delays the body's own swim wave by
+that distance, sends a ripple out to the free edge, trails the edges in turns and sweeps them back with speed (springs on
+the CPU), and spreads (flare) or folds and hangs (droop) them. The skin keeps the bake's royal blue with a
+structural-colour lobe (its own surface: the shared tetra-stripe detector darkened it to a dark metal). Brain: slow steady
+cruising legs between the plant tops and the upper water that keep clear of the album, hovers on the pectorals, a flare at
+its reflection in a side glass, trips to the surface for air (nose just touching), short rests on a leaf; a watchdog moves
+it on when it lingers; it makes way for bigger fish. Look development: `AQ_LINEUP_BETTA`, `AQ_BETTA_PATH`,
+`AQ_BETTA_FLARE` (see the file).
 ### After the school batching (species worker, two draws per school)
 
 With the batch merged, the Apple TV counts are 80 percent of the Mac's again (`leanFraction`, no per-member
