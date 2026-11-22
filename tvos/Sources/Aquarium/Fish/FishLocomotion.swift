@@ -34,6 +34,8 @@ public struct FishIntent {
     public var pitchLimit: Float? = nil
     /// Overnight motion pass: backing off on the pectorals (cm/s) while hovering, without turning round.
     public var back: Float = 0
+    /// Motion 3: 0...1, a resting fish's idle stir (the tail sways in slow, uneven pulses while it lies still).
+    public var stir: Float = 0
 }
 
 struct FishEscape {
@@ -121,6 +123,14 @@ public struct FishMotor {
     }
 
     public var forward: SIMD3<Float> { SIMD3(cos(yaw) * cos(pitch), sin(pitch), -sin(yaw) * cos(pitch)) }
+
+    /// Motion 3, shared by every tail gait: the most the spine may bend in a turn (rad per body length; 0.95 is about a
+    /// 55 degree C from nose to tail), and the tightest turning radius of a swimming fish (body lengths; the yaw rate is
+    /// held to (speed + 0.5 L) / (radius L), so a fish at rest turns at about 1.4 rad/s and one at 2 L/s at about 7).
+    static let maxTurnBend: Float = 0.95
+    static let turnRadiusBL: Float = 0.35
+    /// The largest |bend| reached since the last read (look development: AQ_MOTION_LOG).
+    var bendPeak: Float = 0
 
     /// Start a C-start toward `awayYaw` (world yaw to flee along). Ignored while one is running.
     /// Start a yawn (ignored while one runs).
@@ -228,7 +238,13 @@ public struct FishMotor {
             else if intent.gait == .hover { cap = sp.turnHover }
             else { cap = drive > 0.4 ? sp.turnBeat : sp.turnCoast + (sp.turnBeat - sp.turnCoast) * min(1, drive / 0.4) }
             let gain: Float = intent.gait == .hover ? 1.2 : (drive > 0.4 ? 5 : 3)
-            let want = max(-cap, min(cap, err * gain))
+            // motion 3 (the archer's hairpin "on a pin"): a swimming fish turns on a radius. Its yaw rate is held to what its
+            // way through the water allows, (speed + a little) over a minimum radius of FishMotor.turnRadiusBL lengths, so a
+            // slow fish asking for a hairpin bursts (needTurn above) and sweeps round in an arc instead of spinning about its
+            // middle. A hovering fish keeps its own small hover rate; an escape is not limited.
+            let radiusCap = intent.gait == .hover ? cap : (max(0, vf) + 0.5 * L) / (Self.turnRadiusBL * L)
+            let capR = escape != nil ? cap : min(cap, max(sp.turnHover, radiusCap))
+            let want = max(-capR, min(capR, err * gain))
             yawRate += (want - yawRate) * min(1, h * (drive > 0.4 ? 16 : 7))
         }
         yaw = aqWrap(yaw + yawRate * h)
@@ -240,10 +256,22 @@ public struct FishMotor {
         pitch += pitchRate * h
 
         // ---- tail beat (integrated phase: frequency changes never pop)
-        freq = min(sp.beatFMax, sp.beatF0 + sp.beatF1 * drive)
+        // motion 3, no slide without a stroke: a hovering fish that is moving through the water at more than a creep (the
+        // fin push in the hover branch below carried loaches and pecking fish along at up to a body length a second with a
+        // dead-straight body) beats its tail for it, and a fish turning hard on little way sweeps its tail through the turn
+        let vThrough = simd_length(vel)
+        let slide = intent.gait == .hover ? aqSstep(0.15 * L, 0.9 * L, vThrough) : 0
+        let turnSweep = escaping ? 0 : aqSstep(0.6, 2.4, abs(yawRate)) * (1 - min(1, drive / 0.8))
+        let effDrive = max(drive, 0.45 * slide, 0.35 * turnSweep)
+        freq = min(sp.beatFMax, sp.beatF0 + sp.beatF1 * effDrive)
         var ampT = sp.tailAmp * pow(min(1, drive / 0.6), 0.7) * (0.82 + 0.18 * min(1, drive / 3))
         if intent.gait == .hover { ampT = max(ampT, sp.tailAmp * 0.06) }
         ampT = max(ampT, sp.tailAmp * 0.035)   // never quite still: a passive flutter while coasting
+        ampT = max(ampT, sp.tailAmp * (0.55 * slide + 0.4 * turnSweep))
+        if intent.stir > 0 {
+            let pulse = max(0, AQNoise.value(breath * 0.09, 6.6, seed: 71) * 1.6 - 0.6)
+            ampT = max(ampT, sp.tailAmp * 0.35 * intent.stir * pulse)
+        }
         amp += (ampT - amp) * min(1, h * (ampT > amp ? 22 : 9))
         phase += 2 * .pi * freq * h
         if phase > 2000 { phase -= 2 * .pi * 300 }
@@ -269,13 +297,17 @@ public struct FishMotor {
 
         // ---- spine bend into the turn (path curvature in body lengths), plus the C-start
         let speedForBend = max(abs(vf), 1.3 * L)
-        let bendT = max(-1.5, min(1.5, -yawRate * L / speedForBend * 0.85))
+        // motion 3: an upper limit on the turning bend (rad per body length, FishMotor.maxTurnBend); at 1.5 a slow archer in a
+        // hairpin folded into a sharp kink. The C-start keeps its own, larger bend (cstart below).
+        let bendT = max(-Self.maxTurnBend, min(Self.maxTurnBend, -yawRate * L / speedForBend * 0.85))
         bend += (bendT - bend) * min(1, h * 14)
+        bendPeak = max(bendPeak, abs(bend))
         cstart += (cstartT - cstart) * min(1, h * (escaping ? 60 : 18))
         headLift += ((pitch - wp) * -0.4 - headLift) * min(1, h * 4)
 
         // ---- banking into turns; the escape roll flashes the flank
-        var rollT = max(-0.45, min(0.45, -yawRate * max(0, vf) / L * 0.03))
+        // (motion 3: a little more bank in a tight turn, 0.045 from 0.03; the cap is unchanged)
+        var rollT = max(-0.45, min(0.45, -yawRate * max(0, vf) / L * 0.045))
         if let e = escape, e.t < 0.35 * sp.timeScale { rollT += (e.turn >= 0 ? 1 : -1) * 0.65 * sin(Float.pi * min(1, e.t / (0.35 * sp.timeScale))) }
         rollT += rollBias
         roll += (rollT - roll) * min(1, h * 10)

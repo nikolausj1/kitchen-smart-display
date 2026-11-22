@@ -30,13 +30,54 @@ enum FishAlbumKeepOut {
     static func resolve(_ scene: AquariumScene?, pos: inout SIMD3<Float>, vel: inout SIMD3<Float>, forward: SIMD3<Float>,
                         halfLength: Float, reach: Float, zMax: Float = -0.5, yMin: Float = 1, xAbs: Float = 71.5) -> Float {
         guard let obs = scene?.sleeveObstacles, !obs.isEmpty else { return 0 }
-        let r = reach + 1
+        let offs: [SIMD3<Float>] = [-1, -0.5, 0, 0.5, 1].map { forward * ($0 * halfLength) }
+        return resolveCore(obs, pos: &pos, vel: &vel, offsets: offs, reaches: [Float](repeating: reach + 1, count: 5), zMax: zMax, yMin: yMin, xAbs: xAbs)
+    }
+
+    /// Motion 3 (a clown loach's red tail showed on the front of the album, apart from its body): the body tested along
+    /// its real, bent spine, nose to tail TIP, not a straight capsule that stops short of the tail. Five points from the
+    /// nose to the tail tip, each moved sideways by the turning bend (`bend`, rad per body length, about the pivot at
+    /// `pivot` of the length), each with the body's reach plus, toward the tail, the swing of the tail beat (`amp`, TL).
+    /// Same push as `resolve`; `L` the total length (cm), `reach` the half height plus fin reach (cm).
+    @discardableResult
+    static func resolveBody(_ scene: AquariumScene?, pos: inout SIMD3<Float>, vel: inout SIMD3<Float>, forward: SIMD3<Float>, L: Float,
+                            bend: Float, amp: Float, pivot: Float = 0.35, reach: Float, zMax: Float = -0.5, yMin: Float = 1, xAbs: Float = 71.5) -> Float {
+        guard let obs = scene?.sleeveObstacles, !obs.isEmpty else { return 0 }
+        var right = SIMD3<Float>(-forward.z, 0, forward.x)
+        right = simd_length(right) > 1e-4 ? simd_normalize(right) : SIMD3(0, 0, 1)
+        var offs: [SIMD3<Float>] = [], rs: [Float] = []
+        for sm: Float in [0.03, 0.26, 0.5, 0.74, 0.98] {
+            let d = sm - pivot
+            let lat = 0.5 * bend * d * d * L
+            offs.append(forward * ((0.5 - sm) * L) + right * lat)
+            rs.append(reach + 1 + abs(amp) * sm * sm * L)
+        }
+        return resolveCore(obs, pos: &pos, vel: &vel, offsets: offs, reaches: rs, zMax: zMax, yMin: yMin, xAbs: xAbs)
+    }
+
+    /// Least clearance of the bent body (as `resolveBody` tests it) to any album (cm; negative: overlapping).
+    static func clearanceBody(_ scene: AquariumScene?, pos: SIMD3<Float>, forward: SIMD3<Float>, L: Float, bend: Float, amp: Float,
+                              pivot: Float = 0.35, reach: Float) -> Float {
+        var c: Float = 1e4
+        var right = SIMD3<Float>(-forward.z, 0, forward.x)
+        right = simd_length(right) > 1e-4 ? simd_normalize(right) : SIMD3(0, 0, 1)
+        for sm: Float in [0.03, 0.26, 0.5, 0.74, 0.98] {
+            let d = sm - pivot
+            let q = pos + forward * ((0.5 - sm) * L) + right * (0.5 * bend * d * d * L)
+            c = min(c, distance(scene, q) - reach - abs(amp) * sm * sm * L)
+        }
+        return c
+    }
+
+    private static func resolveCore(_ obs: [AquariumMovingObstacle], pos: inout SIMD3<Float>, vel: inout SIMD3<Float>, offsets: [SIMD3<Float>],
+                                    reaches: [Float], zMax: Float, yMin: Float, xAbs: Float) -> Float {
         var moved: Float = 0
         for _ in 0..<3 {
             var worst: Float = 0, n = SIMD3<Float>.zero, hit: AquariumMovingObstacle? = nil, hitQ = pos
             for o in obs {
-                for s: Float in [-1, -0.5, 0, 0.5, 1] {
-                    let q = pos + forward * (s * halfLength)
+                for (si, off) in offsets.enumerated() {
+                    let q = pos + off
+                    let r = reaches[si]
                     // (a falling or moving board is met where it will be a quarter second on, so the fish clears out of
                     // its way before it arrives instead of being run through)
                     let d = o.falling ? min(o.distance(to: q), o.distance(to: q, ahead: 0.25), o.distance(to: q, ahead: 0.4)) : o.distance(to: q)

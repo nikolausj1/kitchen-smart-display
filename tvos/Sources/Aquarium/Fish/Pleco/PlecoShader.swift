@@ -58,7 +58,11 @@ enum PlecoShader {
     n.x -= n.z * (slope + 2.0 * pl_b.z * s) * 0.7;
     // (2) fins: outside the body's half width behind the head, sculling up and down while swimming
     float fin = smoothstep(pl_d.y * 1.05, pl_d.y * 1.6, abs(p.z)) * step(0.05, s) * step(s, 0.75);
-    p.y += pl_b.y * 0.05 * (abs(p.z) - pl_d.y) * fin * (1.0 - pl_a.z);
+    // (motion 3: the fins also fan while it clings, a quarter as far: up off the surface, never through it)
+    p.y += pl_b.y * 0.05 * (abs(p.z) - pl_d.y) * fin * (1.0 - 0.75 * pl_a.z);
+    // (motion 3: clinging, the fans sweep fore and aft in the plane of the surface, so the fanning shows face-on on the glass and
+    // from above on wood; the further from the body, the further they swing)
+    p.x += pl_b.y * 0.35 * (abs(p.z) - pl_d.y) * fin * pl_a.z;
     // (3) the oral disc
     float2 dc = float2(pl_c.y, pl_c.z);
     float2 dxz = float2(p.x, p.z) - dc;
@@ -71,7 +75,8 @@ enum PlecoShader {
     // (4) breathing: the gill openings flare, the throat lifts and falls
     float gx = exp(-pow((p.x - pl_d.x) / 0.035, 2.0));
     float gside = smoothstep(pl_d.y * 0.55, pl_d.y * 1.0, abs(p.z)) * (1.0 - smoothstep(pl_d.y * 1.0, pl_d.y * 1.4, abs(p.z)));
-    p.z += sign(p.z) * 0.010 * (0.5 + 0.5 * pl_b.x) * gx * gside * under;
+    // (motion 3: the gill covers flare on the flanks, not only underneath, so the breathing shows from above and the side)
+    p.z += sign(p.z) * 0.016 * (0.5 + 0.5 * pl_b.x) * gx * gside * mix(0.6, 1.0, under);
     float throat = exp(-pow((p.x - (pl_d.x + 0.05)) / 0.05, 2.0)) * (1.0 - smoothstep(0.0, pl_d.y * 0.7, abs(p.z)));
     // (5) cling: everything below the belly plane is laid onto it
     float below = smoothstep(0.0, 0.01, belly - p.y) * pl_a.z;

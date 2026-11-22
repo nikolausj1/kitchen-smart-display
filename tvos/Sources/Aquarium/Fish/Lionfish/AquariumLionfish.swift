@@ -57,6 +57,10 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     private var actLeft: Float = 10
     private var goal = SIMD3<Float>.zero
     private var prey: SIMD3<Float>?
+    /// Motion 3 ("stays at the same spot ... mostly facing straight at the glass ... a 45 s head-on hold"): the heading it
+    /// hovers on, mostly side-on or three-quarter to the room, a new one every 9 to 18 s, drifting slowly along it
+    private var hoverYaw: Float = 0
+    private var hoverYawLeft: Float = 0
     // fins
     private var fanPhase: Float = 0
     private var spread: Float = 0.7
@@ -164,8 +168,23 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             default:
                 // overnight: it hovers almost still and drifts (no tail bursts to get about: Justin, "realism"); a slow
                 // drift toward the next spot, the body turning slowly to follow
-                it.speed = min(0.1 * motor.L, d * 0.2); it.gait = .hover
-                it.direction = simd_normalize(it.direction + SIMD3(0, -0.05, 0))
+                // motion 3: within a few centimetres of its spot it turns to its own hover heading (side-on or three-quarter,
+                // never held head-on) and creeps along it, so it shows its flank and works along the rock face
+                let hy = SIMD3<Float>(cos(hoverYaw), -0.05, -sin(hoverYaw))
+                let near = 1 - min(1, max(0, (d - 3) / 10))
+                it.direction = simd_normalize(it.direction * (1 - near) + hy * near + SIMD3(0, -0.05, 0))
+                // (and off the rock: on Night Reef's left it pressed into the rock behind it, the rock's push holding it at
+                // the front clamp, facing the glass for the whole clip)
+                if let hs = scene?.hardscape {
+                    let dr = hs.distance(to: motor.pos)
+                    if dr < 0.75 * motor.L {
+                        let e: Float = 0.5, p = motor.pos
+                        var g = SIMD3(hs.distance(to: p + SIMD3(e, 0, 0)) - dr, hs.distance(to: p + SIMD3(0, e, 0)) - dr, hs.distance(to: p + SIMD3(0, 0, e)) - dr)
+                        g.z = min(g.z, 0)   // (never toward the front glass)
+                        if simd_length(g) > 1e-4 { it.direction = simd_normalize(it.direction + simd_normalize(g) * (1 - dr / (0.75 * motor.L)) * 1.5) }
+                    }
+                }
+                it.speed = max(min(0.1 * motor.L, d * 0.2), 0.035 * motor.L * near); it.gait = .hover
             }
             motor.gapeBias = gape
             // fish fix 2: round the album (its fans reach half a body to each side), never into it; and out of the way of a
@@ -214,7 +233,8 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             let swingT: Float = act == .herd ? 0.35 : (act == .lunge ? -0.4 : 0)
             spread += (spreadT - spread) * min(1, h * (act == .lunge ? 8 : 1.2))
             swing += (swingT - swing) * min(1, h * (act == .lunge ? 8 : 1.0))
-            fanPhase += h * 2 * .pi * (act == .herd ? 0.55 : 0.35)
+            // (motion 3: the big pectorals undulate a little faster at the hover, 0.45 Hz from 0.35, and quicken while it turns)
+            fanPhase += h * 2 * .pi * (act == .herd ? 0.55 : 0.45 + 0.4 * min(1, abs(motor.yawRate)))
             gape += ((act == .lunge ? 1 : 0) - gape) * min(1, h * 12)
             // head down when it stalks (and a little at rest), level for the lunge; a slow sway of its own
             let tiltT: Float = act == .herd ? 0.42 : (act == .lunge || hide.active ? 0.05 : 0.1 + 0.05 * sin(Float(simTime) * 0.23))
@@ -224,6 +244,9 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
             flowF += (vfw - flowF) * min(1, h * 3)
             flowTurn += (motor.yawRate - flowTurn) * min(1, h * 2.5)
             flowLift += (motor.vel.y / motor.L - flowLift) * min(1, h * 2.5)
+            if AQMotionLog.on && stepIndex % 60 == 0 {
+                AQMotionLog.write(simTime, "lionfish", String(format: "big act %@ speed %.1f yaw %.2f hoveryaw %.2f yawrate %.2f fan %.2f", "\(act)", simd_length(motor.vel), motor.yaw, hoverYaw, motor.yawRate, spread), motor.pos)
+            }
             simTime += Self.step; stepIndex += 1
         }
         FishAlbumKeepOut.track("lionfish", scene, pos: motor.pos, forward: motor.forward, halfLength: 0.42 * motor.L, reach: finReach, t: simTime)
@@ -261,6 +284,15 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
 
     private func think(_ dt: Float) {
         actLeft -= dt
+        if act == .hover || act == .rest { goal.z = min(goal.z, -16) }   // (motion 3: a spot it can reach, off the front glass)
+        hoverYawLeft -= dt
+        if hoverYawLeft <= 0 {
+            hoverYawLeft = rng.range(9, 18)
+            // side-on to the room (yaw 0 or pi) give or take 0.5 rad toward the back, toward the middle of the tank more often
+            let towardMiddle: Float = motor.pos.x > 0 ? .pi : 0
+            let base: Float = rng.unit() < 0.7 ? towardMiddle : (.pi - towardMiddle)
+            hoverYaw = aqWrap(base + (base == 0 ? 1 : -1) * rng.range(-0.15, 0.5))
+        }
         let tank = scene?.tank
         let halfW = (tank?.width ?? 144) / 2 - 20
         switch act {
@@ -275,7 +307,9 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                     act = .hover; actLeft = rng.range(10, 22)
                     // open water in front (not behind the rock towers of the reef, where it was lost), clear of the rock
                     for _ in 0..<10 {
-                        goal = SIMD3(rng.range(-halfW, halfW), rng.range(24, 48), rng.range(-22, -9))
+                        // (motion 3: z -34 to -16, was -22 to -9: the front clamp holds its centre at about -11, so goals in front
+                        // of it were never reached and it hung pressed to the front glass facing the room, 45 s head-on)
+                        goal = SIMD3(rng.range(-halfW, halfW), rng.range(24, 48), rng.range(-34, -16))
                         if (scene?.hardscape?.distance(to: goal) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, goal) > motor.L * 0.9 { break }
                     }
                 }
@@ -294,7 +328,17 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                 }
             }
         case .lunge:
-            if actLeft <= 0 { act = .rest; actLeft = rng.range(40, 80); goal = motor.pos }
+            // (motion 3: a 15 to 30 s rest, was 40 to 80 s, and it drifts on along its heading meanwhile)
+            if actLeft <= 0 {
+                act = .rest; actLeft = rng.range(15, 30); hoverYawLeft = min(hoverYawLeft, 2)
+                let halfW = (scene?.tank.width ?? 144) / 2 - 20
+                goal = motor.pos
+                for _ in 0..<10 {
+                    let g = SIMD3<Float>(max(-halfW, min(halfW, motor.pos.x + rng.range(-25, 25))), rng.range(24, 48), rng.range(-34, -16))
+                    if (scene?.hardscape?.distance(to: g) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, g) > motor.L * 0.9 { goal = g; break }
+                }
+                goal.z = min(goal.z, -16)
+            }
         }
     }
 

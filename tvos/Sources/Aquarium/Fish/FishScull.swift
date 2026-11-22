@@ -126,6 +126,10 @@ public struct FishScullState {
     var prevYawRate: Float = 0
     var accSmooth = SIMD3<Float>.zero
     var started = false
+    // ---- motion 3 (idle life of a fish that has stopped): the heading it holds while hovering (it wanders about this and
+    // is corrected back), and a seed for its own drift
+    var idleYaw: Float?
+    var idleSeed: Float = 0
 
     public init() {}
 
@@ -222,7 +226,7 @@ extension FishMotor {
     mutating func stepScull(_ h: Float, intent: FishIntent, flow: SIMD3<Float>) {
         let sp = self.sp, L = self.L
         let sc = sp.scull ?? FishScullSpec()
-        if !scull.started { scull.started = true; scull.prevVel = vel; scull.finPhase = rng.range(0, 2 * .pi) }
+        if !scull.started { scull.started = true; scull.prevVel = vel; scull.finPhase = rng.range(0, 2 * .pi); scull.idleSeed = rng.range(0, 100) }
         let urgent = intent.urgency
 
         // ---- a dart: a few real tail beats
@@ -249,9 +253,16 @@ extension FishMotor {
             d = simd_normalize(hz * 0.8 + SIMD3(0, d.y > 0 ? 0.6 : -0.6, 0))
         }
         var wantYaw = yaw
+        // motion 3, idle life ("both angels hang almost motionless"): a hovering fish never holds a pose dead still. Its
+        // heading wanders a little about the one it stopped on and is corrected back, it drifts a few millimetres a second
+        // on the water and the fins bring it back, and it tips its nose up and down a touch. idleT is the noise clock.
+        let idleT = scull.finPhase * 0.05 + scull.idleSeed
+        let hovering = !moving && !darting
+        if hovering { if scull.idleYaw == nil { scull.idleYaw = yaw } } else { scull.idleYaw = nil }
         if darting || (moving && scull.faceYaw == nil) { wantYaw = atan2(-d.z, d.x) }
-        else if let fy = scull.faceYaw { wantYaw = fy }
+        else if let fy = scull.faceYaw { wantYaw = fy + 0.12 * (AQNoise.value(idleT * 0.7, 2.9, seed: 61) - 0.5) * 2 }
         else if moving { wantYaw = atan2(-d.z, d.x) }
+        else if let iy = scull.idleYaw { wantYaw = iy + 0.28 * (AQNoise.value(idleT * 0.6, 8.3, seed: 61) - 0.5) * 2 }
         let err = aqWrap(wantYaw - yaw)
         let cap = darting ? sp.turnBeat : sp.turnHover * (1 + 0.6 * urgent)
         let wantRate = max(-cap, min(cap, err * (darting ? 4 : 1.3)))
@@ -261,7 +272,8 @@ extension FishMotor {
 
         // ---- pitch: slow, toward the wanted climb plus the brain's tilt
         let climb = asin(max(-1, min(1, d.y)))
-        let wp = max(-sp.pitchMax, min(sp.pitchMax, climb * (moving ? 0.8 : 0.3) + scull.pitchBias))
+        let idlePitch: Float = hovering ? 0.07 * (AQNoise.value(idleT * 0.8, 5.1, seed: 63) - 0.5) * 2 : 0
+        let wp = max(-sp.pitchMax, min(sp.pitchMax, climb * (moving ? 0.8 : 0.3) + scull.pitchBias + idlePitch))
         pitchRate += ((wp - pitch) * 1.1 - pitchRate) * min(1, h * 2.2)
         pitch += pitchRate * h
 
@@ -274,7 +286,13 @@ extension FishMotor {
         // (overnight motion pass: the rowing rate wanders, stroke to stroke, so it never reads as a metronome)
         let tNoise = AQNoise.value(scull.finPhase * 0.11 + 3.1, Float(sp.id.count) * 1.7, seed: 57) - 0.5
         pecPhase += 2 * .pi * sp.pecHz * (0.85 + 0.45 * scull.effort) * (1 + 0.35 * tNoise) * h
-        let vDes = d * intent.speed
+        var vDes = d * intent.speed
+        if hovering {
+            // the drift the fins keep correcting (a slow wander of 0.12 L/s at most, mostly level)
+            let dx = AQNoise.value(idleT * 0.9, 11.7, seed: 67) - 0.5, dy = AQNoise.value(idleT * 0.9, 17.3, seed: 67) - 0.5
+            let dz = AQNoise.value(idleT * 0.9, 23.9, seed: 67) - 0.5
+            vDes += SIMD3(dx, dy * 0.5, dz) * (0.24 * L)
+        }
         var aFin = (vDes - vel) / 1.3
         let along = simd_dot(aFin, fwd)
         // a disc rows forward well, backs up poorly, and can barely push itself sideways
@@ -307,6 +325,8 @@ extension FishMotor {
         freq = max(min(sp.beatFMax, sp.beatF0 + sp.beatF1 * drive), cruiseHz * scull.cruise + sp.beatF0 * (1 - scull.cruise))
         var ampT = sp.tailAmp * pow(min(1, drive / 1.2), 0.8)
         ampT = max(ampT, sp.tailAmp * (0.05 + 0.08 * min(1, abs(yawRate) / 0.6)))   // steering flicks of the tail
+        // motion 3: a hovering fish trims with slow, small sweeps of the tail and the rear of the body (never a rigid plate)
+        if hovering { ampT = max(ampT, sp.tailAmp * (0.14 + 0.06 * (AQNoise.value(idleT * 1.3, 4.4, seed: 69)))) }
         ampT = max(ampT, sp.tailAmp * (0.42 + 0.25 * min(1, max(0, vfNow) / (0.9 * L))) * scull.cruise)
         amp += (ampT - amp) * min(1, h * (ampT > amp ? 14 : 3))
         phase += 2 * .pi * freq * h
@@ -346,7 +366,8 @@ extension FishMotor {
         scull.prevYawRate = yawRate
 
         // ---- pectorals: alternating rowing, harder with effort and on the outside of a turn; folded in a dart
-        var base: Float = 0.95, pa: Float = (0.16 + 0.42 * scull.effort) * (1 - 0.55 * scull.cruise) + 0.18 * min(1, abs(yawRate) / 0.5)
+        // (motion 3: the hovering stroke is wider, 0.3 rad from 0.16: a hovering angelfish fans its pectorals all the time)
+        var base: Float = 0.95, pa: Float = ((hovering ? 0.3 : 0.16) + 0.42 * scull.effort) * (1 - 0.55 * scull.cruise) + 0.18 * min(1, abs(yawRate) / 0.5)
         base -= 0.25 * scull.cruise           // travelling: the pectorals held closer to the body
         if vf > intent.speed + 0.15 * L && !darting { base += 0.35 }    // braking: both fins forward
         if darting { base = 0.18; pa = 0.04 }
@@ -365,7 +386,8 @@ extension FishMotor {
         erect += (erectT - erect) * min(1, h * (darting ? 10 : 2.5))
         scull.finPhase += 2 * .pi * sc.rippleHz * (0.75 + 0.7 * scull.effort) * (1 + 0.25 * tNoise) * h
         if scull.finPhase > 2000 { scull.finPhase -= 2 * .pi * 300 }
-        let ripT = darting ? sc.rippleAmp * 0.15 : sc.rippleAmp * (0.38 + 0.62 * scull.effort)
+        // (motion 3: the dorsal and anal ripple never drops below 0.6 of its amplitude while hovering, was 0.38)
+        let ripT = darting ? sc.rippleAmp * 0.15 : sc.rippleAmp * ((hovering ? 0.6 : 0.38) + 0.62 * scull.effort)
         scull.ripple += (ripT - scull.ripple) * min(1, h * 2)
 
         // ---- the tall fins as damped springs: tips trail the body's rotation and acceleration
