@@ -172,7 +172,7 @@ public final class FishTemplate {
             body.setValue(NSNumber(value: sp.meshNeon), forKey: "fs_neon")   // (fishlook follow-up)
             mats["body"] = body
             // round 4: the community species ship a fin texture whose alpha fades over the rim (no saw teeth)
-            let pecK: Float? = merge && md.groups.count > 2 && !md.groups[2].isEmpty ? min(1, 0.2 / max(0.05, sp.meshFinOpacity)) : nil
+            let pecK: Float? = merge && md.groups.count > 2 && !md.groups[2].isEmpty ? min(1, (sp.meshPecOpacity ?? 0.2) / max(0.05, sp.meshFinOpacity)) : nil
             if let fa = tv == nil ? mi.finAlbedo : tv?.finAlbedo, let ft = AquariumFishAssets.image(sp.id, fa) {
                 mats["fins"] = meshFinMaterial(ft, c, part: .medianFin, medium: medium, opacity: sp.meshFinOpacity, pecs: pecK)
             } else {

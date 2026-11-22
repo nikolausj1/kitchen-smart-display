@@ -60,6 +60,11 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
     private var speedWish: Float = 0
     private var rowPhase: Float = 0
     private var stiff: Float = 1
+    // reefremake r2: the tail's own sweep (with every change of speed or direction) and the eased turn bend
+    private var tailPhase: Float = 0
+    private var tailAmp: Float = 0.03
+    private var lastVf: Float = 0
+    private var turnBend: Float = 0
     private var bank: Float = 0
     // tap the glass (AquariumHide.swift): bolt to cover, hold by the shared clock, then back to its legs
     private var taps = FishTapWatch()
@@ -77,6 +82,13 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
         field = FishObstacleField(scene: scene)
         let (n, g) = tp.instance(lengthCM: sp.lengthCM)
         fishNode = n; geometry = g; masks = tp.uniformMasks
+        // (reefremake r2: a matte, leathery skin, not plastic or brass: no clear coat, no metal, rougher; on the skin
+        // materials of this instance only)
+        for m in g.materials where (m.shaderModifiers?.values.joined() ?? "").contains("fs_iridGlow") {
+            m.clearCoat.contents = NSNumber(value: 0)
+            m.metalness.contents = NSNumber(value: 0)
+            m.roughness.contents = NSNumber(value: sp.id == "yellowtang" ? 0.72 : 0.62)
+        }
         // a start in clear water (each tang its own, from its label's stream)
         var r0 = scene.random.fork(label + ".start")
         var s0 = SIMD3<Float>(-30, 40, -20)
@@ -98,6 +110,7 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
         motor = FishMotor(species: species, length: species.lengthCM, position: start, yaw: start.x > 0 ? .pi : 0, rng: baseRandom.fork("motor"))
         act = .cruise; actLeft = 0; side = 1; nextGraze = rng.range(20, 40); tilt = 0; rock = nil; pickLeft = 0
         heading = motor.forward; speedWish = 0; rowPhase = 0; stiff = 1; bank = 0
+        tailPhase = 0; tailAmp = 0.03; lastVf = 0; turnBend = 0
         goal = start
         taps.reset(); hide.end(); hide.murk = 0; lastMurkT = 0
     }
@@ -128,7 +141,8 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
                     let q = p - n * d            // on the surface
                     // a face it can come at: not a ceiling underneath, with room in front of it
                     if n.y > -0.3, hs.distance(to: q + n * L * 0.9) > L * 0.6, q.z < -L * 0.5, !inCrown(q, margin: L * 0.6),
-                       !behindAlbum(q + n * L * 0.5), clearOfCoral(q + n * L * 0.5) { return q }
+                       !behindAlbum(q + n * L * 0.5), clearOfCoral(q + n * L * 0.5),
+                       FishAlbumKeepOut.distance(scene, q) > 2.2 * L { return q }   // (r2: not at the album's edge)
                     break
                 }
                 p.y -= 1
@@ -305,7 +319,16 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             let vf = max(0, simd_dot(motor.vel, motor.forward))
             let bursting = hide.active || motor.drive > 1.6 || it.urgency > 0.5
             stiff += ((bursting ? 1 : 0.32) - stiff) * min(1, h * (bursting ? 10 : 2))
-            let rowHz = (1.5 + 2.2 * min(1.5, vf / L)) / species.timeScale
+            // (reefremake r2: a slower, larger stroke that reads at 150 px; the tail sweeps with every change of speed or
+            // direction, a small sway even at a steady cruise)
+            let rowHz = (1.4 + 0.9 * min(1.5, vf / L)) / species.timeScale
+            let accel = abs(vf - lastVf) / h; lastVf = vf
+            let tailT = 0.03 + 0.07 * min(1, accel / (1.5 * L)) + 0.06 * min(1, abs(motor.yawRate) / 1.2)
+            tailAmp += (tailT - tailAmp) * min(1, h * (tailT > tailAmp ? 6 : 1.2))
+            tailPhase += 2 * .pi * (1.9 + 1.2 * min(1, tailAmp / 0.1)) / species.timeScale * h
+            if tailPhase > 2000 { tailPhase -= 2 * .pi * 300 }
+            let bendT = max(-0.9, min(0.9, -motor.yawRate * 0.55))
+            turnBend += (bendT - turnBend) * min(1, h * 5)
             rowPhase += 2 * .pi * rowHz * h
             if rowPhase > 2000 { rowPhase -= 2 * .pi * 300 }
             FishAlbumKeepOut.track(species.id, scene, pos: motor.pos, forward: motor.forward, halfLength: 0.4 * L, reach: 0.42 * L, t: simTime)
@@ -313,21 +336,28 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
         }
         hide.stepMurk(position: motor.pos, scene: scene, dt: Float(simTime - lastMurkT)); lastMurkT = simTime
         shade?.set(hide.murk)
-        fishNode.simdPosition = motor.pos
-        fishNode.simdOrientation = simd_quatf(angle: motor.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: motor.pitch, axis: SIMD3(0, 0, 1))
+        // (reefremake r2: the rowing bob: each stroke lifts the body a little and nods the head, as drawn)
+        let bobK = min(1, max(0, (1 - stiff) / 0.68))
+        fishNode.simdPosition = motor.pos + SIMD3(0, bobK * 0.03 * motor.L * sin(rowPhase - 0.7), 0)
+        fishNode.simdOrientation = simd_quatf(angle: motor.yaw, axis: SIMD3(0, 1, 0))
+            * simd_quatf(angle: motor.pitch + bobK * 0.05 * sin(rowPhase - 1.6), axis: SIMD3(0, 0, 1))
             * simd_quatf(angle: motor.roll, axis: SIMD3(1, 0, 0))
         var u = motor.uniforms
-        // (reefremake: still labriform, but never a rigid plank: a little tail sway at cruise, and the body flexes
-        // through the tail stalk in a turn instead of rotating as one piece)
-        u.wave.y *= max(stiff, 0.45)
-        u.bend.x *= 0.7 + 0.3 * stiff
+        // (reefremake: still labriform, but never a rigid plank. r2: the tail sweeps on its own clock with every change of
+        // speed or direction, and the body curves through a turn from the eased turn rate)
+        if u.wave.y * max(stiff, 0.45) < tailAmp {
+            u.wave.x = tailPhase; u.wave.y = tailAmp
+        } else {
+            u.wave.y *= max(stiff, 0.45)
+        }
+        u.bend.x = u.bend.x * (0.7 + 0.3 * stiff) + turnBend
         // both pectorals row together (a lift stroke), the outer one harder in a turn; folded back in a burst
         let L = motor.L
         let vf = max(0, simd_dot(motor.vel, motor.forward))
-        let rowAmp = (0.22 + 0.3 * min(1, vf / (species.cruiseBL * L))) * (1 - stiff) / 0.68
+        let rowAmp = (0.5 + 0.3 * min(1, vf / (species.cruiseBL * L))) * min(1, (1 - stiff) / 0.68)   // (r2: 0.22 was a few pixels)
         let turn = max(-0.25, min(0.25, motor.yawRate * 0.15))
         let row = sin(rowPhase)
-        let rowR = 0.62 + rowAmp * row + max(0, -turn), rowL = 0.62 + rowAmp * row + max(0, turn)
+        let rowR = 0.75 + rowAmp * row + max(0, -turn), rowL = 0.75 + rowAmp * row + max(0, turn)
         let k = min(1, max(0, (1 - stiff) / 0.68))
         u.fins.x = u.fins.x * (1 - k) + rowR * k
         u.fins.y = u.fins.y * (1 - k) + rowL * k
@@ -362,7 +392,8 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
         let x0: Float = motor.pos.x > 0 ? -halfW : halfW
         for _ in 0..<12 {
             goal = SIMD3(x0 * rng.range(0.55, 1), rng.range(species.depthBand.lowerBound, min(species.depthBand.upperBound, wl - 10)), rng.range(-34, -10))
-            if (scene?.hardscape?.distance(to: goal) ?? 99) > L * 1.3 && !inCrown(goal, margin: L) { break }
+            if (scene?.hardscape?.distance(to: goal) ?? 99) > L * 1.3 && !inCrown(goal, margin: L)
+                && FishAlbumKeepOut.distance(scene, goal) > 1.6 * L && !behindAlbum(goal) { break }
         }
         actLeft = rng.range(8, 14)
     }
@@ -372,7 +403,9 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
         nextGraze -= dt
         // (reefremake) out of sight behind the album for more than a few seconds (it was penned for whole songs between
         // the board, the rock and the host's crown): out to one side, in front of the rock, at its own height
-        hiddenFor = behindAlbum(motor.pos) ? hiddenFor + dt : 0
+        // (r2: also parked at the album's edge, half behind it: out after 2.5 s there)
+        let atEdge = FishAlbumKeepOut.distance(scene, motor.pos) < 1.6 * motor.L
+        hiddenFor = behindAlbum(motor.pos) ? hiddenFor + dt : (atEdge ? hiddenFor + dt * 1.6 : 0)
         if hiddenFor > 4 {
             let wl = scene?.tank.waterline ?? 73
             goal = SIMD3((motor.pos.x >= 0 ? 1 : -1) * halfW * 0.8, min(max(motor.pos.y, species.depthBand.lowerBound), wl - 10), -12)
@@ -409,7 +442,8 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
                 var q = r + along * rng.range(3, 6) + SIMD3(0, rng.range(-2, 2), 0) + rockN * 2
                 for _ in 0..<3 { let n = rockNormal(q); q -= n * hs.distance(to: q) }
                 let n = rockNormal(q + rockNormal(q) * 0.5)
-                if n.y > -0.3, hs.distance(to: q + n * motor.L * 0.9) > motor.L * 0.5, clearOfCoral(q + n * motor.L * 0.5) {
+                if n.y > -0.3, hs.distance(to: q + n * motor.L * 0.9) > motor.L * 0.5, clearOfCoral(q + n * motor.L * 0.5),
+                   FishAlbumKeepOut.distance(scene, q) > 2.2 * motor.L {   // (r2: the next spot never toward the album's edge)
                     rock = q; rockN = n
                 } else { side = -side }
                 pickLeft = rng.range(1.2, 2.2)

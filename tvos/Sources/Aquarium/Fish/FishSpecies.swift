@@ -168,6 +168,9 @@ public struct FishSpecies {
     /// Fishlook follow-up: the community skin's neon-stripe test (cyan texels as a tetra's structural stripe: reflective,
     /// angle-shifting, bright in shade) scaled per species; 1 as before, 0 for a fish that is simply blue (the blue tang).
     public var meshNeon: Float = 1
+    /// Reefremake r2: the merged pectorals' opacity (nil: 0.2 as before). A tang rows with its pectorals; at 0.2 the
+    /// paddles vanished against the flank.
+    public var meshPecOpacity: Float?
 
     /// Round 4: the built eye laid over the generated mesh's painted one (where `fish.json` has a measured `mesh.eye`),
     /// its look, and how freely the eyes roam (Eyes/FishGaze.swift).
