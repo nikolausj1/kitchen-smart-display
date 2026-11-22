@@ -18,14 +18,17 @@ extension FishSpecies {
         s.wanderW = 1.2
         s.dartEvery = 6...14; s.dartSpeed = 1.8
         s.escapeSpeedBL = 6
-        s.eyeLook = FishEyeLook(inner: SIMD3(0.4, 0.36, 0.3), outer: SIMD3(0.15, 0.13, 0.12), pupil: 0.2)
         s.meshFinOpacity = 0.92
         // overnight (reeffish): a level swimmer (it climbed and dived at 30 degrees to reach a goal), a stiff body that
         // turns on the pectorals (AquariumBlueTang rows them and cuts the tail wave), a little skin response under the blue
         s.pitchMax = 0.3
         s.waveE0 = 0.03; s.pivot = 0.4
         s.turnHover = 0.8
-        s.meshSkinGlow = 0.12
+        // reefremake (2026-11-21): a regenerated model (a real specimen plate, Meshy, the pectorals and pelvics split
+        // for the rowing gait) in place of the painted skin; no skin glow (it lit the blue like daylight in the night tank)
+        s.meshSkinGlow = 0
+        s.eyeScale = 0.98
+        s.eyeLook = FishEyeLook(inner: SIMD3(0.14, 0.16, 0.22), outer: SIMD3(0.06, 0.07, 0.1), pupil: 0.34)
         return s
     }
 }

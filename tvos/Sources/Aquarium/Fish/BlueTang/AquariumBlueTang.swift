@@ -53,6 +53,8 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
     private var side: Float = 1
     private var nextGraze: Float = 30
     private var tilt: Float = 0
+    /// (reefremake) seconds spent out of sight behind an album
+    private var hiddenFor: Float = 0
     // the smoothed steering and the body's look
     private var heading = SIMD3<Float>(1, 0, 0)
     private var speedWish: Float = 0
@@ -75,11 +77,17 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
         field = FishObstacleField(scene: scene)
         let (n, g) = tp.instance(lengthCM: sp.lengthCM)
         fishNode = n; geometry = g; masks = tp.uniformMasks
+        // (reefremake: no iridescent emission on the skin: it is for a tetra's neon stripe, and on the tang's blue it lit
+        // the fish like daylight in the night tank)
+        for m in g.materials where (m.shaderModifiers?.values.joined() ?? "").contains("fs_iridGlow") {
+            m.setValue(NSNumber(value: 0), forKey: "fs_iridGlow")
+        }
         // a start in clear water (each tang its own, from its label's stream)
         var r0 = scene.random.fork(label + ".start")
         var s0 = SIMD3<Float>(-30, 40, -20)
         for _ in 0..<16 {
-            let p = SIMD3<Float>(r0.range(-50, 50), r0.range(max(sp.depthBand.lowerBound, 26), min(sp.depthBand.upperBound, 56)), r0.range(-30, -14))
+            // (reefremake: never in the middle, where the album stands between it and the couch)
+            let p = SIMD3<Float>((r0.unit() < 0.5 ? -1 : 1) * r0.range(32, 56), r0.range(max(sp.depthBand.lowerBound, 26), min(sp.depthBand.upperBound, 56)), r0.range(-30, -14))
             if (scene.hardscape?.distance(to: p) ?? 99) > sp.lengthCM * 1.2 { s0 = p; break }
         }
         start = s0
@@ -124,13 +132,33 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
                     let n = rockNormal(p)
                     let q = p - n * d            // on the surface
                     // a face it can come at: not a ceiling underneath, with room in front of it
-                    if n.y > -0.3, hs.distance(to: q + n * L * 0.9) > L * 0.6, q.z < -L * 0.5, !inCrown(q, margin: L * 0.6) { return q }
+                    if n.y > -0.3, hs.distance(to: q + n * L * 0.9) > L * 0.6, q.z < -L * 0.5, !inCrown(q, margin: L * 0.6),
+                       !behindAlbum(q + n * L * 0.5), clearOfCoral(q + n * L * 0.5) { return q }
                     break
                 }
                 p.y -= 1
             }
         }
         return nil
+    }
+
+    /// (reefremake) True when an album stands between the couch and p (the camera looks along -z): it grazed for ten
+    /// seconds at a time on the rock behind the board, out of sight.
+    private func behindAlbum(_ p: SIMD3<Float>) -> Bool {
+        guard let sc = scene else { return false }
+        var q = p
+        while q.z < -1 {
+            if FishAlbumKeepOut.distance(sc, q) < species.lengthCM * 0.3 { return true }
+            q.z += 2
+        }
+        return false
+    }
+
+    /// (reefremake) No coral or stem within half a body of p: it grazed with a coral head through its belly.
+    private func clearOfCoral(_ p: SIMD3<Float>) -> Bool {
+        let r = species.lengthCM * 0.5
+        guard let st = field.stems.nearest(p, reach: r, firmOnly: false) else { return true }
+        return st.d > r
     }
 
     /// Room from the other big fish (the lionfish, the other tang, the moray or the shark when they come): a push away
@@ -235,7 +263,9 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             it.speed = speedWish
             // (and a quick swim out of the path of a board on the move: the album rising in the net swept it out of the
             // top front corner)
-            if !hide.active, let dd = FishAlbumKeepOut.dodge(scene, pos: motor.pos, reach: 0.42 * L, L: L) {
+            if !hide.active, var dd = FishAlbumKeepOut.dodge(scene, pos: motor.pos, reach: 0.42 * L, L: L) {
+                // (reefremake: mostly sideways; a tang does not climb vertically out of the way)
+                dd.y *= 0.3; dd = simd_normalize(dd + SIMD3(0, 0, 1e-4))
                 it.direction = dd; it.speed = 3 * L; it.urgency = 0.8; heading = dd; speedWish = 3 * L
             }
             it.gait = near || act == .sleep ? .hover : .steady
@@ -256,8 +286,10 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
             var p = motor.pos, v = motor.vel
             field.resolve(position: &p, velocity: &v, radius: L * 0.27)
             // fish fix 2: the whole body and its fins out of every album (the centre alone was kept 0.27 L off)
-            let pushedT = FishAlbumKeepOut.resolve(scene, pos: &p, vel: &v, forward: motor.forward, halfLength: 0.4 * L, reach: 0.42 * L,
-                                                   zMax: -L * 0.5 * 0.7, yMin: L * 0.5 * 0.6 + 1.5, xAbs: (scene?.tank.width ?? 144) / 2 - L * 0.5)
+            // (reefremake: along the bent spine to the tail tip, motion 3's resolveBody)
+            let pushedT = FishAlbumKeepOut.resolveBody(scene, pos: &p, vel: &v, forward: motor.forward, L: L, bend: motor.bend + motor.cstart,
+                                                       amp: motor.amp, pivot: species.pivot, reach: 0.42 * L,
+                                                       zMax: -L * 0.5 * 0.7, yMin: L * 0.5 * 0.6 + 1.5, xAbs: (scene?.tank.width ?? 144) / 2 - L * 0.5)
             if pushedT > 0.3 && hide.active { release() }
             if let hc = scene?.plantBed?.reef?.hostCrown {
                 // (never into the host's crown: eased out of it, a few body lengths a second at most)
@@ -290,8 +322,10 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
         fishNode.simdOrientation = simd_quatf(angle: motor.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: motor.pitch, axis: SIMD3(0, 0, 1))
             * simd_quatf(angle: motor.roll, axis: SIMD3(1, 0, 0))
         var u = motor.uniforms
-        u.wave.y *= stiff
-        u.bend.x *= 0.35 + 0.65 * stiff
+        // (reefremake: still labriform, but never a rigid plank: a little tail sway at cruise, and the body flexes
+        // through the tail stalk in a turn instead of rotating as one piece)
+        u.wave.y *= max(stiff, 0.45)
+        u.bend.x *= 0.7 + 0.3 * stiff
         // both pectorals row together (a lift stroke), the outer one harder in a turn; folded back in a burst
         let L = motor.L
         let vf = max(0, simd_dot(motor.vel, motor.forward))
@@ -341,6 +375,15 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
     private func think(_ dt: Float) {
         actLeft -= dt
         nextGraze -= dt
+        // (reefremake) out of sight behind the album for more than a few seconds (it was penned for whole songs between
+        // the board, the rock and the host's crown): out to one side, in front of the rock, at its own height
+        hiddenFor = behindAlbum(motor.pos) ? hiddenFor + dt : 0
+        if hiddenFor > 4 {
+            let wl = scene?.tank.waterline ?? 73
+            goal = SIMD3((motor.pos.x >= 0 ? 1 : -1) * halfW * 0.8, min(max(motor.pos.y, species.depthBand.lowerBound), wl - 10), -12)
+            act = .cruise; rock = nil; actLeft = rng.range(6, 10); nextGraze = max(nextGraze, 15); hiddenFor = 0
+            return
+        }
         field.refreshStems()
         let night = (scene?.fishActivity ?? 1) < 0.5
         if night {
@@ -371,7 +414,7 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
                 var q = r + along * rng.range(3, 6) + SIMD3(0, rng.range(-2, 2), 0) + rockN * 2
                 for _ in 0..<3 { let n = rockNormal(q); q -= n * hs.distance(to: q) }
                 let n = rockNormal(q + rockNormal(q) * 0.5)
-                if n.y > -0.3, hs.distance(to: q + n * motor.L * 0.9) > motor.L * 0.5 {
+                if n.y > -0.3, hs.distance(to: q + n * motor.L * 0.9) > motor.L * 0.5, clearOfCoral(q + n * motor.L * 0.5) {
                     rock = q; rockN = n
                 } else { side = -side }
                 pickLeft = rng.range(1.2, 2.2)
