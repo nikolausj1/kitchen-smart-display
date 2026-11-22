@@ -79,6 +79,7 @@ final class AquariumSleeveSticker {
         material.setValue(NSNumber(value: AquariumSleeveModel.causticGain), forKey: "sl_causGain")
         material.setValue(NSNumber(value: scene.tank.waterline), forKey: "sl_waterline")
         AquariumSleeveModel.setCaustic(on: material, scene: scene)
+        AquariumSleeveModel.setLookDefaults(on: material, soak: 0, side: half * 2)   // (albumlook: vinyl does not soak)
         let edge = SCNMaterial()
         edge.lightingModel = .physicallyBased
         edge.diffuse.contents = AQColor.aq(0.93, 0.92, 0.88)
