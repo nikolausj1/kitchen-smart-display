@@ -178,6 +178,12 @@ public final class AquariumPuffer: AquariumAnimals {
         field = FishObstacleField(scene: scene)
         pathGrid = FishPathGrid(scene: scene, clearance: spec.lengthCM * 0.24)
         reset()
+        // look development (motion 3 round 2): AQ_LINEUP_PUFFER="x,y,z[,yaw]" pins it there hovering, eyes roaming and fins
+        // working, to judge the eyes and the fins at couch distance
+        if let e = ProcessInfo.processInfo.environment["AQ_LINEUP_PUFFER"] {
+            let v = e.split(separator: ",").compactMap { Float($0) }
+            if v.count >= 3 { if v.count >= 4 { lineupYaw = v[3] }; lineup = [SIMD3(v[0], v[1], v[2])] }
+        }
     }
 
     /// A point worth a look for a while (the sleeve landing, food, ...).
@@ -380,9 +386,9 @@ public final class AquariumPuffer: AquariumAnimals {
             if AQMotionLog.on && stepIndex % 60 == 0 {
                 for f in fish {
                     let m = f.motor
-                    AQMotionLog.write(simTime, "puffer", String(format: "big speed %.1f yaw %.2f act %@ top %.1f wl %.1f target (%.0f %.0f %.0f) cspeed %.1f pinT %.1f inflate %.2f album %.1f", simd_length(m.vel), m.yaw,
+                    AQMotionLog.write(simTime, "puffer", String(format: "big speed %.1f yaw %.2f act %@ top %.1f wl %.1f target (%.0f %.0f %.0f) cspeed %.1f pinT %.1f inflate %.2f album %.1f med %.2f %.1fHz pec %.2f %.2f yawrate %.2f", simd_length(m.vel), m.yaw,
                                       String(describing: f.act).components(separatedBy: "(").first ?? "", m.pos.y + m.L * 0.3, tank.waterline,
-                                      f.cmd.target?.x ?? -99, f.cmd.target?.y ?? -99, f.cmd.target?.z ?? -99, f.cmd.speed, f.pinT, m.inflate, FishAlbumKeepOut.distance(scene, m.pos)), m.pos)
+                                      f.cmd.target?.x ?? -99, f.cmd.target?.y ?? -99, f.cmd.target?.z ?? -99, f.cmd.speed, f.pinT, m.inflate, FishAlbumKeepOut.distance(scene, m.pos), m.medAmp, m.medHz, m.pecAmpR, m.pecAmpL, m.yawRate), m.pos)
                 }
             }
             simTime += Self.step

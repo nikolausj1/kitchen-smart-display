@@ -309,11 +309,14 @@ struct PufferMotor {
         let sD = abs(az) / (ps.accelSide * L), vD = abs(ay) / (ps.accelVertical * L)
         let yD = yawA / ps.yawAccel
         let spd = simd_length(vel) / L
-        var medA = 0.12 + 0.42 * min(1, fD) + 0.14 * min(1, bD) + 0.1 * min(1, abs(yD)) + 0.05 * sD
+        // (motion 3 round 2: never below 0.3 rad, was 0.12: a puffer's dorsal and anal scull all the time, harder to go)
+        var medA = 0.3 + 0.4 * min(1, fD) + 0.16 * min(1, bD) + 0.14 * min(1, abs(yD)) + 0.08 * sD
         var medF = ps.medianHz.lowerBound + (ps.medianHz.upperBound - ps.medianHz.lowerBound) * min(1, 0.85 * fD + 0.25 * vD + 0.3 * abs(yD))
         let pd = 0.22 + 0.5 * min(1, bD) + 0.35 * min(1, vD) + 0.22 * min(1, fD) + 0.25 * sD
-        var pR = 0.3 + 0.4 * pd + 0.3 * max(0, yD) + 0.15 * max(0, -az / (ps.accelSide * L))
-        var pL = 0.3 + 0.4 * pd + 0.3 * max(0, -yD) + 0.15 * max(0, az / (ps.accelSide * L))
+        // (motion 3 round 2: the pectorals fan wider, 0.42 rad at rest from 0.3, and a turn on the spot is fin work: the
+        // outside fan beats harder)
+        var pR = 0.42 + 0.4 * pd + 0.4 * max(0, yD) + 0.15 * max(0, -az / (ps.accelSide * L))
+        var pL = 0.42 + 0.4 * pd + 0.4 * max(0, -yD) + 0.15 * max(0, az / (ps.accelSide * L))
         var pF = ps.pecHz.lowerBound + (ps.pecHz.upperBound - ps.pecHz.lowerBound) * min(1, pd)
         var baseR = 0.95 + 0.35 * min(1, bD + vD * 0.5) - 0.3 * min(1, fD) + 0.12 * max(0, yD)
         var baseL = 0.95 + 0.35 * min(1, bD + vD * 0.5) - 0.3 * min(1, fD) + 0.12 * max(0, -yD)
