@@ -20,9 +20,26 @@ public struct FishBody {
     public var radius: Float
     /// 0 going about its business ... 1 coming at others (a chase, an inflated puffer).
     public var threat: Float
-    public init(position: SIMD3<Float>, velocity: SIMD3<Float>, forward: SIMD3<Float>, radius: Float, threat: Float) {
+    /// Motion 3: the body's half height and half width (cm, fins in the side view included in the height), for the solid
+    /// body smaller fish are kept out of (`FishSociety.resolveBodies`); 0: from the radius (0.36 and 0.2 of it).
+    public var halfHeight: Float = 0
+    public var halfWidth: Float = 0
+    public init(position: SIMD3<Float>, velocity: SIMD3<Float>, forward: SIMD3<Float>, radius: Float, threat: Float,
+                halfHeight: Float = 0, halfWidth: Float = 0) {
         self.position = position; self.velocity = velocity; self.forward = forward; self.radius = radius; self.threat = threat
+        self.halfHeight = halfHeight; self.halfWidth = halfWidth
     }
+}
+
+/// Motion 3: a bigger fish's body as an ellipsoid (centre, unit axes forward and up, and its three half axes in cm), the
+/// solid a small fish may not swim into. Built once a frame by `FishSociety.bodySolids(longerThan:excluding:)`.
+struct FishBodySolid {
+    var c: SIMD3<Float>
+    var f: SIMD3<Float>
+    var u: SIMD3<Float>
+    var s: SIMD3<Float>
+    var axes: SIMD3<Float>      // half length, half height, half width
+    var bound: Float            // largest half axis (a quick sphere test first)
 }
 
 public final class FishSociety {
@@ -75,6 +92,58 @@ public final class FishSociety {
             let vn = simd_dot(v, n)
             if vn < 0 { v -= n * vn }
         }
+    }
+
+    /// Motion 3 (a small fish vanished into a loach's body and came out behind it): the bodies of every fish in the
+    /// society at least `longerThan` cm long, apart from the school `excluding`, as ellipsoids. A school calls this once a
+    /// frame and tests its fish against the list (`resolveBody`). The plecos are already `solids`.
+    func bodySolids(longerThan minL: Float, excluding id: String) -> [FishBodySolid] {
+        var out: [FishBodySolid] = []
+        func add(_ list: [FishBody]) {
+            for b in list where 2 * b.radius >= minL {
+                var f = b.forward
+                if simd_length(f) < 1e-4 { f = SIMD3(1, 0, 0) }
+                f = simd_normalize(f)
+                var u = SIMD3<Float>(0, 1, 0) - f * f.y
+                u = simd_length(u) > 1e-3 ? simd_normalize(u) : SIMD3(1, 0, 0)
+                let sd = simd_cross(f, u)
+                let hl = 0.92 * b.radius
+                let hh = b.halfHeight > 0 ? b.halfHeight : 0.36 * b.radius
+                let hw = b.halfWidth > 0 ? b.halfWidth : 0.2 * b.radius
+                out.append(FishBodySolid(c: b.position, f: f, u: u, s: sd, axes: SIMD3(hl, hh, hw), bound: max(hl, hh)))
+            }
+        }
+        add(angelfish); add(puffers); add(gouramis); add(cruisers)
+        if id != "tetra" { add(tetras) }
+        for k in schools.keys.sorted() where k != id { add(schools[k]!) }
+        return out
+    }
+
+    /// Put a fish of radius `r` (its own half height, about) that got inside one of `solids` back out onto the
+    /// surface, along the ellipsoid's own scaling (cheap, no iteration), and take away its speed into the body.
+    @inline(__always)
+    static func resolveBody(_ p: inout SIMD3<Float>, _ v: inout SIMD3<Float>, r: Float, solids: [FishBodySolid]) -> Float {
+        var moved: Float = 0
+        for b in solids {
+            let d = p - b.c
+            let reach = b.bound + r
+            if simd_dot(d, d) >= reach * reach { continue }
+            let a = b.axes + SIMD3(repeating: r)
+            let q = SIMD3(simd_dot(d, b.f) / a.x, simd_dot(d, b.u) / a.y, simd_dot(d, b.s) / a.z)
+            let k2 = simd_dot(q, q)
+            guard k2 < 1 else { continue }
+            let k = max(sqrt(k2), 0.05)
+            // out along the scaled radius (the side nearer the flank wins, as the half width is the smallest axis)
+            var qn = q / k
+            if k2 < 0.0025 { qn = SIMD3(0, 0, 1) }
+            let np = b.c + b.f * (qn.x * a.x) + b.u * (qn.y * a.y) + b.s * (qn.z * a.z)
+            let push = np - p
+            moved += simd_length(push)
+            p = np
+            let pl = simd_length(push)
+            if pl > 1e-5 { let n = push / pl; let vn = simd_dot(v, n); if vn < 0 { v -= n * vn } }
+        }
+        return moved
     }
 
     /// The big fish others give room to.

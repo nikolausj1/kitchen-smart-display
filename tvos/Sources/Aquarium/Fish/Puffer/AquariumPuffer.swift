@@ -380,9 +380,9 @@ public final class AquariumPuffer: AquariumAnimals {
             if AQMotionLog.on && stepIndex % 60 == 0 {
                 for f in fish {
                     let m = f.motor
-                    AQMotionLog.write(simTime, "puffer", String(format: "big speed %.1f yaw %.2f act %@ top %.1f wl %.1f target (%.0f %.0f %.0f) cspeed %.1f pinT %.1f", simd_length(m.vel), m.yaw,
+                    AQMotionLog.write(simTime, "puffer", String(format: "big speed %.1f yaw %.2f act %@ top %.1f wl %.1f target (%.0f %.0f %.0f) cspeed %.1f pinT %.1f inflate %.2f album %.1f", simd_length(m.vel), m.yaw,
                                       String(describing: f.act).components(separatedBy: "(").first ?? "", m.pos.y + m.L * 0.3, tank.waterline,
-                                      f.cmd.target?.x ?? -99, f.cmd.target?.y ?? -99, f.cmd.target?.z ?? -99, f.cmd.speed, f.pinT), m.pos)
+                                      f.cmd.target?.x ?? -99, f.cmd.target?.y ?? -99, f.cmd.target?.z ?? -99, f.cmd.speed, f.pinT, m.inflate, FishAlbumKeepOut.distance(scene, m.pos)), m.pos)
                 }
             }
             simTime += Self.step
@@ -648,7 +648,7 @@ public final class AquariumPuffer: AquariumAnimals {
                 f.motor.yaw = aqWrap(m.yaw + 0.7 * aqWrap(atan2(-(spot.z - m.pos.z), spot.x - m.pos.x) - m.yaw))
                 f.actTime = 0
                 f.motor.alert = 1
-                f.tapPuff = rng.unit() < 0.7
+                f.tapPuff = rng.unit() < 0.25   // (motion 3: a quarter of the knocks, was 0.7)
                 f.focus = sc.fright?.tap.knock
             }
             f.actLeft = 60
@@ -657,7 +657,11 @@ public final class AquariumPuffer: AquariumAnimals {
         var hiding = false
         if case .hide = f.act { hiding = true }
         let forced = forcedPuffs.contains { $0 <= now && $0 > now - Double(dt) * 1.01 }
-        if (forced || (now >= f.nextPuff && !m.puffing)) && !hiding {
+        // motion 3: never puffs up against something (an album, rock): a ball wedged at the card's edge with its face behind
+        // it read as posed; it needs its inflated radius plus a few centimetres of open water all round
+        let roomR = m.L * 0.42 + 4
+        let room = FishAlbumKeepOut.distance(scene, m.pos) > roomR && (scene?.hardscape?.distance(to: m.pos) ?? 99) > roomR
+        if (forced || (now >= f.nextPuff && !m.puffing && room)) && !hiding {
             if !m.puffing { f.motor.startPuff(); f.act = .puffing; f.actLeft = 60 }
             f.nextPuff = now + Double(rng.range(spec.puffInterval.lowerBound, spec.puffInterval.upperBound))
         }
@@ -713,7 +717,7 @@ public final class AquariumPuffer: AquariumAnimals {
             cmd.allowBack = true
             if !inFront && f.actTime < 0.1 { cmd.burst = true }
             cmd.lookRight = from; cmd.lookLeft = from
-            if puffAfter && f.actTime > 0.45 && !m.puffing { f.motor.startPuff(); f.act = .puffing; f.actLeft = 60 }
+            if puffAfter && f.actTime > 0.45 && !m.puffing && room { f.motor.startPuff(); f.act = .puffing; f.actLeft = 60 }
             if f.actLeft <= 0 { nextAct(&f, after: f.act) }
         case .hide(let spot):
             // dash to the spot in tail bursts, then hold there facing out; the clock says when to come out

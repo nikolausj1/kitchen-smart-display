@@ -269,6 +269,14 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 FishAlbumKeepOut.resolve(scene, pos: &mp, vel: &mv, forward: fish[i].motor.forward, halfLength: 0.4 * Lg, reach: reachG)
                 FishAlbumKeepOut.track("gourami\(i)", scene, pos: mp, forward: fish[i].motor.forward, halfLength: 0.4 * Lg, reach: reachG, t: simTime)
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
+                if AQMotionLog.on && i == 1 && stepIndex % (AquariumFishSchool.motionLogEvery(species.id) == 6 ? 6 : 30) == 0 && fish.count > 1 {
+                    // motion 3: the pair's evidence (screen distance between the two, heading difference, speeds, acts)
+                    let a = fish[0].motor, b = fish[1].motor
+                    AQMotionLog.write(simTime, "gourami.pair", String(format: "screen %.1f dyaw %.2f speed %.1f %.1f yawrate %.2f %.2f acts %@ %@ vent %.2f %.2f amp %.3f %.3f",
+                                                                     simd_length(FishSociety.screen(a.pos) - FishSociety.screen(b.pos)), aqWrap(a.yaw - b.yaw),
+                                                                     simd_length(a.vel), simd_length(b.vel), a.yawRate, b.yawRate, "\(fish[0].act)", "\(fish[1].act)",
+                                                                     a.scull.ventFore.y, b.scull.ventFore.y, a.amp, b.amp), a.pos)
+                }
             }
             simTime += Self.step
             stepIndex += 1
@@ -288,7 +296,8 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
             let fu = NSValue(scnVector4: SCNVector4(m.scull.finUniform)), vu = NSValue(scnVector4: SCNVector4(m.scull.ventUniform))
             m.scullUniforms.apply(to: f.geometry, masks: f.masks, extra: [(.scull, "fs_scull", fu), (.vent, "fs_vent", vu)])
-            if f.visit.murk < 0.6 { bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0)) }
+            if f.visit.murk < 0.6 { bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0,
+                                                           halfHeight: halfBL * m.L, halfWidth: 0.12 * m.L)) }
             scene?.pushPlants(at: m.pos, radius: m.L * 0.42, velocity: m.vel)
         }
         society?.gouramis = bodies
@@ -386,7 +395,8 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 let to = f.cover - me.pos
                 it.direction = simd_normalize(to + SIMD3(0, 1e-3, 0))
                 it.speed = min(0.2 * L, simd_length(to) * 0.3)
-                f.faceYaw = me.pos.x > 0 ? Float.pi * 0.85 : Float.pi * 0.15
+                // (motion 3: each its own way out of the cover; both held exactly pi * 0.85 and hid as one pose twice)
+                f.faceYaw = (me.pos.x > 0 ? Float.pi * 0.85 : Float.pi * 0.15) + (i == 0 ? 0.25 : -0.5) * (me.pos.x > 0 ? 1 : -1)
                 // round 5: after a knock it stays until the shared fright clock lets it out (then the usual creep back)
                 if f.tapHide {
                     if scene?.isFrightened(id: fid(i), boldness: AquariumScene.boldness(id: fid(i)), at: simTime) ?? false { f.actLeft = max(f.actLeft, 1) }
@@ -514,6 +524,14 @@ public final class AquariumGouramiPair: AquariumAnimals {
                     let off = me.pos - b.position
                     let d = simd_length(off)
                     if d < 0.9 * L && d > 1e-3 { push += off / d * (1 - d / (0.9 * L)) }
+                    // motion 3 ("two of them sit stacked one behind the other in near identical pose ... reading as one fish
+                    // with a doubled body"): the pair keeps its two bodies apart on the TV too (whatever the depth between
+                    // them), mostly sideways and in height, the later fish giving way more
+                    if f.act != .gulp && f.act != .touch {
+                        var sp = FishSociety.screenPush(me.pos, 0.45 * L, from: b.position, b.radius * 0.9, margin: 3)
+                        sp.z = 0
+                        push += sp * (i == 0 ? 1.2 : 2.0)
+                    }
                 }
             }
             // round 3, the album rule
@@ -592,6 +610,17 @@ public final class AquariumGouramiPair: AquariumAnimals {
                 let k = max(0, min(1, (0.6 - act) / 0.35))
                 it.speed *= 0.3 + 0.7 * act
                 if me.pos.y > tank.waterline * 0.4 { it.direction.y -= 0.35 * k }
+            }
+            // motion 3: a pair is two animals, not one pose twice. When both hold station heading the same way (within about 35
+            // degrees) and near each other on the TV, the second turns off to its own heading, and its hover tilt and feeler
+            // swing run on their own clocks (feelerSeed) already
+            if i == 1, let p = partner, f.act == .hover, f.fear < 0.3 {
+                let dyaw = aqWrap(p.yaw - me.yaw)
+                let ds = simd_length(FishSociety.screen(p.pos) - FishSociety.screen(me.pos))
+                if abs(dyaw) < 0.6 && ds < 2.2 * L {
+                    let away: Float = dyaw >= 0 ? -1 : 1
+                    f.faceYaw = aqWrap(p.yaw + away * 0.95)
+                }
             }
             if simd_length(it.direction) < 1e-4 { it.direction = me.forward }
             it.direction = simd_normalize(it.direction)
