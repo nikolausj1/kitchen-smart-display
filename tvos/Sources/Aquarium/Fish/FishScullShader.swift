@@ -180,16 +180,21 @@ enum FishScullShader {
     // (round 3: a narrow lobe, was a power of 4 that held a steady glow on any fish side on: only the part of the flank
     // whose normal lines up flashes, a band that slides across the disc as it yaws past the light; and a cap below white)
     float flash = pow(clamp(dot(R, key), 0.0, 1.0), 20.0);
-    // fishlook: a vertical mirror, not a grey diffuse skin. The silver texels turn metal (`fs_metal`) with a low roughness,
-    // so the flank reflects the tank's surround (bright water and the bar above, dark water level with it) and changes
-    // as the fish yaws, rolls and bends; their colour is the mirror's reflectance, shaped by where the reflection points:
-    // dimmed toward the bed (the dark water column below a fish, not the bright sand the surround carries), full toward
-    // the surface (`fs_band` the contrast), plus the narrow flash toward the key; capped below white
+    // fishlook round 3: a bright, cool silver disc. (Round 2 made the silver texels a metal mirror of the surround; the
+    // surround is green plants and dark water, so the flank came out olive-grey clay.) The silver texels are held neutral
+    // and cool (the plate's olive taken out), lifted to `fs_base`, a little brighter where the reflection points up
+    // (`fs_band` the contrast) and in the narrow flash toward the key, capped below white; only a trace of metal
+    // (`fs_metal`) with a smooth coat for the sheen. The pigment (the olive back, the spots, the eye) is untouched.
     float col = mix(1.0 - fs_band, 1.0, smoothstep(-0.7, 0.35, dot(R, up)));
-    float k = min(fs_base * col + fs_flash * flash, 1.12);
-    _surface.diffuse.rgb = mix(c, c * k, silver);
+    // (a vertical flank gets almost none of the overhead key and only the dim, level surround, so a plain diffuse silver
+    // came out mid grey: the gain goes past 1, which a real silver flank's mirror platelets do by sending the downwelling
+    // light sideways; it scales the light the fish actually gets, so a silver dollar in shade is still dark)
+    float k = min(fs_base * col + fs_flash * flash, 1.75);
+    float lum = dot(c, float3(0.3, 0.59, 0.11));
+    float3 cool = mix(c, lum * float3(0.94, 1.0, 1.07), 0.8);
+    _surface.diffuse.rgb = mix(c, cool * k, silver);
     _surface.metalness = mix(_surface.metalness, fs_metal, silver);
-    _surface.roughness = mix(_surface.roughness, 0.24, silver);
+    _surface.roughness = mix(_surface.roughness, 0.3, silver);
     """)
 
     /// Fin surface for tall membranes: besides the light that comes straight through the sheet (as the

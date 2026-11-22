@@ -68,11 +68,12 @@ extension FishSpecies {
         // each read through the per-scale tilts; the sky-lobe sheen of silverSurface is not used
         // (lead, after round 3: 0.64 / 0.26 / 0.4 left the steady flank a pewter grey, duller than round 2's silver; the
         // base is back up, the flash stays narrow and capped at 1.12 in the shader)
-        // (fishlook: the flank is now a mirror: the silver texels go metal (0.8) and reflect the surround, their colour the
-        // reflectance (base 1.05), dimmed by up to 0.4 where the reflection points at the bed, the flash 0.3, cap 1.12)
-        sc.silverScales = SIMD3(1.05, 0.4, 0.3)
+        // (fishlook round 3: a bright cool silver, not a metal mirror (that reflected the plants: olive-grey clay): the
+        // silver texels neutral and cool at 1.4 (the platelets' sideways mirror), slightly brighter toward the sky (0.15), the flash
+        // 0.25, cap 1.75, metal 0.2)
+        sc.silverScales = SIMD3(1.4, 0.15, 0.25)
         sc.silverMirror = 0.9
-        sc.silverMetal = 0.8
+        sc.silverMetal = 0.2
         sc.silverSheen = 0
         sc.pecAccelBL = 0.5
         sc.glideTau = 2.0

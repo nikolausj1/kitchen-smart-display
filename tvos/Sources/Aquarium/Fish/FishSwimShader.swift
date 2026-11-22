@@ -327,8 +327,13 @@ enum FishSwimShader {
     float3 iR = reflect(-normalize(_surface.view), normalize(_surface.normal));
     float iUp = dot(iR, normalize((scn_frame.viewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz));
     _surface.emission.rgb += irid * cy * (fs_iridGlow * (0.3 + 0.45 * ndv + 0.6 * smoothstep(-0.4, 0.7, iUp)) + 2.5 * fs_flash);
-    _surface.metalness = mix(_surface.metalness, 0.55 + 0.3 * smoothstep(0.5, 1.0, fs_silver), max(cy * 0.6, silver * min(1.0, fs_silver)));
-    _surface.roughness = mix(_surface.roughness, 0.26, silver * smoothstep(0.4, 1.0, fs_silver));   // (fishlook: a mirror flank is smooth)
+    // (fishlook round 3: a silver flank, fs_silver above 0.5 (the hatchetfish), reads as bright cool silver, not as a metal
+    // mirror of the green surround: its texels held neutral and cool and lifted, little metal, a smooth coat)
+    float silverK = silver * smoothstep(0.5, 1.0, fs_silver);
+    _surface.metalness = mix(_surface.metalness, mix(0.55, 0.2, smoothstep(0.5, 1.0, fs_silver)), max(cy * 0.6, silver * min(1.0, fs_silver)));
+    _surface.roughness = mix(_surface.roughness, 0.3, silverK);
+    float sLum = dot(_surface.diffuse.rgb, float3(0.3, 0.59, 0.11));
+    _surface.diffuse.rgb = mix(_surface.diffuse.rgb, min(sLum * 1.5, 1.1) * float3(0.94, 1.0, 1.07), silverK * 0.8);
     _surface.roughness = mix(_surface.roughness, 0.22, cy * 0.7);
     // brightfish-2: in a bright tank (fs_bright > 0) the pale albedo is scaled down (linear luminance over about 0.06
     // to 0.35), so a strong key and a steep curve keep it under the shoulder; 0 leaves the build look exactly
