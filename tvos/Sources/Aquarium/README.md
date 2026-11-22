@@ -977,6 +977,59 @@ crosses the art, or it never settles). Round 2's 41 cm table is in `docs/designs
 (Round 3c final run, 2026-11-12: turned lean poses on every layout, flat release and pitch flutter, gentle dive and
 glide poses, the ease-off at rest. Round 3b had glide 9 on C instead.)
 
+### The tongs (2026-11-22): the default exit
+
+Justin, 2026-11-22: a pair of long green aquarium tongs, held by a person who is never seen, takes the old album out.
+`Sleeve/AquariumSleeveTongs.swift` (the visit, the album's dynamics, the checks, the trace) and
+`Sleeve/AquariumTongsModel.swift` (the look). `AquariumSleeveExit.tongs` is the default (`Tongs` in Settings, Album
+Exit); a `pull` stored by an earlier build is cleared once (`aquarium.sleeveExit.tongsMigrated`). The pull and the net
+stay selectable.
+
+**The tool.** Long-reach scissor tongs: two flat arms of mid-green plastic, 1.4 cm wide and 4.5 mm thick, narrowing
+at the tips, running 118 cm from the jaws to a pivot that is always above the frame, and two small ribbed pads (1.7 x
+3 cm) that swivel on the tips to lie on the board; the tips open 7 cm. Semi-matte plastic with a wet clear coat and the
+net's rim from the tank light. Drawn twice (a copy in the water with the haze and apparent depth, clipped below the
+waterline, and one in the air above it), four nodes each: eight draw calls. The meshes are raw geometry sources (an
+`SCNBox` with chamfers drew nothing in this scene). Parked as a speck in the sand between visits.
+
+**The visit.** In through the open strip in front of the light bar on a curved path with the jaws opening, a small
+splash and bubbles at the tips; down to the album's top edge 25 to 40 percent in from the seeded corner, one pad in
+front of the cover and one behind the board, a small overshoot along the arms and back; the jaws close in a quarter
+second (they centre on the board) and the board rocks; a beat; the hand draws the edge toward the room and up (the
+weight comes on, the foot drags out of the gravel with silt and grains, the trapped air escapes where it lay); the lift
+at 26 to 35 cm/s with a hand's unevenness, slower while the album breaks the surface, the tongs sagging a little as the
+wet board comes out; out of the top of the frame, tool and album together, in front of the bar. The hand is a
+spring-damped follower of its target with a slow drift and a faint tremor. Seeded per song (`AquariumSleeveTongs.choose`):
+side, quick (0.82 to 0.94 of the timing, 31 to 35 cm/s) or careful (1.05 to 1.18, 26 to 30 cm/s), and about one visit
+in seven a slip (the board slides out of the jaws as the weight comes on and falls back onto its foot; the jaws snap
+shut on nothing, reopen, take a fresh grip and lift).
+
+**The album** is a passive rigid plate hung from the grip point (a ball joint at the jaws): gravity less buoyancy per
+sample, the inertia of the moving grip, broadside drag and added mass in the water (so its swing there is slow and
+heavily damped, and the upward flow trails the lower edge), the edge ploughing in-plane, light damping in the pads, the
+hand's slow twist about the vertical; then contacts as impulses on its spin against the gravel, stone, wood and glass
+(Coulomb friction: the foot drags). In the air it is a lightly damped pendulum (about 1.1 s); gripped off centre it
+hangs corner-down.
+
+**Planned, then replayed.** `start` simulates the whole visit at 120 Hz exactly as it will run and checks every step:
+tool (pads and arms) against glass, gravel, stone and wood, the bar (`Fixture.laneBack`), firm reef bodies and the host
+anemone's body; the open pads never into the board; the album never more than 3.5 mm into stone, wood or glass or 8 mm
+into the gravel (ploughing); the lift steers forward into the lane near the bar and off the glass. The first grip that
+passes is recorded and replayed (the album's pose is set from the record each step). Order: the top edge (the seeded
+point, then 0.15 to 0.5 from either corner), then the upper part of either side edge; a flat album by its edges, the
+highest first; for each, eight arm directions, the last ones leaning well toward the room (in under a branch). Only if
+none passes does the pull take it (logged as an INVARIANT and counted in `--sleeve-check`'s `invariants:` line).
+Planning took 13 to 65 ms in the simulator (1 to 85 tries).
+
+**Published.** `AquariumScene.net` (the jaws as a small hoop while they come in, the album as the hoop once held), the
+jaws and the arms' wet length in `movingObstacles`, two plant pushers, splashes. `clearForDrop`: the old album has left
+the frame, plus 0.6 s.
+
+Flags: `AQ_TONGS_SIDE=1|-1`, `AQ_TONGS_STYLE=quick|careful`, `AQ_TONGS_SLIP=1|0`, `AQ_TONGS_TRACE=1` (the jaws and the
+album four times a second, every planning try, and per visit a line `tongs invariants:` with moved-early, faster,
+grip-gap (and its max), tool-solid, album-solid, bar, in-view-at-end; measured on what is published),
+`AQ_TONGS_LOG=<path>` (the tongs' lines also appended to a file: the simulator's stdout is not always kept).
+
 ### The net (round 4): the old album leaves in a green aquarium net
 
 Justin, 2026-11-12: "can we have the old album be removed via a green fish tank net". The net, every time. Round 3's

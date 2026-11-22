@@ -189,10 +189,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Overnight build: the other exit, no net: the album pulled straight out by an invisible grip
     /// (AquariumSleevePull.swift). Which one takes each old album: `AquariumSleeveExit`.
     let pull: AquariumSleevePull
+    /// 2026-11-22: the default exit, long green tongs held by an unseen hand (AquariumSleeveTongs.swift).
+    let tongs: AquariumSleeveTongs
     /// The net's share of the last update (ms): its step, its visuals (AQ_SLEEVE_HITCH prints them).
     public private(set) var netStepMs: Double = 0, netVisMs: Double = 0
     /// QA invariants: albums removed while still in view (should stay 0).
     public private(set) var removedInView = 0
+    /// Tongs visits that found no grip and fell back to the pull (expected 0).
+    public private(set) var tongsFallbacks = 0
     private let dents: AquariumSandDents
     private let baseSand: AquariumHeightGrid
     private let buildVisuals: Bool
@@ -322,6 +326,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         node.name = "sleeveDrop"
         net = AquariumNet(scene: scene, buildVisuals: buildVisuals)
         pull = AquariumSleevePull(tank: scene.tank, drops: net.drops)
+        tongs = AquariumSleeveTongs(scene: scene, drops: net.drops, buildVisuals: buildVisuals)
         node.addChildNode(particles.node)
         node.addChildNode(silt.node)
         let copies = Int(ProcessInfo.processInfo.environment["AQ_SILT_X"] ?? "1") ?? 1
@@ -563,7 +568,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             return AquariumMovingObstacle(center: s.body.x, orientation: s.body.q,
                                           half: SIMD3(physics.half, physics.half, physics.thickness / 2 + 0.3),
                                           velocity: s.body.asleep ? .zero : s.body.v, falling: moving)
-        } + (net.obstacle.map { [$0] } ?? [])
+        } + (net.obstacle.map { [$0] } ?? []) + tongs.obstacles
         // the plants bend away from every sleeve in the water: five pushers over the plate (centre and the
         // middles of the four quarters), each reaching a little past its patch of board; a falling sleeve
         // carries its own velocity so leaves flick aside, a resting one holds them parted
@@ -609,7 +614,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 }
             }
         }
-        if let sc = scene { sc.plantPushers += net.pushers }
+        if let sc = scene { sc.plantPushers += net.pushers + tongs.pushers }
         // visuals
         for s in sleeves {
             if s.retireStart >= 0 {
@@ -655,6 +660,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if hitchMs != nil { hVis = DispatchTime.now().uptimeNanoseconds }
         let n1 = DispatchTime.now().uptimeNanoseconds
         if buildVisuals, let sc = scene { net.updateVisuals(camera: sc.cameraNode.simdWorldPosition) }
+        if buildVisuals { tongs.updateVisuals() }
         if buildVisuals, let pl = peel, !pl.gone, pl.stage != .resting || !peelDrawnAtRest { pl.updateGeometry(); peelDrawnAtRest = pl.stage == .resting }
         netVisMs = Double(DispatchTime.now().uptimeNanoseconds - n1) / 1e6
         if buildVisuals {
@@ -2286,6 +2292,22 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         pull.plume = net.plume
         pull.disturb = net.disturb
         pull.splash = net.splash
+        tongs.log = log
+        tongs.siltImpact = net.siltImpact
+        tongs.siltPuff = net.siltPuff
+        tongs.grains = net.grains
+        tongs.bubble = net.bubble
+        tongs.plume = net.plume
+        tongs.ripple = net.ripple
+        tongs.disturb = net.disturb
+        tongs.splash = net.splash
+        if let tm = tongs.model {
+            node.addChildNode(tm.waterNode)
+            scene.airRoot.addChildNode(tm.airNode)
+            if buildVisuals { scene.markReflected(tm.waterNode) }
+            if asynchronous && buildVisuals { scene.prepare(tm.waterNode); scene.prepare(tm.airNode) }
+            if buildVisuals { tm.warmupNodes().forEach { scene.registerWarmup($0) } }
+        }
         if asynchronous && buildVisuals { scene.prepare(net.waterNode); scene.prepare(net.airNode) }
         // round 4: every variant this component draws later goes in the scene's warm-up registry (drawn for the
         // first seconds under the bed, by the view and the mirrors): the net (wire, binding, bag in and above the
@@ -2317,7 +2339,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Starts the net for the old album when it is at rest.
     private func gateOpen(for s: Sleeve) -> Bool {
         let standing = sleeves.filter { $0 !== s && ($0.state == .resting || $0.state == .propped || $0.state == .knocked || $0.state == .falling) }
-        let exitActive = net.active || pull.active
+        let exitActive = net.active || pull.active || tongs.active
         if standing.isEmpty && !exitActive { return true }
         if !exitActive, let o = standing.last {
             // (one still falling after a quick skip is taken once it is down, or after 12 s whatever it is doing)
@@ -2327,6 +2349,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         }
         if !standing.isEmpty { return false }
         return net.clearForDrop(targetX: s.target?.center.x) && pull.clearForDrop(targetX: s.target?.center.x)
+            && tongs.clearForDrop(targetX: s.target?.center.x)
     }
 
     private func startNet(_ o: Sleeve) {
@@ -2340,6 +2363,17 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // which exit: the setting (alternate by default: the pull first after launch, then the net, ...); the net
         // takes it only when its whole visit checks out against this album's pose, else the pull does
         let want = AquariumSleeveExit.next()
+        if want == .tongs {
+            tongs.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
+            tongs.hard = { [unowned self] p in groundDistance(p) }
+            // (the host anemone's crown and soft tentacles part round the jaws: its body and the firm reef bodies are avoided)
+            var avoid: [(SIMD3<Float>, Float, Float)] = scene?.hostAnemone.map { [($0.position - SIMD3(0, $0.radius * 0.6, 0), $0.radius * 1.2, $0.radius * 0.6)] } ?? []
+            avoid += (scene?.plantBed?.reef?.obstacles ?? []).filter { $0.softness < 0.5 }.map { ($0.base, $0.height, $0.radius * 0.75) }
+            tongs.avoid = avoid
+            if tongs.start(album: o, at: simTime, seed: seed, half: physics.half, thick: physics.thickness, mass: physics.mass, volume: physics.volume) { return }
+            tongsFallbacks += 1
+            AquariumSleeveTongs.say(String(format: "Aquarium: INVARIANT the tongs found no grip on album %d at (%.1f, %.1f, %.1f) (%@); the pull takes it (fallbacks %d)", o.id, o.body.x.x, o.body.x.y, o.body.x.z, tongs.refusal, tongsFallbacks))
+        }
         if want == .net {
             net.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
             net.hard = { [unowned self] p in groundDistance(p) }
@@ -2361,7 +2395,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private func stepNet(_ t: Float, world: AquariumSleeveWorld) {
         let pulling = pull.active
         pull.update(time: t)
-        guard net.active || pulling || net.drops.count > 0 else { scene?.net = nil; return }
+        tongs.update(time: t)
+        guard net.active || pulling || tongs.active || net.drops.count > 0 else { scene?.net = nil; return }
         if net.active || !pulling {
             net.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
             net.hard = { [unowned self] p in groundDistance(p) }
@@ -2369,13 +2404,14 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         } else {
             net.stepDrops(time: t)
         }
-        scene?.net = net.state ?? pull.state
+        scene?.net = net.state ?? pull.state ?? tongs.state
         for s in sleeves where s.state == .netted {
             let b = s.body
             b.immersion = max(0, min(1, (tank.waterline - b.x.y) / physics.half * 0.5 + 0.5))
             let inNet = net.active && net.album === s && !net.albumOut
             let inPull = pull.active && pull.album === s && !pull.albumOut
-            if !inNet && !inPull {
+            let inTongs = tongs.active && tongs.album === s && !tongs.albumOut
+            if !inNet && !inPull && !inTongs {
                 // (QA D11: nothing is removed while it can be seen: the camera sees up to the tank's top rim)
                 var low: Float = 1e3
                 for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] { low = min(low, b.world(SIMD3(u * physics.half, v * physics.half, 0)).y) }
@@ -2383,7 +2419,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // out of the top of the frame (or the visit ended): gone; the visuals loop lets go of its art
                 s.state = .buried
                 if s.hiddenTime < 0 { s.hiddenTime = simTime }
-                if log { print(String(format: "  album %d out of the tank t=%.2f (taken at %.2f, out of the water at %.2f)", s.id, simTime, s.retireStart, max(net.albumHiddenTime, pull.albumHiddenTime))) }
+                if log { print(String(format: "  album %d out of the tank t=%.2f (taken at %.2f, out of the water at %.2f)", s.id, simTime, s.retireStart, max(net.albumHiddenTime, pull.albumHiddenTime, tongs.albumHiddenTime))) }
             }
         }
     }
@@ -2435,7 +2471,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     /// One-line summary of each sleeve, for checks: state, fall time, lean, where it rests.
     public func summary() -> [String] {
-        let inv = String(format: "invariants: net faults %d, pull faults %d, removed in view %d", net.invariantFaults, pull.invariantFaults, removedInView)
+        let inv = String(format: "invariants: net faults %d, pull faults %d, tongs faults %d (fallbacks to the pull %d), removed in view %d", net.invariantFaults, pull.invariantFaults, tongs.invariantFaults, tongsFallbacks, removedInView)
         return [inv] + summaryLines()
     }
 
