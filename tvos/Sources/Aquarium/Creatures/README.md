@@ -1,8 +1,8 @@
 ---
 title: "Aquarium bottom crew: the crayfish, the progress snail, the corydoras"
 created: 2026-11-11
-modified: 2026-11-13
-version: 1.8
+modified: 2026-11-21
+version: 1.9
 author: Claude Fable 5.2
 tags: [aquarium, scenekit, apple-tv, crayfish, snail, corydoras, octopus, jellyfish, cuttlefish, nudibranch, animation, skinning]
 ---
@@ -479,3 +479,23 @@ critters came out faster). `AQ_CRITTERS_OFF=1` builds none of them.
 
 The TV level of detail: fewer rings and sides on the eels and the seahorse tail, coarser eye spheres, no seahorse or eel
 shadows. Cheaper still if needed: merge the mantis rubble into one geometry, and fold the eels into two skinned meshes.
+
+## Critters 2 (2026-11-21, outside-review pass)
+
+An outside reviewer scored the crayfish 3/10 ("a blue disc with eight thin, evenly splayed legs ... a spider") and the
+corydoras 5/10 ("pale grey smudges ... slide through the crayfish's legs").
+
+- **Crayfish, the spider look.** Causes: the walking legs were 1.15x long with the feet in a wide even ring (4.9 to 5.8
+  cm past the hip) and the knees arched straight up; it spent the clip head-on in the cave mouth (every faint
+  disturbance reset its 18 s calm clock, so it never left); and the rigid claws' "lift out of the sand" loop turned the
+  wrong way (`-pitch` lowers), so a claw touching the gravel spun round under the body to lie back along the tail. Fixes:
+  legs 0.9x, feet in a fore-and-aft row close beside the body, knees out to the side; claw pitch sign fixed and clamped;
+  only a felt disturbance resets the calm clock, a distant one is a 1.5 s claws-up freeze instead of a run home, a close
+  one hides it 10 to 18 s (was 32 to 50) and it leaves after 8 s of calm (a knock keeps the fright clock); it starts and
+  emerges side-on, stops turn it side-on or three-quarter to the glass (`sideOnYawRate`), and it settles in the den
+  turned 0.45 to 0.65 rad off square.
+- **Crayfish and corydoras.** The carapace box it publishes is as wide as the legs reach (4.6 cm a side); corydoras
+  veer from the crayfish's boxes (`animalD`) and never hop into them; its antennae slide over the corydoras and it steps
+  round them (`AquariumCrayfish.corys`, set by the installer).
+- **Corydoras skin.** The baked albedo: plates sharpened, the pale body warmed, the black marks deepened (the old one is
+  in git history).

@@ -117,6 +117,7 @@ public final class AquariumBottomCrew {
             c.silt = silt
             scene.addAnimals(wrap?(c) ?? c)
             crew.corydoras = c
+            cray?.corys = c   // critters2: the crayfish's antennae and steps go round them
         }
         if m.contains(.shrimp), let s = AquariumShrimp(scene: scene, scale: scale, count: 5, seed: seed &+ 53) {
             scene.addAnimals(wrap?(s) ?? s)

@@ -34,6 +34,8 @@ public final class AquariumCrayfish: AquariumAnimals {
     weak var scene: AquariumScene?
     let seed: UInt64
     public var society: FishSociety?
+    /// critters2: the corydoras, so its antennae bend round them and it steps round them.
+    public weak var corys: AquariumCorydoras?
     public var triangleCount: Int { rig.triangles }
     /// Hauling of the retired sleeve: chance per sleeve (seeded per sleeve id), and the wait after calm.
     public var haulChance: Float = 0.5
@@ -136,9 +138,10 @@ public final class AquariumCrayfish: AquariumAnimals {
             let sg: Float = si == 0 ? -1 : 1
             for i in 0..<4 {
                 let hip = rig.legs[si][i].hip
-                let fwd: [Float] = [1.7, 0.7, -0.5, -1.9]
-                let wfr = rig.hybrid ? Float(1.25) : 1
-                let out: [Float] = [3.9 * wfr, 4.5 * wfr, 4.6 * wfr, 4.2 * wfr]
+                // critters2: feet in a fore-and-aft row close beside the body (front pairs reaching forward, back pairs
+                // back), not a wide even ring round it: the old ring (out 4.9 to 5.8 cm past the hip) read as a spider
+                let fwd: [Float] = rig.hybrid ? [2.6, 1.0, -0.9, -2.8] : [1.7, 0.7, -0.5, -1.9]
+                let out: [Float] = rig.hybrid ? [2.5, 2.9, 2.9, 2.6] : [3.9, 4.5, 4.6, 4.2]
                 rest[si * 4 + i] = SIMD3(hip.x + fwd[i], 0, sg * (abs(hip.z) + out[i]))
                 phaseOffset[si * 4 + i] = (Float(3 - i) * 0.25 + Float(si) * 0.5).truncatingRemainder(dividingBy: 1)
             }
@@ -147,7 +150,8 @@ public final class AquariumCrayfish: AquariumAnimals {
         var r = rng
         let st = startAt ?? (den.cave ? den.mouth + den.facing * 16 : SIMD3(r.range(-30, 30), 0, r.range(-30, -16)))
         self.start = st
-        self.startYaw = den.cave ? atan2(-den.facing.z, den.facing.x) : r.range(-3, 3)
+        // critters2: it starts out of the den side-on to the glass (a crayfish seen head-on reads as a spider)
+        self.startYaw = den.cave ? atan2(-den.facing.z, den.facing.x) + (r.unit() < 0.5 ? 1.3 : -1.3) : (r.unit() < 0.5 ? r.range(-0.4, 0.4) : .pi + r.range(-0.4, 0.4))
         // look development: AQ_CRAY_START=x,z,yaw places it; AQ_CRAY_FREEZE=1 keeps it standing (no brain)
         if let v = ProcessInfo.processInfo.environment["AQ_CRAY_START"] {
             let p = v.split(separator: ",").compactMap { Float($0) }
@@ -398,6 +402,7 @@ public final class AquariumCrayfish: AquariumAnimals {
 
     func setMode(_ m: Mode) {
         if s.mode != m { say("\(s.mode.rawValue) -> \(m.rawValue)") }
+        if m == .den && s.mode != .den { denTwist = (rng.unit() < 0.5 ? 1 : -1) * rng.range(0.45, 0.65) }
         s.mode = m; s.modeT = 0
     }
 
@@ -428,8 +433,10 @@ public final class AquariumCrayfish: AquariumAnimals {
             // round 5: a knock is always a full scare (no soft-tap freeze): tail-flip home, stay until the fright clock lets go
             var fear = d.strength * max(0, 1 - dist / 95)
             if knock { fear = 1 }
-            s.calmSince = simTime
+            // critters2: only a disturbance it feels resets its calm clock (every fin flick and sleeve settle did, so
+            // after one fright it sat in the den for the whole song)
             if fear < 0.12 { continue }
+            s.calmSince = simTime
             if knock, let sc = scene {
                 let rel = sc.frightRelease(id: Int(truncatingIfNeeded: seed), boldness: AquariumScene.boldness(id: Int(truncatingIfNeeded: seed))) ?? (simTime + 7)
                 s.knockRelease = rel
@@ -441,16 +448,17 @@ public final class AquariumCrayfish: AquariumAnimals {
                 }
             }
             if s.mode == .den {
-                s.hideUntil = knock ? max(s.hideUntil, s.knockRelease ?? 0) : max(s.hideUntil, simTime + Double(rng.range(28, 44)))
+                s.hideUntil = knock ? max(s.hideUntil, s.knockRelease ?? 0) : max(s.hideUntil, simTime + Double(rng.range(8, 14)))
                 continue
             }
             if case .haul = s.mode { endHaul(outOfView: false) }
             if s.mode == .haulGrip || s.mode == .haulApproach { endHaul(outOfView: false) }
             if fear < 0.3 && dist > 30 && !knock {
-                // far off: freeze with claws up for a moment, then go home
-                s.faceTarget = d.position; s.clawRaiseT = 0.8; s.clawSpreadT = 0.7
-                s.hideUntil = simTime + Double(rng.range(20, 30))
-                setMode(.flee)
+                // far off: it freezes with the claws up for a moment where it stands, then carries on (critters2: it
+                // used to walk home and hide for half a minute at every distant splash)
+                s.faceTarget = nil; s.clawRaiseT = 0.7; s.clawSpreadT = 0.6; s.clawOpenT = 0.5
+                s.vf = 0; s.yawRate = 0
+                if s.mode == .forage || s.mode == .pause || s.mode == .pick { setMode(.threat) }   // (held 1.5 s, then a pause)
                 continue
             }
             // the tail flip: away from the disturbance, toward the den where possible
@@ -473,7 +481,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             }
             s.flipT = -rng.range(0.04, 0.12)     // latency
             s.flipPeriod = rng.range(0.22, 0.29)
-            s.hideUntil = knock ? (s.knockRelease ?? simTime + 7) : simTime + Double(rng.range(32, 50))
+            s.hideUntil = knock ? (s.knockRelease ?? simTime + 7) : simTime + Double(rng.range(10, 18))
             setMode(.flip)
         }
         // round 4: the net coming down close is the classic startle: the tail-flip away from the hoop
@@ -539,7 +547,7 @@ public final class AquariumCrayfish: AquariumAnimals {
             return
         case .den:
             settleInDen()
-            if now > s.hideUntil, now - s.calmSince > 18 { s.knockSpot = nil; s.knockRelease = nil; denHere = false; setMode(.emerge); s.goal = emergeGoal() }
+            if now > s.hideUntil, now - s.calmSince > (s.knockRelease != nil ? 18 : 8) { s.knockSpot = nil; s.knockRelease = nil; denHere = false; setMode(.emerge); s.goal = emergeGoal() }
             // hiding in the open in front of the album on show (the new sleeve landed behind it): once things calm,
             // it creeps off to one side instead (integration, round 3: one album in view)
             else if denHere, s.modeT > 8, now - lastArtCheck > 1, ({ lastArtCheck = now; return true })(), inFrontOfArt(s.pos) {
@@ -607,10 +615,10 @@ public final class AquariumCrayfish: AquariumAnimals {
             }
             if s.modeT > 25 { s.goal = forageGoal() ; s.modeT = 0 }
         case .pause:
-            s.vf = 0; s.yawRate = 0
+            s.vf = 0; s.yawRate = sideOnYawRate()
             if s.modeT > 2 { s.goal = forageGoal(); setMode(.forage) }
         case .pick:
-            s.vf = 0; s.yawRate = 0
+            s.vf = 0; s.yawRate = sideOnYawRate()
             // round 4 (fishlife): the claws take any food bit in front of it
             // round 4: the picking leg takes the morsel when it reaches the gravel and carries it to the mouth: it is
             // eaten as the leg arrives there (pickT 0.6), so the bit vanishes at the mouth, not on the ground
@@ -636,6 +644,16 @@ public final class AquariumCrayfish: AquariumAnimals {
             }
         default: break
         }
+    }
+
+    /// critters2: stopped, it turns slowly (stepping round) to stand side-on or three-quarter to the glass rather
+    /// than head-on (a spider) or tail-on: the heading's z part is kept within half a turn's sine of 0.5.
+    func sideOnYawRate() -> Float {
+        let sn = sin(s.yaw)
+        guard abs(sn) > 0.5 else { return 0 }
+        let c = max(-0.45, min(0.45, sn))
+        let target = cos(s.yaw) >= 0 ? asin(c) : Float.pi - asin(c)
+        return max(-0.45, min(0.45, angleDiff(target, s.yaw) * 1.2))
     }
 
     func startPick() {
@@ -679,7 +697,12 @@ public final class AquariumCrayfish: AquariumAnimals {
     }
 
     func emergeGoal() -> SIMD3<Float> {
-        var g = den.mouth + den.facing * rng.range(14, 22)
+        // critters2: out of the mouth and off to one side along the glass, so it walks side-on, not at the camera
+        var side = SIMD3<Float>(-den.facing.z, 0, den.facing.x)
+        if simd_length(side) < 1e-3 { side = SIMD3(1, 0, 0) }
+        side = simd_normalize(side) * (rng.unit() < 0.5 ? 1 : -1)
+        if abs(den.mouth.x + side.x * 20) > 52 { side = -side }
+        var g = den.mouth + den.facing * rng.range(10, 14) + side * rng.range(8, 14)
         g.z = min(-9, max(-44, g.z)); g.x = min(58, max(-58, g.x))
         g.y = sand(g.x, g.z)
         return g
@@ -694,6 +717,9 @@ public final class AquariumCrayfish: AquariumAnimals {
         return false
     }
 
+    /// critters2: the turn it settles at in the den (set on each entry).
+    var denTwist: Float = 0.5
+
     func settleInDen() {
         if denHere {
             s.vf = 0; s.yawRate = 0
@@ -705,7 +731,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             let target = den.inside
             var toIn = target - s.pos; toIn.y = 0
             let faceOut = den.facing
-            let ang = angleDiff(atan2(-faceOut.z, faceOut.x), s.yaw)
+            // critters2: it settles a little turned (three-quarter to the glass), not square to it: head-on it read as a spider
+            let ang = angleDiff(atan2(-faceOut.z, faceOut.x) + denTwist, s.yaw)
             if abs(ang) > 0.2 { s.yawRate = max(-1.2, min(1.2, ang * 2)); s.vf = 0; return }
             s.yawRate = ang * 2
             let d = simd_dot(toIn, -faceOut)
@@ -776,6 +803,15 @@ public final class AquariumCrayfish: AquariumAnimals {
                 let off = SIMD2(s.pos.x - st.base.x, s.pos.z - st.base.z)
                 let d = simd_length(off) - st.radius
                 if d < 6 * k && d > 1e-3 { want += SIMD3(off.x, 0, off.y) / (d + st.radius) * (1 - d / (6 * k)) * 0.8 }
+            }
+        }
+        // critters2: corydoras ahead: step round them
+        if let cs = corys {
+            let head = s.pos + forward * 6 * k
+            for c in cs.fish {
+                var off = head - c.pos; off.y = 0
+                let d = simd_length(off)
+                if d < 9 * k && d > 1e-3 && abs(c.pos.y - s.pos.y) < 6 { want += off / d * (1 - d / (9 * k)) * 0.9 }
             }
         }
         // glass
@@ -906,7 +942,9 @@ public final class AquariumCrayfish: AquariumAnimals {
         s.pos.y += (targetY - s.pos.y) * min(1, h * (targetY > s.pos.y ? 18 : 7))
         if s.mode != .haul { haulEffort = 0 }
         // heaving on the sleeve: the body leans back and the tail braces with each tug
-        let pitchT = atan2(fy[0] - fy[1], 2.6 * k) * 0.8 - (s.mode == .pick ? 0.08 : 0) + s.clawRaise * 0.06 + haulEffort * 0.1
+        // (critters2: never steeper than about 25 degrees: stepping off the top of the arch with its front feet on
+        // the gravel below it stood on its head down the rock face)
+        let pitchT = max(-0.45, min(0.45, atan2(fy[0] - fy[1], 2.6 * k) * 0.8)) - (s.mode == .pick ? 0.08 : 0) + s.clawRaise * 0.06 + haulEffort * 0.1
         let rollT = atan2(ly - ry, 8 * k) * 0.8
         s.pitch += (pitchT - s.pitch) * min(1, h * 6)
         s.roll += (rollT - s.roll) * min(1, h * 6)
@@ -941,7 +979,8 @@ public final class AquariumCrayfish: AquariumAnimals {
             if amp > 0 && u < 0.33 {
                 // thrust: tail first, a little up
                 let fade = 1 - Float(n) * 0.12
-                s.vel += (backDir * 520 * s.flipBoost + SIMD3(0, 95, 0)) * k.squareRoot() * fade * h
+                // (critters2: less lift, 45 was 95: the flips threw it up onto the top of the cave's slab)
+                s.vel += (backDir * 520 * s.flipBoost + SIMD3(0, 45, 0)) * k.squareRoot() * fade * h
                 // face away from where it is going (it swims backwards)
                 let want = atan2(backDir.z, -backDir.x)
                 s.yaw += angleDiff(want, s.yaw) * min(1, h * 10)
@@ -1106,6 +1145,15 @@ public final class AquariumCrayfish: AquariumAnimals {
                     d = simd_normalize(p - pts[j - 1])
                     p = pts[j - 1] + d * len
                 }
+                // critters2: a cory in the way: the whip slides over it (it used to pass through them)
+                if let cs = corys {
+                    let rr = cs.L * 0.32
+                    for c in cs.fish {
+                        let off = p - c.pos
+                        let dd = simd_length(off)
+                        if dd < rr && dd > 1e-4 { p = pts[j - 1] + simd_normalize(p + off / dd * (rr - dd) - pts[j - 1]) * len }
+                    }
+                }
                 // the glass is flat and hard: the whip bends along it, never through it
                 p.z = min(p.z, -0.15); p.z = max(p.z, -tank.depth + 0.15)
                 p.x = max(-tank.width / 2 + 0.15, min(tank.width / 2 - 0.15, p.x))
@@ -1198,7 +1246,7 @@ public final class AquariumCrayfish: AquariumAnimals {
                 let dn = d / max(D, 1e-4)
                 let a = (L1 * L1 - L2 * L2 + D * D) / (2 * D)
                 let hk = sqrt(max(0, L1 * L1 - a * a))
-                var pole = up * 1.0 + out * 0.12
+                var pole = up * 0.6 + out * 0.8   // critters2: knees out to the side, a little up (was straight up: spider arches)
                 pole -= dn * simd_dot(pole, dn)
                 pole = simd_length(pole) > 1e-4 ? simd_normalize(pole) : up
                 var knee = hip + dn * a + pole * hk
@@ -1242,7 +1290,10 @@ public final class AquariumCrayfish: AquariumAnimals {
                     let yaw = sg * (-0.12 + 0.5 * spread + wob - yawFold)          // outward (folded in when blocked)
                     let qy = simd_quatf(angle: -yaw, axis: SIMD3(0, 1, 0))
                     let side = simd_normalize(simd_cross(qy.act(c.axis), up))
-                    let qp = simd_quatf(angle: -pitch, axis: side)
+                    // critters2: +pitch raises the claw (it was -pitch, which lowered it: "lift the claw out of the sand"
+                    // drove it deeper and round under the body until it pointed back along the tail, a claw on the
+                    // wrong end, seen in the side-on frames)
+                    let qp = simd_quatf(angle: min(1.25, max(-0.7, pitch)), axis: side)
                     R = simd_float3x3(qp * qy)
                     let tw = toWorld(c.hip + R * (c.tip - c.hip), q: q)
                     let tm = toWorld(c.hip + R * (c.tip - c.hip) * 0.55, q: q)
@@ -1250,8 +1301,10 @@ public final class AquariumCrayfish: AquariumAnimals {
                     // round 4: stone, wood, the album and the glass stop the claw too (not the sleeve it is hauling)
                     let wall = min(solid3D(tw, sleeves: !hauling) - 0.3, solid3D(tm, sleeves: !hauling) - 0.5)
                     if gap >= 0 && wall >= 0 { break }
-                    if gap < 0 { pitch += min(0.4, -gap / (5 * k)) + 0.03 }
-                    if wall < 0 { pitch += 0.12; yawFold += 0.18 }
+                    if gap < 0 { pitch = min(1.2, pitch + min(0.4, -gap / (5 * k)) + 0.03) }
+                    // (critters2: folded in at most about 50 degrees and raised at most 1.2 rad: blocked by a wall it
+                    // swung on round to lie back along the tail, a claw on the wrong end)
+                    if wall < 0 { pitch = min(1.2, pitch + 0.12); yawFold = min(0.85, yawFold + 0.18) }
                 }
                 T[c.merus] = mat(R, c.hip)
                 lp.append(toWorld(c.hip + R * (c.tip - c.hip), q: q)); lp.append(toWorld(c.hip + R * (c.tip - c.hip) * 0.55, q: q))
@@ -1359,7 +1412,9 @@ public final class AquariumCrayfish: AquariumAnimals {
         // cory or a shrimp can come close beside it without being "inside" it
         let q = simd_quatf(angle: s.yaw, axis: SIMD3(0, 1, 0))
         let vv = v + SIMD3(0, 1e-3, 0)
-        for (off, half) in [(SIMD3<Float>(1.5, 0.1, 0), SIMD3<Float>(4.6, 1.7, 2.7)), (SIMD3(-6.2, -0.1, 0), SIMD3(4.0, 1.3, 2.0)),
+        // (critters2: the carapace box is as wide as the walking legs reach, 4.6 cm a side, so a cory goes round the
+        // legs too; it slid through them)
+        for (off, half) in [(SIMD3<Float>(1.0, -0.2, 0), SIMD3<Float>(5.2, 1.9, 4.6)), (SIMD3(-6.2, -0.1, 0), SIMD3(4.0, 1.3, 2.0)),
                             (SIMD3(9.2, -0.4, 0), SIMD3(3.6, 1.0, 3.6))] {
             sc.animalObstacles.append(AquariumMovingObstacle(center: s.pos + q.act(off * k), orientation: q, half: half * k,
                                                              velocity: vv, falling: false, animal: true))
