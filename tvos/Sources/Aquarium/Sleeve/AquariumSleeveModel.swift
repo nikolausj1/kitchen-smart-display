@@ -94,9 +94,13 @@ final class AquariumSleeveModel {
     /// The album's share of the tank's key (tuned in pictures: white art no brighter than the lit bed beside it).
     /// `AQ_SLEEVE_LIGHT`. The caustic net's gain, `AQ_SLEEVE_CAUSADD`. The room's light on the part in the air,
     /// `AQ_SLEEVE_AIRROOM` (1: the level the tank's other things in the air are lit by).
-    static let lightGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_LIGHT"] ?? "") ?? 0.50
-    static let causticAdd: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_CAUSADD"] ?? "") ?? 0.30
+    static let lightGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_LIGHT"] ?? "") ?? 0.75
+    static let causticAdd: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_CAUSADD"] ?? "") ?? 0.20
     static let airRoom: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_AIRROOM"] ?? "") ?? 1.0
+    /// Round 2: the shoulder's ceiling as a share of the lit bed (`AQ_SLEEVE_CEIL`), and the tank's light thrown up
+    /// at the part in the air (`AQ_SLEEVE_AIRUP`).
+    static let ceilShare: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_CEIL"] ?? "") ?? 0.21
+    static let airUpGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_AIRUP"] ?? "") ?? 0.6
     let node = SCNNode()
     let physics: AquariumSleevePhysics
     let seed: UInt32
@@ -294,12 +298,14 @@ final class AquariumSleeveModel {
     private var airGeom = SIMD3<Float>(0, 0, 0)   // waterline, the bar's height, the bar's z
     private var lightShown = SIMD3<Float>(-1, -1, -1), causShown: Float = -1, fixShown = SIMD4<Float>(-1, -1, -1, -1), wetAirShown: Float = -1
     private var bedTint = SIMD3<Float>(0.46, 0.42, 0.36), bedShownTint = SIMD3<Float>(-1, -1, -1)
+    private var ceilShown: Float = -1, airUp = SIMD3<Float>(0, 0, 0), airUpShown = SIMD3<Float>(-1, -1, -1)
 
     /// The new uniforms' starting values on one of the album's materials (also the sticker's).
     static func setLookDefaults(on m: SCNMaterial, soak: Float, side: Float) {
         m.setValue(NSValue(scnVector3: SCNVector3(1, 1, 1)), forKey: "sl_light")
         m.setValue(NSValue(scnVector4: SCNVector4(lookOn ? soak : 0, 0, 0, side)), forKey: "sl_look")
         m.setValue(NSValue(scnVector4: SCNVector4(0.46, 0.42, 0.36, lookOn ? 1 : 0)), forKey: "sl_bed")
+        m.setValue(NSNumber(value: 0), forKey: "sl_ceil")
     }
 
     private var lookMaterials: [SCNMaterial] { [frontMaterial, backMaterial, rimMaterial] + (sticker.map { [$0.material] } ?? []) }
@@ -339,6 +345,20 @@ final class AquariumSleeveModel {
                 m.setValue(NSValue(scnVector4: SCNVector4(soak, caus, 0, physics.side)), forKey: "sl_look")
             }
         }
+        // round 2: the shoulder's ceiling, from the tank's lit bed (its colour's brightness times the light on it): a
+        // steep board gets a fraction of what flat sand gets, so white card must sit below the lit bed
+        let bedLum = simd_dot(bed, SIMD3<Float>(0.2126, 0.7152, 0.0722))
+        let ceil = AquariumSleeveModel.ceilShare * bedLum * simd_dot(ratio, SIMD3<Float>(0.2126, 0.7152, 0.0722))
+        if abs(ceil - ceilShown) > 0.002 {
+            ceilShown = ceil
+            for m in lookMaterials { m.setValue(NSNumber(value: ceil), forKey: "sl_ceil") }
+        }
+        // round 2: the tank's light thrown up off the surface and the bed at the part in the air: the key's colour and
+        // level (so it follows the tank), and less in a dim tank than in proportion: the light thrown up is the bed's and
+        // the surface's, lit by the key (Night Reef's air part about half Bright Water's share of the part under water)
+        let keyLevel = Float(lit.key.intensity) / 1500
+        let dimTank = min(1, max(0.12, keyLevel / 1.2))
+        airUp = rgb(lit.key.color) * keyLevel * AquariumSleeveModel.lightGain * AquariumSleeveModel.airUpGain * dimTank * dimTank * dimTank
         if simd_reduce_max(simd_abs(bed - bedShownTint)) > 0.004 {
             bedShownTint = bed
             let v = NSValue(scnVector4: SCNVector4(bed.x, bed.y, bed.z, 1))
@@ -355,8 +375,10 @@ final class AquariumSleeveModel {
     private func pushAir() {
         guard !airMaterials.isEmpty else { return }
         let w: Float = wetNow > 0.001 ? 1 : 0
-        if simd_reduce_max(simd_abs(fixLight - fixShown)) > 0.004 || w != wetAirShown {
-            fixShown = fixLight; wetAirShown = w
+        if simd_reduce_max(simd_abs(fixLight - fixShown)) > 0.004 || w != wetAirShown || simd_reduce_max(simd_abs(airUp - airUpShown)) > 0.004 {
+            fixShown = fixLight; wetAirShown = w; airUpShown = airUp
+            let uv = NSValue(scnVector3: SCNVector3(airUp))
+            for m in airMaterials { m.setValue(uv, forKey: "sl_airUp") }
             let fv = NSValue(scnVector4: SCNVector4(fixLight))
             let pv = NSValue(scnVector4: SCNVector4(airGeom.x, airGeom.y, airGeom.z, w))
             for m in airMaterials {

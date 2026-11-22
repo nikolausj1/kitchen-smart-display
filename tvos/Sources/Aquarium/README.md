@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-22
-version: 2.10
+version: 2.11
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -1269,6 +1269,26 @@ at most 2400 particles, one draw call.
   grainy and ragged, matte; the contact shade in front of the foot is wider (1.05 of its width, was 0.7). The open
   edge's gap between the sheets is a hairline of shadow (it drew a dark line down the whole right edge).
 - `-debug.aqSleeveLook 0` / `AQ_SLEEVE_LOOK=0`: all of the above off (the old look).
+- **Round 2 (lead review).** Air part: the tank's own light thrown up off the surface and bed (`sl_airUp`, the key's
+  colour and level times `AQ_SLEEVE_AIRUP` 0.6, cubed down in a dim tank), so the print keeps its hue in the air in a
+  bright tank and is near a silhouette in Night Reef; running water is a faint vertical darkening with a rare glint.
+  Brightness: `sl_light` gain 0.75 with a soft shoulder (`sl_ceil` = `AQ_SLEEVE_CEIL` 0.21 x the bed's luminance x the
+  light): tones below half the ceiling pass, highlights roll off, so white card sits below the lit bed. Soak: a wide,
+  blotchy front (about 9 cm across, at most 8 percent), done within about 80 s, then evenly about 15 percent darker.
+  Caustics: the key's gobo texture at the same (x, z), straight down (continuous with the bed, stretched down a steep
+  face), bright filaments only, at most 10 percent added on a face steeper than 60 degrees; the old height-decorrelated
+  dapple is off. Poses: never steeper than 77 degrees planned, the gentle pose of dives and glides turned 15 to 21
+  degrees (it was within 6: the square rests), a +15 score for anything under 10 degrees off the glass or within 12 of
+  upright, the early rests refuse such a pose (`restPoseOK`), and every rest is printed (`Aquarium: album N rests`).
+  The two wavy lines across the part in the air are the dried water lines on the FRONT glass (`AquariumGlassFilm`,
+  1.25 and 2.6 cm above the waterline): nearer than the board, so drawn over it correctly.
+- **A beat in view before the drop (round 2, item F).** The release is planned 2.5 cm closer to the water (lowest
+  edge about 3.5 cm above it, was 8) and let go gently (12 to 28 cm/s down, was 25 to 55); the board is then held at
+  its exact release pose for 0.5 to 0.8 s (seeded per song, `#hold`), swaying a few millimetres as in a hand (the
+  sway fades to zero at the moment it is let go), asleep, so no physics runs; then the planned release state is
+  restored and it falls as predicted. `AQ_SLEEVE_HOLD=0` drops the hold. It is in `AquariumScene.movingObstacles`
+  from its first frame in view (held or falling to the water, not only once in it), `falling = true`, velocity zero
+  while held. The app prints `Aquarium: album N held x s above the water before it is let go`.
 - **The pale disc.** The record's ring in the wrap's normal map caught the bright surround in the clear coat as a pale
   disc that popped in for a frame or two while the board rocked (gone with `AQ_SLEEVE_EXP=nocoat`); the coat's
   roughness is now at least 0.45 (a broad soft sheen).
