@@ -176,15 +176,20 @@ enum FishScullShader {
     float3 V = normalize(_surface.view);
     float3 up = normalize((scn_frame.viewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz);
     float3 R = reflect(-V, N);
-    float band = smoothstep(-0.5, 0.6, dot(R, up));
     float3 key = normalize(up * 0.45 + float3(0.0, 0.0, 0.89));
     // (round 3: a narrow lobe, was a power of 4 that held a steady glow on any fish side on: only the part of the flank
     // whose normal lines up flashes, a band that slides across the disc as it yaws past the light; and a cap below white)
     float flash = pow(clamp(dot(R, key), 0.0, 1.0), 20.0);
-    float k = min(fs_base + fs_band * band + fs_flash * flash, 1.12);
+    // fishlook: a vertical mirror, not a grey diffuse skin. The silver texels turn metal (`fs_metal`) with a low roughness,
+    // so the flank reflects the tank's surround (bright water and the bar above, dark water level with it) and changes
+    // as the fish yaws, rolls and bends; their colour is the mirror's reflectance, shaped by where the reflection points:
+    // dimmed toward the bed (the dark water column below a fish, not the bright sand the surround carries), full toward
+    // the surface (`fs_band` the contrast), plus the narrow flash toward the key; capped below white
+    float col = mix(1.0 - fs_band, 1.0, smoothstep(-0.7, 0.35, dot(R, up)));
+    float k = min(fs_base * col + fs_flash * flash, 1.12);
     _surface.diffuse.rgb = mix(c, c * k, silver);
-    _surface.metalness = mix(_surface.metalness, 0.0, silver);
-    _surface.roughness = mix(_surface.roughness, 0.34, silver);
+    _surface.metalness = mix(_surface.metalness, fs_metal, silver);
+    _surface.roughness = mix(_surface.roughness, 0.24, silver);
     """)
 
     /// Fin surface for tall membranes: besides the light that comes straight through the sheet (as the

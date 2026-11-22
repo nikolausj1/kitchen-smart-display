@@ -318,8 +318,14 @@ enum FishSwimShader {
     float3 hueGraze = float3(0.10, 0.12, 0.85);
     float3 irid = mix(hueGraze, hueFace, smoothstep(0.05, 0.85, ndv));
     _surface.diffuse.rgb = mix(c, irid * 0.35, cy * 0.75);
-    _surface.emission.rgb += irid * cy * (fs_iridGlow * (0.5 + 0.5 * ndv) + 2.5 * fs_flash);
-    _surface.metalness = mix(_surface.metalness, 0.55, max(cy * 0.6, silver * fs_silver));
+    // (fishlook: the stripe is a stack of reflecting platelets: what it returns is the bright water above it, mirrored, so
+    // it is strongest where its reflection points up and changes as the fish rolls and turns, and it stays bright on a
+    // fish in shade; fs_iridGlow from 0.55 to 1.1, the brightest thing on the fish as on a real neon)
+    float3 iR = reflect(-normalize(_surface.view), normalize(_surface.normal));
+    float iUp = dot(iR, normalize((scn_frame.viewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz));
+    _surface.emission.rgb += irid * cy * (fs_iridGlow * (0.3 + 0.45 * ndv + 0.6 * smoothstep(-0.4, 0.7, iUp)) + 2.5 * fs_flash);
+    _surface.metalness = mix(_surface.metalness, 0.55 + 0.3 * smoothstep(0.5, 1.0, fs_silver), max(cy * 0.6, silver * min(1.0, fs_silver)));
+    _surface.roughness = mix(_surface.roughness, 0.26, silver * smoothstep(0.4, 1.0, fs_silver));   // (fishlook: a mirror flank is smooth)
     _surface.roughness = mix(_surface.roughness, 0.22, cy * 0.7);
     // brightfish-2: in a bright tank (fs_bright > 0) the pale albedo is scaled down (linear luminance over about 0.06
     // to 0.35), so a strong key and a steep curve keep it under the shoulder; 0 leaves the build look exactly

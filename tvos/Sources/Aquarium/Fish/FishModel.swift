@@ -54,7 +54,7 @@ public final class FishTemplate {
     public static func make(_ sp: FishSpecies, method: FishMethod, scene: AquariumScene) -> FishTemplate? {
         if sp.scull != nil { return makeScull(sp, method: method, scene: scene) }   // angelfish: AngelfishModel.swift
         // round 4: the .appleTV preset takes the species' cheaper mesh and atlas where it ships one
-        let tv = scene.baseQuality.fishLOD >= 1 ? AquariumFishAssets.info(sp.id)?.mesh?.tv : nil
+        let tv = FishDetail.useTVLevel(sp.id, scene: scene) ? AquariumFishAssets.info(sp.id)?.mesh?.tv : nil   // (fishlook: FishDetail.fullOnTV)
         let key = "\(sp.id).\(method.rawValue).\(ObjectIdentifier(scene).hashValue)" + (tv != nil ? ".tv" : "")
         if let t = cache[key] { return t }
         guard let info = AquariumFishAssets.info(sp.id) else {
@@ -84,7 +84,7 @@ public final class FishTemplate {
             FishGeometry.eyes(sp.eye, into: &b, name: "eyes")
             if method == .procedural {
                 let skin = FishSkinPainter.tetraBody()
-                mats["body"] = skinMaterial(skin.albedo, skin.normal, c, part: .body, medium: medium)
+                mats["body"] = skinMaterial(skin.albedo, skin.normal, c, part: .body, medium: medium, scene: scene)
                 for f in sp.fins {
                     let name = "fin.\(f.kind)"
                     FishGeometry.fin(f, o, uvMode: .grid, into: &b, name: name)
@@ -98,7 +98,7 @@ public final class FishTemplate {
             } else {
                 guard let side = AquariumFishAssets.image(sp.id, info.side.image), let top = AquariumFishAssets.image(sp.id, info.top.image) else { return nil }
                 let alb = FishPhotoSkin.bakeBody(info, o, sp: sp, side: side, top: top)
-                let bm = skinMaterial(alb, FishSkinPainter.scaleNormal(nu: 46, nv: 34), c, part: .body, medium: medium)
+                let bm = skinMaterial(alb, FishSkinPainter.scaleNormal(nu: 46, nv: 34), c, part: .body, medium: medium, scene: scene)
                 bm.normal.intensity = 0.2
                 mats["body"] = bm
                 let sidePlate = FishPhotoSkin.finPlate(side, alphaGain: 0.75)
@@ -136,6 +136,20 @@ public final class FishTemplate {
                 }
                 b.parts.append((part, names[gi], idx))
             }
+            // fishlook: pectorals still inside the body group (meshPecSplit) become their own translucent part
+            if let ps = sp.meshPecSplit, md.groups.count < 3 || md.groups[2].count < 30, let bi = b.parts.firstIndex(where: { $0.1 == "body" }) {
+                var keep = [UInt32](), pec = [UInt32]()
+                let idx = b.parts[bi].2
+                var k = 0
+                while k + 2 < idx.count {
+                    let t3 = [idx[k], idx[k + 1], idx[k + 2]]
+                    let cen = (b.pos[Int(t3[0])] + b.pos[Int(t3[1])] + b.pos[Int(t3[2])]) / 3
+                    if cen.x > ps.x && cen.x < ps.y && abs(cen.z) > ps.z { pec += t3 } else { keep += t3 }
+                    k += 3
+                }
+                // (opacity 0: dropped, where procedural fins replace them: the lionfish's ray fans)
+                if !pec.isEmpty { b.parts[bi].2 = keep; if sp.meshPecSplitOpacity > 0 { b.parts.append((.body, "pecs", pec)) } }
+            }
             var alb = AquariumFishAssets.image(sp.id, tv?.albedo ?? mi.albedo)
             // (the TV level: no normal or ORM map unless it ships one; a flat roughness instead)
             let nrm = tv == nil ? AquariumFishAssets.image(sp.id, mi.normal) : tv?.normal.flatMap { AquariumFishAssets.image(sp.id, $0) }
@@ -147,12 +161,14 @@ public final class FishTemplate {
                 alb = FishPhotoSkin.photoOnMesh(info, md, meshAlbedo: a, side: side, top: top,
                                                 keepNose: 0.035, keepEye: sp.eye, seed: 7) ?? a
             }
-            let body = skinMaterial(alb, nrm, c, part: .body, medium: medium)
+            let body = skinMaterial(alb, nrm, c, part: .body, medium: medium, scene: scene)
             body.roughness.contents = orm; body.roughness.textureComponents = .green
             body.metalness.contents = NSNumber(value: 0.08)
             body.normal.intensity = 0.8
             if let t = sp.meshBodyTint { body.multiply.contents = AQColor.aq(CGFloat(t.x), CGFloat(t.y), CGFloat(t.z)) }
             if sp.meshSkinGlow > 0 { body.emission.contents = alb; body.emission.intensity = CGFloat(sp.meshSkinGlow) }   // reeffish
+            if sp.meshSkinGlow > 0 { body.setValue(NSNumber(value: 0.3), forKey: "fs_glowShade") }   // fishlook: the glow shaded with the body
+            if let sv = sp.meshSilver { body.setValue(NSNumber(value: sv), forKey: "fs_silver") }   // fishlook: a mirror-silver flank
             mats["body"] = body
             // round 4: the community species ship a fin texture whose alpha fades over the rim (no saw teeth)
             let pecK: Float? = merge && md.groups.count > 2 && !md.groups[2].isEmpty ? min(1, 0.2 / max(0.05, sp.meshFinOpacity)) : nil
@@ -164,6 +180,12 @@ public final class FishTemplate {
             if let m = mats["fins"], pecK != nil { m.diffuse.wrapS = .repeat }
             if sp.meshSkinGlow > 0, let m = mats["fins"] { m.setValue(NSNumber(value: 0.25 + 2 * sp.meshSkinGlow), forKey: "fs_backlit") }   // reeffish: the fins' share
             if !merge { mats["pecs"] = meshFinMaterial(finAlb, c, part: .pectoral, medium: medium, opacity: 0.2) }
+            if sp.meshPecSplit != nil, b.parts.contains(where: { $0.1 == "pecs" && $0.0 == .body }) {
+                // (fishlook) the split pectorals: the flank's own texels as a thin, see-through membrane moving with the body
+                let pm = meshFinMaterial(finAlb, c, part: .body, medium: medium, opacity: sp.meshPecSplitOpacity)
+                pm.multiply.contents = AQColor.aq(0.62, 0.62, 0.6)
+                mats["pecs"] = pm
+            }
             if orm == nil { body.roughness.contents = NSNumber(value: 0.42) }
             // round 4: a built eye over the painted one, so it can look about (Eyes/FishGaze.swift)
             if sp.meshBuiltEyes, let me = tv?.eye ?? mi.eye, me.count >= 4,
@@ -180,13 +202,15 @@ public final class FishTemplate {
                         b.parts.remove(at: ei)
                     }
                     var ce = c; ce.eye = e
-                    let bm = skinMaterial(alb, nrm, ce, part: .body, medium: medium, eyes: FishTemplate.meshEyeLook(sp.eyeLook, bulge: sp.eyeBulge))
+                    let bm = skinMaterial(alb, nrm, ce, part: .body, medium: medium, eyes: FishTemplate.meshEyeLook(sp.eyeLook, bulge: sp.eyeBulge), scene: scene)
                     bm.roughness.contents = orm ?? NSNumber(value: 0.42); bm.roughness.textureComponents = .green
                     bm.metalness.contents = NSNumber(value: 0.08)
                     bm.normal.intensity = 0.8
                     bm.diffuse.wrapS = .repeat; bm.normal.wrapS = .repeat
                     if let t = sp.meshBodyTint { bm.multiply.contents = AQColor.aq(CGFloat(t.x), CGFloat(t.y), CGFloat(t.z)) }
                     if sp.meshSkinGlow > 0 { bm.emission.contents = alb; bm.emission.intensity = CGFloat(sp.meshSkinGlow); bm.emission.wrapS = .repeat }   // reeffish
+                    if sp.meshSkinGlow > 0 { bm.setValue(NSNumber(value: 0.3), forKey: "fs_glowShade") }   // fishlook
+                    if let sv = sp.meshSilver { bm.setValue(NSNumber(value: sv), forKey: "fs_silver") }
                     mats["body"] = bm
                 } else {
                 // only the cap that can show (what stands out of the head plus the turn): 192 triangles an eye, 96 on the TV
@@ -203,7 +227,14 @@ public final class FishTemplate {
         if let hide = ProcessInfo.processInfo.environment["AQ_FISH_HIDE"] {
             for k in hide.split(separator: ",") { for (n, m) in mats where n.hasPrefix(String(k)) { m.transparency = 0; m.writesToDepthBuffer = false } }
         }
-        let g = b.geometry(materials: mats)
+        // fishlook: the generated fins' rims fade out over the last 0.02 of a length (FishFinEdge)
+        var rim: [SIMD2<Float>]? = nil
+        if method == .mesh || method == .meshPhoto {
+            FishDetail.smoothBody(&b)
+            rim = FishFinEdge.soften(&b, fins: ["fins", "pecs"])
+            if rim != nil { for n in ["fins", "pecs"] { if let m = mats[n] { FishFinEdge.apply(to: m) } } }
+        }
+        let g = FishFinEdge.geometry(b, materials: mats, uv2: rim)
         g.name = "fish.\(sp.id).\(method.rawValue)"
         let t = FishTemplate(species: sp, method: method, geometry: g, constants: c)
         cache[key] = t
@@ -270,7 +301,7 @@ public final class FishTemplate {
     }
 
     static func skinMaterial(_ albedo: Any?, _ normal: Any?, _ c: FishShaderConstants, part: FishShaderPart, medium: AquariumMedium,
-                             eyes: FishEyeLook? = nil) -> SCNMaterial {
+                             eyes: FishEyeLook? = nil, scene: AquariumScene? = nil) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = albedo
@@ -283,9 +314,13 @@ public final class FishTemplate {
         m.metalness.contents = NSNumber(value: 0.04)
         m.clearCoat.contents = NSNumber(value: 0.25)
         m.clearCoatRoughness.contents = NSNumber(value: 0.22)
+        // fishlook: the tank's light on the skin (FishSkinLight) when the template passes its scene
+        let cau = scene.map { FishSkinLight.causticsOn($0) } ?? false
+        let skin = scene != nil ? FishSkinLight.inject(FishSwimShader.skinSurface, caustics: cau) : FishSwimShader.skinSurface
         medium.apply(to: m, extra: [.geometry: FishSwimShader.geometry(c, part: part, alt: eyes != nil ? .eye : nil, tangent: normal != nil),
-                                    .surface: eyes.map { FishSwimShader.skinSurface + "\n" + FishTemplate.mergedEyeSurface($0) } ?? FishSwimShader.skinSurface])
-        m.setValue(NSNumber(value: 0.55), forKey: "fs_iridGlow")
+                                    .surface: eyes.map { skin + "\n" + FishTemplate.mergedEyeSurface($0) } ?? skin])
+        if let scene { FishSkinLight.bind(m, scene: scene, caustics: cau) }
+        m.setValue(NSNumber(value: 1.1), forKey: "fs_iridGlow")   // (fishlook: from 0.55)
         m.setValue(NSNumber(value: 0.35), forKey: "fs_silver")
         return m
     }

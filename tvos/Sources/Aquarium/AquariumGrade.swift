@@ -62,6 +62,11 @@ public struct AquariumGrade: Equatable {
     // (silverdollar round 3: the archerfish too: its white flanks, linear albedo 0.72 at the 90th percentile and the palest
     // in the tank, read as lit from inside under this key; its skin surface has the same fs_bright hook)
     public static let paleFishIDs = ["angelfish", "ram", "archerfish"]
+    /// Fishlook: the share of each colour of the tank's light a fish's skin returns (FishSkinLight `fs_fishLight`; the
+    /// fish only, never the corals or the sand). Night Reef's grade warms the key and the surround so the rock and the
+    /// corals read; on the fish that warm white made them daylight-coloured toys. Below 1 in blue it dims and blue-shifts
+    /// them into the actinic night; their skin glow (fluorescence) stays, shaded with the body.
+    public var fishLight = SIMD3<Float>(1, 1, 1)
 
     public init(name: String) { self.name = name }
 
@@ -119,6 +124,7 @@ public struct AquariumGrade: Equatable {
         g.gain = SIMD3(1.22, 1.04, 0.88)
         g.blackPoint = 0.0; g.curve = 0.2; g.vibrance = 0.22
         g.shadowTint = SIMD3(0.0, 0.002, 0.01); g.highlightTint = SIMD3(0.008, 0.004, -0.006)
+        g.fishLight = SIMD3(0.5, 0.62, 0.95)   // fishlook: the fish in the actinic night, not in the grade's warm key
         return g
     }
 
@@ -212,6 +218,15 @@ extension AquariumScene {
             // (a school drawn as one batch adds its batch node at its first update: set those copies now)
             for a in animals { if let s = a as? AquariumFishSchool, AquariumGrade.paleFishIDs.contains(s.species.id) { paleSet += s.setBatchMaterialValue(NSNumber(value: pale), forKey: "fs_bright").map { _ in "fish.\(s.species.id).batch" } } }
             if AQMotionLog.on { AQMotionLog.write(0, "grade", "pale fish materials \(paleSet.count): \(Set(paleSet).sorted())", .zero) }
+        }
+        if g.fishLight != SIMD3(1, 1, 1), ProcessInfo.processInfo.environment["AQ_FISH_LIGHT"] != "0" {
+            // fishlook: every fish skin built so far (templates, each fish's own copies, the school batches)
+            let v = NSValue(scnVector3: SCNVector3(g.fishLight))
+            for m in FishSkinLight.templateMaterials(self) { m.setValue(v, forKey: "fs_fishLight") }
+            scene.rootNode.enumerateHierarchy { n, _ in
+                for m in n.geometry?.materials ?? [] where m.value(forKey: "fs_fishLight") != nil { m.setValue(v, forKey: "fs_fishLight") }
+            }
+            for a in animals { if let s = a as? AquariumFishSchool { for m in s.setBatchMaterialValue(v, forKey: "fs_fishLight") { _ = m } } }
         }
         lighting.key.intensity *= CGFloat(g.key)
         lighting.bar.intensity *= CGFloat(g.bar)
