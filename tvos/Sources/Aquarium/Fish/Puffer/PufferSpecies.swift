@@ -59,23 +59,25 @@ public struct PufferSpec {
     public var lengthCM: Float = 20
 
     // Fins (the side plate, total-length units).
-    public var dorsal = PufferFinSpec(kind: .dorsal, base0: SIMD2(0.648, -0.008), base1: SIMD2(0.722, -0.008), followBody: true,
-                                      tip0: SIMD2(0.69, 0.163), tipMid: SIMD2(0.745, 0.152), tip1: SIMD2(0.762, 0.098), rays: 12)
-    public var anal = PufferFinSpec(kind: .anal, base0: SIMD2(0.672, 0.008), base1: SIMD2(0.728, 0.008), followBody: true,
-                                    tip0: SIMD2(0.708, -0.142), tipMid: SIMD2(0.762, -0.132), tip1: SIMD2(0.772, -0.078), rays: 10)
+    // (motion 3 round 2, sweep 8 "no working fins": a young Mbu's soft dorsal and anal are its propellers, broad and rounded;
+    // a quarter taller and a little longer at the base than the plate's half-folded ones, so their sculling reads)
+    public var dorsal = PufferFinSpec(kind: .dorsal, base0: SIMD2(0.635, -0.008), base1: SIMD2(0.728, -0.008), followBody: true,
+                                      tip0: SIMD2(0.68, 0.2), tipMid: SIMD2(0.75, 0.19), tip1: SIMD2(0.772, 0.115), rays: 13)
+    public var anal = PufferFinSpec(kind: .anal, base0: SIMD2(0.66, 0.008), base1: SIMD2(0.735, 0.008), followBody: true,
+                                    tip0: SIMD2(0.7, -0.175), tipMid: SIMD2(0.768, -0.165), tip1: SIMD2(0.782, -0.095), rays: 11)
     public var caudal = PufferFinSpec(kind: .caudal, base0: SIMD2(0.79, -0.04), base1: SIMD2(0.79, 0.044), followBody: false,
                                       tip0: SIMD2(0.975, -0.085), tipMid: SIMD2(1.0, 0.0), tip1: SIMD2(0.975, 0.086), rays: 16)
     /// Pectoral fan: hinge (s, h; |z| comes from the body surface), length of its base (vertical),
     /// ray length, fan spread (rad).
     public var pecHinge = SIMD2<Float>(0.288, 0.01)
     public var pecBase: Float = 0.05
-    public var pecLength: Float = 0.088
+    public var pecLength: Float = 0.12   // (motion 3 round 2: 0.088; the fan read as a smudge)
     public var pecSpread: Float = 1.75
 
     // Eyes: centre (s, h) and radius; |z| is set from the body surface so that `eyeProtrude` of the
     // radius stands out of the skin.
     public var eyeSH = SIMD2<Float>(0.092, 0.024)
-    public var eyeRadius: Float = 0.03   // owner, round 4: a little bigger (was 0.0275), the eyes are its feature
+    public var eyeRadius: Float = 0.036   // owner, round 4: a little bigger (was 0.0275), the eyes are its feature (motion 3 round 2: 0.036, was 0.03)
     public var eyeProtrude: Float = 0.48
 
     // Inflation: the body swells toward an ellipsoid of half length `inflateA` along the body about
@@ -107,7 +109,8 @@ public struct PufferSpec {
     public var pitchUp: Float = 0.35
 
     // Fins: beat rates (Hz) at rest and at full demand.
-    public var medianHz: ClosedRange<Float> = 1.6...6.5
+    // (motion 3 round 2: 3.2 to 7.5 Hz, was 1.6 to 6.5: the dorsal and anal scull fast even when it hovers)
+    public var medianHz: ClosedRange<Float> = 3.2...7.5
     public var pecHz: ClosedRange<Float> = 2.6...8.5
 
     // Behaviour.

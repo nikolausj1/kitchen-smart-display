@@ -87,6 +87,10 @@ public struct FishScullSpec {
     public var yawAccel: Float = 1.7
     public var dartDrive: Float = 2.4
     public var dartTime: ClosedRange<Float> = 0.32...0.55
+    // ---- motion 3 round 2 (the motion worker's block): the speeds (BL/s) over which the travel moves from the pectorals
+    // to slow sweeps of the tail; a body-caudal cruiser (the silver dollar) uses its tail from a slower drift
+    public var cruiseStartBL: Float = 0.12
+    public var cruiseFullBL: Float = 0.45
 
     public init() {}
 }
@@ -264,7 +268,9 @@ extension FishMotor {
         else if moving { wantYaw = atan2(-d.z, d.x) }
         else if let iy = scull.idleYaw { wantYaw = iy + 0.28 * (AQNoise.value(idleT * 0.6, 8.3, seed: 61) - 0.5) * 2 }
         let err = aqWrap(wantYaw - yaw)
-        let cap = darting ? sp.turnBeat : sp.turnHover * (1 + 0.6 * urgent)
+        // (motion 3 round 2, sweep 8: a discus "turns on the spot like a coin on a turntable": a fish without way on turns
+        // more slowly, 0.7 of its hover rate, and the turn is fin work that carries it forward and curves the body, below)
+        let cap = darting ? sp.turnBeat : sp.turnHover * (1 + 0.6 * urgent) * (moving ? 1 : 0.7)
         let wantRate = max(-cap, min(cap, err * (darting ? 4 : 1.3)))
         let yAcc = darting ? 14 : sc.yawAccel * (1 + urgent)
         yawRate += max(-yAcc * h, min(yAcc * h, wantRate - yawRate))
@@ -287,6 +293,10 @@ extension FishMotor {
         let tNoise = AQNoise.value(scull.finPhase * 0.11 + 3.1, Float(sp.id.count) * 1.7, seed: 57) - 0.5
         pecPhase += 2 * .pi * sp.pecHz * (0.85 + 0.45 * scull.effort) * (1 + 0.35 * tNoise) * h
         var vDes = d * intent.speed
+        if !darting && intent.speed < 0.35 * L {
+            // turning with little way on: the sculling fins and the tail that turn it also push it forward a little
+            vDes += forward * (0.3 * L * min(1, abs(yawRate) / 0.35))
+        }
         if hovering {
             // the drift the fins keep correcting (a slow wander of 0.12 L/s at most, mostly level)
             let dx = AQNoise.value(idleT * 0.9, 11.7, seed: 67) - 0.5, dy = AQNoise.value(idleT * 0.9, 17.3, seed: 67) - 0.5
@@ -310,7 +320,7 @@ extension FishMotor {
         // pectorals only trimming; it rows on the pectorals alone when it hovers or creeps. `cruise` is how much of the
         // travel the tail does; the forward push then surges with each sweep of the tail instead of gliding evenly.
         let vfNow = simd_dot(vel, fwd)
-        let cruiseT: Float = darting ? 0 : min(1, max(0, (max(vfNow, along > 0 ? intent.speed * 0.6 : 0) - 0.12 * L) / (0.45 * L)))
+        let cruiseT: Float = darting ? 0 : min(1, max(0, (max(vfNow, along > 0 ? intent.speed * 0.6 : 0) - sc.cruiseStartBL * L) / (sc.cruiseFullBL * L)))
         scull.cruise += (cruiseT - scull.cruise) * min(1, h * 1.5)
         let fwdPart = fwd * simd_dot(aFin, fwd)
         let surge = 1 + 0.55 * scull.cruise * (sin(phase) * sin(phase) * 2 - 1)
@@ -348,7 +358,9 @@ extension FishMotor {
         pos += (vel + flow * 0.5 * (darting ? 1 : 0.25)) * h
 
         // ---- spine: a slight bend into the turn, the tail as the rudder
-        let bendT = max(-0.45, min(0.45, -yawRate * 0.32 - (yawRate - scull.prevYawRate) / h * 0.04))
+        // (motion 3 round 2: a slow turn curves the body more, 0.55 rad per rad/s with little way on, was 0.32)
+        let slowTurn: Float = 0.32 + 0.23 * (1 - scull.cruise)
+        let bendT = max(-0.45, min(0.45, -yawRate * slowTurn - (yawRate - scull.prevYawRate) / h * 0.04))
         bend += (bendT - bend) * min(1, h * 6)
         cstart *= exp(-h * 18)
         headLift += (0 - headLift) * min(1, h * 4)
