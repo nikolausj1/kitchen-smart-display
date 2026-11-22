@@ -270,8 +270,10 @@ enum CrayfishModel {
         for (si, s) in [Float(-1), 1].enumerated() {
             for i in 0..<4 {
                 let hip = SIMD3<Float>(hipX[i], rig.hybrid ? -0.55 : -0.72, 0.92 * s * wf)
-                let L = legLens[i] * (rig.hybrid ? 1.15 : 1)
-                let lt: Float = rig.hybrid ? 1.35 : 1
+                // critters2 (2026-11-21): the hybrid's legs were 1.15x long, splayed far out with the knees arched high:
+                // head-on it read as a spider. Shorter (0.9x), so they fold under and beside the carapace like a crayfish's
+                let L = legLens[i] * (rig.hybrid ? 0.9 : 1)
+                let lt: Float = rig.hybrid ? 1.25 : 1
                 let out = SIMD3<Float>(0, 0, s)
                 let knee = hip + out * L.x, ankle = knee + out * L.y, tip = ankle + out * L.z
                 let tag = (si == 0 ? "L" : "R") + "\(i)"

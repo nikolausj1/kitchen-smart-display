@@ -297,6 +297,10 @@ public final class AquariumCorydoras: AquariumAnimals {
                         let ang = rng.range(-0.9, 0.9)
                         dir = simd_normalize(SIMD3(dir.x * cos(ang) - dir.z * sin(ang), 0, dir.x * sin(ang) + dir.z * cos(ang)))
                         f.target = f.pos + dir * min(max(2.5, dist * 0.5), rng.range(3, 8)) * kk
+                        // critters2: never a hop into the crayfish (its boxes, legs included): the other way instead
+                        if animalD(f.target) < 0.5 * L || animalD((f.pos + f.target) / 2) < 0.4 * L {
+                            f.target = f.pos - dir * rng.range(3, 6) * kk
+                        }
                         f.hop = 1.6
                         f.dig = 0
                     }
@@ -455,6 +459,18 @@ public final class AquariumCorydoras: AquariumAnimals {
                     if now >= r { f.knockRelease = nil; f.mode = .forage; f.fear = 0.5; f.t = rng.range(0.3, 1) }
                 } else if f.t <= 0 { f.mode = .forage; f.fear = 0; f.t = rng.range(0.3, 1) }
             }
+            // critters2: they go round the crayfish, not into it: a soft push away from its boxes (legs included)
+            // well before the hard push-out below, so they veer instead of being shoved along its side
+            if !inAirMode(f.mode) {
+                let reach: Float = 1.1 * L
+                let d = animalD(f.pos)
+                if d < reach {
+                    let e: Float = 0.4
+                    var g = SIMD3<Float>(animalD(f.pos + SIMD3(e, 0, 0)) - animalD(f.pos - SIMD3(e, 0, 0)), 0,
+                                         animalD(f.pos + SIMD3(0, 0, e)) - animalD(f.pos - SIMD3(0, 0, e)))
+                    if simd_length(g) > 1e-4 { g = simd_normalize(g); want += g * (reach - d) * 4 }
+                }
+            }
             // separation from the others
             for j in fish.indices where j != i {
                 var off = f.pos - fish[j].pos; off.y = 0
@@ -553,6 +569,13 @@ public final class AquariumCorydoras: AquariumAnimals {
     }
 
     func forward(_ yaw: Float) -> SIMD3<Float> { SIMD3(cos(yaw), 0, -sin(yaw)) }
+    func inAirMode(_ m: Mode) -> Bool { m == .airUp || m == .airGulp || m == .airDown }
+    /// critters2: distance to the nearest animal box (the crayfish's carapace with its legs, tail, claws), 99 if none.
+    func animalD(_ p: SIMD3<Float>) -> Float {
+        var d: Float = 99
+        for o in scene?.movingObstacles ?? [] where o.animal { d = min(d, o.distance(to: p)) }
+        return d
+    }
 
     /// Fish fix: the steepest a cory's body dives (rad, about 39 degrees).
     static let maxDive: Float = 0.68
