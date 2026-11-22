@@ -217,7 +217,8 @@ struct FishObstacleField {
             push += n * w * w * near * (pr.falling ? 5 : 3 * pushK)
         }
         // a falling sleeve: keep out of the water column below it (it is coming down there)
-        for o in obs where o.falling {
+        // (albumfish r2: only one that is coming down; a board held above the water is looming, FishAlbumFear)
+        for o in obs where o.falling && o.velocity.y < -3 {
             var dh = SIMD2(position.x - o.center.x, position.z - o.center.z)
             let below = o.center.y - position.y
             guard below > -10 else { continue }

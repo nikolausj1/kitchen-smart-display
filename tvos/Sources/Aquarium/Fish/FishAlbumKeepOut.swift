@@ -187,6 +187,7 @@ enum FishAlbumKeepOut {
             var away = pos - o.center
             away -= vh * simd_dot(away, vh)
             away.y *= 0.3
+            if o.velocity.y < -3 { away.y = min(away.y, 0) }   // (albumfish r2: never up into a falling board's path)
             if simd_length(away) < 1e-3 { away = SIMD3(pos.x > 0 ? -1 : 1, 0, 0) }
             away = simd_normalize(away)
             if abs(pos.x) > halfW - 0.9 * L && away.x * pos.x > 0 { away.x = -away.x }

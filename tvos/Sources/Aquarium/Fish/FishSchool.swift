@@ -378,15 +378,32 @@ public final class AquariumFishSchool: AquariumAnimals {
         } else if any && d.strength >= alarm * 0.5 {
             // (albumfish: less of a whole-school alarm when the tank was scared under a minute ago)
             let hab: Float = tap == nil && d.strength >= 0.5 && FishAlbumFear.enabled ? FishAlbumFear.habituation(scene) : 1
-            alarm = max(alarm, min(1, d.strength * 1.1 * hab))
+            let albumEvent = tap == nil && d.strength >= 0.5 && FishAlbumFear.enabled
+            // (albumfish r2: an album event is a shorter school alarm, so the school does not mass on the far side for
+            // seconds; each fish's own fear, from FishAlbumFear and staggered by boldness, carries the rest)
+            alarm = max(alarm, min(1, d.strength * (albumEvent ? 0.62 : 1.1) * hab))
             alarmPoint = d.position
             // shelter on the far side of the tank from the scare, low, toward the back plants
             let farX: Float = d.position.x > 0 ? -1 : 1
             // (round 4: 22 to 40 cm, was 28 to 48: the smaller, slower 1.3x fish took longer to come back from the far side)
             var r = SIMD3<Float>(farX * rng.range(22, 40), max(species.depthBand.lowerBound + 2, 18), rng.range(-40, -30))
+            if albumEvent {
+                // albumfish r2: not the far end, low and back: a spot 30 to 55 cm from the splash on the side the school is
+                // already on, anywhere in its depth band and at any depth into the tank (spread along the tank and in depth)
+                var away = centroid - d.position; away.y = 0
+                if simd_length(away) < 5 { away = SIMD3(farX, 0, 0) }
+                away = simd_normalize(away)
+                let band = species.depthBand
+                r = d.position + away * rng.range(30, 55)
+                r.x = max(-tank.width / 2 + 15, min(tank.width / 2 - 15, r.x))
+                r.y = rng.range(band.lowerBound + 2, max(band.lowerBound + 3, band.upperBound - 2))
+                r.z = rng.range(-tank.depth + 10, -12)
+            }
             if let ob = obstacle { for _ in 0..<8 where ob(r) < 10 * K { r.z += 3; r.y += 2 } }
             refuge = r
-            curiosity = SIMD3(d.position.x, min(d.position.y, 30), max(-30, min(-12, d.position.z + 6)))
+            // (albumfish r2: no whole-school drift back to the splash after an album event; the curious kinds visit the
+            // new board on their own through FishAlbumFear, the rest drift back fish by fish as their fear fades)
+            curiosity = albumEvent ? nil : SIMD3(d.position.x, min(d.position.y, 30), max(-30, min(-12, d.position.z + 6)))
             goal = refuge; goalAge = 0
         }
     }
