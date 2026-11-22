@@ -378,6 +378,9 @@ def build_mesh(obj_path, outline, body_frac, species=""):
         # sideways, so they pass the thickness test's width and stayed body; the small pectoral fans stand out past the
         # head's half width (0.045) behind the gill cover
         fin_v |= (s > 0.14) & (s < 0.27) & (y < -lw - 0.005)
+        # Meshy left the dorsal's thick leading edge as body (an opaque spike standing out of the back in the app):
+        # anything well clear of the hand-read outline behind the head is fin
+        fin_v |= (s > 0.3) & ((y > up + 0.025) | (y < -lw - 0.025))
         pec_v = (s > 0.165) & (s < 0.27) & (az > 0.052) & (y > -lw) & ~fin_v
     if species == "betta" and os.environ.get("BETTA_SPLIT") == "outline":
         # (betta remake) the fins by the hand-read body outline (see BETTA_BODY_TOP); the pectoral by the generic test

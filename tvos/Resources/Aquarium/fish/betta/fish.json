@@ -321,8 +321,8 @@
   ],
   "pecRestAngle": 0.6120864223430349,
   "groups": [
-   1279,
-   2080,
+   1087,
+   2272,
    300
   ],
   "finAlbedo": "mesh_fin_albedo.png",
@@ -339,8 +339,8 @@
    "albedo": "mesh_tv_albedo.jpg",
    "finAlbedo": "mesh_tv_fin.png",
    "groups": [
-    470,
-    791,
+    407,
+    854,
     110
    ],
    "hinge": [

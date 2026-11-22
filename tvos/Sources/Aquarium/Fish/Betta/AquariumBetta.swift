@@ -31,7 +31,7 @@ extension FishSpecies {
         s.quadDrag = 0.012
         s.turnHover = 0.9; s.turnBeat = 3
         s.cruiseBL = 0.55
-        s.depthBand = 34...68
+        s.depthBand = 46...68
         // a dark eye with a thin gold-bronze ring (the plate's), the pupil large
         s.eyeLook = FishEyeLook(inner: SIMD3(0.62, 0.42, 0.16), outer: SIMD3(0.22, 0.12, 0.05), pupil: 0.24, iris: 0.5,
                                 rim: SIMD3(0.12, 0.05, 0.05))
@@ -235,14 +235,16 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
             if simd_length(crowd) > 1e-4 { p += crowd * min(1, 2 * h) * L * 0.6 }
             motor.pos = p; motor.vel = v
             var bp = motor.pos, bv = motor.vel
-            FishAlbumKeepOut.resolve(scene, pos: &bp, vel: &bv, forward: motor.forward, halfLength: Self.halfLength * L, reach: Self.reach * L)
+            // (along the bent spine to the caudal tip, motion 3's test: the long tail is where it would touch)
+            FishAlbumKeepOut.resolveBody(scene, pos: &bp, vel: &bv, forward: motor.forward, L: L, bend: motor.bend + motor.cstart, amp: motor.amp,
+                                         pivot: species.pivot, reach: Self.reach * L)
             motor.pos = bp; motor.vel = bv
             FishAlbumKeepOut.track("betta", scene, pos: motor.pos, forward: motor.forward, halfLength: Self.halfLength * L, reach: Self.reach * L, t: simTime)
             stepFins(h)
             if AQMotionLog.on && stepIndex % 30 == 0 {
                 AQMotionLog.write(simTime, "betta", String(format: "act %@ speed %.1f yaw %.2f pitch %.2f goal (%.0f %.0f %.0f) album %.1f flare %.2f droop %.2f hide %d",
                                                          act.rawValue, simd_length(motor.vel), motor.yaw, motor.pitch, goal.x, goal.y, goal.z,
-                                                         FishAlbumKeepOut.clearance(scene, pos: motor.pos, forward: motor.forward, halfLength: Self.halfLength * L, reach: Self.reach * L),
+                                                         FishAlbumKeepOut.clearanceBody(scene, pos: motor.pos, forward: motor.forward, L: L, bend: motor.bend + motor.cstart, amp: motor.amp, pivot: species.pivot, reach: Self.reach * L),
                                                          flare, droop, hide.active ? 1 : 0), motor.pos)
             }
             simTime += Self.step; stepIndex += 1
@@ -342,10 +344,12 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
                 let c = cps[min(cps.count - 1, Int(rng.unit() * Float(cps.count)))]
                 g = SIMD3(c.position.x + rng.range(-6, 6), c.position.y + c.radius * 0.5 + rng.range(2, 8), c.position.z + rng.range(4, 10))
             } else {
-                g = SIMD3(rng.range(-halfW + 14, halfW - 14), rng.range(species.depthBand.lowerBound, waterline - 7), rng.range(-34, -10))
+                g = SIMD3(rng.range(-halfW + 14, halfW - 14), rng.range(species.depthBand.lowerBound, waterline - 5), rng.range(-34, -10))
             }
-            g.y = max(species.depthBand.lowerBound, min(waterline - 6, g.y))
-            g.z = max(-36, min(-9, g.z))
+            // the upper water: plant tops below it lift the goal (the fifth clip spent half a minute at y 40, in front of
+            // the album's upper half, where every way across ran along the card)
+            g.y = max(species.depthBand.lowerBound, min(waterline - 5, g.y))
+            g.z = max(-30, min(-9, g.z))   // (not behind the album, nor into the back stems: the fourth clip went to z -41)
             g.x = max(-halfW + 12, min(halfW - 12, g.x))
             let travel = simd_length(SIMD2(g.x - motor.pos.x, g.z - motor.pos.z))
             // a fair leg, and the other half of the tank preferred (the first clip kept it to the right half)
@@ -413,7 +417,7 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
                 face = SIMD3(side * halfW, motor.pos.y, motor.pos.z)
                 goal = SIMD3(side * (halfW - 1.6 * L), motor.pos.y, motor.pos.z)
                 if albumClear(goal, 10) { act = .flare; actLeft = rng.range(5, 8) } else { pickCruise() }
-            } else if r < 0.68, case let leaves = (scene?.plants?.coverPoints ?? []).filter({ $0.position.z > -40 && $0.position.y > 25 }), !leaves.isEmpty {
+            } else if r < 0.68, case let leaves = (scene?.plants?.coverPoints ?? []).filter({ $0.position.z > -40 && $0.position.y > 38 }), !leaves.isEmpty {
                 let leaf = leaves[min(leaves.count - 1, Int(rng.unit() * Float(leaves.count)))]
                 // a rest on a leaf near the plant tops, fins hanging
                 act = .rest; actLeft = rng.range(6, 10); face = nil
@@ -558,8 +562,8 @@ public final class AquariumBetta: AquariumAnimals, FishSocietyMember {
     float ndv = clamp(dot(N, V), 0.0, 1.0);
     float3 irid = mix(float3(0.08, 0.62, 0.80), float3(0.10, 0.22, 1.0), smoothstep(0.1, 0.8, ndv));
     float l = dot(c, float3(0.3, 0.59, 0.11));
-    _surface.diffuse.rgb = mix(c, irid * max(l, 0.03) * 2.0, blue * 0.3) * bt_lift;
-    _surface.emission.rgb += irid * blue * bt_irid * (0.35 + 0.65 * (1.0 - ndv)) * smoothstep(0.015, 0.15, l) * 0.35;
+    _surface.diffuse.rgb = mix(c, irid * max(l, 0.03) * 2.0, blue * (0.3 - 0.1 * (1.0 - ndv))) * bt_lift;
+    _surface.emission.rgb += irid * blue * bt_irid * (0.35 + 0.65 * (1.0 - ndv)) * smoothstep(0.015, 0.15, l) * 0.35 * (0.6 + 0.4 * ndv);   // (a softer turquoise edge-on: it glowed pale at three-quarter views)
     _surface.metalness = mix(_surface.metalness, 0.18, blue);
     _surface.roughness = mix(_surface.roughness, 0.34, blue);
     """
