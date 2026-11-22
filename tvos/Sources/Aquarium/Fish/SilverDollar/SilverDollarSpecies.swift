@@ -23,7 +23,9 @@ extension FishSpecies {
         // more body in the stroke than the rigid discus: a body-caudal cruiser with a deep body
         // (round 3: a shorter wave and a little more amplitude, so the rear third and the tail stalk carry some of the beat;
         // was 1.1 and 0.095, where only the tail plate moved)
-        s.waveE0 = 0.045; s.wavelength = 0.92; s.tailAmp = 0.11
+        // (motion 3: the reviewers still saw "only the tail plate flicks": the stroke starts further forward, e0 0.07 from 0.045, and
+        // swings a little wider, 0.13 from 0.11, so the rear half of the disc and the tail stalk bend with each sweep)
+        s.waveE0 = 0.07; s.wavelength = 0.9; s.tailAmp = 0.13
         s.beatF0 = 1.4; s.beatF1 = 2.8; s.caudalLag = 0.55
         s.thrustBL = 2.8; s.glideTau = 1.4
         s.turnHover = 0.4; s.turnBeat = 4.4   // (round 2: from 0.85; it turned on the spot about its centre like a card, now in arcs)

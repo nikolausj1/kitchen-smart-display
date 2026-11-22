@@ -179,8 +179,12 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
                     fish[a].motor.pos += n * push; fish[b].motor.pos -= n * push
                 }
             }
-            if AQMotionLog.on && stepIndex % 60 == 0 {   // (silverdollar round 3: spacing evidence)
-                for (k, f) in fish.enumerated() { AQMotionLog.write(simTime, "archerfish\(k)", String(format: "big L %.1f", f.motor.L), f.motor.pos) }
+            if AQMotionLog.on && stepIndex % AquariumFishSchool.motionLogEvery(species.id) == 0 {   // (silverdollar round 3: spacing evidence)
+                for (k, f) in fish.enumerated() {
+                    let m = f.motor
+                    AQMotionLog.write(simTime, "archerfish\(k)", String(format: "big L %.1f speed %.1f yaw %.2f yawrate %.2f bendpk %.2f amp %.3f roll %.2f", m.L, simd_length(m.vel), m.yaw, m.yawRate, m.bendPeak, m.amp, m.roll), m.pos)
+                    fish[k].motor.bendPeak = 0
+                }
             }
             simTime += Self.step; stepIndex += 1
         }
@@ -192,7 +196,7 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
             f.node.simdOrientation = simd_quatf(angle: m.yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: m.pitch, axis: SIMD3(0, 0, 1))
                 * simd_quatf(angle: m.roll, axis: SIMD3(1, 0, 0))
             m.uniforms.apply(to: f.geometry, masks: f.masks)
-            bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0))
+            bodies.append(FishBody(position: m.pos, velocity: m.vel, forward: m.forward, radius: m.L * 0.5, threat: 0, halfHeight: 0.24 * m.L, halfWidth: 0.1 * m.L))
         }
         society?.schools[species.id] = bodies
         // the bug and the jet
@@ -276,10 +280,22 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
     private func think(_ dt: Float) {
         for i in fish.indices {
             fish[i].goalWait -= dt
-            if fish[i].goalWait <= 0 {
+            let m = fish[i].motor
+            // motion 3 (the hairpin "folded into a sharp kink ... then swings end-on like a rigid shape on a pin"): a patrol
+            // goal is replaced before the fish slows to a stop on it, and the next one lies ahead of it or to one side (the
+            // first of six tries within 100 degrees of its heading), so the patrol runs in long arcs, not out-and-back legs
+            let reached = simd_length(SIMD2(fish[i].goal.x - m.pos.x, fish[i].goal.z - m.pos.z)) < 1.6 * m.L
+            if fish[i].goalWait <= 0 || reached {
                 fish[i].goalWait = rng.range(5, 12)
                 let halfW = (scene?.tank.width ?? 144) / 2 - 15
-                fish[i].goal = SIMD3(rng.range(-halfW, halfW), waterline - 0.45 * fish[i].motor.L, rng.range(-38, -8))
+                var best = SIMD3<Float>(rng.range(-halfW, halfW), waterline - 0.45 * m.L, rng.range(-38, -8))
+                let f2 = simd_normalize(SIMD2(m.forward.x, m.forward.z) + SIMD2(1e-4, 0))
+                for _ in 0..<6 {
+                    let g = SIMD3<Float>(rng.range(-halfW, halfW), waterline - 0.45 * m.L, rng.range(-38, -8))
+                    let to = SIMD2(g.x - m.pos.x, g.z - m.pos.z)
+                    if simd_length(to) > 2.5 * m.L && simd_dot(simd_normalize(to), f2) > -0.17 { best = g; break }
+                }
+                fish[i].goal = best
             }
         }
     }
@@ -304,9 +320,21 @@ public final class AquariumArcherfish: AquariumAnimals, FishSocietyMember {
         }
         let to = goal - m.pos, d = simd_length(to)
         it.direction = d > 1e-3 ? to / d : m.forward
+        // motion 3: the others are steered round before the spacing push has to move them (the push moved bodies sideways
+        // with no turn, and a fish squeezed out of its line turned back on itself); sideways and in depth, ahead counts more
+        var sep = SIMD3<Float>.zero
+        for (j, o) in fish.enumerated() where j != i {
+            var off = m.pos - o.motor.pos; off.y *= 0.3
+            let dl = simd_length(off), R = 1.7 * m.L
+            guard dl < R, dl > 1e-3 else { continue }
+            let ahead = max(0, simd_dot(-off / dl, m.forward))
+            sep += off / dl * (1 - dl / R) * (1.2 + 1.5 * ahead)
+        }
+        if phase != .race { it.direction = simd_normalize(it.direction + sep + SIMD3(0, 1e-5, 0)) }
         // tilted a little up at the air, always
         it.direction = simd_normalize(it.direction + SIMD3(0, 0.25, 0))
-        it.speed = min(speed, d * 1.2)
+        // (motion 3: never slowed to a standstill by its own patrol goal; only the shot's line-up eases in)
+        it.speed = phase == .race || i == shooter ? min(speed, d * 1.2) : max(0.55 * speed, min(speed, d * 1.2))
         return it
     }
 
