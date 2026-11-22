@@ -151,6 +151,8 @@ public final class AquariumFishSchool: AquariumAnimals {
         /// Motion 3: how long it has been beating hard while getting nowhere (pressed into a glass corner, a stone)
         var stallT: Float = 0
         var stallHold: Float = 0
+        /// Motion 3 follow-up: the smoothed velocity the stems' collision push gave it (cm/s), which its brain steers along
+        var pushV = SIMD3<Float>.zero
     }
 
     private let templates: [FishTemplate]
@@ -537,6 +539,20 @@ public final class AquariumFishSchool: AquariumAnimals {
                 var mp = fish[i].motor.pos, mv = fish[i].motor.vel
                 let preResolve = mp
                 field.resolve(position: &mp, velocity: &mv, radius: fish[i].motor.L * 0.28)
+                do {
+                    // motion 3 follow-up (a discus slid 5 cm in half a second along the back glass, pushed by the stems, no fin
+                    // work): the stems' push may move a fish no faster than about half a body length a second (they bend;
+                    // rock and the album stay hard, so a push out of those is never limited), and its brain steers along it
+                    let dp = mp - preResolve, Lp = fish[i].motor.L
+                    // (beyond cancelling its own way into them: a fish swimming at the stems is still stopped by them)
+                    let maxStep = (simd_length(fish[i].motor.vel) + 0.5 * Lp) * h
+                    let dl = simd_length(dp)
+                    if dl > maxStep {
+                        let lim = preResolve + dp * (maxStep / dl)
+                        if (obstacle?(lim) ?? 1e3) > 0.2 * Lp && FishAlbumKeepOut.distance(scene, lim) > 0.2 * Lp { mp = lim }
+                    }
+                    fish[i].pushV += ((mp - preResolve) / h - fish[i].pushV) * min(1, h * 4)
+                }
                 society?.resolveSolids(&mp, &mv, radius: fish[i].motor.L * 0.25)
                 if !bigSolids.isEmpty {
                     // motion 3: never inside a bigger fish's body (a small fish swam into a loach and out behind it)
@@ -576,7 +592,9 @@ public final class AquariumFishSchool: AquariumAnimals {
                 let Lf = fish[i].motor.L
                 if fish[i].ghost > 0 {
                     fish[i].ghost -= h
-                    mp = fish[i].motor.pos + fish[i].ghostDir * (0.6 * Lf * h)
+                    // (motion 3 follow-up: the slip out of a wedge is half as fast, 0.3 L/s, and the brain swims it out along the
+                    // same way, so the fins and tail work instead of the body sliding on its own at 0.6 L/s)
+                    mp = fish[i].motor.pos + fish[i].ghostDir * (0.3 * Lf * h)
                     mp.y = max(mp.y, (sandHeight?(mp.x, mp.z) ?? 3) + 0.3 * Lf)
                 } else if simd_length(mp - fish[i].anchor) > 0.5 || fish[i].intent.speed < (Lf > 10 ? 0.15 : 0.3) * Lf {   // (fish fix: a slow disc held fast counts as wedged too)
                     fish[i].anchor = mp; fish[i].pinT = 0
@@ -586,7 +604,7 @@ public final class AquariumFishSchool: AquariumAnimals {
                         var dir = field.escapeDirection(from: mp, reach: Lf)
                         if dir.y < 0.2 && Lf <= 10 { dir.y += 0.5 }   // (fish fix: not up for a big fish: it was lifted to the surface)
                         fish[i].ghostDir = simd_normalize(dir)
-                        fish[i].ghost = 1.2; fish[i].pinT = 0
+                        fish[i].ghost = 1.8; fish[i].pinT = 0   // (motion 3 follow-up: 1.8 s at the slower slip, was 1.2)
                     }
                 }
                 fish[i].motor.pos = mp; fish[i].motor.vel = mv
@@ -1037,6 +1055,9 @@ public final class AquariumFishSchool: AquariumAnimals {
         if !feeding { fish[i].feedSpeed = 0 }
         if fish[i].gapeLeft > 0 { fish[i].gapeLeft -= dt; if fish[i].gapeLeft <= 0 { fish[i].motor.gapeBias = 0 } }
         desire += avoid(me) * (visitSteer != nil && fish[i].visit.state == .leaving ? 0.4 : 1)
+        // motion 3 follow-up: pressed by the stems it swims out along the push itself, before it is pinned
+        let pv = fish[i].pushV, pl = simd_length(pv)
+        if pl > 0.05 * L { desire += pv / pl * min(1.5, pl / (0.3 * L)) }
         desire = field.steer(position: me.pos, velocity: me.vel, forward: me.forward, desire: desire, length: L,
                              radius: L * 0.3, range: 7 * K, side: fish[i].side)
         // night: down to the lower third of the water, near cover, unless frightened
@@ -1219,6 +1240,10 @@ public final class AquariumFishSchool: AquariumAnimals {
                 intent.direction = simd_normalize(SIMD3(intent.direction.x + sx * 0.9, intent.direction.y, intent.direction.z * 0.5))
                 fish[i].dirSmooth = simd_normalize(fish[i].dirSmooth + (intent.direction - fish[i].dirSmooth) * min(1, dt / 1.4))
             }
+        }
+        if fish[i].ghost > 0 {
+            intent.direction = simd_normalize(fish[i].ghostDir * 1.5 + intent.direction * 0.2 + SIMD3(0, 1e-4, 0))
+            intent.speed = max(intent.speed, 0.6 * L)
         }
         if fish[i].stallT > 0.6 { fish[i].stallHold = 1.6; fish[i].stallT = 0 }
         if fish[i].stallHold > 0 { fish[i].stallHold -= dt }
