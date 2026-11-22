@@ -112,9 +112,11 @@ public struct PufferSpec {
 
     // Behaviour.
     /// Unprompted puffs: random spacing between these (s). Never a fixed timer.
-    public var puffInterval: ClosedRange<Float> = 150...480
+    /// (motion 3: inflating is a stress reaction a display tank almost never shows; 900 to 2400 s, was 150 to 480)
+    public var puffInterval: ClosedRange<Float> = 900...2400
     /// Chance that a close, strong disturbance makes it puff.
-    public var puffOnStartle: Float = 0.45
+    /// (motion 3: 0.06, was 0.45; every album change startled it and it ballooned in about one song in three)
+    public var puffOnStartle: Float = 0.06
     /// Where it likes to be: the front glass band (true z) and the height band (true y).
     public var frontBand: ClosedRange<Float> = -24 ... -8   // round 3: off the glass (at 1.8x, -32 to -14 cm)
     /// (Low in the tank, round 2: the angelfish own the upper water, so the big fish do not share a patch.)

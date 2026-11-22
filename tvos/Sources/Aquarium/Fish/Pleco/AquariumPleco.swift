@@ -73,6 +73,9 @@ public final class AquariumPleco: AquariumAnimals {
     private var raspPhase: Float = 0, breathPhase: Float = 0, wavePhase: Float = 0
     private var waveAmp: Float = 0, bend: Float = 0, finScull: Float = 0
     private var tailIdle: Float = 0
+    /// Motion 3: the resting fin fan's clock and its stroke phase (the fins scull on their own phase while it clings).
+    private var idleT: Float = 0
+    private var idleFan: Float = 0
     // the swim between surfaces: a cubic Bezier
     private var path: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>) = (.zero, .zero, .zero, .zero)
     private var pathT: Float = 0, pathDur: Float = 1, liftT: Float = 0
@@ -389,6 +392,10 @@ public final class AquariumPleco: AquariumAnimals {
             stepOnce(h, flow: context.flow.flow(at: pos, time: simTime))
             // fish fix 2 (audit): how close its body comes to an album (the swim path is lifted over them when planned)
             FishAlbumKeepOut.track("pleco", scene, pos: pos + fwd * (0.1 * lengthCM), forward: fwd, halfLength: 0.4 * lengthCM, reach: 0.18 * lengthCM, t: simTime)
+            if AQMotionLog.on && mode == .cling && tailT <= 0 && Int(simTime * 60) % 30 == 0 {
+                // motion 3: the resting pleco's idle life (fin fan, tail sway, creeping) and where it is
+                AQMotionLog.write(simTime, "pleco", String(format: "idle fan %.2f wave %.3f bend %.3f creep %d glass %d", finScull, waveAmp, bend, creepLeft > 0 ? 1 : 0, surface.glass ? 1 : 0), pos)
+            }
             if AQMotionLog.on && (mode != .cling || tailT > 0) && Int(simTime * 60) % 6 == 0 {
                 AQMotionLog.write(simTime, "pleco", String(format: "%@ cling %.2f speed %.1f", "\(mode)", cling, simd_length(vel)), pos)
             }
@@ -544,8 +551,16 @@ public final class AquariumPleco: AquariumAnimals {
                 wavePhase += 2 * .pi * (0.9 + 1.2 * k) / ts * h
                 finScull += (0.5 * k - finScull) * min(1, h * 3)
             } else {
-                waveAmp += (0 - waveAmp) * min(1, h * 3)
-                finScull += (0 - finScull) * min(1, h * 3)
+                // motion 3 ("reads as a flat decal ... nothing moves at all"): a resting pleco is never quite still. Now and
+                // then (every few seconds, on its own uneven clock) the pectorals and pelvics fan a few strokes and settle,
+                // and the tail sways slowly to one side and back; between those only the gills and the disc work
+                idleT += h
+                let fan = min(1, max(0, AQNoise.value(idleT * 0.31, 3.7, seed: 81) * 2.4 - 1.05))
+                let sway = max(0, AQNoise.value(idleT * 0.17, 9.1, seed: 83) * 2 - 1)
+                waveAmp += (0.022 * sway - waveAmp) * min(1, h * 3)
+                if sway > 0 { wavePhase += 2 * .pi * 0.7 / ts * h }
+                finScull += (fan - finScull) * min(1, h * 4)
+                if fan > 0 { idleFan += 2 * .pi * 1.6 / ts * h }
             }
             stayLeft -= h
             if simTime > calmUntil { rasping = true }
@@ -555,7 +570,7 @@ public final class AquariumPleco: AquariumAnimals {
             }
             // the idle tail: now and then a slow fan to one side and back
             tailIdle += h
-            bend = 0.05 * sin(tailIdle * 0.5 / ts) * max(0, sin(tailIdle * 0.13))
+            bend = 0.12 * sin(tailIdle * 0.5 / ts) * max(0, sin(tailIdle * 0.13))   // (motion 3: 0.12 from 0.05, so the fan of the tail reads)
             if rasping { raspPhase += 2 * .pi * 2.4 / ts * h }
             if creepLeft > 0 {
                 // a creep: the disc lets go and grips again a few centimetres on; the tail gives a stroke or two
@@ -586,7 +601,10 @@ public final class AquariumPleco: AquariumAnimals {
                         else { creepTurn = rng.range(-0.45, 0.45) }
                     } else { creepTurn = rng.range(-0.5, 0.5) }
                     dir = rotate(heading, about: surface.normal, by: creepTurn * 0.5)
-                    var to = pos + dir * rng.range(1, 3) * ts
+                    // motion 3: most creeps a few centimetres; every third or so a shuffle of most of a body length
+                    let shuffle = rng.unit() < 0.35
+                    if shuffle { creepDur *= 1.8; creepLeft = creepDur }
+                    var to = pos + dir * (shuffle ? rng.range(0.6, 0.95) * L : rng.range(1, 3) * ts)
                     if surface.glass {
                         to.x = max(-tank.width / 2 + 0.45 * L, min(tank.width / 2 - 0.45 * L, to.x))
                         to.y = max(glassFloor(to.x, heading: heading), min(glassTop, to.y))
@@ -762,7 +780,7 @@ public final class AquariumPleco: AquariumAnimals {
         body.simdTransform = simd_float4x4(columns: (SIMD4(fwd * L, 0), SIMD4(u * L, 0), SIMD4(right * L, 0), SIMD4(origin, 1)))
         let rasp: Float = rasping && mode == .cling ? 0.5 + 0.5 * sin(raspPhase) : 0.15
         PlecoShader.set(on: material, wavePhase: wavePhase, waveAmp: waveAmp, cling: cling, rasp: rasp,
-                        breath: sin(breathPhase), scull: finScull * sin(wavePhase * 0.5), bend: bend, time: Float(simTime))
+                        breath: sin(breathPhase), scull: finScull * sin(mode == .cling && tailT <= 0 && creepLeft <= 0 ? idleFan : wavePhase * 0.5), bend: bend, time: Float(simTime))
         let speed = simd_length(vel)
         society?.plecos = [FishBody(position: pos + u * (0.15 * L), velocity: vel, forward: fwd, radius: 0.45 * L, threat: 0)]
         // its body as a solid for the other fish (a capsule along the spine, a little proud of the back)
