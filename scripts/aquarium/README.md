@@ -203,7 +203,11 @@ Packer (one block, `# ---- betta`, plus small hooks marked "betta remake"):
 - The eye: the ring test took the gold rim for the pupil on this mesh, so the radius was read off the `--debug` image
   (0.022) and written into `fish.json` by hand; a re-pack keeps it.
 
-Mesh: 3.66 k triangles (body 1279, fins 2080, pectorals 300); TV level 1.37 k (449, 920, 2). App side:
+- The dorsal's thick leading edge (left as body by the thickness test, an opaque spike in the app) goes to the fins:
+  anything 0.025 clear of the hand-read outline behind the head.
+
+Mesh: 3.66 k triangles (body 1087, fins 2272, pectorals 300); TV level 1.37 k (407, 854, 110), drawn only with
+`-debug.aqFishFull 0` since the betta joined `FishDetail.fullOnTV`. App side:
 `tvos/Sources/Aquarium/Fish/Betta/AquariumBetta.swift`.
 
 Spend: 2 OpenAI images (medium, 1536 x 1024) and 1 Meshy task (30 credits).
