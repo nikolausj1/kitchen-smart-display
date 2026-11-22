@@ -355,10 +355,12 @@ extension AquariumCommunity {
         // overnight (reefheroes): the moray in the rockwork and the juvenile blacktip reef shark (their own sizes, not scaled)
         out["moray"] = { scene, _, label, _ in AquariumMoray(scene: scene, label: label) }
         out["reefshark"] = { scene, _, label, _ in AquariumReefShark(scene: scene, label: label) }
-        // overnight (reeffish): Night Reef's new fish, each a painted skin on a shipped mesh. The yellow tang on the tang's
-        // brain; the chromis and the royal grammas as schools (Chromis/, RoyalGramma/, YellowTang/)
+        // overnight (reeffish): Night Reef's new fish. The yellow tang on the tang's brain; the chromis as a school.
+        // (reefremake: the yellow tang and the royal grammas are generated models now, and the grammas have their own
+        // brain, each keeping a home on the rock: RoyalGramma/AquariumRoyalGramma.swift)
         out["yellowtang"] = { scene, scale, label, _ in AquariumBlueTang(scene: scene, scale: scale, species: .yellowTang, label: label) }
-        for (id, base) in [("chromis", FishSpecies.chromis), ("royalgramma", FishSpecies.royalGramma)] {
+        out["royalgramma"] = { scene, scale, label, count in AquariumRoyalGramma(scene: scene, scale: scale, count: max(1, count), label: label) }
+        for (id, base) in [("chromis", FishSpecies.chromis)] {
             out[id] = { scene, scale, label, count in
                 var sp0 = base
                 let wl = scene.tank.waterline
