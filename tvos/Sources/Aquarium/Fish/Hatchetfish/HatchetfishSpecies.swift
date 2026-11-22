@@ -19,6 +19,7 @@ extension FishSpecies {
         s.alignW = 1.3; s.cohesionW = 0.7; s.wanderW = 0.3
         s.dartEvery = 3...10; s.dartSpeed = 3.2
         s.eyeLook = FishEyeLook(inner: SIMD3(0.95, 0.93, 0.85), outer: SIMD3(0.62, 0.62, 0.58))
+        s.meshSilver = 0.95   // fishlook: a mirror flank (was the community skin's 0.35: flat grey cut-outs)
         s.meshFinOpacity = 0.9                                 // the thin keel is partly in the fin group: keep it dense
         return s
     }

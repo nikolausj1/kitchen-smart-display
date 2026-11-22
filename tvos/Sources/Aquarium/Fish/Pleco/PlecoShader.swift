@@ -17,6 +17,27 @@ import simd
 // glass and nothing pokes through it), the laid vertices' normals face the glass.
 
 enum PlecoShader {
+    /// Fishlook: the skin in the tank's light (FishSkinLight: the back lit and dappled by the caustics, the shade
+    /// underneath), a damp sheen on the armour plates that follows the light, and the contact: where the body curves away
+    /// toward the wood or glass it clings to (its silhouette), it darkens, so it sits on the surface rather than on top of it
+    /// like a decal.
+    static func surface(_ scene: AquariumScene) -> String {
+        FishSkinLight.inject("""
+        #pragma arguments
+        float pl_contact;
+
+        #pragma body
+        float plNv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
+        _surface.ambientOcclusion *= mix(1.0 - pl_contact, 1.0, smoothstep(0.05, 0.55, plNv));
+        _surface.diffuse.rgb *= mix(1.0 - 0.5 * pl_contact, 1.0, smoothstep(0.05, 0.45, plNv));
+        _surface.roughness = mix(_surface.roughness, 0.38, smoothstep(0.25, 0.7, plNv));
+        """, caustics: FishSkinLight.causticsOn(scene))
+    }
+    static func bindSurface(_ m: SCNMaterial, scene: AquariumScene) {
+        m.setValue(NSNumber(value: 0.7), forKey: "pl_contact")
+        FishSkinLight.bind(m, scene: scene, caustics: FishSkinLight.causticsOn(scene), topShade: 0.35)
+    }
+
     static let geometry: String = """
     #pragma arguments
     float4 pl_a;

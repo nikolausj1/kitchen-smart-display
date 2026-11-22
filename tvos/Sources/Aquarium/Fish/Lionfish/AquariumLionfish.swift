@@ -27,6 +27,8 @@ extension FishSpecies {
         // overnight (reeffish): the mesh's own folded pectorals were a stiff dark plate over the flank; the ray fans replace
         // them, so they shrink into the hinge. A little skin response so the maroon bands read under the actinic blue.
         s.meshPecScale = 0.04
+        s.meshPecSplit = SIMD3(-0.28, 0.2, 0.095)   // fishlook: and its fans inside the body group (an opaque dark sheet
+        s.meshPecSplitOpacity = 0                   // behind the see-through webs) go too
         s.meshSkinGlow = 0.2
         return s
     }
@@ -449,7 +451,10 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
         m.blendMode = .alpha
         m.transparencyMode = .aOne
         m.writesToDepthBuffer = !web
-        medium.apply(to: m, extra: [.geometry: geometryShader, .surface: web ? webSurfaceShader : surfaceShader])
+        // fishlook: the membranes take the translucent medium (the haze weighted by their coverage; the opaque variant laid
+        // the full haze over the see-through sheet, so the fans read as solid smoky plates)
+        medium.apply(to: m, fragment: web ? FishSwimShader.translucentFragment : AQShaders.mediumFragment,
+                     extra: [.geometry: geometryShader, .surface: web ? webSurfaceShader : surfaceShader])
         m.setValue(NSValue(scnVector4: SCNVector4(0, 0.7, 0, 0)), forKey: "lf_fan")
         m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "lf_flow")
         return m
@@ -550,7 +555,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     // dark speckles near the root of the pectoral membranes
     float sp = step(0.82, fract(sin(dot(float2(floor(t * 40.0), floor(across * 6.0 + f * 90.0)), float2(12.99, 78.23))) * 43758.5));
     c = mix(c, float3(0.15, 0.05, 0.05), sp * (1.0 - smoothstep(0.1, 0.35, t)) * (part < 1.5 ? 0.8 : 0.0));
-    float alpha = inside * mix(0.42, 0.16, smoothstep(0.0, edge, t));
+    float alpha = inside * mix(0.3, 0.1, smoothstep(0.0, edge, t));   // (fishlook: from 0.42 to 0.16; a clear membrane)
     _surface.diffuse = float4(c * alpha, alpha);
     _surface.ambientOcclusion = 1.0;
     _surface.emission.rgb += c * 0.08 * alpha;
