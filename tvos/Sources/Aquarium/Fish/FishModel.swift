@@ -54,7 +54,7 @@ public final class FishTemplate {
     public static func make(_ sp: FishSpecies, method: FishMethod, scene: AquariumScene) -> FishTemplate? {
         if sp.scull != nil { return makeScull(sp, method: method, scene: scene) }   // angelfish: AngelfishModel.swift
         // round 4: the .appleTV preset takes the species' cheaper mesh and atlas where it ships one
-        let tv = scene.baseQuality.fishLOD >= 1 ? AquariumFishAssets.info(sp.id)?.mesh?.tv : nil
+        let tv = FishDetail.useTVLevel(sp.id, scene: scene) ? AquariumFishAssets.info(sp.id)?.mesh?.tv : nil   // (fishlook: FishDetail.fullOnTV)
         let key = "\(sp.id).\(method.rawValue).\(ObjectIdentifier(scene).hashValue)" + (tv != nil ? ".tv" : "")
         if let t = cache[key] { return t }
         guard let info = AquariumFishAssets.info(sp.id) else {
@@ -136,6 +136,20 @@ public final class FishTemplate {
                 }
                 b.parts.append((part, names[gi], idx))
             }
+            // fishlook: pectorals still inside the body group (meshPecSplit) become their own translucent part
+            if let ps = sp.meshPecSplit, md.groups.count < 3 || md.groups[2].count < 30, let bi = b.parts.firstIndex(where: { $0.1 == "body" }) {
+                var keep = [UInt32](), pec = [UInt32]()
+                let idx = b.parts[bi].2
+                var k = 0
+                while k + 2 < idx.count {
+                    let t3 = [idx[k], idx[k + 1], idx[k + 2]]
+                    let cen = (b.pos[Int(t3[0])] + b.pos[Int(t3[1])] + b.pos[Int(t3[2])]) / 3
+                    if cen.x > ps.x && cen.x < ps.y && abs(cen.z) > ps.z { pec += t3 } else { keep += t3 }
+                    k += 3
+                }
+                // (opacity 0: dropped, where procedural fins replace them: the lionfish's ray fans)
+                if !pec.isEmpty { b.parts[bi].2 = keep; if sp.meshPecSplitOpacity > 0 { b.parts.append((.body, "pecs", pec)) } }
+            }
             var alb = AquariumFishAssets.image(sp.id, tv?.albedo ?? mi.albedo)
             // (the TV level: no normal or ORM map unless it ships one; a flat roughness instead)
             let nrm = tv == nil ? AquariumFishAssets.image(sp.id, mi.normal) : tv?.normal.flatMap { AquariumFishAssets.image(sp.id, $0) }
@@ -164,6 +178,12 @@ public final class FishTemplate {
             if let m = mats["fins"], pecK != nil { m.diffuse.wrapS = .repeat }
             if sp.meshSkinGlow > 0, let m = mats["fins"] { m.setValue(NSNumber(value: 0.25 + 2 * sp.meshSkinGlow), forKey: "fs_backlit") }   // reeffish: the fins' share
             if !merge { mats["pecs"] = meshFinMaterial(finAlb, c, part: .pectoral, medium: medium, opacity: 0.2) }
+            if sp.meshPecSplit != nil, b.parts.contains(where: { $0.1 == "pecs" && $0.0 == .body }) {
+                // (fishlook) the split pectorals: the flank's own texels as a thin, see-through membrane moving with the body
+                let pm = meshFinMaterial(finAlb, c, part: .body, medium: medium, opacity: sp.meshPecSplitOpacity)
+                pm.multiply.contents = AQColor.aq(0.62, 0.62, 0.6)
+                mats["pecs"] = pm
+            }
             if orm == nil { body.roughness.contents = NSNumber(value: 0.42) }
             // round 4: a built eye over the painted one, so it can look about (Eyes/FishGaze.swift)
             if sp.meshBuiltEyes, let me = tv?.eye ?? mi.eye, me.count >= 4,
@@ -203,7 +223,14 @@ public final class FishTemplate {
         if let hide = ProcessInfo.processInfo.environment["AQ_FISH_HIDE"] {
             for k in hide.split(separator: ",") { for (n, m) in mats where n.hasPrefix(String(k)) { m.transparency = 0; m.writesToDepthBuffer = false } }
         }
-        let g = b.geometry(materials: mats)
+        // fishlook: the generated fins' rims fade out over the last 0.02 of a length (FishFinEdge)
+        var rim: [SIMD2<Float>]? = nil
+        if method == .mesh || method == .meshPhoto {
+            FishDetail.smoothBody(&b)
+            rim = FishFinEdge.soften(&b, fins: ["fins", "pecs"])
+            if rim != nil { for n in ["fins", "pecs"] { if let m = mats[n] { FishFinEdge.apply(to: m) } } }
+        }
+        let g = FishFinEdge.geometry(b, materials: mats, uv2: rim)
         g.name = "fish.\(sp.id).\(method.rawValue)"
         let t = FishTemplate(species: sp, method: method, geometry: g, constants: c)
         cache[key] = t

@@ -21,7 +21,7 @@ extension FishTemplate {
 
     static func makeScull(_ sp: FishSpecies, method: FishMethod, scene: AquariumScene) -> FishTemplate? {
         // round 4: the .appleTV preset takes the species' cheaper mesh where it ships one (the discus)
-        let tv = scene.baseQuality.fishLOD >= 1 ? AquariumFishAssets.info(sp.id)?.mesh?.tv : nil
+        let tv = FishDetail.useTVLevel(sp.id, scene: scene) ? AquariumFishAssets.info(sp.id)?.mesh?.tv : nil   // (fishlook: FishDetail.fullOnTV)
         let key = "\(sp.id).\(method.rawValue).\(ObjectIdentifier(scene).hashValue)" + (tv != nil ? ".tv" : "")
         if let t = scullCache[key] { return t }
         guard let sc = sp.scull, let info = AquariumFishAssets.info(sp.id) else {
@@ -209,7 +209,14 @@ extension FishTemplate {
         if let hide = env["AQ_FISH_HIDE"] {
             for k in hide.split(separator: ",") { for (n, m) in mats where n.hasPrefix(String(k)) { m.transparency = 0; m.writesToDepthBuffer = false } }
         }
-        let g = b.geometry(materials: mats)
+        // fishlook: the generated fins' rims fade out over the last 0.02 of a length (FishFinEdge)
+        var rim: [SIMD2<Float>]? = nil
+        if method == .mesh || method == .meshPhoto {
+            FishDetail.smoothBody(&b)
+            rim = FishFinEdge.soften(&b, fins: ["fins", "pecs"])
+            if rim != nil { for n in ["fins", "pecs"] { if let m = mats[n] { FishFinEdge.apply(to: m) } } }
+        }
+        let g = FishFinEdge.geometry(b, materials: mats, uv2: rim)
         g.name = "fish.\(sp.id).\(method.rawValue)"
         let t = FishTemplate(species: sp, method: method, geometry: g, constants: c)
         scullCache[key] = t
