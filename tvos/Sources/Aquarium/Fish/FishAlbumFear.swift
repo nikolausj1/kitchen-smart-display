@@ -187,6 +187,34 @@ final class FishAlbumFear {
         }
         return d
     }
+    /// Round 6: is p in the wedge behind a resting board (between its back face and the rock it leans on, where its lean
+    /// or the tongs' first tug would close on a body), for an animal of length L? Returns how deep (0...1) and the way out
+    /// (along the board, to its nearer side edge).
+    func wedge(_ p: SIMD3<Float>, L: Float) -> (w: Float, out: SIMD3<Float>) {
+        guard let sc = scene else { return (0, .zero) }
+        var best: Float = 0, out = SIMD3<Float>.zero
+        for o in sc.sleeveObstacles where !o.falling && simd_length(o.velocity) < 1 {
+            let q = o.orientation.inverse.act(p - o.center)
+            let n = o.orientation.act(SIMD3<Float>(0, 0, 1))
+            let backSign: Float = n.z < 0 ? 1 : -1                 // (the face turned to the back of the tank, toward the rock)
+            let zb = q.z * backSign
+            let depth: Float = 22 + 0.4 * L
+            let hx = o.half.x + 0.4 * L, hy = o.half.y + 0.25 * L
+            guard zb > -0.3 * L, zb < depth, abs(q.y) < hy else { continue }
+            let side = hx - abs(q.x)                                // (how far in from the nearer side edge)
+            guard side > -6 else { continue }
+            let w = min(1, (side + 6) / 12)
+            if w > best {
+                best = w
+                var ax = o.orientation.act(SIMD3<Float>(1, 0, 0)); ax.y = 0
+                ax = simd_length(ax) > 1e-3 ? simd_normalize(ax) : SIMD3(1, 0, 0)
+                out = ax * (q.x >= 0 ? 1 : -1)
+                let tk = sc.tank
+                if abs(p.x + out.x * 30) > tk.width / 2 - 0.5 * L { out = -out }
+            }
+        }
+        return (best, out)
+    }
     private var bigInCorridorAt: Double = -100
     /// Round 5, for the sleeve's release gate: no animal longer than about 8 cm has its body (with its fans) in or within
     /// 2 cm of the planned way down or the landing spot (as of the last 0.15 s).
@@ -365,6 +393,17 @@ final class FishAlbumFear {
                 }
                 if d < 0 && b.distance(to: pos) < 0 { Self.noteContact(b.velocity) }
             }
+            // round 6: a board the tongs hold or carry (published as moving but maybe with no velocity): a full-body berth
+            // for a big animal, sized to its fans, whatever velocity it shows
+            if L >= 8 {
+                for o in sc.sleeveObstacles where o.falling && simd_length(o.velocity) <= 3 {
+                    let d = o.distance(to: pos) - 0.6 * L
+                    let B: Float = 10 + 0.4 * L
+                    guard d < B else { continue }
+                    let w = 1 - max(0, d) / B
+                    if w > best { best = w; bdir = Self.clearOf(sc, o, at: pos, tc: 0, L: L) }
+                }
+            }
             st.berth = best; st.berthDir = bdir
             // looming: under a board held above the water (its footprint widened 12 cm each side of its plane, down to
             // 35 cm), move off to the side it is on at a brisk swim; the nearest the surface go first
@@ -450,6 +489,11 @@ final class FishAlbumFear {
                         if tankOK && rockOK && boardOK { adir = c; break }
                     }
                 }
+            }
+            // round 6: a big animal keeps out of the wedge behind a resting board (it is solid to it)
+            if L >= 8 {
+                let wd = wedge(pos, L: L)
+                if wd.w > aw { aw = wd.w; adir = wd.out }
             }
             st.avoid = aw; st.avoidDir = adir
             // (round 4 count: an animal still in the planned way down or on the landing spot while the board is held)
@@ -598,7 +642,8 @@ final class FishAlbumFear {
         pushLimit = max(0.12, max(t.burstBL, 1.2) * m.L / 120)   // (the keep-out may move it no faster than its own burst)
         guard let f = of(scene) else { return }
         f.refresh(scene!.lastUpdateTime ?? 0)
-        guard f.active || !st.calm else { return }
+        // (round 6: a big animal always looks, so the wedge behind a resting board stays solid to it between song changes)
+        guard f.active || !st.calm || (m.L >= 8 && !(scene?.sleeveObstacles.isEmpty ?? true)) else { return }
         currentKind = kind
         f.assess(&st, pos: m.pos, L: m.L, temper: t)
         let L = m.L
@@ -633,6 +678,14 @@ final class FishAlbumFear {
             var fd = st.fleeDir
             if bw > 0.05 { fd.y = min(fd.y, 0) * (1 - bw) }
             var away = fd * (flee * (1 - 0.7 * bw)) + st.berthDir * (bw * 2)
+            // (round 6: a big animal never flees into the planned way down or the landing spot, nor into the wedge behind
+            // a resting board: the lionfish bolted from the splash straight onto the landing spot and the board came down
+            // on it)
+            if L >= 8 && st.avoid > 0.02 {
+                let into = simd_dot(away, -st.avoidDir)
+                if into > 0 { away += st.avoidDir * into }
+                away += st.avoidDir * (st.avoid * 2)
+            }
             away = simd_length(away) > 1e-4 ? simd_normalize(away) : st.fleeDir
             let d0 = simd_length(it.direction) > 1e-5 ? simd_normalize(it.direction) : m.forward
             let d = d0 * (1 - mix) + away * mix
