@@ -173,9 +173,18 @@ public final class AquariumShrimp: AquariumAnimals {
     }
 
     func step(_ ctx: AquariumContext, h: Float) {
-        if FishAlbumFear.trace {
-            while albumFear.count < shrimp.count { albumFear.append(FishAlbumFearState(label: "albumfear.shrimp\(albumFear.count)")) }
-            for i in shrimp.indices { FishAlbumFear.read(scene, &albumFear[i], pos: shrimp[i].pos, L: 3 * k, speed: simd_length(shrimp[i].vel), albumTemper, kind: "shrimp") }
+        while albumFear.count < shrimp.count { albumFear.append(FishAlbumFearState(label: "albumfear.shrimp\(albumFear.count)")) }
+        if FishAlbumFear.trace || FishAlbumFear.needs(scene, albumFear[0]) || albumFear.contains(where: { !$0.calm }) {
+            for i in shrimp.indices {
+                FishAlbumFear.read(scene, &albumFear[i], pos: shrimp[i].pos, L: 3 * k, speed: simd_length(shrimp[i].vel), albumTemper, kind: "shrimp")
+                // albumfish r4: a shrimp under the next album's way down or on its landing spot walks off along the sand
+                if FishAlbumFear.enabled && albumFear[i].avoid > 0.15 && (shrimp[i].mode == .hold || shrimp[i].mode == .pick || shrimp[i].mode == .shuffle) {
+                    var to = shrimp[i].pos + albumFear[i].avoidDir * 20 * k.squareRoot()
+                    to.y = sand(to.x, to.z) + 0.3
+                    shrimp[i].mode = .scurry; shrimp[i].from = shrimp[i].pos; shrimp[i].to = to; shrimp[i].u = 0
+                    shrimp[i].dur = simd_length(to - shrimp[i].pos) / (8 * k.squareRoot()) + 0.4
+                }
+            }
         }
         for i in shrimp.indices {
             var s = shrimp[i]
