@@ -507,7 +507,13 @@ final class FishAlbumFear {
         }
         edges.sort { $0.1 < $1.1 }
         // (never through the board to its far side: that is straight across its path)
-        if faceFirst {
+        // (round 4: a fish already clear of the face but still in front of it, as the couch sees it, slides off past the
+        // nearer edge: a fish hanging in front of a rising or sinking board reads as sitting on it)
+        let clearOfFace = abs(dn) > 4 + 0.4 * L + b.half.z
+        let towardCouch = (nx * side).z > 0.3
+        let ql = b.orientation.inverse.act(r)
+        let overFace = abs(ql.x) < b.half.x + 0.3 * L && abs(ql.y) < b.half.y + 0.3 * L
+        if faceFirst || (clearOfFace && towardCouch && overFace) {
             cands += edges.map { $0.0 }
             cands.append(nx * side)
         } else {
