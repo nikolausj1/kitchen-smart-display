@@ -26,14 +26,16 @@ final class AquariumTongsModel {
         var arms: [Arm] = [], pads: [Pad] = []
         for s: Float in [1, -1] {
             let off = f.open / 2 + pt / 2
-            let c = f.j + pz * (s * off) - py * (pl / 2 - 0.4)
-            pads.append(Pad(c: c, x: px, y: py, z: pz, q: f.padQ))
             // (round 4: the arms cross at the pivot as scissor blades do, side by side along the pivot's axis, so from the
-            // front both read: the front arm on the cover and the rear one beside it, a step where they overlap)
+            // front both read: the front arm on the cover and the rear one beside it; round 5: each jaw goes with its arm)
             var w = simd_cross(f.d, pz)
             w = simd_length(w) > 1e-3 ? simd_normalize(w) : px
-            let e = c + py * (pl / 2) + w * (s * 0.7)
-            let a = simd_normalize(P + w * (s * 0.7) - e)
+            let wPad = px * (simd_dot(w, px) >= 0 ? 1 : -1)
+            let c = f.j + pz * (s * off) - py * (pl / 2 - 0.4) + wPad * (s * 1.1)
+            pads.append(Pad(c: c, x: px, y: py, z: pz, q: f.padQ))
+            // (round 5: 1.1 cm each side of the middle, so a thin gap shows between the two 1.9 cm arms)
+            let e = c + py * (pl / 2)
+            let a = simd_normalize(P + w * (s * 1.1) - e)
             var z = pz * s - a * simd_dot(pz * s, a)
             z = simd_length(z) > 1e-3 ? simd_normalize(z) : simd_normalize(simd_cross(a, SIMD3(1, 0, 0)))
             let x = simd_cross(a, z)
@@ -146,6 +148,12 @@ final class AquariumTongsModel {
     private var shown = true
     private var waterMats: [SCNMaterial] = []
     private var lightShown = SIMD3<Float>(-1, -1, -1)
+    private var armWaterMat: SCNMaterial?
+    private var dimShown: Float = -1
+    /// The arm's plastic as the tank's key dims (round 5, lead: in Night Reef the dark emerald arms vanished against the
+    /// dark blue water and the pale jaws floated by themselves): a paler, brighter mid green that reflects more of the
+    /// little light there is. Not emission: it is still lit only by the key and the environment.
+    static let emeraldDim = SIMD3<Float>(0.10, 0.62, 0.30)
 
     init(scene: AquariumScene) {
         waterNode.name = "tongs.water"
@@ -182,6 +190,7 @@ final class AquariumTongsModel {
         for isWater in [true, false] {
             // moulded emerald with a wet, hard clear coat (the ridge's highlight line); the jaw section and the pads pale grey
             let armM = isWater ? waterMaterial(AquariumTongsModel.emerald, rough: 0.34, coat: 0.85, coatRough: 0.05) : airMaterial(AquariumTongsModel.emerald, rough: 0.3)
+            if isWater { armWaterMat = armM }
             let jawM = isWater ? waterMaterial(AquariumTongsModel.paleGrey, rough: 0.5, coat: 0.3, coatRough: 0.2) : airMaterial(AquariumTongsModel.paleGrey, rough: 0.5)
             var nodes: [SCNNode] = []
             for k in 0..<4 {
@@ -227,6 +236,17 @@ final class AquariumTongsModel {
         // the arms read only by their rim; the tool keeps the key's level, a little of its hue)
         let l2 = simd_dot(ratio, SIMD3<Float>(0.2126, 0.7152, 0.0722))
         ratio = simd_mix(SIMD3(repeating: l2), ratio, SIMD3(repeating: 0.35))
+        // the plastic paler as the key dims (Bright Water and Cardinal Stream keep the dark emerald)
+        let keyLevel = Float(lit.key.intensity) / 1500
+        let dim = max(0, min(1, (1.0 - keyLevel) / 0.5))
+        if abs(dim - dimShown) > 0.02, let am = armWaterMat {
+            dimShown = dim
+            let c = AquariumTongsModel.emerald + (AquariumTongsModel.emeraldDim - AquariumTongsModel.emerald) * dim
+            am.diffuse.contents = AQColor.aq(Double(c.x), Double(c.y), Double(c.z))
+            if ProcessInfo.processInfo.environment["AQ_TONGS_TRACE"] != nil {
+                AquariumSleeveTongs.say(String(format: "  tongs look: key level %.2f, arm paleness %.2f", keyLevel, dim))
+            }
+        }
         guard simd_reduce_max(simd_abs(ratio - lightShown)) > 0.01 else { return }
         lightShown = ratio
         let c = AQColor.aq(Double(ratio.x), Double(ratio.y), Double(ratio.z))
