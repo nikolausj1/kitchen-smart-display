@@ -204,6 +204,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     private var rng: AquariumRandom
     private var sleeves: [Sleeve] = []
     private var pending: [(time: Float, sleeve: Sleeve)] = []
+    private var bigWait: [Int: Float] = [:]   // (albumfish r5: when each pending album began waiting for the big animals)
     private var simTime: Float = 0
     private var particleClock: Float = 0
     private var nextID = 0
@@ -528,6 +529,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 }
                 // round 4: the old album leaves in the net first; this one is let go once the net is clear
                 if !gateOpen(for: s) { break entering }
+                // albumfish r5: not let go while a big animal is in the planned way down (at most 4 s; it is still above the frame)
+                if !s.placeOnly, let sc = scene, let fear = FishAlbumFear.of(sc), !fear.corridorClear() {
+                    let w0 = bigWait[s.id] ?? simTime; bigWait[s.id] = w0
+                    if FishAlbumFear.trace && w0 == simTime { FishAlbumFear.say(String(format: "albumfear: release held for a big animal t=%.2f", simTime)) }
+                    if simTime - w0 < 4 { break entering }
+                    if FishAlbumFear.trace { FishAlbumFear.say(String(format: "albumfear: release after the 4 s wait t=%.2f", simTime)) }
+                }
                 pending.removeFirst()
                 if s.placeOnly { launchPlaced(s) } else { launch(s) }
             }

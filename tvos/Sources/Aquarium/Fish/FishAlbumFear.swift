@@ -174,6 +174,23 @@ final class FishAlbumFear {
     struct Plan { var release: SIMD3<Float>; var rest: SIMD3<Float>; var q: simd_quatf; var half: SIMD3<Float> }
     private(set) var plan: Plan?
     private var planWasLive = false
+    /// Round 5: how far p is from the next album's planned way down or landing pose (cm; 1e4 with no plan). For brains
+    /// that pick their own goals (the lionfish's hover and rest spots): do not choose one there.
+    func planClearance(_ p: SIMD3<Float>) -> Float {
+        guard let pl = plan, let sc = scene else { return 1e4 }
+        let a = SIMD3<Float>(pl.release.x, min(pl.release.y, sc.tank.waterline), pl.release.z), ab = pl.rest - a
+        let u0 = max(0, min(1, simd_dot(p - a, ab) / max(1e-3, simd_length_squared(ab))))
+        var d: Float = 1e4
+        for du: Float in [-0.12, 0, 0.12] {
+            let bx = AquariumMovingObstacle(center: a + ab * max(0, min(1, u0 + du)), orientation: pl.q, half: pl.half, velocity: .zero, falling: false)
+            d = min(d, bx.distance(to: p))
+        }
+        return d
+    }
+    private var bigInCorridorAt: Double = -100
+    /// Round 5, for the sleeve's release gate: no animal longer than about 8 cm has its body (with its fans) in or within
+    /// 2 cm of the planned way down or the landing spot (as of the last 0.15 s).
+    func corridorClear() -> Bool { now - bigInCorridorAt > 0.15 }
     func publishPlan(_ p: Plan?, time: Double) {
         if let p { plan = p; planWasLive = true; return }
         // launched (no longer pending): keep it until the board has landed
@@ -403,7 +420,10 @@ final class FishAlbumFear {
                 }
                 let d = dmin - 0.3 * L
                 inCorridor = d < 0
-                let R: Float = 10 + 0.5 * L
+                // (round 5: a big animal anywhere near the slab holds the release, see `corridorClear`)
+                // (10 cm to spare: the board comes down tilted and turning, not in its rest pose)
+                if L >= 8 && dmin - 0.5 * L < 10 { bigInCorridorAt = now }
+                let R: Float = 10 + (L >= 8 ? 0.9 : 0.5) * L   // (big bodies and fans start clearing earlier)
                 if d < R {
                     aw = 1 - max(0, d) / R
                     // the thin way: off its face to the side it is on; past an edge when that is nearer
@@ -414,11 +434,21 @@ final class FishAlbumFear {
                     if simd_length(ax) < 0.2 { ax = SIMD3(1, 0, 0) }
                     n = simd_normalize(n); ax = simd_normalize(ax)
                     let dn = simd_dot(r, n), da = simd_dot(r, ax)
-                    var dir = n * (dn >= 0 ? 1 : -1)
-                    if pl.half.x - abs(da) < 6 { dir = ax * (da >= 0 ? 1 : -1) }
-                    let q = pos + dir * 10
-                    if q.z > -1 - 0.2 * L || q.z < -sc.tank.depth + 1 + 0.2 * L || abs(q.x) > sc.tank.width / 2 - 2 { dir = ax * (da >= 0 ? 1 : -1) }
-                    adir = dir
+                    // (r5: the first way that is open water: off the face, past the nearer edge, past the other edge; a big fish
+                    // wedged against the rock under a leaning album went into the rock and was pushed back under the board)
+                    let face = n * (dn >= 0 ? 1 : -1), edge = ax * (da >= 0 ? 1 : -1)
+                    let cands = pl.half.x - abs(da) < 6 ? [edge, face, -edge] : [face, edge, -edge]
+                    adir = cands[0]
+                    for c in cands {
+                        let q = pos + c * (10 + 0.4 * L)
+                        // (room the animal's own body limits allow: a lionfish keeps its centre 0.4 L off the front glass and
+                        // 0.6 L plus 4 cm off the floor)
+                        let tankOK = q.z < -1 - 0.4 * L && q.z > -sc.tank.depth + 1 + 0.4 * L && abs(q.x) < sc.tank.width / 2 - 2 - 0.4 * L
+                            && q.y > 2 + 0.6 * L && q.y < sc.tank.waterline - 2
+                        let rockOK = (sc.hardscape?.distance(to: q) ?? 99) > 0.35 * L
+                        let boardOK = FishAlbumKeepOut.distance(sc, q) > 0.4 * L   // (nor into the old album still standing)
+                        if tankOK && rockOK && boardOK { adir = c; break }
+                    }
                 }
             }
             st.avoid = aw; st.avoidDir = adir
@@ -426,7 +456,10 @@ final class FishAlbumFear {
             if Self.trace, !looming.isEmpty, inCorridor { Self.noteInCorridor() }
             // the counts a viewer sees: the body inside a board
             // (the published box is the board plus 0.3 cm each side: an animal perched on the face is not inside it)
-            if Self.trace { for o in sc.sleeveObstacles where o.distance(to: pos) < -0.35 { Self.noteBodyInside(); break } }
+            if Self.trace { for o in sc.sleeveObstacles where o.distance(to: pos) < -0.35 {
+                Self.noteBodyInside()
+                if L >= 8 { Self.say(String(format: "albumfear: BODY INSIDE t=%.2f %@ L %.0f at (%.1f %.1f %.1f) board (%.1f %.1f %.1f) v (%.0f %.0f %.0f) berth %.2f avoid %.2f", now, Self.currentKind, L, pos.x, pos.y, pos.z, o.center.x, o.center.y, o.center.z, o.velocity.x, o.velocity.y, o.velocity.z, st.berth, st.avoid)) }
+                break } }
             if t.style == .bolt { st.fear = max(st.fear, 0.45 * best) }
             else if best > 0.2 { st.freeze = 0 }   // a board coming down on it: it scuttles off after all
             // the new board: a curious animal comes over to look once calm
@@ -629,14 +662,15 @@ final class FishAlbumFear {
         }
         // round 3: off the next album's way down and landing spot at its normal pace, long before it comes (no startle)
         if st.avoid > 0.02 && bw < 0.05 && flee < 0.3 && st.loom < 0.02 {
-            let w = min(0.7, st.avoid * t.planAvoid)
+            let w = min(L >= 8 ? 0.9 : 0.7, st.avoid * t.planAvoid * (L >= 8 ? 1.3 : 1))
             let d0 = simd_length(it.direction) > 1e-5 ? simd_normalize(it.direction) : m.forward
             var dw = d0
             let into = simd_dot(dw, -st.avoidDir)
             if into > 0 { dw += st.avoidDir * into }          // no further in
             dw = dw * (1 - w) + st.avoidDir * w
             it.direction = simd_normalize(dw + SIMD3(0, 1e-4, 0))
-            it.speed = max(it.speed, m.sp.cruiseBL * L * min(1, 0.4 + st.avoid))
+            // (a big animal clears at a purposeful swim, so the release is never held long)
+            it.speed = max(it.speed, (L >= 8 ? max(m.sp.cruiseBL, 0.5 * t.burstBL) : m.sp.cruiseBL) * L * min(1, 0.4 + st.avoid))
             if !scull, it.gait == .hover && it.speed > 0.5 * m.sp.cruiseBL * L { it.gait = .steady }
         }
         // after a splash the fish in the top of the water go down out of the way for a few seconds (the next board comes

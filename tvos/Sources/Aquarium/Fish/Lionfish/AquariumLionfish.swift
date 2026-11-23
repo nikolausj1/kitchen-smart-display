@@ -415,7 +415,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                         // (motion 3: z -34 to -16, was -22 to -9: the front clamp holds its centre at about -11, so goals in front
                         // of it were never reached and it hung pressed to the front glass facing the room, 45 s head-on)
                         goal = SIMD3(rng.range(-halfW, halfW), rng.range(24, 48), rng.range(-34, -16))
-                        if (scene?.hardscape?.distance(to: goal) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, goal) > motor.L * 0.9
+                        if (scene?.hardscape?.distance(to: goal) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, goal) > motor.L * 0.9 && (FishAlbumFear.of(scene)?.planClearance(goal) ?? 1e4) > motor.L
                             && reefGap(goal).d > motor.L * 1.1 { break }   // (r3: and clear of the corals)
                     }
                 }
@@ -441,7 +441,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                 goal = motor.pos
                 for _ in 0..<10 {
                     let g = SIMD3<Float>(max(-halfW, min(halfW, motor.pos.x + rng.range(-25, 25))), rng.range(24, 48), rng.range(-34, -16))
-                    if (scene?.hardscape?.distance(to: g) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, g) > motor.L * 0.9
+                    if (scene?.hardscape?.distance(to: g) ?? 99) > motor.L * 0.9 && FishAlbumKeepOut.distance(scene, g) > motor.L * 0.9 && (FishAlbumFear.of(scene)?.planClearance(g) ?? 1e4) > motor.L
                         && reefGap(g).d > motor.L * 1.1 { goal = g; break }   // (r3: and clear of the corals)
                 }
                 goal.z = min(goal.z, -16)
