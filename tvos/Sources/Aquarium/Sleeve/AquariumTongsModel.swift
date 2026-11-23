@@ -126,7 +126,7 @@ final class AquariumTongsModel {
 
     {
         float tg_r = pow(1.0 - abs(dot(normalize(_surface.normal), normalize(_surface.view))), 3.0);
-        _surface.emission.rgb += tg_r * float3(0.03, 0.09, 0.05);
+        _surface.emission.rgb += tg_r * float3(0.05, 0.16, 0.10);
     }
     """
 
@@ -216,7 +216,11 @@ final class AquariumTongsModel {
         let kc = rgb(lit.keyClean.color) * Float(max(1, lit.keyClean.intensity))
         var ratio = simd_clamp(k / simd_max(kc, SIMD3(repeating: 1e-3)), SIMD3(repeating: 0.02), SIMD3(repeating: 2.5))
         let lum = simd_dot(ratio, SIMD3<Float>(0.2126, 0.7152, 0.0722))
-        if lum < 0.3 { ratio *= 0.3 / max(1e-3, lum) }
+        if lum < 0.6 { ratio *= 0.6 / max(1e-3, lum) }
+        // (most of the tint out: under Night Reef's blue key the green plastic times the blue light came out black and
+        // the arms read only by their rim; the tool keeps the key's level, a little of its hue)
+        let l2 = simd_dot(ratio, SIMD3<Float>(0.2126, 0.7152, 0.0722))
+        ratio = simd_mix(SIMD3(repeating: l2), ratio, SIMD3(repeating: 0.35))
         guard simd_reduce_max(simd_abs(ratio - lightShown)) > 0.01 else { return }
         lightShown = ratio
         let c = AQColor.aq(Double(ratio.x), Double(ratio.y), Double(ratio.z))
