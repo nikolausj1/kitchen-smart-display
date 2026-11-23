@@ -844,11 +844,14 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     /// that should never sit across a cover asks this.
     func inSleeveVolume(_ p: SIMD3<Float>, margin: Float = 2, frontOnly: Bool = false) -> Bool {
         for s in landingSpots where s.kind == .leanOnRock || s.kind == .leanOnWood {
-            let half = sleeveSide / 2 + margin
+            // (albumlook round 3: the rests lean 55 to 65 degrees and are turned off the spot's yaw: the zone is 3 cm
+            // wider and reaches back as far as a 55 degree lean; it was sized for a board standing at the spot's 70 to
+            // 77 degrees. The full turned footprint emptied the back of Bright Water of its plants)
+            let half = sleeveSide / 2 + 3 + margin
             let lx = (p.x - s.base.x) * cos(s.yaw) - (p.z - s.base.z) * sin(s.yaw)
             let lz = (p.x - s.base.x) * sin(s.yaw) + (p.z - s.base.z) * cos(s.yaw)
             guard abs(lx) < half else { continue }
-            let back = sleeveSide * cos(s.leanAngle) + 4 + margin
+            let back = sleeveSide * cos(min(s.leanAngle, 55 * Float.pi / 180)) + 4 + margin
             if lz > (frontOnly ? -2 : -back) && p.y < s.base.y + sleeveSide + 4 { return true }
         }
         return false
@@ -988,11 +991,13 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
     func clearZones(includeLeans: Bool = true) -> [SIMD4<Float>] {
         var z = [SIMD4<Float>]()
         for s in landingSpots where includeLeans || s.leanAngle == 0 {
-            let half = sleeveSide / 2 + 2
+            let half = sleeveSide / 2 + 2 + (s.leanAngle > 0 ? 3 : 0)
             if s.kind == .woodFork { continue }
             if s.leanAngle > 0 {
                 // the footprint of a 47 cm sleeve at its lean, and the column in front of it to the glass
-                let back = sleeveSide * cos(s.leanAngle) + 6
+                // (albumlook round 3: as far back as the leaning rests' boards reach, 55 degrees; the full turned
+                // footprint of inSleeveVolume emptied the whole back of Bright Water of its vallisneria)
+                let back = sleeveSide * cos(min(s.leanAngle, 55 * Float.pi / 180)) + 6
                 z.append(SIMD4(s.base.x - half, s.base.x + half, s.base.z - back, 0))
             } else {
                 z.append(SIMD4(s.base.x - half * 0.7, s.base.x + half * 0.7, s.base.z - sleeveSide * 0.6, min(0, s.base.z + 2)))
