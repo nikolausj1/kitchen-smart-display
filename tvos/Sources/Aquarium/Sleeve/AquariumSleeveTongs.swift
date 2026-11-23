@@ -244,6 +244,8 @@ final class AquariumSleeveTongs {
         for kind in ["top", "side", "flat"] {
             for ins: Float in [12, 8, 4.5, 1.5] { for inPlane in [true, false] { for var c in base where c.kind == kind { c.ins = ins; c.inPlane = inPlane; all.append(c) } } }
         }
+        // the other two ways in, after the first has been tried everywhere
+        for appr in [1, 2] { for var c in all where c.appr == 0 { c.appr = appr; all.append(c) } }
         // round 4 (zero fall-backs): (a) clear of rock, wood and the soft bodies; (b) brushing soft bodies (tentacles and
         // leaves part round a short brush; rock, wood and glass still never cut); (c) as (b), the foot ploughing deeper
         // through gravel as it is dragged clear (a furrow and silt, as a real board does)
@@ -347,6 +349,9 @@ final class AquariumSleeveTongs {
         /// The last 15 cm in along the board's own plane (true) or along the arms (false: from in front and above,
         /// for a board leaning back toward the light bar, where the in-plane way in runs into the bar's lane).
         var inPlane = true
+        /// How the open jaws come in to the hover: 0 down in front and straight back in, 1 a curve in from the front,
+        /// 2 straight down along the arms.
+        var appr = 0
     }
 
     /// Where the jaws may take it, best first: the top edge 25 to 40 percent in from the seeded corner, the rest of
@@ -432,7 +437,9 @@ final class AquariumSleeveTongs {
         dIn = simd_length(dIn) > 0.2 ? simd_normalize(dIn) : e0
         if simd_dot(dIn, e0) < 0.25 { dIn = simd_normalize(dIn + e0 * (0.25 - simd_dot(dIn, e0))) }
         let way = c.inPlane ? e0 * (c.ins + 3) + d * 1 : dIn * (c.ins + 3)
-        for (j, o) in [(g0, openMax), (g0, thick), (g0 + way, openMax), (g0 + way * 0.5, openMax), (g0 + way + n0 * 9 + SIMD3(0, 4, 0), openMax)] {
+        var pts: [(SIMD3<Float>, Float)] = [(g0, openMax), (g0, thick), (g0 + way, openMax), (g0 + way * 0.5, openMax)]
+        if c.appr == 0 { pts += [(g0 + way + n0 * 12 + SIMD3(0, 2, 0), openMax), (g0 + way + n0 * 6 + SIMD3(0, 1, 0), openMax)] }
+        for (j, o) in pts {
             let f = Frame(j: j, d: d, open: o, padQ: pq, ax: x0, aq: q0, phase: .descend, held: false, free: false)
             if toolFault(f) != nil { return false }
             if o > thick + 0.1, padsInAlbum(f) != nil { return false }
@@ -479,9 +486,17 @@ final class AquariumSleeveTongs {
         let kS = max(10, (tank.height + 22 - hover.y) / max(0.3, uS.y))
         let startP = hover + uS * kS
         var lat = simd_cross(d0, SIMD3(0, 0, 1)); lat = simd_length(lat) > 1e-3 ? simd_normalize(lat) : SIMD3(1, 0, 0)
-        let ctrl1 = startP + (hover - startP) * 0.4 + lat * m.appCurve
+        // (round 4: down in front of the board, 12 cm out, then straight back in to the hover: the open jaws never sweep
+        // across the board)
+        let front = hover + n0 * 12 + SIMD3(0, 2, 0)
+        let ctrl1: SIMD3<Float>
+        let ctrl2: SIMD3<Float>
+        switch c.appr {
+        case 0: ctrl1 = SIMD3<Float>(front.x, max(front.y + 14, (startP.y + front.y) * 0.5), front.z) + lat * m.appCurve; ctrl2 = front
+        case 1: ctrl1 = startP + (hover - startP) * 0.4 + lat * m.appCurve; ctrl2 = hover + n0 * 9 + SIMD3(0, 4, 0)
+        default: ctrl1 = startP + (hover - startP) * 0.4 + lat * m.appCurve; ctrl2 = hover + d0 * 6
+        }
         // (the jaws come to the hover from in front of the board and a little above, not straight down from above it)
-        let ctrl2 = hover + n0 * 9 + SIMD3(0, 4, 0)
         var dStart = simd_quatf(angle: side * 0.12, axis: SIMD3(0, 1, 0)).act(d0)
         dStart = simd_normalize(dStart + SIMD3(0, 0, 0.05))
         let ts = m.ts
