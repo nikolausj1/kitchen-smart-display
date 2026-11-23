@@ -477,6 +477,11 @@ public final class AquariumMoray: AquariumAnimals, FishSocial {
         }
         if let nb = world.netBox { l = max(l, 1.2 * (1 - nb.distance(to: p) / 40)) }
         for o in scene?.sleeveObstacles ?? [] where o.falling || simd_length(o.velocity) > 2 { l = max(l, 1 - o.distance(to: p) / 35) }
+        // (albumfish r4: the next album's planned landing near the den, from the moment it is planned)
+        if FishAlbumFear.enabled, let pl = FishAlbumFear.of(scene)?.plan {
+            let rb = AquariumMovingObstacle(center: pl.rest, orientation: pl.q, half: pl.half, velocity: .zero, falling: false)
+            l = max(l, 0.8 * (1 - rb.distance(to: p) / 30))
+        }
         return max(0, min(1, l))
     }
 
