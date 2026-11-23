@@ -229,6 +229,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let sleeves: [Sleeve]
         var rng: AquariumRandom
         var banned = Set<Int>()
+        /// Albumlook round 7: the animals longer than about 8 cm (true cm position, length), as they were when the plan
+        /// was asked for: a landing whose way down or rest pose holds one costs more (it goes elsewhere when it can).
+        var bigAnimals: [(p: SIMD3<Float>, L: Float)] = []
         init(sleeves: [Sleeve], rng: AquariumRandom) { self.sleeves = sleeves; self.rng = rng }
         var visible: [Sleeve] { sleeves.filter { $0.state != .buried && $0.state != .netted } }
         func occupants(_ spot: Int) -> [Sleeve] { visible.filter { $0.spot == spot && ($0.state == .resting || $0.state == .falling) } }
@@ -299,6 +302,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var stuckSince: Float = -1
         var handOff = false
         var handOffTime: Float = -1
+        /// Albumlook round 7: spots this song will not take (a big animal stayed in the way: re-planned), the old album's
+        /// spot(s) as of the first plan, and how many re-plans so far.
+        var bannedSpots = Set<Int>()
+        var leavingSpots = Set<Int>()
+        var replans = 0
+        var replanSeen: Float = -1
         /// Albumlook round 2: held in view above the water for a moment before it is let go (a hand above the frame):
         /// until `holdUntil` the body sits at its planned release pose plus a small hand sway, asleep (no physics, zero
         /// velocity published); then the planned release state is restored exactly and it falls as planned.
@@ -496,7 +505,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                     b.x += fwd * 0.25
                 }
                 if e.easeLeft == 0 { logClearance(e, "still through after easing") }
-            } else { e.easeLeft = 0; logClearance(e, "at rest") }
+            } else {
+                e.easeLeft = 0; logClearance(e, "at rest")
+                if !tongsCanGrip(center: e.body.x, q: e.body.q) { print("Aquarium: album \(e.id) at rest: WARNING no edge the tongs can take (wood or rock over every edge)") }
+            }
         }
         hPre = DispatchTime.now().uptimeNanoseconds - pre0
         while simTime + dt <= t + 1e-6 {
@@ -529,11 +541,30 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 }
                 // round 4: the old album leaves in the net first; this one is let go once the net is clear
                 if !gateOpen(for: s) { break entering }
+                // (round 7: a new plan is published to the fish for 0.3 s before the gate trusts their answer about it)
+                if s.replans > 0 {
+                    if s.replanSeen < 0 { s.replanSeen = simTime }
+                    if simTime - s.replanSeen < 0.3 { break entering }
+                }
                 // albumfish r5: not let go while a big animal is in the planned way down (at most 4 s; it is still above the frame)
                 if !s.placeOnly, let sc = scene, let fear = FishAlbumFear.of(sc), !fear.corridorClear() {
                     let w0 = bigWait[s.id] ?? simTime; bigWait[s.id] = w0
                     if FishAlbumFear.trace && w0 == simTime { FishAlbumFear.say(String(format: "albumfear: release held for a big animal t=%.2f", simTime)) }
+                    if w0 == simTime { print(String(format: "Aquarium: album %d gate wait begins t=%.2f (spot '%@')", s.id, simTime, s.spot >= 0 ? spots[s.spot].name : "flat")) }
                     if simTime - w0 < 4 { break entering }
+                    // albumlook round 7: still in the way after 4 s: this spot is not taken for this song; plan another
+                    // (the board has not been shown, so the change is invisible), wait again; after two re-plans it goes
+                    if asynchronous && s.replans < 2 {
+                        s.replans += 1
+                        if s.spot >= 0 { s.bannedSpots.insert(s.spot) }
+                        s.bannedSpots.formUnion(s.leavingSpots)
+                        print(String(format: "Aquarium: album %d re-planned (%d) t=%.2f: a big animal stayed in the way to '%@'", s.id, s.replans, simTime, s.spot >= 0 ? spots[s.spot].name : "flat"))
+                        bigWait[s.id] = nil; s.replanSeen = -1
+                        prepLock.lock(); s.prep = .built; prepLock.unlock()
+                        s.planRequested = false
+                        break entering
+                    }
+                    print(String(format: "Aquarium: album %d let go regardless t=%.2f (a big animal still in the way after %d re-plans)", s.id, simTime, s.replans))
                     if FishAlbumFear.trace { FishAlbumFear.say(String(format: "albumfear: release after the 4 s wait t=%.2f", simTime)) }
                 }
                 pending.removeFirst()
@@ -826,7 +857,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if let c = spotCache { return c }
         buildKeepOut()
         let authored = ground?.landingSpots ?? []
-        let all = authored + discoverSpots(avoiding: authored)
+        // (round 7: no found spot on the reef's live rock: its drawn surface-net rock stands well proud of the contacts'
+        // field, and boards there rested 2 to 6 mm inside it)
+        let all = authored + discoverSpots(avoiding: authored).filter { !$0.name.contains("live rock") }
         spotCache = all
         return all
     }
@@ -966,6 +999,67 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     /// Live: plan on the background queue (after the art, which the same serial queue builds first) against a
     /// copy of the sleeves as they are now, with the sleeve's own random stream.
+    /// Albumlook round 7: where the big animals are now (render thread): every visible animal geometry 8 to 60 cm long (a
+    /// fish's body or fans; a school's batch, which spans the school, is longer and left out), in this node's true cm.
+    private func bigAnimalSnapshot() -> [(p: SIMD3<Float>, L: Float)] {
+        guard let sc = scene else { return [] }
+        var out: [(p: SIMD3<Float>, L: Float)] = []
+        for a in sc.animals {
+            a.node.enumerateHierarchy { n, _ in
+                guard n.geometry != nil, !n.isHidden, n.parent?.isHidden != true else { return }
+                let (mn, mx) = n.boundingBox
+                let wt = n.simdWorldTransform
+                let sx = simd_length(SIMD3(wt.columns.0.x, wt.columns.0.y, wt.columns.0.z))
+                let e = (SIMD3<Float>(mx) - SIMD3<Float>(mn)) * sx
+                let L = max(e.x, max(e.y, e.z))
+                guard L >= 8, L <= 60 else { return }
+                let c = (SIMD3<Float>(mx) + SIMD3<Float>(mn)) / 2
+                out.append((node.simdConvertPosition(n.simdConvertPosition(c, to: nil), from: nil), L))
+            }
+        }
+        return out
+    }
+
+    /// Albumlook round 7: how close the nearest big animal is to a pose's rest slab or to its way down (the slab lifted
+    /// straight up to the surface), less half its length (cm; 1e4 with none).
+    private func bigAnimalRoom(_ ctx: PlanContext, center: SIMD3<Float>, q: simd_quatf) -> Float {
+        guard !ctx.bigAnimals.isEmpty else { return 1e4 }
+        let half = SIMD3<Float>(physics.half, physics.half, physics.thickness / 2 + 0.3)
+        var d: Float = 1e4
+        for k in 0...4 {
+            let c = SIMD3(center.x, center.y + (tank.waterline - center.y) * Float(k) / 4, center.z)
+            let box = AquariumMovingObstacle(center: c, orientation: q, half: half, velocity: .zero, falling: false)
+            for a in ctx.bigAnimals { d = min(d, box.distance(to: a.p) - 0.5 * a.L) }
+        }
+        return d
+    }
+
+    /// Albumlook round 7 (tongs): can the tongs take this pose? Their jaws are 13 cm long and come down over an edge: the
+    /// board needs one stretch of edge about 6 cm long with about 16 cm of open water over it, along the top edge (straight
+    /// up) or the upper third of a side edge (outward along the board). Contacts' field, unpadded.
+    private func tongsCanGrip(center: SIMD3<Float>, q: simd_quatf) -> Bool {
+        guard let sc = scapeCache else { return true }
+        let h = physics.half
+        func open(_ p: SIMD3<Float>, _ dir: SIMD3<Float>) -> Bool {
+            for k in 1...8 where sc.contactDistance(to: p + dir * (Float(k) * 2)) < 1.5 { return false }
+            return true
+        }
+        func run(_ pts: [SIMD3<Float>], _ dir: (SIMD3<Float>) -> SIMD3<Float>) -> Bool {
+            var n = 0
+            for l in pts {
+                if open(center + q.act(l), dir(l)) { n += 1; if n >= 4 { return true } } else { n = 0 }   // 4 samples 2 cm apart: 6 cm
+            }
+            return false
+        }
+        let top = stride(from: -h + 1, through: h - 1, by: 2).map { SIMD3<Float>($0, h, 0) }
+        if run(top, { _ in SIMD3(0, 1, 0) }) { return true }
+        for sx: Float in [-1, 1] {
+            let side = stride(from: h / 3, through: h - 1, by: 2).map { SIMD3<Float>(sx * h, $0, 0) }
+            if run(side, { _ in q.act(SIMD3(sx, 0, 0)) }) { return true }
+        }
+        return false
+    }
+
     private func requestPlan(_ s: Sleeve) {
         s.planRequested = true
         let snapshot: [Sleeve] = sleeves.map { o in
@@ -975,7 +1069,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             g.state = o.state; g.spot = o.spot
             return g
         }
-        let ctx = PlanContext(sleeves: snapshot, rng: AquariumRandom(seed: seed).fork("sleeve.plan.\(s.id)"))
+        let ctx = PlanContext(sleeves: snapshot, rng: AquariumRandom(seed: seed).fork("sleeve.plan.\(s.id)\(s.replans > 0 ? ".r\(s.replans)" : "")"))
+        ctx.bigAnimals = bigAnimalSnapshot()
         prepQueue.async { [self] in
             let t0 = Date()
             let ok = s.placeOnly ? planPlace(s, ctx: ctx) : plan(s, ctx: ctx)
@@ -1112,6 +1207,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // albumlook: square to the glass (under 10 degrees off it) or within 12 degrees of upright wins only when
                 // no other pose exists
                 if ry < 0.175 || lean > 78 * .pi / 180 { score += 15 }
+                // round 7 (tongs): no rest pose the tongs cannot take (wood or rock within their reach over every edge)
+                if !tongsCanGrip(center: r.center, q: r.q) { continue }
+                // round 7: a big animal in the way down or on the spot (the lionfish beside Night Reef's centre rock): go
+                // elsewhere when there is an elsewhere
+                let room = bigAnimalRoom(ctx, center: r.center, q: r.q)
+                if room < 10 { score += 12 + (10 - max(-10, room)) * 0.4 }
                 if !readable { score += mostlySeen ? (s.imperfect ? -1.5 : partlyHiddenCost) : 50 }
                 if s.imperfect && !scoreGentle {
                     // (none of the composition penalties: it lies as it fell)
@@ -1534,6 +1635,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             s.flat = s.imperfect && (fe.map { $0 == "1" } ?? (AquariumSleeveSticker.hash(s.track.key + "#flat") % 100 < 30))
         }
         var forcedArrival: Arrival?
+        ctx.banned.formUnion(s.bannedSpots)   // (round 7: spots a big animal kept, and the old album's)
         var chosen: (pick: (score: Float, x: SIMD3<Float>, q: simd_quatf, v: SIMD3<Float>, w: SIMD3<Float>, time: Float, clearance: Float, att: Float), tgt: (center: SIMD3<Float>, q: simd_quatf), st: FallStyle, spot: Int, arrival: Arrival, fallback: Bool, sway: SIMD3<Float>, roll: Float)?
         // plan, then check the predicted way down against the hardscape: a release whose path still comes within
         // a centimetre of wood or stone (a branch over the spot, a stone top it would skid over) bans that spot
@@ -1548,6 +1650,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // everything still standing (or falling) goes when this one breaks the surface: plan as if it
             // had gone, but away from where it stands now (preferFree)
             let leaving = ctx.visible.filter { $0 !== s && ($0.state == .resting || $0.state == .falling || $0.state == .propped || $0.state == .knocked) }
+            s.leavingSpots.formUnion(leaving.map(\.spot).filter { $0 >= 0 })
 
             func planLeanAny() -> Bool {
                 if let (i, pose) = planLean(ctx: ctx, for: s, preferFree: true, ignore: leaving) { s.spot = i; s.target = pose; return true }
@@ -1663,6 +1766,8 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         guard let c = chosen else {
             // (an imperfect pose found no way down: plan the textbook lean instead, never no song; layout J)
             if s.imperfect { s.imperfect = false; s.imperfectOff = true; ctx.banned.removeAll(); return plan(s, ctx: ctx) }
+            // (round 7: the spots a big animal kept are all out: never no album; plan as if none were banned)
+            if !s.bannedSpots.isEmpty { s.bannedSpots.removeAll(); ctx.banned.removeAll(); return plan(s, ctx: ctx) }
             return false
         }
         let (pick, tgt, st) = (c.pick, c.tgt, c.st)
