@@ -90,7 +90,7 @@ final class AquariumSleeveTongs {
     /// Jaws to the pivot. Long enough to reach an album lying on the bed with the pivot above the frame.
     let reach: Float = 118
     let openMax: Float = 7
-    static let padLen: Float = 3.0, padWidth: Float = 2.0, padThick: Float = 0.45
+    static let padLen: Float = 13.0, padWidth: Float = 2.1, padThick: Float = 0.45
     static let armWidth: Float = 1.9, armThick: Float = 0.6, armLen: Float = 150
 
     // the album
@@ -107,6 +107,10 @@ final class AquariumSleeveTongs {
     private var slipPlanned = false
     private var gripKind = ""
     private var gripFrac: Float = 0
+    private var gripIns: Float = 0
+    /// Planning tier (round 4): soft bodies are hard limits only in the first; the gravel plough limit (cm).
+    private var softStrict = true
+    private var plowTol: Float = 1.3
     private var visits = 0
     private var planMs: Double = 0
     private var tries = 0
@@ -143,7 +147,14 @@ final class AquariumSleeveTongs {
     private var livePen: [Float] = [], livePos: [SIMD3<Float>] = []
     private var prevJ = SIMD3<Float>(repeating: 0), prevGrip = SIMD3<Float>(repeating: 0)
 
+    /// AQ_STDERR_LOG=<path>: the app's stderr goes to this file (the simulator's console capture came back empty; the
+    /// fish worker's AQ_ALBUM_FEAR_TRACE writes to stderr). Test runs only.
+    private static let stderrOnce: Void = {
+        if let p = ProcessInfo.processInfo.environment["AQ_STDERR_LOG"] { _ = freopen(p, "a", stderr); setvbuf(stderr, nil, _IONBF, 0) }
+    }()
+
     init(scene: AquariumScene, drops: AquariumAirDrops, buildVisuals: Bool) {
+        _ = AquariumSleeveTongs.stderrOnce
         tank = scene.tank
         self.drops = drops
         fixture = AquariumTank.fixture(scene.tank)
@@ -227,16 +238,33 @@ final class AquariumSleeveTongs {
         var why: [String] = []
         var ok = false
         if trace { let u = q0.act(SIMD3<Float>(0, 1, 0)), n = q0.act(SIMD3<Float>(0, 0, 1)); AquariumSleeveTongs.say(String(format: "  tongs plan album at (%.1f %.1f %.1f) up (%.2f %.2f %.2f) n (%.2f %.2f %.2f)", x0.x, x0.y, x0.z, u.x, u.y, u.z, n.x, n.y, n.z)) }
-        search: for c in candidates(seed: seed) {
+        let base = candidates(seed: seed)
+        var all: [Candidate] = []
+        // the top edge at every depth first (the deepest first), then the side edges: a top grip hangs the board straight
+        for kind in ["top", "side", "flat"] {
+            for ins: Float in [12, 8, 4.5, 1.5] { for inPlane in [true, false] { for var c in base where c.kind == kind { c.ins = ins; c.inPlane = inPlane; all.append(c) } } }
+        }
+        // the other two ways in, after the first has been tried everywhere
+        for appr in [1, 2] { for var c in all where c.appr == 0 { c.appr = appr; all.append(c) } }
+        // round 4 (zero fall-backs): (a) clear of rock, wood and the soft bodies; (b) brushing soft bodies (tentacles and
+        // leaves part round a short brush; rock, wood and glass still never cut); (c) as (b), the foot ploughing deeper
+        // through gravel as it is dragged clear (a furrow and silt, as a real board does)
+        search: for tier in 0..<3 {
+          softStrict = tier == 0
+          plowTol = tier == 2 ? 2.2 : 1.3
+          if tier > 0 && trace { AquariumSleeveTongs.say("  tongs: no clean path, tier \(tier) (\(tier == 1 ? "brushing soft bodies" : "ploughing deeper"))") }
+          let tierEnd: Double = [1200, 2200, 3800][tier]
+          tierLoop: for c in all {
             for hv in handVariants(c) {
                 // (cheap first: the open jaws at the edge and at the hover above it, before the whole visit is run)
                 if !staticOK(c, hv) { continue }
                 tries += 1
-                if simulate(c, hand: hv, motion: motion) { ok = true; gripKind = c.kind; gripFrac = c.frac; break search }
+                if simulate(c, hand: hv, motion: motion) { ok = true; gripKind = c.kind + (tier > 0 ? "/t\(tier)" : ""); gripFrac = c.frac; gripIns = c.ins; break search }
                 if why.count < 6 { why.append(c.kind + String(format: " %.2f: ", c.frac) + refusal) }
                 if trace { AquariumSleeveTongs.say(String(format: "  tongs try %d %@ %.2f d=(%.2f %.2f %.2f): %@", tries, c.kind, c.frac, hv.x, hv.y, hv.z, refusal)) }
-                if Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6 > 1500 { why.append("out of time"); break search }
+                if Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6 > tierEnd { why.append("tier \(tier) out of time"); break tierLoop }
             }
+          }
         }
         planMs = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
         if !ok { refusal = why.joined(separator: "; "); frames = [] }
@@ -275,8 +303,8 @@ final class AquariumSleeveTongs {
         footLine = (SIMD3(a.x, sand(a.x, a.z), a.z), SIMD3(b.x, sand(b.x, b.z), b.z))
         frameMs = max(frameMs, Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
         let dur = Float(frames.count) / 120
-        AquariumSleeveTongs.say(String(format: "Aquarium: tongs %@ from the %@, album %d at (%.1f, %.1f, %.1f), grip %@ %.2f%@, visit %.2f s, t=%.2f (planned in %.1f ms off the frame, %d tries)",
-                     style.rawValue, side > 0 ? "right" : "left", s.id, x0.x, x0.y, x0.z, gripKind, gripFrac, slipPlanned ? ", a slip" : "",
+        AquariumSleeveTongs.say(String(format: "Aquarium: tongs %@ from the %@, album %d at (%.1f, %.1f, %.1f), grip %@ %.2f (jaws %.0f cm in)%@, visit %.2f s, t=%.2f (planned in %.1f ms off the frame, %d tries)",
+                     style.rawValue, side > 0 ? "right" : "left", s.id, x0.x, x0.y, x0.z, gripKind, gripFrac, gripIns, slipPlanned ? ", a slip" : "",
                      dur, time, planMs, tries))
     }
 
@@ -316,6 +344,14 @@ final class AquariumSleeveTongs {
         var eOut: SIMD3<Float>     // local, out of that edge
         var kind: String
         var frac: Float
+        /// How far the 13 cm jaws are slid in over the edge (cm): as deep as there is room for the back jaw.
+        var ins: Float = 12
+        /// The last 15 cm in along the board's own plane (true) or along the arms (false: from in front and above,
+        /// for a board leaning back toward the light bar, where the in-plane way in runs into the bar's lane).
+        var inPlane = true
+        /// How the open jaws come in to the hover: 0 down in front and straight back in, 1 a curve in from the front,
+        /// 2 straight down along the arms.
+        var appr = 0
     }
 
     /// Where the jaws may take it, best first: the top edge 25 to 40 percent in from the seeded corner, the rest of
@@ -394,10 +430,16 @@ final class AquariumSleeveTongs {
     /// work fail here, for a few hundred field samples instead of a whole simulated visit.
     private func staticOK(_ c: Candidate, _ d: SIMD3<Float>) -> Bool {
         let n0 = q0.act(SIMD3(0, 0, 1)), e0 = q0.act(c.eOut)
-        let g0 = x0 + q0.act(c.gl) - e0 * 0.3
+        let g0 = x0 + q0.act(c.gl) - e0 * 0.3 + e0 * (AquariumSleeveTongs.padLen - 0.4 - c.ins)
         let t0v = simd_normalize(simd_cross(e0, n0))
         let pq = simd_quatf(simd_float3x3(columns: (t0v, e0, n0)))
-        for (j, o) in [(g0, openMax), (g0, thick), (g0 + d * 9, openMax)] {
+        var dIn = d - n0 * simd_dot(d, n0)
+        dIn = simd_length(dIn) > 0.2 ? simd_normalize(dIn) : e0
+        if simd_dot(dIn, e0) < 0.25 { dIn = simd_normalize(dIn + e0 * (0.25 - simd_dot(dIn, e0))) }
+        let way = c.inPlane ? e0 * (c.ins + 3) + d * 1 : dIn * (c.ins + 3)
+        var pts: [(SIMD3<Float>, Float)] = [(g0, openMax), (g0, thick), (g0 + way, openMax), (g0 + way * 0.5, openMax)]
+        if c.appr == 0 { pts += [(g0 + way + n0 * 12 + SIMD3(0, 2, 0), openMax), (g0 + way + n0 * 6 + SIMD3(0, 1, 0), openMax)] }
+        for (j, o) in pts {
             let f = Frame(j: j, d: d, open: o, padQ: pq, ax: x0, aq: q0, phase: .descend, held: false, free: false)
             if toolFault(f) != nil { return false }
             if o > thick + 0.1, padsInAlbum(f) != nil { return false }
@@ -423,18 +465,38 @@ final class AquariumSleeveTongs {
         let dt: Float = 1.0 / 120
         let n0 = q0.act(SIMD3(0, 0, 1))
         let e0 = q0.act(c.eOut)
-        let g0 = x0 + q0.act(c.gl) - e0 * 0.3          // a few mm in from the rim
+        // the jaw point: where the arms meet the jaws, above the edge by as much of the 13 cm jaws as is not slid over it
+        let g0 = x0 + q0.act(c.gl) - e0 * 0.3 + e0 * (AquariumSleeveTongs.padLen - 0.4 - c.ins)
         let t0v = simd_normalize(simd_cross(e0, n0))
         let gripFrame = simd_quatf(simd_float3x3(columns: (t0v, e0, n0)))
         // the hover above the edge, the start above the frame
-        let hover = g0 + d0 * 9
+        // round 3 (lead: long jaws clamp deep): the jaws are 13 cm long, so the tool hovers 15 cm above the edge in the
+        // board's plane and slides the open jaws down over it, one on the cover and one behind the board
+        // (the second way in: along the arms' direction laid into the board's plane, so the long jaws still slide over
+        // the edge in its plane: from the side, under a branch that hangs over the top)
+        var dIn = d0 - n0 * simd_dot(d0, n0)
+        dIn = simd_length(dIn) > 0.2 ? simd_normalize(dIn) : e0
+        if simd_dot(dIn, e0) < 0.25 { dIn = simd_normalize(dIn + e0 * (0.25 - simd_dot(dIn, e0))) }
+        // (round 4: only as far above the edge as the jaws will slide in, plus a little: under a branch there is no
+        // 15 cm of room)
+        let hd = c.ins + 3
+        let hover = c.inPlane ? g0 + e0 * hd + d0 * 1 : g0 + dIn * hd
         var uS = simd_normalize(d0 + SIMD3(0, 0.6, 0.12))
         if uS.z < 0 { uS.z = 0; uS = simd_normalize(uS) }
         let kS = max(10, (tank.height + 22 - hover.y) / max(0.3, uS.y))
         let startP = hover + uS * kS
         var lat = simd_cross(d0, SIMD3(0, 0, 1)); lat = simd_length(lat) > 1e-3 ? simd_normalize(lat) : SIMD3(1, 0, 0)
-        let ctrl1 = startP + (hover - startP) * 0.4 + lat * m.appCurve
-        let ctrl2 = hover + d0 * 6
+        // (round 4: down in front of the board, 12 cm out, then straight back in to the hover: the open jaws never sweep
+        // across the board)
+        let front = hover + n0 * 12 + SIMD3(0, 2, 0)
+        let ctrl1: SIMD3<Float>
+        let ctrl2: SIMD3<Float>
+        switch c.appr {
+        case 0: ctrl1 = SIMD3<Float>(front.x, max(front.y + 14, (startP.y + front.y) * 0.5), front.z) + lat * m.appCurve; ctrl2 = front
+        case 1: ctrl1 = startP + (hover - startP) * 0.4 + lat * m.appCurve; ctrl2 = hover + n0 * 9 + SIMD3(0, 4, 0)
+        default: ctrl1 = startP + (hover - startP) * 0.4 + lat * m.appCurve; ctrl2 = hover + d0 * 6
+        }
+        // (the jaws come to the hover from in front of the board and a little above, not straight down from above it)
         var dStart = simd_quatf(angle: side * 0.12, axis: SIMD3(0, 1, 0)).act(d0)
         dStart = simd_normalize(dStart + SIMD3(0, 0, 0.05))
         let ts = m.ts
@@ -467,6 +529,8 @@ final class AquariumSleeveTongs {
         var corr = SIMD3<Float>(repeating: 0)
         let frames0D = d0
         var steered = false
+        var softNear = false
+        var takeSoft = false, takeHold: Float = 0, takeClear = SIMD3<Float>(repeating: 0)
         var sag: Float = 0
         var outFrac: Float = 0
         var baseGap: Float = 0
@@ -493,7 +557,7 @@ final class AquariumSleeveTongs {
                 if pt >= tApp { phase = .descend; pt = 0; anchor = target }
             case .descend:
                 let u = pt / tDesc
-                let deep = g0 - d0 * 0.8
+                let deep = g0 - (c.inPlane ? e0 : dIn) * 0.8
                 if u < 0.78 { target = anchor + (deep - anchor) * ease(u / 0.78) } else { target = deep + (g0 - deep) * ease((u - 0.78) / 0.22) }
                 d = d0; open = openMax; wk = 0.6
                 if pt >= tDesc + tSettle { phase = .close; pt = 0 }
@@ -506,6 +570,7 @@ final class AquariumSleeveTongs {
                     held = true
                     glLocal = plate.q.inverse.act(Jout - plate.x)
                     glLocal.z = 0
+                    gripQ = plate.q
                     gripJ = Jout
                     plate.w = (plate.q.act(simd_normalize(simd_cross(c.eOut, SIMD3(0, 0, 1))))) * (regrip ? m.kick * 0.5 : m.kick)
                     for (i, l) in samples.enumerated() {
@@ -518,23 +583,47 @@ final class AquariumSleeveTongs {
                 }
             case .take:
                 wk = 0.35
-                let takeFwd: Float = 2.4
+                // (tier 3: first slide the board 12 cm along the bed toward the glass on its foot, out from under what hangs
+                // over it, then take it up)
+                let frontZ = corners(x0, q0).map(\.z).max() ?? -10
+                let room = max(0, (-3.5 - frontZ) / max(0.3, hn.z))
+                let takeFwd: Float = plowTol > 2 ? max(2.4, min(12, room)) : 2.4
                 let slipping = slipPlanned && !slipDone && !regrip
                 let tTakeEff = max(tTake, takeFwd / 9) * (slipping ? 1.4 : 1)
+                // round 3: under an overhanging soft body (an anemone's crown over the board's top) the hand first draws
+                // the board out toward the glass, holding the rise until it is clear (at most 2.5 s more)
+                if pt > tBeat && softStrict && !avoid.isEmpty && step % 2 == 0 {
+                    var push = SIMD3<Float>(repeating: 0)
+                    for sm in samples where sm.p.y > -half * 0.2 {
+                        let p = plate.x + plate.q.act(sm.p) + SIMD3(0, 4, 0)
+                        for (bb, hgt, rad) in avoid where p.y < bb.y + hgt + 6 && p.y > bb.y - 3 {
+                            let off = SIMD2<Float>(p.x - bb.x, p.z - bb.z)
+                            let dd = simd_length(off)
+                            let near = rad + 4 - dd
+                            if near > 0 && dd > 1e-3 { push += simd_normalize(SIMD3(off.x, 0, off.y) / dd + SIMD3(0, 0, 0.8)) * near }
+                        }
+                    }
+                    takeSoft = simd_length(push) > 0.3 && takeHold < 2.5
+                    if takeSoft { takeClear += simd_normalize(push) * min(9 * dt * 2, simd_length(push) * dt * 2 * 6) }
+                }
+                if takeSoft { takeHold += dt * 0.65 }   // (still rising, at a third of its pace: a held foot would plough)
                 if pt < tBeat { target = gripJ } else {
-                    let u = ease((pt - tBeat) / tTakeEff)
+                    let u = ease((pt - tBeat - takeHold) / tTakeEff)
                     // (a visit that slips takes it higher before it goes: the board is off its foot by 5 cm)
                     let rise: Float = slipping ? 7.0 : 2.6
-                    target = gripJ + hn * (takeFwd * u) + SIMD3(0, rise * u, 0)
+                    // the weight coming on: the hand dips a little and the long arms flex, then it lifts
+                    let effort = sin(Float.pi * max(0, min(1, (pt - tBeat - takeHold) / tTakeEff)))
+                    target = gripJ + hn * (takeFwd * u) + takeClear + SIMD3(0, rise * u - 1.6 * effort + 0.15 * simd_length(takeClear), 0)
+                    d = simd_normalize(d0 - hn * (0.035 * effort))
                 }
-                if slipPlanned && !slipDone && !regrip && pt > tBeat && (footGap(plate) - baseGap > 4.0 || pt >= tBeat + tTakeEff * 0.97) {
+                if slipPlanned && !slipDone && !regrip && pt > tBeat && (footGap(plate) - baseGap > 4.0 || pt >= tBeat + takeHold + tTakeEff * 0.97) {
                     // the weight comes on and the board slides out of the jaws, back onto its foot
                     slipDone = true; held = false; free = true
                     slipFrom = (plate.x, plate.q); slipT = 0
                     phase = .slip; pt = 0; anchor = target
                     break
                 }
-                if pt >= tBeat + tTakeEff { phase = .lift; pt = 0; liftY = target.y; anchor = target }
+                if pt >= tBeat + tTakeEff + takeHold { phase = .lift; pt = 0; liftY = target.y; anchor = target }
             case .slip:
                 // the jaws snap shut on nothing, the hand flinches up; then they reopen and go down for a new grip
                 wk = 0.5
@@ -555,7 +644,8 @@ final class AquariumSleeveTongs {
                 let tl = t
                 let uneven = 1 + 0.12 * sin(tl * 4.4 + m.phases[0]) + 0.06 * sin(tl * 11.9 + m.phases[1])
                 let slow: Float = 1 - 0.42 * outFracCrossing(plate)
-                liftY += m.vLift * ramp * uneven * slow * dt
+                // (round 3: while the board is still drawing clear of a soft body it climbs slowly: clear first, then up)
+                liftY += m.vLift * ramp * uneven * slow * (softNear ? 0.3 : 1) * dt
                 // keep the album and the tool in the open strip in front of the light, off the glass and the walls
                 let cs = corners(plate.x, plate.q)
                 let hiY = cs.map(\.y).max() ?? 0
@@ -570,14 +660,21 @@ final class AquariumSleeveTongs {
                 let fwd = max(0, x0.z - anchor.z) * ease(pt / 5.0)
                 // and round the corals: the board drawn away from any reef body it comes within 3 cm of
                 if !avoid.isEmpty && step % 2 == 0 {
+                    softNear = false
                     for sm in samples {
-                        let p = plate.x + plate.q.act(sm.p)
+                        // (the board's samples and the points just above its top edge: where it is about to go)
+                        let p = plate.x + plate.q.act(sm.p) + SIMD3(0, sm.p.y > 0 ? 5 : 0, 0)
                         guard p.y < tank.waterline else { continue }
-                        for (b, hgt, rad) in avoid where p.y < b.y + hgt + 4 && p.y > b.y - 1 {
+                        for (b, hgt, rad) in avoid where p.y < b.y + hgt + 6 && p.y > b.y - 1 {
                             let off = SIMD2<Float>(p.x - b.x, p.z - b.z)
                             let dd = simd_length(off)
-                            let near = rad + 3 - dd
-                            if near > 0 && dd > 1e-3 { latOff += SIMD3(off.x, 0, off.y) / dd * (near * min(1, dt * 8)) }
+                            let near = rad + 5 - dd
+                            if near > 0 && dd > 1e-3 {
+                                // away from it and toward the glass
+                                let away = simd_normalize(SIMD3(off.x, 0, off.y) / dd + SIMD3(0, 0, 0.6))
+                                latOff += away * (near * min(1, dt * 8))
+                                softNear = true; steered = true
+                            }
                         }
                     }
                 }
@@ -682,7 +779,7 @@ final class AquariumSleeveTongs {
             let padQ = held || free ? plate.q * simd_quatf(simd_float3x3(columns: (simd_normalize(simd_cross(c.eOut, SIMD3(0, 0, 1))), c.eOut, SIMD3(0, 0, 1)))) : gripFrame
             let f = Frame(j: Jout, d: d, open: open, padQ: padQ, ax: plate.x, aq: plate.q, phase: phase, held: held, free: free)
             // --- the checks (the tool at 60 Hz, the album every step it moves)
-            if step % 2 == 0, let why = toolFault(f) { return fail(why) }
+            if let why = toolFault(f) { return fail(why) }
             if !held && !free, let why = padsInAlbum(f) { return fail(why) }
             if held || free, let why = albumFault(f, basePen: basePen, basePos: basePos) { return fail(why) }
             recs.append(f)
@@ -707,6 +804,10 @@ final class AquariumSleeveTongs {
 
     /// Mass samples over the plate (Simpson weights on a 5 x 5 grid: exact inertia for the square).
     private var samples: [(p: SIMD3<Float>, w: Float, edge: Bool)] = AquariumSleeveTongs.makeSamples(half: 23.5)
+    /// The board's orientation when the jaws closed (the planner's): the long jaws hold it against turning in its own
+    /// plane (round 3: gripped off centre it no longer swings round into a corner-down diamond, it sags a little,
+    /// more in the air where it is heavier).
+    private var gripQ = simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
     static func makeSamples(half: Float) -> [(p: SIMD3<Float>, w: Float, edge: Bool)] {
         var out: [(p: SIMD3<Float>, w: Float, edge: Bool)] = []
         let c: [Float] = [-1, -0.5, 0, 0.5, 1], sw: [Float] = [1, 4, 2, 4, 1]
@@ -821,8 +922,20 @@ final class AquariumSleeveTongs {
             // damping: the pads' friction (light: the swing in the air is a lightly damped pendulum) and, in the
             // water, a little more about the face's normal (the board turning in its own plane)
             let Inorm = max(1, (I.columns.0.x + I.columns.1.y + I.columns.2.z) / 3)
-            tau -= pl.w * (Inorm * (0.22 + 0.25 * immAvg))
+            // (round 3: heavier, the soaked board settles rather than swings: more friction in the long jaws)
+            tau -= pl.w * (Inorm * (0.55 + 0.3 * immAvg))
             tau -= n * (simd_dot(pl.w, n) * Inorm * 0.5 * immAvg)
+            // the long jaws against the board turning in its own plane: a stiff, well damped spring about the face's
+            // normal back toward the angle it was gripped at
+            do {
+                var rq = pl.q * gripQ.inverse
+                if rq.real < 0 { rq = simd_quatf(ix: -rq.imag.x, iy: -rq.imag.y, iz: -rq.imag.z, r: -rq.real) }
+                let rv = rq.imag * 2
+                let Inn = max(1, simd_dot(n, I * n))
+                let kc: Float = 4.0e7
+                let cc = 2 * 0.9 * (kc * Inn).squareRoot()
+                tau -= n * (kc * simd_dot(rv, n) + cc * simd_dot(pl.w, n))
+            }
             if let psi = twist {
                 let nn = pl.q.act(SIMD3(0, 0, 1))
                 if abs(nn.y) < 0.8 {
@@ -919,9 +1032,10 @@ final class AquariumSleeveTongs {
         var out: [(SIMD3<Float>, Float, Bool)] = []
         let geo = AquariumTongsModel.layout(f, reach: reach)
         for pad in geo.pads {
-            out.append((pad.c, 0.3, true))
-            for (u, v) in [(Float(-1), Float(-1)), (1, -1), (-1, 1), (1, 1)] {
-                out.append((pad.c + pad.x * (u * AquariumSleeveTongs.padWidth * 0.45) + pad.y * (v * AquariumSleeveTongs.padLen * 0.45), 0.25, true))
+            for v: Float in [-1, -0.5, 0, 0.5, 1] {
+                for u: Float in [-1, 1] {
+                    out.append((pad.c + pad.x * (u * AquariumSleeveTongs.padWidth * 0.45) + pad.y * (v * AquariumSleeveTongs.padLen * 0.46), 0.25, true))
+                }
             }
         }
         for arm in geo.arms {
@@ -943,7 +1057,7 @@ final class AquariumSleeveTongs {
             if p.z > -r - 0.2 || p.z < -tank.depth + r + 0.2 || abs(p.x) > tank.width / 2 - r - 0.2 { return "glass" }
             if p.y - sand(p.x, p.z) < r - 0.1 { return "gravel" }
             if hard(p) < r - 0.1 { return String(format: "stone or wood (%@ at %.0f %.0f %.0f, jaws %.0f %.0f %.0f)", isPad ? "pad" : "arm", p.x, p.y, p.z, f.j.x, f.j.y, f.j.z) }
-            for (b, hgt, rad) in avoid where p.y < b.y + hgt + r + 2 && p.y > b.y - 2 {
+            for (b, hgt, rad) in avoid where softStrict && p.y < b.y + hgt + r + 2 && p.y > b.y - 2 {
                 if simd_length(SIMD2(p.x - b.x, p.z - b.z)) < rad + r + 1.5 { return "a coral or anemone" }
             }
             // the arms never through the album
@@ -959,8 +1073,8 @@ final class AquariumSleeveTongs {
     private func padsInAlbum(_ f: Frame) -> String? {
         let geo = AquariumTongsModel.layout(f, reach: reach)
         for pad in geo.pads {
-            for (u, v) in [(Float(0), Float(0)), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
-                let p = pad.c + pad.x * (u * AquariumSleeveTongs.padWidth * 0.45) + pad.y * (v * AquariumSleeveTongs.padLen * 0.45)
+            for (u, v) in [(Float(0), Float(0)), (-1, -1), (1, -1), (-1, 1), (1, 1), (0, -0.5), (0, 0.5)] {
+                let p = pad.c + pad.x * (u * AquariumSleeveTongs.padWidth * 0.45) + pad.y * (v * AquariumSleeveTongs.padLen * 0.46)
                 let l = q0.inverse.act(p - x0)
                 if abs(l.x) < half && abs(l.y) < half && abs(l.z) < thick / 2 + AquariumSleeveTongs.padThick / 2 - 0.12 { return "a jaw into the album" }
             }
@@ -975,18 +1089,19 @@ final class AquariumSleeveTongs {
             // (the foot ploughs the loose gravel as it is dragged out of it: up to 8 mm is that, not a fault; stone,
             // wood and glass are held to 3.5 mm, the contacts' slop)
             let inBed = p.y - thick / 2 < sand(p.x, p.z) + 0.05
-            if pen > (inBed ? 0.8 : 0.35) { return String(format: "the album %.1f cm into %@", pen, inBed ? "the bed" : "stone, wood or glass") }
+            if pen > (inBed ? (f.phase == .take ? plowTol : min(plowTol, 0.8)) : 0.35) { return String(format: "the album %.1f cm into %@", pen, inBed ? "the bed" : "stone, wood or glass") }
             if fixture.intrusion(p, margin: 0.5) > 0 { return "the album at the light bar" }
             // reef bodies: never deeper into one than it already stood at rest (it may have rested against a spine
             // radius or a crown)
             let rest = x0 + q0.act(s.p)
             if simd_length(p - rest) > 2 {
-                for (b, hgt, rad) in avoid where p.y < b.y + hgt && p.y > b.y - 1 {
+                for (b, hgt, rad) in avoid where softStrict && p.y < b.y + hgt && p.y > b.y - 1 {
                     let depth = rad - simd_length(SIMD2(p.x - b.x, p.z - b.z))
                     guard depth > 0 else { continue }
                     let restIn = rest.y < b.y + hgt && rest.y > b.y - 1
                     let restDepth = restIn ? rad - simd_length(SIMD2(rest.x - b.x, rest.z - b.z)) : -1
-                    if depth > max(0, restDepth) + 1.0 { return "the album through a coral or anemone" }
+                    // (the take is a few centimetres of hand where the tentacles part round the board: 3 cm; the lift: 1 cm)
+                    if depth > max(0, restDepth) + (f.phase == .lift ? 1.0 : 3.0) { return "the album through a coral or anemone" }
                 }
             }
         }
@@ -1093,8 +1208,12 @@ final class AquariumSleeveTongs {
         let tipY = geo.pads.map { $0.c.y - AquariumSleeveTongs.padLen * 0.5 }.min() ?? f.j.y
         if !tipsUnder && tipY < wl && vJ.y < 0 {
             tipsUnder = true
-            splash(AquariumSplash(x: f.j.x, z: f.j.z, strength: 0.28, entering: true))
+            splash(AquariumSplash(x: f.j.x, z: f.j.z, strength: 0.4, entering: true))
             disturb(SIMD3(f.j.x, wl - 2, f.j.z), 0.45)
+            for _ in 0..<30 {
+                drops.emit(p: SIMD3(f.j.x + rng.gauss() * 1.5, wl + 0.3, f.j.z + rng.gauss() * 1.0),
+                           v: SIMD3(rng.gauss() * 14, rng.range(25, 70), rng.gauss() * 8), r: rng.range(0.18, 0.38))
+            }
             for _ in 0..<36 {
                 let pad = geo.pads[rng.unit() < 0.5 ? 0 : 1]
                 bubble(pad.c + SIMD3(rng.gauss() * 0.4, -rng.range(0.5, 2.5), rng.gauss() * 0.4),
@@ -1110,9 +1229,14 @@ final class AquariumSleeveTongs {
                 let cut = arm.e + arm.a * ((wl - arm.e.y) / arm.a.y)
                 let sp = simd_length(SIMD2(vJ.x, vJ.z))
                 if sp > 2 || abs(vJ.y) > 5 {
-                    rippleClock = 0.2
-                    ripple(AquariumCaustics.Ripple(center: SIMD2(cut.x, cut.z), t0: now, amp: min(0.02, 0.004 + sp * 0.0005 + abs(vJ.y) * 0.0003),
-                                                   k: 2.8, speed: 20, decay: 1.7, width: 1.0))
+                    rippleClock = 0.12
+                    // (round 3: stronger rings, and the water the arm drags up beads and falls back where it cuts)
+                    ripple(AquariumCaustics.Ripple(center: SIMD2(cut.x, cut.z), t0: now, amp: min(0.04, 0.012 + sp * 0.0012 + abs(vJ.y) * 0.0006),
+                                                   k: 2.6, speed: 20, decay: 1.4, width: 1.3))
+                    for _ in 0..<2 {
+                        drops.emit(p: cut + SIMD3(rng.gauss() * 0.5, 0.4, rng.gauss() * 0.5),
+                                   v: SIMD3(vJ.x * 0.5 + rng.gauss() * 4, max(4, vJ.y * 0.4) + rng.range(4, 16), vJ.z * 0.5 + rng.gauss() * 4), r: rng.range(0.16, 0.3))
+                    }
                 }
             }
         }
@@ -1124,7 +1248,7 @@ final class AquariumSleeveTongs {
                 toolDripCarry -= 1
                 let pad = geo.pads[rng.unit() < 0.5 ? 0 : 1]
                 let at = pad.c - pad.y * (AquariumSleeveTongs.padLen * 0.5) + SIMD3(rng.gauss() * 0.3, 0, rng.gauss() * 0.3)
-                if at.y > wl + 0.3 { drops.emit(p: at, v: vJ * 0.8 + SIMD3(rng.gauss(), rng.range(-6, 0), rng.gauss()), r: rng.range(0.06, 0.16)) }
+                if at.y > wl + 0.3 { drops.emit(p: at, v: vJ * 0.8 + SIMD3(rng.gauss(), rng.range(-6, 0), rng.gauss()), r: rng.range(0.16, 0.3)) }
             }
         }
         // the album
@@ -1182,32 +1306,63 @@ final class AquariumSleeveTongs {
             disturb(x0, 0.6)
             leftBed = false; footOnBed = true
         }
-        // the surface: a splash as its top edge comes out, water sheeting and dripping off the lower edge, rings
+        // the surface (round 3: the drops were 1 to 3 mm, under a pixel at the TV's 900p, and the drips came only from a
+        // corner already out of the water, so nothing showed while it crossed). Drops of 2 to 5 mm now: a sheet off the
+        // board along its waterline while it crosses, a crown as its top edge breaks out and a bigger one as its last
+        // corner leaves, then a stream off the lowest corner that thins to drips; each drop that falls back rings
         if f.held && !crossedTop && hiY > wl && b.v.y > 0 {
             crossedTop = true
             let top = cs.max { $0.y < $1.y }!
-            splash(AquariumSplash(x: top.x, z: top.z, strength: 0.6, entering: false))
+            splash(AquariumSplash(x: top.x, z: top.z, strength: 0.75, entering: false))
+            for _ in 0..<60 {
+                let at = SIMD3<Float>(top.x + rng.gauss() * 4, wl + rng.range(0.2, 1.0), top.z + rng.gauss() * 1.5)
+                drops.emit(p: at, v: SIMD3(rng.gauss() * 18, b.v.y + rng.range(15, 55), rng.gauss() * 10), r: rng.range(0.28, 0.6))
+            }
         }
         if crossedTop && !crossedAll && lp.y > wl {
             crossedAll = true
-            splash(AquariumSplash(x: lp.x, z: lp.z, strength: 0.95, entering: false))
+            splash(AquariumSplash(x: lp.x, z: lp.z, strength: 1.0, entering: false))
             disturb(SIMD3(lp.x, wl - 2, lp.z), 0.6)
             plume(SIMD3(lp.x, wl - 1.0, lp.z), b.right, half * 0.8, SIMD3(0, -18, 0), 60)
+            for k in 0..<80 {
+                let a = Float(k) / 80 * 2 * .pi
+                drops.emit(p: SIMD3(lp.x + cos(a) * 1.5, wl + 0.3, lp.z + sin(a) * 1.2),
+                           v: SIMD3(cos(a) * rng.range(15, 45), rng.range(40, 105), sin(a) * rng.range(10, 30)), r: rng.range(0.3, 0.65))
+            }
         }
-        if hiY > wl {
-            let outFor = max(0, lp.y - wl)
-            let crossing = lp.y < wl + 0.5
-            let rate: Float = crossing ? 300 : 190 * exp(-outFor / 12)
-            dripCarry += rate * dt
-            while dripCarry >= 1 {
-                dripCarry -= 1
-                let e = rng.unit() < 0.5 ? (lo + 1) % 4 : (lo + 3) % 4
-                let tt = pow(rng.unit(), 2.2)
-                let at = lp + (cs[e] - lp) * tt * 0.9
-                guard at.y > wl + 0.2 else { continue }
-                drops.emit(p: at + b.normal * (rng.unit() < 0.5 ? 0.3 : -0.3),
-                           v: b.v * rng.range(0.6, 0.9) + SIMD3(rng.gauss() * 2.5, rng.range(-8, 0), rng.gauss() * 2.5),
-                           r: rng.unit() < 0.25 ? rng.range(0.16, 0.3) : rng.range(0.06, 0.16))
+        if f.held && hiY > wl {
+            if lp.y < wl {
+                // crossing: the board's waterline (where its edges cut the surface), water sheeting off both faces
+                var cut: [SIMD3<Float>] = []
+                for k in 0..<4 {
+                    let a = cs[k], c = cs[(k + 1) % 4]
+                    if (a.y - wl) * (c.y - wl) < 0 { cut.append(a + (c - a) * ((wl - a.y) / (c.y - a.y))) }
+                }
+                if cut.count >= 2 {
+                    // water running down the face that is out: streaks over its whole wet height, falling back in
+                    let wetH = max(1, hiY - wl)
+                    dripCarry += 520 * dt
+                    while dripCarry >= 1 {
+                        dripCarry -= 1
+                        let h = wetH * pow(rng.unit(), 1.6) * 0.85 + 0.3
+                        let up = b.up
+                        let along = simd_length(SIMD2(up.x, up.z)) < 2 ? up : SIMD3<Float>(0, 1, 0)
+                        let at = cut[0] + (cut[1] - cut[0]) * rng.unit() + along * (h / max(0.3, along.y)) + b.normal * (rng.unit() < 0.5 ? 0.4 : -0.4)
+                        guard at.y > wl + 0.2 else { continue }
+                        drops.emit(p: at, v: b.v * 0.95 - along * rng.range(25, 70) + SIMD3(rng.gauss() * 2, 0, rng.gauss() * 2), r: rng.range(0.25, 0.5))
+                    }
+                }
+            } else {
+                // out: a stream off the lowest corner, thinning to drips
+                let outFor = max(0, lp.y - wl)
+                let rate: Float = 240 * exp(-outFor / 9) + 14
+                dripCarry += rate * dt
+                while dripCarry >= 1 {
+                    dripCarry -= 1
+                    let at = lp + SIMD3(rng.gauss() * 0.25, -0.2, rng.gauss() * 0.25)
+                    drops.emit(p: at, v: b.v * rng.range(0.85, 1.0) + SIMD3(rng.gauss() * 1.5, rng.range(-6, 0), rng.gauss() * 1.5),
+                               r: rate > 60 ? rng.range(0.3, 0.6) : rng.range(0.32, 0.55))
+                }
             }
         }
         // the water feels the album moving
@@ -1260,10 +1415,27 @@ final class AquariumSleeveTongs {
     }
 
     /// The plants bend away from the jaws and the arms.
+    /// Round 3 (a leaf came out of the lifted board's face): while the board is held, the leaves are parted ahead of it.
+    /// The TV gives the plants four pusher slots, taken by the biggest and fastest pushers: one at the board's leading
+    /// edge, a quarter of a second ahead along its motion, and one over the whole board, both bigger than the four quarter
+    /// pushers the sleeve publishes, so they win the slots while it moves.
     var pushers: [AquariumPlantPusher] {
-        guard let f = current, f.j.y - 3 < tank.waterline else { return [] }
+        guard let f = current else { return [] }
         let fp = frames[max(0, idx - 1)]
         let v = (f.j - fp.j) * 120
+        if f.held || f.free {
+            guard f.ax.y - half < tank.waterline else { return [] }
+            let av = (f.ax - fp.ax) * 120
+            let sp = simd_length(av)
+            let dir = sp > 1 ? av / sp : SIMD3<Float>(0, 1, 0)
+            // the board's point furthest along its motion
+            let cs = corners(f.ax, f.aq)
+            let lead = cs.max { simd_dot($0 - f.ax, dir) < simd_dot($1 - f.ax, dir) } ?? f.ax
+            let mid = (lead + f.ax) * 0.5
+            return [AquariumPlantPusher(position: mid + av * 0.25, radius: half * 1.0 + 4, velocity: av),
+                    AquariumPlantPusher(position: f.ax + av * 0.15, radius: half * 1.15 + 3, velocity: av)]
+        }
+        guard f.j.y - 3 < tank.waterline else { return [] }
         return [AquariumPlantPusher(position: f.j, radius: 4.5, velocity: v),
                 AquariumPlantPusher(position: f.j + f.d * 10, radius: 3, velocity: v)]
     }

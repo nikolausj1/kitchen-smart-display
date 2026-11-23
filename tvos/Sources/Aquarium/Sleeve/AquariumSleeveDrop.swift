@@ -2510,8 +2510,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if want == .tongs {
             tongs.hard = { [unowned self] p in groundDistance(p) }
             // (the host anemone's crown and soft tentacles part round the jaws: its body and the firm reef bodies are avoided)
+            // (round 3: soft things too, at their full reach: the host anemone's whole open crown to the tentacle tips,
+            // the other anemones and worms; the board and the tool plan round them and the lift draws clear of them)
             var avoid: [(SIMD3<Float>, Float, Float)] = scene?.hostAnemone.map { [($0.position - SIMD3(0, $0.radius * 0.6, 0), $0.radius * 1.6, $0.radius * 0.85)] } ?? []
-            avoid += (scene?.plantBed?.reef?.obstacles ?? []).filter { $0.softness < 0.5 }.map { ($0.base, $0.height, $0.radius * 0.75) }
+            if let hc = scene?.plantBed?.reef?.hostCrown {
+                avoid.append((hc.disc - SIMD3(0, 2, 0), hc.tentacleLength * 1.1 + 4, hc.crownRadius))
+            }
+            avoid += (scene?.plantBed?.reef?.obstacles ?? []).filter { $0.softness < 0.5 }.map { ($0.base, $0.height, $0.softness > 0.1 ? $0.radius * 1.1 : $0.radius * 0.75) }
             tongs.avoid = avoid
             // round 2: planned off the render thread; the pull takes it if no grip passes (`tongsNoGrip`)
             tongs.begin(album: o, at: simTime, seed: seed, half: physics.half, thick: physics.thickness, mass: physics.mass, volume: physics.volume,

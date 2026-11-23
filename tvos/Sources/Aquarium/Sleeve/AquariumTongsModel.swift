@@ -28,8 +28,12 @@ final class AquariumTongsModel {
             let off = f.open / 2 + pt / 2
             let c = f.j + pz * (s * off) - py * (pl / 2 - 0.4)
             pads.append(Pad(c: c, x: px, y: py, z: pz, q: f.padQ))
-            let e = c + py * (pl / 2)
-            let a = simd_normalize(P - e)
+            // (round 4: the arms cross at the pivot as scissor blades do, side by side along the pivot's axis, so from the
+            // front both read: the front arm on the cover and the rear one beside it, a step where they overlap)
+            var w = simd_cross(f.d, pz)
+            w = simd_length(w) > 1e-3 ? simd_normalize(w) : px
+            let e = c + py * (pl / 2) + w * (s * 0.7)
+            let a = simd_normalize(P + w * (s * 0.7) - e)
             var z = pz * s - a * simd_dot(pz * s, a)
             z = simd_length(z) > 1e-3 ? simd_normalize(z) : simd_normalize(simd_cross(a, SIMD3(1, 0, 0)))
             let x = simd_cross(a, z)
@@ -96,7 +100,7 @@ final class AquariumTongsModel {
                 [SCNGeometryElement(indices: jaw, primitiveType: .triangles), SCNGeometryElement(indices: arm, primitiveType: .triangles)])
     }
 
-    /// The pad: a block (x along the edge, y along the arm, z across the board) with seven ribs across both faces.
+    /// The jaw pad: a long block (x along the edge, y along the arm, z across the board), ribbed across both faces.
     static func padGeometry() -> ([SCNGeometrySource], [SCNGeometryElement]) {
         var pos: [Float] = [], nrm: [Float] = [], uv: [Float] = [], idx: [UInt32] = []
         func box(_ c: SIMD3<Float>, _ h: SIMD3<Float>) {
@@ -115,8 +119,10 @@ final class AquariumTongsModel {
         }
         let pw = AquariumSleeveTongs.padWidth, pl = AquariumSleeveTongs.padLen, pt = AquariumSleeveTongs.padThick
         box(.zero, SIMD3(pw / 2, pl / 2, pt / 2))
-        for i in 0..<7 {
-            box(SIMD3(0, -pl / 2 + 0.3 + Float(i) * 0.4, 0), SIMD3(pw * 0.46, 0.08, pt / 2 + 0.09))
+        // ribs across the jaw every 6 mm, both faces (the grip pattern of plastic plant tongs)
+        let nr = Int((pl - 0.6) / 0.6)
+        for i in 0...nr {
+            box(SIMD3(0, -pl / 2 + 0.3 + Float(i) * 0.6, 0), SIMD3(pw * 0.44, 0.1, pt / 2 + 0.1))
         }
         return ([src(pos, .vertex, 3), src(nrm, .normal, 3), src(uv, .texcoord, 2)], [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
     }
