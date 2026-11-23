@@ -621,7 +621,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let moving = (s.state == .falling && s.contactTime < 0) || s.state == .knocked || s.state == .netted
             return AquariumMovingObstacle(center: s.body.x, orientation: s.body.q,
                                           half: SIMD3(physics.half, physics.half, physics.thickness / 2 + (moving ? 3.0 : 0.3)),   // (round 6: a falling board keeps fish 3 cm off its faces)
-                                          velocity: s.body.asleep ? .zero : s.body.v, falling: moving)
+                                          // (a board carried by the tongs or the pull keeps `asleep` (out of the solver) but moves:
+                                          // its real velocity, so animals can read its path)
+                                          velocity: (s.body.asleep && s.state != .netted) ? .zero : s.body.v, falling: moving)
         } + (net.obstacle.map { [$0] } ?? []) + tongs.obstacles
         // the plants bend away from every sleeve in the water: five pushers over the plate (centre and the
         // middles of the four quarters), each reaching a little past its patch of board; a falling sleeve
@@ -636,7 +638,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 for l in [SIMD3<Float>(q, q, 0), SIMD3(-q, q, 0), SIMD3(q, -q, 0), SIMD3(-q, -q, 0)] {
                     let p = b.world(l)
                     sc.plantPushers.append(AquariumPlantPusher(position: p, radius: physics.half * 0.75 + 2.5,
-                                                               velocity: b.asleep ? .zero : b.velocity(at: p)))
+                                                               velocity: (b.asleep && s.state != .netted) ? .zero : b.velocity(at: p)))
                 }
                 // album landing: the host anemone reads one body, the nearest; the five discs above miss the plate's
                 // corners and edges, so a card brushing the crown is also handed over as its point nearest the crown

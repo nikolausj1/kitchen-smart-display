@@ -1182,7 +1182,11 @@ final class AquariumSleeveTongs {
         let b = s.body
         let prevX = b.x
         b.x = f.ax; b.q = f.aq
-        b.v = (f.ax - prevX) / dt; b.w = .zero
+        // (round 7: the real velocity and spin, published to the animals in `movingObstacles` and to the plants)
+        b.v = (f.ax - prevX) / dt
+        var dq = f.aq * fp.aq.inverse
+        if dq.real < 0 { dq = simd_quatf(ix: -dq.imag.x, iy: -dq.imag.y, iz: -dq.imag.z, r: -dq.real) }
+        b.w = dq.imag * (2 / dt)
         checkLive(f, fp, b, dt: dt, now: now)
         effects(f, fp, s, dt: dt, now: now)
         // out of the top of the frame: done
