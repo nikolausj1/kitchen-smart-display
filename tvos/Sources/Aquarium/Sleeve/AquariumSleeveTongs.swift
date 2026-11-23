@@ -144,6 +144,7 @@ final class AquariumSleeveTongs {
     // trace counts (this visit)
     private var cMovedEarly = 0, cFaster = 0, cGripGap = 0, cToolSolid = 0, cAlbumSolid = 0, cBar = 0, cInView = 0
     private var maxGap: Float = 0
+    private var jawsOutTime: Float = -1, lastOutTime: Float = -1
     private var livePen: [Float] = [], livePos: [SIMD3<Float>] = []
     private var prevJ = SIMD3<Float>(repeating: 0), prevGrip = SIMD3<Float>(repeating: 0)
 
@@ -293,7 +294,7 @@ final class AquariumSleeveTongs {
         rng = AquariumRandom(seed: pendingSeed).fork("tongs.fx")
         tipsUnder = false; rippleClock = 0; siltClock = 0; footOnBed = true; leftBed = false; leftBedTime = -1
         crossedTop = false; crossedAll = false; trickleCarry = 0; dripCarry = 0; toolDripCarry = 0; tipsOutTime = -1
-        wasFree = false; traceClock = 0
+        wasFree = false; traceClock = 0; jawsOutTime = -1; lastOutTime = -1
         cMovedEarly = 0; cFaster = 0; cGripGap = 0; cToolSolid = 0; cAlbumSolid = 0; cBar = 0; cInView = 0; maxGap = 0
         prevJ = frames[0].j; prevGrip = x0 + q0.act(gl)
         // the edge it rests on (the lowest), on the bed
@@ -386,7 +387,9 @@ final class AquariumSleeveTongs {
                 let t = SIMD3<Float>(-e.y, e.x, 0)
                 // the end of this edge nearer the top edge
                 let s: Float = simd_dot(t, top) > 0 ? 1 : -1
-                for f: Float in [0.12, 0.2, 0.28, 0.35] {
+                // (round 6: 0.45 and 0.55 last: nearer the middle of the side, further forward on a board leaning back under
+                // a branch)
+                for f: Float in [0.12, 0.2, 0.28, 0.35, 0.45, 0.55] {
                     out.append(Candidate(gl: e * half + t * (s * half * (1 - 2 * f)), eOut: e, kind: "side", frac: f))
                 }
             }
@@ -530,6 +533,8 @@ final class AquariumSleeveTongs {
         let frames0D = d0
         var steered = false
         var softNear = false
+        var drainT: Float = -1, briskT: Float = 0
+        let drainLen: Float = 0.55
         var takeSoft = false, takeHold: Float = 0, takeClear = SIMD3<Float>(repeating: 0)
         var sag: Float = 0
         var outFrac: Float = 0
@@ -643,9 +648,23 @@ final class AquariumSleeveTongs {
                 let ramp = ease(pt / 0.6)
                 let tl = t
                 let uneven = 1 + 0.12 * sin(tl * 4.4 + m.phases[0]) + 0.06 * sin(tl * 11.9 + m.phases[1])
-                let slow: Float = 1 - 0.42 * outFracCrossing(plate)
-                // (round 3: while the board is still drawing clear of a soft body it climbs slowly: clear first, then up)
-                liftY += m.vLift * ramp * uneven * slow * (softNear ? 0.3 : 1) * dt
+                // round 6 (reviewer: once the jaws leave the top of the frame the board rises for seconds "held by nothing"):
+                // the weighty part happens with the jaws in view. Up at the hand's pace until the board's top edge is a
+                // couple of centimetres out; a drain pause there (the water runs off, the board settles, the tongs sag);
+                // then up steadily until the jaws pass the top of the frame, and from there a brisk pull, so the last of
+                // the board has left the frame in about half a second
+                let topOut = (corners(plate.x, plate.q).map(\.y).max() ?? 0) - tank.waterline
+                var v = m.vLift * ramp * uneven * (softNear ? 0.3 : 1)
+                if drainT < 0 && topOut > 2 { drainT = 0 }
+                if drainT >= 0 && drainT < drainLen {
+                    drainT += dt
+                    v *= max(0, 1 - drainT / 0.15) * 0.1          // nearly still: the drain
+                }
+                if drainT >= drainLen {
+                    if Jout.y > tank.height + 3 { briskT += dt }
+                    v = briskT > 0 ? min(150, m.vLift + 120 * min(1, briskT / 0.15)) : m.vLift * 1.1
+                }
+                liftY += v * dt
                 // keep the album and the tool in the open strip in front of the light, off the glass and the walls
                 let cs = corners(plate.x, plate.q)
                 let hiY = cs.map(\.y).max() ?? 0
@@ -712,7 +731,7 @@ final class AquariumSleeveTongs {
                 sag += (sagT - sag) * min(1, dt * 4)
                 // (corrections at a hand's pace: at most 9 cm/s sideways, so the hanging board is not dragged)
                 let dl = latOff - latBefore
-                let cap: Float = (steered ? 16 : 9) * dt
+                let cap: Float = max(steered ? 16 : 9, v * 0.35) * dt
                 steered = false
                 if simd_length(dl) > cap { latOff = latBefore + dl * (cap / simd_length(dl)) }
                 // the hand draws the tongs out a little along their own lean (15 percent; more dragged the hanging board so
@@ -1141,6 +1160,13 @@ final class AquariumSleeveTongs {
         // out of the top of the frame: done
         let lowY = corners(f.ax, f.aq).map(\.y).min() ?? 0
         if lowY > tank.waterline + 0.5 && albumHiddenTime < 0 { albumHiddenTime = now }
+        // (round 6 trace: when the jaws leave the top of the frame and when the board's last corner does)
+        let padLow = AquariumTongsModel.layout(f, reach: reach).pads.map { $0.c.y - AquariumSleeveTongs.padLen / 2 }.min() ?? f.j.y
+        if jawsOutTime < 0 && f.held && padLow > tank.height + 3 { jawsOutTime = now; if trace { AquariumSleeveTongs.say(String(format: "  tongs: jaws out of the frame t=%.2f", now)) } }
+        if lastOutTime < 0 && f.held && lowY > tank.height + 6 {
+            lastOutTime = now
+            if trace { AquariumSleeveTongs.say(String(format: "  tongs: board out of the frame t=%.2f (%.2f s after the jaws)", now, jawsOutTime >= 0 ? now - jawsOutTime : -1)) }
+        }
         if idx >= frames.count - 1 {
             if lowY <= tank.height + 6 { cInView += 1; invariantFaults += 1; AquariumSleeveTongs.say(String(format: "Aquarium: INVARIANT the tongs ended with the album in view (t=%.2f)", now)) }
             finish(now)
