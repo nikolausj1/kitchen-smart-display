@@ -30,6 +30,8 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
     public let node = SCNNode()
     public var society: FishSociety?
     public let species: FishSpecies
+    /// Albumfish: each animal's memory of the album and the species' temperament (FishAlbumFear).
+    private lazy var albumFear = FishAlbumFearBank(species.id)
     private weak var scene: AquariumScene?
     private let template: FishTemplate
     private var motor: FishMotor
@@ -278,7 +280,7 @@ public final class AquariumBlueTang: AquariumAnimals, FishSocietyMember {
                 it.direction = dd; it.speed = 3 * L; it.urgency = 0.8; heading = dd; speedWish = 3 * L
             }
             it.gait = near || act == .sleep ? .hover : .steady
-            if hide.active { it = hide.intent(for: motor) }
+            if hide.active { it = hide.intent(for: motor) } else { albumFear.apply(scene, &it, &motor, 0) }   // albumfish
             // grazing: tilted over toward the rock; asleep: lying a little over
             let tiltT: Float = act == .graze && near ? 0.45 * side : (act == .sleep && near ? 0.4 * side : 0)
             tilt += (tiltT - tilt) * min(1, h * 1.6)

@@ -20,6 +20,8 @@ import simd
 public final class AquariumAngelfishPair: AquariumAnimals {
     public let node = SCNNode()
     public let species: FishSpecies
+    /// Albumfish: each animal's memory of the album and the species' temperament (FishAlbumFear).
+    private lazy var albumFear = FishAlbumFearBank(species.id)
     /// Look development: pin fish i at lineup[i], heading `lineupYaw`, sculling in place.
     public var lineup: [SIMD3<Float>]? { didSet { reset() } }
     public var lineupYaw: Float = 0 { didSet { reset() } }
@@ -318,7 +320,9 @@ public final class AquariumAngelfishPair: AquariumAnimals {
                 }
                 if fish[i].visit.isAway { continue }   // round 4: out at the back, not simulated
                 fish[i].motor.scull.faceYaw = fish[i].faceYaw
-                fish[i].motor.step(h, intent: fish[i].intent, flow: fish[i].flow)
+                var itA = fish[i].intent
+                if fish[i].bolt == nil { albumFear.apply(scene, &itA, &fish[i].motor, i) }   // albumfish (FishAlbumFear)
+                fish[i].motor.step(h, intent: itA, flow: fish[i].flow)
                 if var b = fish[i].bolt { b.drive(&fish[i].motor, h); fish[i].bolt = b }
                 constrain(&fish[i].motor)
                 let L = fish[i].motor.L

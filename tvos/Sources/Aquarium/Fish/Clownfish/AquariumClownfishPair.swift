@@ -60,6 +60,8 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
     private weak var scene: AquariumScene?
     private let template: FishTemplate
     public let species: FishSpecies
+    /// Albumfish: each animal's memory of the album and the species' temperament (FishAlbumFear).
+    private lazy var albumFear = FishAlbumFearBank(species.id)
     private let baseRandom: AquariumRandom
     private var rng: AquariumRandom
     private var simTime: Double = 0
@@ -155,6 +157,8 @@ public final class AquariumClownfishPair: AquariumAnimals, FishSocietyMember {
                 // fish fix 2: the album is a solid for the pair too (they knew of it only as a reason to hide): round it,
                 // and nothing of either fish inside it
                 let Lc = fish[i].motor.L
+                // albumfish: off into the anemone is their own answer to a scare (`hide`); the rest is FishAlbumFear
+                if hide <= 0 && !fish[i].tapHide { albumFear.apply(scene, &it, &fish[i].motor, i) }
                 it.direction = FishAlbumKeepOut.steer(scene, pos: fish[i].motor.pos, dir: it.direction, reach: 0.32 * Lc, look: 1.2 * Lc)
                 fish[i].motor.step(h, intent: it, flow: .zero)
                 keepInside(&fish[i].motor)

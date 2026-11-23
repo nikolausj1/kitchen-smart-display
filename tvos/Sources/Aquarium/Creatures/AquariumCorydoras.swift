@@ -59,6 +59,9 @@ public final class AquariumCorydoras: AquariumAnimals {
     }
     enum Mode { case forage, rest, airUp, airGulp, airDown, flee, hide }
     var fish: [Cory] = []
+    /// Albumfish: each cory's memory of the album (FishAlbumFear).
+    private var albumFear: [FishAlbumFearState] = []
+    private let albumTemper = FishTemperament.named("corydoras")
     var rng: AquariumRandom
     let seed: UInt64
     var simTime: Double = 0
@@ -182,6 +185,7 @@ public final class AquariumCorydoras: AquariumAnimals {
                     fish[i].vel = SIMD3(fish[i].vel.x, 0, fish[i].vel.z)
                     continue
                 }
+                if d.strength >= 0.5 && FishAlbumFear.enabled { continue }   // albumfish: the album's events come through FishAlbumFear below
                 let d = d.felt(at: fish[i].pos)   // tap the glass (AquariumTapGlass.swift)
                 let dist = simd_length(fish[i].pos - d.position)
                 let fear = d.strength * max(0, 1 - dist / 80)
@@ -220,6 +224,28 @@ public final class AquariumCorydoras: AquariumAnimals {
             }
         }
         _ = threats
+        // albumfish (FishAlbumFear): a cory does not bolt across the tank from a splash: the near ones skitter a body length
+        // or three along the sand and settle; a board coming down on one sends it out sideways ahead of time
+        while albumFear.count < fish.count { albumFear.append(FishAlbumFearState(label: "albumfear.cory\(albumFear.count)")) }
+        if FishAlbumFear.needs(scene, albumFear[0]) || albumFear.contains(where: { !$0.calm }) {
+            for i in fish.indices {
+                FishAlbumFear.read(scene, &albumFear[i], pos: fish[i].pos, L: L, speed: simd_length(fish[i].vel), albumTemper, kind: "corydoras")
+                guard FishAlbumFear.enabled, fish[i].mode != .airUp && fish[i].mode != .airGulp && fish[i].mode != .airDown else { albumFear[i].startle = nil; continue }
+                let st = albumFear[i]
+                // round 3: the gang's patch moves off the next album's way down and landing spot, long before it comes
+                if st.avoid > 0.15 && fish[i].mode != .flee { patch = openSpot(near: fish[i].pos + st.avoidDir * 35); patchT = max(patchT, 20) }
+                if st.berth > 0.25 && fish[i].mode != .flee {
+                    var a = st.berthDir; a.y = 0
+                    if simd_length(a) > 1e-3 { fish[i].vel = simd_normalize(a) * (16 + 22 * st.berth) * kk.squareRoot(); fish[i].mode = .flee; fish[i].t = 0.5; fish[i].fear = 0.8 }
+                } else if let sk = st.startle, sk.strength > 0 {
+                    var a = st.fleeDir; a.y = 0
+                    a = simd_length(a) > 1e-3 ? simd_normalize(a + SIMD3(rng.range(-0.4, 0.4), 0, rng.range(-0.3, 0.3))) : SIMD3(1, 0, 0)
+                    fish[i].vel = a * (10 + 14 * sk.strength) * kk.squareRoot()
+                    fish[i].mode = .flee; fish[i].t = rng.range(0.35, 0.6); fish[i].fear = sk.strength
+                }
+                albumFear[i].startle = nil
+            }
+        }
         // the gang's patch drifts over the sand
         patchT -= h
         if patchT <= 0 {
