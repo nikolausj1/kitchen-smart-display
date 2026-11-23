@@ -232,6 +232,8 @@ public final class AquariumCorydoras: AquariumAnimals {
                 FishAlbumFear.read(scene, &albumFear[i], pos: fish[i].pos, L: L, speed: simd_length(fish[i].vel), albumTemper, kind: "corydoras")
                 guard FishAlbumFear.enabled, fish[i].mode != .airUp && fish[i].mode != .airGulp && fish[i].mode != .airDown else { albumFear[i].startle = nil; continue }
                 let st = albumFear[i]
+                // round 3: the gang's patch moves off the next album's way down and landing spot, long before it comes
+                if st.avoid > 0.15 && fish[i].mode != .flee { patch = openSpot(near: fish[i].pos + st.avoidDir * 35); patchT = max(patchT, 20) }
                 if st.berth > 0.25 && fish[i].mode != .flee {
                     var a = st.berthDir; a.y = 0
                     if simd_length(a) > 1e-3 { fish[i].vel = simd_normalize(a) * (16 + 22 * st.berth) * kk.squareRoot(); fish[i].mode = .flee; fish[i].t = 0.5; fish[i].fear = 0.8 }

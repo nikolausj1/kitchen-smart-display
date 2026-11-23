@@ -600,6 +600,16 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             solverSteps = 0; solverReportAt = simTime
         }
         // obstacles for the fish: every sleeve in the water
+        // albumfish (read only): the next album's planned release point and rest pose, from the moment it is planned, so
+        // the slow animals can drift off its way long before it is held over the water
+        if let sc = scene, let fear = FishAlbumFear.of(sc) {
+            var plan: FishAlbumFear.Plan? = nil
+            if let s = pending.first?.sleeve, !s.placeOnly {
+                prepLock.lock(); let ok = s.prep == .planned; prepLock.unlock()
+                if ok, let t = s.target { plan = .init(release: s.body.x, rest: t.center, q: t.q, half: SIMD3(physics.half, physics.half, physics.thickness / 2 + 0.3)) }
+            }
+            fear.publishPlan(plan, time: Double(simTime))
+        }
         scene?.movingObstacles = sleeves.compactMap { s in
             // (albumlook round 2: from the first frame it is in view: held over the water, and falling to it)
             guard s.state != .buried, s.body.immersion > 0.05 || (s.state == .falling && !s.entered) else { return nil }

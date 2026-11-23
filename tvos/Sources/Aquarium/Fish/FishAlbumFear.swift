@@ -45,9 +45,18 @@ struct FishTemperament {
     var style: Style = .bolt
     /// How much a flee from a surface event heads down (0 level).
     var dive: Float = 0.25
+    /// Round 3: how firmly it drifts off the next album's planned way down and landing spot (1 the slow animals, gently
+    /// everyone else).
+    var planAvoid: Float = 0.35
 
     /// Per species (keys are the species / community ids).
     static func named(_ id: String) -> FishTemperament {
+        var t = base(id)
+        if ["lionfish", "moray", "puffer", "pleco", "corydoras", "crayfish", "shrimp", "snail", "mandarin", "discus", "angelfish", "gourami", "silverdollar", "clownloach", "kuhli", "betta"].contains(id) { t.planAvoid = 1 }
+        return t
+    }
+
+    private static func base(_ id: String) -> FishTemperament {
         switch id {
         // small schooling fish: startle far, burst hard, shy ones come back last (the school's own fear clock does the rest)
         case "tetra", "cardinal", "cardinaltetra": return .init(startleRadius: 70, burstBL: 10, berth: 12, returnTime: 15, curiosity: 0)
@@ -102,6 +111,9 @@ struct FishAlbumFearState {
     var loom: Float = 0
     var loomDir = SIMD3<Float>(1, 0, 0)
     fileprivate var berthKick: Double = -10
+    /// Round 3: how far inside the next album's planned corridor or landing spot it is (0...1), and the way out.
+    var avoid: Float = 0
+    var avoidDir = SIMD3<Float>(1, 0, 0)
     /// A startle to play now (the brain's C-start): world yaw to flee along, strength. Consumed by the brain.
     var startle: (yaw: Float, strength: Float)?
     /// Where it goes to look at the new board (nil: not now).
@@ -123,7 +135,7 @@ struct FishAlbumFearState {
         h ^= h >> 15; h = h &* 0x2c1b3c6d; h ^= h >> 12; h = h &* 0x297a2d39; h ^= h >> 15
         return Float(h & 0xffffff) / Float(0xffffff)
     }
-    var calm: Bool { fear < 0.05 && berth < 0.02 && freeze <= 0 && loom < 0.02 }
+    var calm: Bool { fear < 0.05 && berth < 0.02 && freeze <= 0 && loom < 0.02 && avoid < 0.02 }
 }
 
 final class FishAlbumFear {
@@ -157,6 +169,19 @@ final class FishAlbumFear {
     /// fish near the top go down out of the way (they dive after a splash; the next board comes in from up there).
     private(set) var surfaceTime: Double = -100
     private(set) var surfaceK: Float = 0
+    /// Round 3: the next album's plan, published by the sleeve from the moment it is planned (several seconds before it is
+    /// held over the water): its release point and rest pose. Kept until that board has come to rest.
+    struct Plan { var release: SIMD3<Float>; var rest: SIMD3<Float>; var q: simd_quatf; var half: SIMD3<Float> }
+    private(set) var plan: Plan?
+    private var planWasLive = false
+    func publishPlan(_ p: Plan?, time: Double) {
+        if let p { plan = p; planWasLive = true; return }
+        // launched (no longer pending): keep it until the board has landed
+        if planWasLive, let pl = plan {
+            let landed = (scene?.sleeveObstacles ?? []).contains { simd_length($0.center - pl.rest) < 12 && simd_length($0.velocity) < 2 }
+            if landed { plan = nil; planWasLive = false }
+        }
+    }
     /// Something is going on (an event in the last 25 s, a board moving, a new board resting for under 25 s).
     private(set) var active = false
 
@@ -246,7 +271,7 @@ final class FishAlbumFear {
         }
         lastBoards = boards
         lastFrameTime = time
-        active = !looming.isEmpty || !events.isEmpty || moving || time - restTime < 25 || time - surfaceTime < 5
+        active = plan != nil || !looming.isEmpty || !events.isEmpty || moving || time - restTime < 25 || time - surfaceTime < 5
     }
 
     /// How strongly the tank still reacts to the newest album event (1 after a long quiet, about 0.7 with a song every 20 s).
@@ -346,13 +371,37 @@ final class FishAlbumFear {
                         // (the near side shut by the glass: off along the board instead, never under it to the far side)
                         let q = pos + d * (outN + 2)
                         if q.z > -1 - 0.2 * L || q.z < -sc.tank.depth + 1 + 0.2 * L { d = ah * (da >= 0 ? 1 : -1) }
-                        d.y = -0.25
+                        d.y = 0   // (round 3: never down under it, the way the yellow tang went)
                         ldir = simd_normalize(d)
                         if abs(pos.x + ldir.x * 20) > sc.tank.width / 2 - 4 { ldir.x = -ldir.x }
                     }
                 }
             }
             st.loom = lw; st.loomDir = ldir
+            // round 3: the next album's planned corridor (release to rest, the board's half width plus a margin) and its
+            // landing spot (the rest pose, inflated): drift out of them at the usual pace
+            var aw: Float = 0, adir = st.avoidDir
+            if let pl = plan {
+                let a = SIMD3<Float>(pl.release.x, min(pl.release.y, sc.tank.waterline), pl.release.z), b = pl.rest
+                let ab = b - a, l2 = max(1e-3, simd_length_squared(ab))
+                let u = max(0, min(1, simd_dot(pos - a, ab) / l2))
+                var r = pos - (a + ab * u); r.y = 0
+                let R = pl.half.x + 8 + 0.5 * L
+                let dc = simd_length(r)
+                if dc < R { aw = 1 - dc / R; adir = dc > 1e-3 ? r / dc : SIMD3(pos.x >= b.x ? 1 : -1, 0, 0) }
+                let rb = AquariumMovingObstacle(center: pl.rest, orientation: pl.q, half: pl.half, velocity: .zero, falling: false)
+                let db = rb.distance(to: pos) - 0.3 * L
+                let Rb: Float = 10 + 0.5 * L
+                if db < Rb && 1 - max(0, db) / Rb > aw {
+                    aw = 1 - max(0, db) / Rb
+                    var o = pos - pl.rest; o.y = 0
+                    adir = simd_length(o) > 1e-3 ? simd_normalize(o) : SIMD3(pos.x >= pl.rest.x ? 1 : -1, 0, 0)
+                }
+                if aw > 0 { adir = Self.wallSafe(sc, adir, at: pos, L: L) }
+            }
+            st.avoid = aw; st.avoidDir = adir
+            // the counts a viewer sees: the body inside a board
+            if Self.trace { for o in sc.sleeveObstacles where o.distance(to: pos) < 0 { Self.noteBodyInside(); break } }
             if t.style == .bolt { st.fear = max(st.fear, 0.45 * best) }
             else if best > 0.2 { st.freeze = 0 }   // a board coming down on it: it scuttles off after all
             // the new board: a curious animal comes over to look once calm
@@ -471,12 +520,14 @@ final class FishAlbumFear {
     /// own intent (and not while a glass-knock hide owns the fish). `kind` names the species in the trace.
     static func apply(_ scene: AquariumScene?, _ it: inout FishIntent, _ m: inout FishMotor, _ st: inout FishAlbumFearState,
                       _ t: FishTemperament, kind: String) {
+        pushLimit = max(0.12, max(t.burstBL, 1.2) * m.L / 120)   // (the keep-out may move it no faster than its own burst)
         guard let f = of(scene) else { return }
         f.refresh(scene!.lastUpdateTime ?? 0)
         guard f.active || !st.calm else { return }
         currentKind = kind
         f.assess(&st, pos: m.pos, L: m.L, temper: t)
         let L = m.L
+        pushLimit = max(0.12, max(t.burstBL, 1.2) * L / 120)   // (the keep-out may move it no faster than its own burst)
         if trace { currentPos = m.pos; currentDir = st.berthDir; currentVel = m.vel; currentLoom = st.loom; currentBerth = st.berth; currentFear = st.fear; currentFreeze = st.freeze; currentSpeed = simd_length(m.vel) }
         if trace { record(kind, speedBL: simd_length(m.vel) / L, cruiseBL: m.sp.cruiseBL, fleeing: st.fear > 0.15 || st.berth > 0.1, now: f.now) }
         guard enabled else { st.startle = nil; return }
@@ -521,8 +572,8 @@ final class FishAlbumFear {
             // a startled angelfish or discus really does, then goes back to rowing)
             if scull && bw > 0.4 { it.gait = .burstCoast; it.speed = max(it.speed, t.burstBL * L * bw) }
             it.direction = FishAlbumKeepOut.steer(scene, pos: m.pos, dir: it.direction, reach: 0.3 * L, look: 1.2 * L)
-            // (never up into the path of a board coming down, nor toward the splash)
-            if bw > 0.05 && it.direction.y > 0.12 { it.direction.y = 0.12; it.direction = simd_normalize(it.direction) }
+            // (never up into the path of a board coming down, nor down along it)
+            if bw > 0.05 { it.direction.y = max(-0.1, min(0.12, it.direction.y)); it.direction = simd_normalize(it.direction + SIMD3(0, 1e-4, 0)) }
         }
         if st.loom > 0.02 && bw < 0.05 {
             // looming: out from under the held board at a brisk swim (not a C-start); then the splash does the rest
@@ -533,6 +584,18 @@ final class FishAlbumFear {
             it.speed = max(it.speed, max(16, min(max(2.5 * m.sp.cruiseBL, 0.45 * t.burstBL), 6) * L) * min(1, 0.6 + st.loom))
             it.urgency = max(it.urgency, 0.4 * st.loom)
             if !scull, it.gait == .hover { it.gait = .steady }
+        }
+        // round 3: off the next album's way down and landing spot at its normal pace, long before it comes (no startle)
+        if st.avoid > 0.02 && bw < 0.05 && flee < 0.3 && st.loom < 0.02 {
+            let w = min(0.7, st.avoid * t.planAvoid)
+            let d0 = simd_length(it.direction) > 1e-5 ? simd_normalize(it.direction) : m.forward
+            var dw = d0
+            let into = simd_dot(dw, -st.avoidDir)
+            if into > 0 { dw += st.avoidDir * into }          // no further in
+            dw = dw * (1 - w) + st.avoidDir * w
+            it.direction = simd_normalize(dw + SIMD3(0, 1e-4, 0))
+            it.speed = max(it.speed, m.sp.cruiseBL * L * min(1, 0.4 + st.avoid))
+            if !scull, it.gait == .hover && it.speed > 0.5 * m.sp.cruiseBL * L { it.gait = .steady }
         }
         // after a splash the fish in the top of the water go down out of the way for a few seconds (the next board comes
         // in from up there; a falling board is too fast to dodge in the first 30 cm under the surface)
@@ -582,6 +645,7 @@ final class FishAlbumFear {
         f.refresh(scene!.lastUpdateTime ?? 0)
         guard f.active || !st.calm else { return false }
         currentKind = kind
+        pushLimit = max(0.12, max(t.burstBL, 1.2) * L / 120)
         f.assess(&st, pos: pos, L: L, temper: t)
         if trace { record(kind, speedBL: simd_length(vel) / L, cruiseBL: cruise / L, fleeing: st.fear > 0.15 || st.berth > 0.1, now: f.now) }
         guard enabled else { st.startle = nil; return false }
@@ -592,6 +656,10 @@ final class FishAlbumFear {
             away = simd_length(away) > 1e-4 ? simd_normalize(away) : st.fleeDir
             target = pos + away * (1.5 * L + 20 * max(flee, bw))
             speed = max(speed, max(cruise * (1 + flee), t.burstBL * L * max(bw, max(0, (flee - 0.55) / 0.45))))
+            return true
+        }
+        if st.avoid > 0.05 && st.loom < 0.02 {
+            target = pos + st.avoidDir * (12 + 20 * st.avoid); speed = max(speed, cruise)
             return true
         }
         if let q = st.inspect { target = q; speed = min(max(speed, cruise), max(2, simd_length(q - pos))); return true }
@@ -607,6 +675,7 @@ final class FishAlbumFear {
         f.refresh(scene!.lastUpdateTime ?? 0)
         guard f.active || !st.calm else { return }
         currentKind = kind
+        pushLimit = max(0.12, max(t.burstBL, 1.2) * L / 120)
         f.assess(&st, pos: pos, L: L, temper: t)
         if trace { record(kind, speedBL: speed / max(0.5, L), cruiseBL: 0.5, fleeing: st.fear > 0.15 || st.berth > 0.1, now: f.now) }
         if !enabled { st.startle = nil; st.freeze = 0; st.inspect = nil; st.berth = 0; st.fear = 0 }
@@ -625,6 +694,14 @@ final class FishAlbumFear {
     private static let tlock = NSLock()
 
     /// A body inside a moving board's box, or pushed out of one by contact (FishAlbumKeepOut, FishObstacleField).
+    /// Round 3: the most the keep-out may move the animal now hooked in one 1/120 s step (cm): its own burst speed.
+    static var pushLimit: Float = 1e3
+    private static var bodyNow = false, bodyFrames = 0, shoveNow = false, shoveFrames = 0
+    private static var bodyKinds: [String: Int] = [:], shoveKinds: [String: Int] = [:]
+    private static var bodyKindNow: Set<String> = [], shoveKindNow: Set<String> = []
+    static func noteBodyInside() { guard trace else { return }; bodyNow = true; bodyKindNow.insert(currentKind) }
+    /// A keep-out push faster than the animal's own burst (a slide, not a swim).
+    static func noteShove() { guard trace else { return }; shoveNow = true; shoveKindNow.insert(currentKind) }
     static func noteContact(_ v: SIMD3<Float>, at p: SIMD3<Float>? = nil, board c: SIMD3<Float>? = nil) {
         guard trace else { return }
         contactNow = true
@@ -666,6 +743,9 @@ final class FishAlbumFear {
                 if contactRising { risingFrames += 1 }
             }
             contactNow = false; contactKinds.removeAll(); contactKindsUp.removeAll(); contactRising = false
+            if bodyNow { bodyFrames += 1; for k in bodyKindNow { bodyKinds[k, default: 0] += 1 } }
+            if shoveNow { shoveFrames += 1; for k in shoveKindNow { shoveKinds[k, default: 0] += 1 } }
+            bodyNow = false; shoveNow = false; bodyKindNow.removeAll(); shoveKindNow.removeAll()
             lastFrame = t
             if episodeStart >= 0 && t - episodeStart > 21 { flush(t) }
         }
@@ -679,12 +759,15 @@ final class FishAlbumFear {
     }
 
     private static func flush(_ t: Double) {
-        var s = String(format: "albumfear episode %d t0=%.2f (%.1f s) enabled %d contact frames %d (%d with a board going up, the exit; total %d):", episodeN, episodeStart, t - episodeStart, enabled ? 1 : 0, contactFrames, risingFrames, contactTotal)
+        var s = String(format: "albumfear episode %d t0=%.2f (%.1f s) enabled %d contact frames %d (%d with a board going up, the exit; total %d) body-inside frames %d shove frames %d:", episodeN, episodeStart, t - episodeStart, enabled ? 1 : 0, contactFrames, risingFrames, contactTotal, bodyFrames, shoveFrames)
         for (k, v) in stats.sorted(by: { $0.key < $1.key }) {
             s += String(format: " [%@ peak %.1f BL/s back %.1f s%@%@]", k, v.peak, v.lastFlee < 0 ? 0 : v.lastFlee - episodeStart,
                         contactByKind[k].map { String(format: " touched down %d", $0) } ?? "", contactUpByKind[k].map { String(format: " touched up %d", $0) } ?? "")
         }
         if let q = contactByKind["?"] { s += " [unnamed touched \(q)]" }
+        if !bodyKinds.isEmpty { s += " body-inside by kind \(bodyKinds.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" })" }
+        if !shoveKinds.isEmpty { s += " shoves by kind \(shoveKinds.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" })" }
+        bodyKinds.removeAll(); shoveKinds.removeAll(); bodyFrames = 0; shoveFrames = 0
         contactByKind.removeAll(); contactUpByKind.removeAll(); contactSaid.removeAll()
         say(s)
         episodeStart = -1; stats.removeAll(); contactFrames = 0; risingFrames = 0
