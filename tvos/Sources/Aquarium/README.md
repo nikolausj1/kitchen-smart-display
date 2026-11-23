@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-22
-version: 2.13
+version: 2.14
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -1360,6 +1360,14 @@ at most 2400 particles, one draw call.
   lower half forward along its face (standing it up about its foot barely moved a low rock tip), up to 80 steps; the
   12 s forced rest only freezes a board that is clear. Every rest prints `deepest penetration X mm (mid-plane)` and
   the least clearance in front of the cover (`logClearance`).
+- **Round 5.** Rock through the board: the drawn rock stands up to a centimetre proud of the distance field the
+  contacts and the pose solver use; they now keep 1.1 cm off it (`AquariumSleeveDrop.rockPad`, `AQ_SLEEVE_ROCKPAD`),
+  and the rest log samples both faces 29 x 29. The board is drawn 8 mm thick (`drawnHalfThick`). The sticker takes the
+  board's light with a shoulder 2.4 times higher (a plain gain blackened it in the shade, mid-drop). The silt film on
+  a standing board covers only the last few centimetres; the carpet is cleared under a leaning board's footprint
+  (`AquariumScape.clearZones(includeLeans: false)`); the contact shade is wider and darker behind the board. Landing:
+  a fist-sized silt puff where the first corner strikes (`AquariumSilt.puff`), the edge roll halved, and a drawn-only
+  damped rock of the board about its foot after it rests (2.2 degrees, about 1.5 s).
 - **The pale disc.** The record's ring in the wrap's normal map caught the bright surround in the clear coat as a pale
   disc that popped in for a frame or two while the board rocked (gone with `AQ_SLEEVE_EXP=nocoat`); the coat's
   roughness is now at least 0.45 (a broad soft sheen).
