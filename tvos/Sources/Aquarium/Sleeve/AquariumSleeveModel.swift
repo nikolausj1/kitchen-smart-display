@@ -332,10 +332,26 @@ final class AquariumSleeveModel {
         // (the cover must stay recognisable from the couch: never below a fifth of its own key in brightness)
         let lum = simd_dot(ratio, SIMD3<Float>(0.2126, 0.7152, 0.0722))
         if lum < 0.2 { ratio *= 0.2 / max(1e-3, lum) }
-        if simd_reduce_max(simd_abs(ratio - lightShown)) > 0.004 {
-            lightShown = ratio
+        // round 2: the shoulder's ceiling, from the tank's lit bed (its colour's brightness times the light on it): a
+        // steep board gets a fraction of what flat sand gets, so white card must sit below the lit bed
+        let bedLum = simd_dot(bed, SIMD3<Float>(0.2126, 0.7152, 0.0722))
+        let rl = simd_dot(ratio, SIMD3<Float>(0.2126, 0.7152, 0.0722))
+        let ceil = AquariumSleeveModel.ceilShare * bedLum * rl
+        let board = [frontMaterial, backMaterial, rimMaterial]
+        if simd_reduce_max(simd_abs(ratio - lightShown)) > 0.004 || abs(ceil - ceilShown) > 0.002 {
+            lightShown = ratio; ceilShown = ceil
             let v = NSValue(scnVector3: SCNVector3(ratio))
-            for m in lookMaterials { m.setValue(v, forKey: "sl_light") }
+            for m in board { m.setValue(v, forKey: "sl_light"); m.setValue(NSNumber(value: ceil), forKey: "sl_ceil") }
+            // round 3 (lead review: the sticker went a dark purple blot with unreadable text): through the shoulder its
+            // white type and its red ground both came out at the ceiling, the same brightness. The sticker takes no
+            // shoulder, only a plain gain that puts its white type at 2.4 times the board's ceiling: its own contrast
+            // (white type about five times its red) is kept, its brightness follows the board's
+            if let st = sticker {
+                let printedWhite: Float = 0.7 / 1.62 + 0.012
+                let g = min(1, 2.4 * ceil / max(1e-4, printedWhite * rl))
+                st.material.setValue(NSValue(scnVector3: SCNVector3(ratio * g)), forKey: "sl_light")
+                st.material.setValue(NSNumber(value: 0), forKey: "sl_ceil")
+            }
         }
         let caus = AquariumSleeveModel.causticsOn ? AquariumSleeveModel.causticAdd * min(1.5, Float(lit.key.intensity) / 1500) : 0
         if abs(caus - causShown) > 0.004 {
@@ -344,14 +360,6 @@ final class AquariumSleeveModel {
                 let soak: Float = i < 2 ? 1 : 0
                 m.setValue(NSValue(scnVector4: SCNVector4(soak, caus, 0, physics.side)), forKey: "sl_look")
             }
-        }
-        // round 2: the shoulder's ceiling, from the tank's lit bed (its colour's brightness times the light on it): a
-        // steep board gets a fraction of what flat sand gets, so white card must sit below the lit bed
-        let bedLum = simd_dot(bed, SIMD3<Float>(0.2126, 0.7152, 0.0722))
-        let ceil = AquariumSleeveModel.ceilShare * bedLum * simd_dot(ratio, SIMD3<Float>(0.2126, 0.7152, 0.0722))
-        if abs(ceil - ceilShown) > 0.002 {
-            ceilShown = ceil
-            for m in lookMaterials { m.setValue(NSNumber(value: ceil), forKey: "sl_ceil") }
         }
         // round 2: the tank's light thrown up off the surface and the bed at the part in the air: the key's colour and
         // level (so it follows the tank), and less in a dim tank than in proportion: the light thrown up is the bed's and
