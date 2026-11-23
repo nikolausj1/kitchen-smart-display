@@ -425,7 +425,8 @@ final class FishAlbumFear {
             // (round 4 count: an animal still in the planned way down or on the landing spot while the board is held)
             if Self.trace, !looming.isEmpty, inCorridor { Self.noteInCorridor() }
             // the counts a viewer sees: the body inside a board
-            if Self.trace { for o in sc.sleeveObstacles where o.distance(to: pos) < 0 { Self.noteBodyInside(); break } }
+            // (the published box is the board plus 0.3 cm each side: an animal perched on the face is not inside it)
+            if Self.trace { for o in sc.sleeveObstacles where o.distance(to: pos) < -0.35 { Self.noteBodyInside(); break } }
             if t.style == .bolt { st.fear = max(st.fear, 0.45 * best) }
             else if best > 0.2 { st.freeze = 0 }   // a board coming down on it: it scuttles off after all
             // the new board: a curious animal comes over to look once calm
