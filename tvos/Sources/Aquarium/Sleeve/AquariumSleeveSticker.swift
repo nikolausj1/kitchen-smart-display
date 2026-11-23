@@ -63,7 +63,10 @@ final class AquariumSleeveSticker {
         material.metalness.contents = NSNumber(value: 0)
         material.clearCoat.contents = NSNumber(value: 0.12)
         material.clearCoatRoughness.contents = NSNumber(value: 0.2)
-        material.transparencyMode = .aOne
+        // (albumlook round 4: drawn opaque when the look is on: the geometry is already die-cut, and as a transparent
+        // material it went into SceneKit's blended pass with the clinging bubbles over it, a dark disc for the first
+        // second under water while the sheet of air still covered the face)
+        if !AquariumSleeveModel.lookOn { material.transparencyMode = .aOne }
         scene.medium.apply(to: material, extra: [.surface: AQSleeveShaders.sleeveSurface])
         material.setValue(SCNMaterialProperty(contents: AquariumSleeveArt.black1x1() as Any), forKey: "sl_coat")
         material.setValue(NSNumber(value: 0), forKey: "sl_silt")

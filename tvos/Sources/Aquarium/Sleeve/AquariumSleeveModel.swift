@@ -94,12 +94,12 @@ final class AquariumSleeveModel {
     /// The album's share of the tank's key (tuned in pictures: white art no brighter than the lit bed beside it).
     /// `AQ_SLEEVE_LIGHT`. The caustic net's gain, `AQ_SLEEVE_CAUSADD`. The room's light on the part in the air,
     /// `AQ_SLEEVE_AIRROOM` (1: the level the tank's other things in the air are lit by).
-    static let lightGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_LIGHT"] ?? "") ?? 0.58
+    static let lightGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_LIGHT"] ?? "") ?? 0.75
     static let causticAdd: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_CAUSADD"] ?? "") ?? 0.20
     static let airRoom: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_AIRROOM"] ?? "") ?? 1.0
     /// Round 2: the shoulder's ceiling as a share of the lit bed (`AQ_SLEEVE_CEIL`), and the tank's light thrown up
     /// at the part in the air (`AQ_SLEEVE_AIRUP`).
-    static let ceilShare: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_CEIL"] ?? "") ?? 0.15
+    static let ceilShare: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_CEIL"] ?? "") ?? 0.21
     static let airUpGain: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_AIRUP"] ?? "") ?? 0.6
     let node = SCNNode()
     let physics: AquariumSleevePhysics
