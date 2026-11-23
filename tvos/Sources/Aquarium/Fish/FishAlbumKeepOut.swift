@@ -111,8 +111,9 @@ enum FishAlbumKeepOut {
             let bodyIn = hit.map { $0.distance(to: pos) < 0 } ?? false
             // (every board, resting ones too: a settling board tips about its foot, its corners sweep fast while its
             // centre hardly moves)
-            let budget: Float = !bodyIn ? max(0, limit - moved) : 1e3
-            _ = movingHit
+            // (r5: a resting board may push four times harder, or a fish wedged between it and the rock behind it, pushed
+            // back by the rock at up to four body lengths a second, ended inside it: the lionfish under a leaning album)
+            let budget: Float = bodyIn ? 1e3 : max(0, (movingHit ? limit : 4 * limit) - moved)
             if budget <= 1e-4 { limited = true; break }
             let np = pos + n * min(-worst + 0.02, budget)
             if -worst + 0.02 > budget { limited = true }
