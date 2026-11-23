@@ -360,6 +360,12 @@ enum AQSleeveShaders {
     }
     // albumlook: the album in the tank's own light (not in its gobo-free key's near white): only under water
     if (sl_isAir < 0.5) { _surface.diffuse.rgb *= sl_light; }
+    // round 6: a face turned down from the overhead key (a board coming in back-first or tipped forward) is lit by the
+    // bright bed and the water round it, never black: a fill that grows as the face turns away from the light
+    if (sl_isAir < 0.5 && sl_bed.w > 0.0) {
+        float sl_fy = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz).y;
+        _surface.emission.rgb += _surface.diffuse.rgb * 0.32 * (1.0 - smoothstep(-0.3, 0.35, sl_fy));
+    }
     // (round 2, lead review: a soft shoulder instead of a lower flat gain: tones up to half the ceiling pass almost
     // unchanged, brighter ones roll off toward it; the ceiling, sl_ceil, comes from the tank's own lit bed
     // (AquariumSleeveModel.followLight), so white card sits clearly below lit sand while dark covers keep their tones)
@@ -607,7 +613,7 @@ enum AQSleeveShaders {
     _surface.diffuse.rgb *= 1.0 - 0.22 * sl_turned;
     float sl_dep = smoothstep(0.0, 1.0, sl_d.g);
     // contact shade under a resting sleeve's foot (negative values, round 3b)
-    _surface.diffuse.rgb *= 1.0 - 0.68 * saturate(-sl_d.g);   // (round 5: was 0.55)
+    _surface.diffuse.rgb *= 1.0 - 0.74 * saturate(-sl_d.g);   // (round 6: was 0.68; round 5: 0.55)
     _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.47, 0.44, 0.38), sl_dep * 0.45);   // round 4: grey mulm film on gravel
     """
 }
