@@ -435,7 +435,10 @@ public final class AquariumPuffer: AquariumAnimals {
         }
         society?.puffers = fish.filter { $0.visit.murk < 0.6 }.map { f in
             FishBody(position: f.motor.pos, velocity: f.motor.vel, forward: f.motor.forward, radius: f.motor.L * (0.45 + 0.2 * f.motor.inflate),
-                     threat: f.motor.inflate)
+                     threat: f.motor.inflate,
+                     // (albumfish r4: a cardinal swam through the puffer: the default solid is a flat fish's, a fifth of its
+                     // radius wide; a puffer is about as wide as it is deep)
+                     halfHeight: f.motor.L * (0.26 + 0.22 * f.motor.inflate), halfWidth: f.motor.L * (0.24 + 0.22 * f.motor.inflate))
         }
         if present > 0 { centroid = c / Float(present) }
         netPublish()

@@ -690,6 +690,16 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             }
             m.node.simdPosition = s.body.x
             m.node.simdOrientation = s.body.q
+            // round 5: the settle the eye expects: after it comes to rest the board rocks off its support once or twice,
+            // about its foot, damped (drawn only: 2.2 degrees, gone in about 1.5 s)
+            if AquariumSleeveModel.lookOn && s.state == .resting && s.settledTime > 0 && !s.flat && t - s.settledTime < 1.6 && t >= s.settledTime {
+                let u = t - s.settledTime
+                let ang = 2.2 * Float.pi / 180 * exp(-u / 0.42) * abs(sin(u * Float.pi / 0.62))
+                let ft = s.body.x - s.body.up * physics.half
+                let r = simd_quatf(angle: ang, axis: s.body.right)
+                m.node.simdPosition = ft + r.act(s.body.x - ft)
+                m.node.simdOrientation = simd_normalize(r * s.body.q)
+            }
             // (albumlook: the sand under the foot, dent included, not under the centre: the foot is bedded in it)
             let foot = s.body.x - s.body.up * physics.half
             m.setBed(baseSand.height(foot.x, foot.z) + dents.offset(x: foot.x, z: foot.z))
@@ -786,13 +796,17 @@ public final class AquariumSleeveDrop: AquariumSleeve {
 
     /// Distance to the hardscape for contacts and the resting-pose solver (twigs included).
     private func groundDistance(_ p: SIMD3<Float>) -> Float {
-        if let sc = scapeCache { return sc.contactDistance(to: p) }
+        if let sc = scapeCache { return sc.contactDistance(to: p) - AquariumSleeveDrop.rockPad }
         return ground?.distance(to: p) ?? 1e3
     }
+    /// Albumlook round 5: the drawn rock (and the reef's surface-net live rock) stands up to about a centimetre proud of
+    /// the distance field the contacts, the pose solver and the planner use, so a board resting on the field showed rock
+    /// chunks through its 5 to 8 mm face. Contacts and poses keep this far off the field (`AQ_SLEEVE_ROCKPAD`, cm).
+    static let rockPad: Float = Float(ProcessInfo.processInfo.environment["AQ_SLEEVE_ROCKPAD"] ?? "") ?? 1.1
 
     /// The exact hardscape surface (twigs and rock tables), for checking solved poses.
     private func exactGroundDistance(_ p: SIMD3<Float>) -> Float {
-        if let sc = scapeCache { return min(sc.exactDistance(to: p), sc.contactDistance(to: p)) }
+        if let sc = scapeCache { return min(sc.exactDistance(to: p), sc.contactDistance(to: p)) - AquariumSleeveDrop.rockPad }
         return ground?.distance(to: p) ?? 1e3
     }
 
@@ -1286,14 +1300,16 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// centimetre proud of the field), printed once per landing.
     private func logClearance(_ s: Sleeve, _ what: String) {
         guard let sc = ground as? AquariumScape else { return }
-        var mid: Float = 1e3, front: Float = 1e3
-        for j in 0...14 { for i in 0...14 {
-            let u = (Float(i) / 14 - 0.5) * physics.side * 0.96, v = (Float(j) / 14 - 0.5) * physics.side * 0.96
-            mid = min(mid, sc.exactDistance(to: s.body.world(SIMD3(u, v, 0))))
-            front = min(front, sc.exactDistance(to: s.body.world(SIMD3(u, v, physics.thickness / 2 + 0.6))) - 0.6)
+        // (round 5: 29 x 29 samples, 1.6 cm apart, on both faces of the drawn board)
+        let ht = AquariumSleeveModel.drawnHalfThick(physics)
+        var back: Float = 1e3, front: Float = 1e3
+        for j in 0...28 { for i in 0...28 {
+            let u = (Float(i) / 28 - 0.5) * physics.side * 0.98, v = (Float(j) / 28 - 0.5) * physics.side * 0.98
+            back = min(back, sc.exactDistance(to: s.body.world(SIMD3(u, v, -ht))))
+            front = min(front, sc.exactDistance(to: s.body.world(SIMD3(u, v, ht))))
         } }
-        print(String(format: "Aquarium: album %d %@: deepest penetration %.1f mm (mid-plane), least clearance in front of the cover %.1f mm, lean %.0f deg",
-                     s.id, what, max(0, -mid) * 10, front * 10, leanDegrees(s.body)))
+        print(String(format: "Aquarium: album %d %@: least distance to the hardscape field, back face %.1f mm, front face %.1f mm (the drawn rock stands up to ~10 mm proud), lean %.0f deg",
+                     s.id, what, back * 10, front * 10, leanDegrees(s.body)))
     }
 
     private func twigThrough(_ center: SIMD3<Float>, _ q: simd_quatf) -> Bool {
@@ -1972,7 +1988,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(hit.p.x, hit.p.z), t0: simTime + 0.30, amp: a0 * 0.6, k: 1.5, speed: 26, decay: 2.8, width: 3.2))
                 c.ripples.append(AquariumCaustics.Ripple(center: SIMD2(hit.p.x, hit.p.z), t0: simTime + 0.75, amp: a0 * 0.4, k: 1.1, speed: 30, decay: 3.4, width: 4.0))
             }
-            particles.emitSheet(host: sleeves.firstIndex { $0 === s } ?? 0, half: physics.half, halfThick: physics.thickness / 2, count: 180)   // (albumlook: was 900 specks)
+            particles.emitSheet(host: sleeves.firstIndex { $0 === s } ?? 0, half: physics.half, halfThick: AquariumSleeveModel.drawnHalfThick(physics), count: 180)   // (albumlook: was 900 specks)
             // the burst of entrained air at the break: a broad spread of sizes, driven down a little way
             // with the plate, then rising; the fine ones linger for many seconds
             particles.emitPlume(at: SIMD3(hit.p.x, wl - 1.2, hit.p.z), along: hit.e, length: physics.side * 1.1,
@@ -2194,7 +2210,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         } else {
             s.shadeStamped = false
         }
-        dents.shadeLine(s.shadeLine.0, s.shadeLine.1, back: s.shadeLine.2, width: 2.6, amount: 0.75 * sign)
+        dents.shadeLine(s.shadeLine.0, s.shadeLine.1, back: s.shadeLine.2, width: 3.6, amount: 1.0 * sign)   // (round 5: was 2.6, 0.75)
     }
 
     private func rngCount(_ x0: Float) -> Int {
@@ -2242,7 +2258,12 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // a fast, low, sand-coloured front rolling out along the bed (the water squeezed out from under the
         // plate), coarse sand falling back out of it within a second or two, the fine part lifting a little
         // and hanging as haze on the current (AquariumSilt)
-        silt.impact(from: p0, to: p1, out: out, twoSided: flat || rng.unit() < 0.3, strength: k, sand: world.sand)
+        silt.impact(from: p0, to: p1, out: out, twoSided: flat || rng.unit() < 0.3, strength: k * 0.5, sand: world.sand)
+        // (round 5: and a fist-sized puff where the first corner struck, one more at the other end on a hard landing: the
+        // band along the edge alone was invisible from the couch)
+        let hitP = b.sandHits.max(by: { $0.1 < $1.1 })?.0 ?? (p0 + p1) / 2
+        silt.puff(at: SIMD3(hitP.x, world.sand(hitP.x, hitP.z), hitP.z), out: out, strength: k)
+        if k > 0.9 { let o = simd_distance(hitP, p0) < simd_distance(hitP, p1) ? p1 : p0; silt.puff(at: SIMD3(o.x, world.sand(o.x, o.z), o.z), out: out, strength: k * 0.6) }
         for _ in 0..<6 {
             let t = rng.unit()
             let p = p0 + (p1 - p0) * t
@@ -2777,7 +2798,7 @@ final class AquariumSandDents {
             let t = max(0, min(1, simd_dot(q - p0, ab) / L2))
             let d = q - (p0 + ab * t)
             let behind = simd_dot(d, back) > 0
-            let w = width * (behind ? 1.6 : 1.05)   // (albumlook: a wider shade in front of the foot, was 0.7)
+            let w = width * (behind ? 3.2 : 1.0)   // (albumlook: the leaning board shades the bed behind and under it; was 1.6 / 0.7)
             let k = j * W + i
             shade[k] = max(0, shade[k] + amount * exp(-simd_dot(d, d) / (w * w)))
         } }

@@ -90,6 +90,9 @@ final class AquariumSleeveModel {
         return true
     }
     static let lookOn = flag("SleeveLook", env: "AQ_SLEEVE_LOOK")
+    /// Round 5: the board is drawn 8 mm thick (the physics' 5.5 mm read as a sheet with no thickness from the couch); the
+    /// extra lies inside the contacts' 1.1 cm pad off the hardscape (`AquariumSleeveDrop.rockPad`).
+    static func drawnHalfThick(_ p: AquariumSleevePhysics) -> Float { lookOn ? max(p.thickness / 2, 0.4) : p.thickness / 2 }
     static let causticsOn = lookOn && flag("SleeveCaustics", env: "AQ_SLEEVE_CAUSTICS")
     /// The album's share of the tank's key (tuned in pictures: white art no brighter than the lit bed beside it).
     /// `AQ_SLEEVE_LIGHT`. The caustic net's gain, `AQ_SLEEVE_CAUSADD`. The room's light on the part in the air,
@@ -155,7 +158,7 @@ final class AquariumSleeveModel {
         let accent = AQDraw.average(cover)
         if cover != nil { scene.coverColour = SIMD3(pow(accent.x, 2.2), pow(accent.y, 2.2), pow(accent.z, 2.2)) }   // softbody: read-only publish for the octopus's camouflage
         let style = AquariumSleeveSticker.Style.choose(hash: AquariumSleeveSticker.hash(title + "|" + artist))
-        sticker = AquariumSleeveSticker(style: style, title: title, artist: artist, seed: seed, half: a, halfThick: physics.thickness / 2, warp: warp, scene: scene)
+        sticker = AquariumSleeveSticker(style: style, title: title, artist: artist, seed: seed, half: a, halfThick: AquariumSleeveModel.drawnHalfThick(physics), warp: warp, scene: scene)
 
         let front = AquariumSleeveArt.front(cover: cover, seed: seed)
         let back = AquariumSleeveArt.back(title: title, artist: artist, accent: accent, seed: seed)
@@ -346,11 +349,12 @@ final class AquariumSleeveModel {
             // white type and its red ground both came out at the ceiling, the same brightness. The sticker takes no
             // shoulder, only a plain gain that puts its white type at 2.4 times the board's ceiling: its own contrast
             // (white type about five times its red) is kept, its brightness follows the board's
+            // (round 5: a plain gain dimmed it in the shade too, where the board passes unchanged: black mid-drop with the
+            // face turned from the light. It takes the board's light and a shoulder of its own, 2.4 times higher: in the
+            // shade it is as the board is, in full light its white type rolls off well above the board's whites)
             if let st = sticker {
-                let printedWhite: Float = 0.7 / 1.62 + 0.012
-                let g = min(1, 2.4 * ceil / max(1e-4, printedWhite * rl))
-                st.material.setValue(NSValue(scnVector3: SCNVector3(ratio * g)), forKey: "sl_light")
-                st.material.setValue(NSNumber(value: 0), forKey: "sl_ceil")
+                st.material.setValue(v, forKey: "sl_light")
+                st.material.setValue(NSNumber(value: 2.4 * ceil), forKey: "sl_ceil")
             }
         }
         let caus = AquariumSleeveModel.causticsOn ? AquariumSleeveModel.causticAdd * min(1.5, Float(lit.key.intensity) / 1500) : 0
@@ -461,7 +465,7 @@ final class AquariumSleeveModel {
     /// the thickness). Corners are rounded by slightly different, worn radii.
     private func buildMesh() -> SCNGeometry {
         let p = physics
-        let hh = p.thickness / 2
+        let hh = AquariumSleeveModel.drawnHalfThick(p)
         let half = p.half
         let a = half - hh            // where the flat face ends and the rounded rim begins
         let N = 56

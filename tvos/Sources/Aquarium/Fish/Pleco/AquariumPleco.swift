@@ -23,6 +23,7 @@ public final class AquariumPleco: AquariumAnimals {
     public let lengthCM: Float
     /// Albumfish: its memory of the album (FishAlbumFear; read for the trace, its own `react` does the clamping).
     private var albumFear = FishAlbumFearState(label: "albumfear.pleco")
+    private var planMoved = false
     private let albumTemper = FishTemperament.named("pleco")
 
     struct Landmarks: Decodable {
@@ -394,7 +395,16 @@ public final class AquariumPleco: AquariumAnimals {
                 letGo(to: rock ? pickRock(awayFrom: nil, low: false) : nil)
             }
             stepOnce(h, flow: context.flow.flow(at: pos, time: simTime))
-            if FishAlbumFear.trace { FishAlbumFear.read(scene, &albumFear, pos: pos, L: lengthCM, speed: simd_length(vel), albumTemper, kind: "pleco") }   // albumfish (trace)
+            if FishAlbumFear.trace || FishAlbumFear.needs(scene, albumFear) {
+                FishAlbumFear.read(scene, &albumFear, pos: pos, L: lengthCM, speed: simd_length(vel), albumTemper, kind: "pleco")
+                // albumfish r4: off the next album's way down and landing spot (glass in front of it included) as soon as it
+                // is planned, at its usual pace to another surface; never ridden past by a falling board
+                if FishAlbumFear.enabled && albumFear.avoid > 0.1 && mode == .cling && !planMoved {
+                    planMoved = true
+                    letGo(to: pickRock(awayFrom: pos - albumFear.avoidDir * 30, low: false), danger: pos - albumFear.avoidDir * 30)
+                }
+                if albumFear.avoid <= 0 { planMoved = false }
+            }
             // fish fix 2 (audit): how close its body comes to an album (the swim path is lifted over them when planned)
             FishAlbumKeepOut.track("pleco", scene, pos: pos + fwd * (0.1 * lengthCM), forward: fwd, halfLength: 0.4 * lengthCM, reach: 0.18 * lengthCM, t: simTime)
             if AQMotionLog.on && mode == .cling && tailT <= 0 && Int(simTime * 60) % 30 == 0 {

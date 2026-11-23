@@ -415,7 +415,16 @@ public final class AquariumCrayfish: AquariumAnimals {
         s.breath += h
         reactToDisturbances(ctx)
         dodgeFallingAlbum()
-        if FishAlbumFear.trace { FishAlbumFear.read(scene, &albumFear, pos: s.pos, L: 10 * k, speed: simd_length(s.vel), albumTemper, kind: "crayfish") }   // albumfish (trace)
+        if FishAlbumFear.trace || FishAlbumFear.needs(scene, albumFear) {
+            FishAlbumFear.read(scene, &albumFear, pos: s.pos, L: 10 * k, speed: simd_length(s.vel), albumTemper, kind: "crayfish")
+            // albumfish r4: off the next album's way down and landing spot at a walk, long before it comes
+            if FishAlbumFear.enabled && albumFear.avoid > 0.15 && (s.mode == .forage || s.mode == .pause || s.mode == .pick) {
+                var g = s.pos + albumFear.avoidDir * 25 * k
+                g.y = sand(g.x, g.z)
+                if s.mode != .forage { setMode(.forage) }
+                s.goal = g; s.modeT = 0
+            }
+        }
         if Self.logFile != nil || AQMotionLog.on, Int(simTime * 60) % 30 == 0 {
             say(String(format: "%@ pos (%.1f %.1f %.1f) over sand %.2f pitch %.2f", s.mode.rawValue, s.pos.x, s.pos.y, s.pos.z, s.pos.y - sand(s.pos.x, s.pos.z), s.pitch))
         }
