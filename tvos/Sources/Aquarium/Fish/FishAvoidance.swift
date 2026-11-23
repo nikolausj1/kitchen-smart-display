@@ -217,7 +217,8 @@ struct FishObstacleField {
             push += n * w * w * near * (pr.falling ? 5 : 3 * pushK)
         }
         // a falling sleeve: keep out of the water column below it (it is coming down there)
-        for o in obs where o.falling {
+        // (albumfish r2: only one that is coming down; a board held above the water is looming, FishAlbumFear)
+        for o in obs where o.falling && o.velocity.y < -3 {
             var dh = SIMD2(position.x - o.center.x, position.z - o.center.z)
             let below = o.center.y - position.y
             guard below > -10 else { continue }
@@ -257,6 +258,7 @@ struct FishObstacleField {
             // only firm stems are a hard limit; softer ones bend aside (the plants' pushers)
             let pr = probe(p, obstacles: obs, normalWithin: radius, firmStemsOnly: true)
             guard pr.d < radius else { return }
+            if FishAlbumFear.trace, let o = obs.first(where: { !$0.animal && $0.falling && simd_length($0.velocity) > 3 && $0.distance(to: p) < radius }) { FishAlbumFear.noteContact(o.velocity, at: p, board: o.center) }
             p += pr.n * (radius - pr.d)
             let vn = simd_dot(v, pr.n)
             if vn < 0 { v -= pr.n * vn }

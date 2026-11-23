@@ -31,6 +31,10 @@ public final class AquariumCrayfish: AquariumAnimals {
     let rig: CrayfishRig
     /// Rig cm to true cm (1 at 1.8x life).
     public let k: Float
+    /// Albumfish: its memory of the album (FishAlbumFear; read for the trace: its own disturbance code already freezes
+    /// with the claws up when the splash is far and tail-flips home when it is near).
+    private var albumFear = FishAlbumFearState(label: "albumfear.crayfish")
+    private let albumTemper = FishTemperament.named("crayfish")
     weak var scene: AquariumScene?
     let seed: UInt64
     public var society: FishSociety?
@@ -411,6 +415,7 @@ public final class AquariumCrayfish: AquariumAnimals {
         s.breath += h
         reactToDisturbances(ctx)
         dodgeFallingAlbum()
+        if FishAlbumFear.trace { FishAlbumFear.read(scene, &albumFear, pos: s.pos, L: 10 * k, speed: simd_length(s.vel), albumTemper, kind: "crayfish") }   // albumfish (trace)
         if Self.logFile != nil || AQMotionLog.on, Int(simTime * 60) % 30 == 0 {
             say(String(format: "%@ pos (%.1f %.1f %.1f) over sand %.2f pitch %.2f", s.mode.rawValue, s.pos.x, s.pos.y, s.pos.z, s.pos.y - sand(s.pos.x, s.pos.z), s.pitch))
         }

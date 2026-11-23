@@ -78,9 +78,13 @@ enum FishAlbumKeepOut {
                 for (si, off) in offsets.enumerated() {
                     let q = pos + off
                     let r = reaches[si]
-                    // (a falling or moving board is met where it will be a quarter second on, so the fish clears out of
-                    // its way before it arrives instead of being run through)
-                    let d = o.falling ? min(o.distance(to: q), o.distance(to: q, ahead: 0.25), o.distance(to: q, ahead: 0.4)) : o.distance(to: q)
+                    // (albumfish: a moving board is met only where it will be a few frames on. It was met where it would be
+                    // 0.25 and 0.4 s on, which shoved fish half a metre below a board still breaking the surface sideways
+                    // through the water at once: the bulldozer. Getting out of its path ahead of time is now swum, by the
+                    // berth in FishAlbumFear; this is only the hard limit.)
+                    let dNow = o.distance(to: q)
+                    let d = !o.falling ? dNow : (FishAlbumFear.enabled ? min(dNow, o.distance(to: q, ahead: 0.06))
+                                                                      : min(dNow, o.distance(to: q, ahead: 0.25), o.distance(to: q, ahead: 0.4)))
                     if d - r < worst {
                         worst = d - r
                         let e: Float = 0.25
@@ -94,6 +98,8 @@ enum FishAlbumKeepOut {
                 }
             }
             if worst >= 0 { break }
+            // (albumfish trace: pushed by a board on the move, whether it touched or was shoved out of where it would be)
+            if let o = hit, o.falling, simd_length(o.velocity) > 3 { FishAlbumFear.noteContact(o.velocity, at: pos, board: o.center) }
             // caught between the board and the front glass (or the gravel), the way out along the normal is shut: it
             // darts out sideways along the board instead, toward its nearer edge, half a centimetre a tick
             let np = pos + n * (-worst + 0.02)
@@ -181,6 +187,7 @@ enum FishAlbumKeepOut {
             var away = pos - o.center
             away -= vh * simd_dot(away, vh)
             away.y *= 0.3
+            if o.velocity.y < -3 { away.y = min(away.y, 0) }   // (albumfish r2: never up into a falling board's path)
             if simd_length(away) < 1e-3 { away = SIMD3(pos.x > 0 ? -1 : 1, 0, 0) }
             away = simd_normalize(away)
             if abs(pos.x) > halfW - 0.9 * L && away.x * pos.x > 0 { away.x = -away.x }

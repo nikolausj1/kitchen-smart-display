@@ -39,6 +39,8 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
     public let node = SCNNode()
     public var society: FishSociety?
     public let species: FishSpecies
+    /// Albumfish: each animal's memory of the album and the species' temperament (FishAlbumFear).
+    private lazy var albumFear = FishAlbumFearBank(species.id)
     private weak var scene: AquariumScene?
     private let template: FishTemplate
     private var motor: FishMotor
@@ -263,6 +265,7 @@ public final class AquariumLionfish: AquariumAnimals, FishSocietyMember {
                 }
                 if simd_length(push) > 1e-4 { it.direction = simd_normalize(it.direction + push) }
             }
+            if !hide.active { albumFear.apply(scene, &it, &motor, 0) }   // albumfish: it hardly bothers, but keeps a berth
             motor.step(h, intent: it, flow: .zero)
             if hide.active { hide.drive(&motor, h) }
             if let hs = scene?.hardscape {
