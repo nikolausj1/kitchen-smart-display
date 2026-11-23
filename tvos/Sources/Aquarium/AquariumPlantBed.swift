@@ -771,7 +771,8 @@ public final class AquariumPlantBed: AquariumPlants, AquariumPlantInteraction {
             for l in sc.landingSpots {
                 let lx = (p.x - l.base.x) * cos(l.yaw) - (p.y - l.base.z) * sin(l.yaw)
                 let lz = (p.x - l.base.x) * sin(l.yaw) + (p.y - l.base.z) * cos(l.yaw)
-                if abs(lx) < sc.sleeveSide / 2 + 6 && lz > -(sc.sleeveSide * cos(l.leanAngle) + 12) { return }
+                // (albumlook round 3: reach as far back as a rest leaning 55 degrees, a little wider)
+                if abs(lx) < sc.sleeveSide / 2 + 9 && lz > -(sc.sleeveSide * cos(l.leanAngle > 0 ? min(l.leanAngle, 55 * Float.pi / 180) : l.leanAngle) + 12) { return }
             }
         }
         let pf = profile(sword ? "textures/sword_rgba.png" : "textures/crypt_rgba.png")

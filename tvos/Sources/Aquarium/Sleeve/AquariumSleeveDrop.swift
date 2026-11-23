@@ -184,6 +184,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         }
     }
     private var siltTick = 0
+    private var solverSteps = 0, solverReportAt: Float = 0
     /// Round 4: the net that lifts the old album out (AquariumNet.swift).
     let net: AquariumNet
     /// Overnight build: the other exit, no net: the album pulled straight out by an invisible grip
@@ -538,6 +539,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // (a sleeve being buried moves on its own, down into the bed: no contacts for it)
             let solid = live
             if solid.contains(where: { !$0.body.asleep }) {
+                solverSteps += 1
                 let steers: [AquariumSleeveSteer?] = solid.map { s in { [unowned self] b, time in self.steer(s, b, time) } }
                 solver.step(solid.map(\.body), world: world, time: simTime, steer: steers)
             }
@@ -576,6 +578,18 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         stepPeel(t, world: world)
         netStepMs = Double(DispatchTime.now().uptimeNanoseconds - n0) / 1e6
         if hitchMs != nil { hPhys = DispatchTime.now().uptimeNanoseconds }
+        // round 3: how much contact physics runs (sub-steps a second with any board awake), printed every 10 s, so a board
+        // that never settles shows; and no board stays awake on the bed for more than 12 s after it landed: the steering
+        // or a slow creep held three Bright Water boards awake at 600 Hz for a whole song
+        for b in sleeves where b.state == .falling && b.landTime > 0 && simTime - b.landTime > 12 && !b.body.asleep && b.holdUntil < 0 {
+            b.body.asleep = true; b.body.v = .zero; b.body.w = .zero
+            print(String(format: "Aquarium: album %d still awake 12 s after landing: put to rest", b.id))
+        }
+        if simTime - solverReportAt >= 10 {
+            let awake = sleeves.filter { !$0.body.asleep && $0.state != .buried }.map { "\($0.id) \($0.state)" }
+            print(String(format: "Aquarium: sleeve contacts %.0f sub-steps/s over the last 10 s; awake now: %@", Float(solverSteps) / (simTime - solverReportAt), awake.isEmpty ? "none" : awake.joined(separator: ", ")))
+            solverSteps = 0; solverReportAt = simTime
+        }
         // obstacles for the fish: every sleeve in the water
         scene?.movingObstacles = sleeves.compactMap { s in
             // (albumlook round 2: from the first frame it is in view: held over the water, and falling to it)
@@ -1014,8 +1028,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // (albumlook: the gentle pose of a dive or a glide is turned too, was within 6 degrees either
                 // way: those were the square, upright rests in Night Reef and Bright Water; round 2: 15 to 21 degrees,
                 // since a board the steering lets go settles a few degrees squarer than planned)
-                var turn = brisk ? side * ctx.rng.range(0.26, 0.36) : side * ctx.rng.range(0.26, 0.40) * (attempt < 8 ? 1 : 0.8)
-                if s.imperfect { turn = side * ctx.rng.range(0.2, 0.62) }
+                // (round 3: at least 0.30 rad planned, about 17 degrees, every try: rests on the stone at the left foot
+                // settled 6 to 8 degrees squarer than planned, an imperfect one from 0.2 rad to 3 degrees)
+                var turn = brisk ? side * ctx.rng.range(0.30, 0.38) : side * ctx.rng.range(0.30, 0.42)
+                if s.imperfect { turn = side * ctx.rng.range(0.32, 0.62) }
                 let yaw = sp.yaw + turn
                 let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -(s.imperfect ? ctx.rng.range(4, 16) : (brisk ? 0 : ctx.rng.range(2, 10)) * wide)
                 let base = sp.base + right * ctx.rng.range(-5, 5) * wide + back
