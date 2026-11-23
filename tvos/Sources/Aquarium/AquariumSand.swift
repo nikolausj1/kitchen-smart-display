@@ -866,8 +866,24 @@ public final class AquariumSand {
         m.setValue(NSValue(scnVector4: rect), forKey: "pb_dentRect")
         var mods = m.shaderModifiers ?? [:]
         mods[.geometry] = AquariumSand.pebbleGeometryModifier
+        // albumlook round 6: the album's contact shade (the dent map's g below zero) darkens the loose stones too: on
+        // gravel they cover the bed, and the shade painted only under them never showed
+        m.setValue(SCNMaterialProperty(contents: texture), forKey: "pb_dents3")
+        m.setValue(NSValue(scnVector4: rect), forKey: "pb_dentRect3")
+        if !(mods[.surface] ?? "").contains("pb_dents3") { mods[.surface] = AquariumSand.mergeSurface(mods[.surface], AquariumSand.pebbleShade) }
         m.shaderModifiers = mods
     }
+
+    static let pebbleShade = """
+    #pragma arguments
+    texture2d<float> pb_dents3;
+    float4 pb_dentRect3;
+
+    #pragma body
+    constexpr sampler pbDs3(filter::linear, address::clamp_to_edge);
+    float pbSh = pb_dents3.sample(pbDs3, (_surface.diffuseTexcoord * 8.0 - pb_dentRect3.xy) * pb_dentRect3.zw).g;
+    _surface.diffuse.rgb *= 1.0 - 0.74 * saturate(-pbSh);
+    """
 
     /// The frame governor's tiers (`AquariumScene.applyPerformanceTier`): from tier 1 the stones leave the mirror
     /// passes, from tier 2 they stop casting shadows. (Hiding the back chunks was tried: it leaves a hard line where

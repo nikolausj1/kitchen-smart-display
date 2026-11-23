@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-22
-version: 2.14
+version: 2.15
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -1341,7 +1341,7 @@ at most 2400 particles, one draw call.
   upright, the early rests refuse such a pose (`restPoseOK`), and every rest is printed (`Aquarium: album N rests`).
   The two wavy lines across the part in the air are the dried water lines on the FRONT glass (`AquariumGlassFilm`,
   1.25 and 2.6 cm above the waterline): nearer than the board, so drawn over it correctly.
-- **A beat in view before the drop (round 2, item F).** The release is planned 2.5 cm closer to the water (lowest
+- **A beat in view before the drop (round 2, item F; off by default since round 6).** The release is planned 2.5 cm closer to the water (lowest
   edge about 3.5 cm above it, was 8) and let go gently (12 to 28 cm/s down, was 25 to 55); the board is then held at
   its exact release pose for 0.5 to 0.8 s (seeded per song, `#hold`), swaying a few millimetres as in a hand (the
   sway fades to zero at the moment it is let go), asleep, so no physics runs; then the planned release state is
@@ -1368,6 +1368,11 @@ at most 2400 particles, one draw call.
   (`AquariumScape.clearZones(includeLeans: false)`); the contact shade is wider and darker behind the board. Landing:
   a fist-sized silt puff where the first corner strikes (`AquariumSilt.puff`), the edge roll halved, and a drawn-only
   damped rock of the board about its foot after it rests (2.2 degrees, about 1.5 s).
+- **Round 6.** The held beat is off by default (`AQ_SLEEVE_HOLD=1` turns it and its low release on; the default
+  release is the pre-round-2 one). A face turned down from the key gets a fill from the bed (it went black, a board
+  coming in back-first). The exits' silt puffs are short (their 15 to 25 s haze sat at the new album's foot). The
+  contact shade wins over the silt deposit in the dent texture (the deposit cancelled it) and is wider and darker
+  behind the board. A falling board is published to the fish 3 cm thicker on each face.
 - **The pale disc.** The record's ring in the wrap's normal map caught the bright surround in the clear coat as a pale
   disc that popped in for a frame or two while the board rocked (gone with `AQ_SLEEVE_EXP=nocoat`); the coat's
   roughness is now at least 0.45 (a broad soft sheen).

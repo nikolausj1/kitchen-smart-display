@@ -620,7 +620,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             guard s.state != .buried, s.body.immersion > 0.05 || (s.state == .falling && !s.entered) else { return nil }
             let moving = (s.state == .falling && s.contactTime < 0) || s.state == .knocked || s.state == .netted
             return AquariumMovingObstacle(center: s.body.x, orientation: s.body.q,
-                                          half: SIMD3(physics.half, physics.half, physics.thickness / 2 + 0.3),
+                                          half: SIMD3(physics.half, physics.half, physics.thickness / 2 + (moving ? 3.0 : 0.3)),   // (round 6: a falling board keeps fish 3 cm off its faces)
                                           velocity: s.body.asleep ? .zero : s.body.v, falling: moving)
         } + (net.obstacle.map { [$0] } ?? []) + tongs.obstacles
         // the plants bend away from every sleeve in the water: five pushers over the plate (centre and the
@@ -1608,10 +1608,13 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 if ctx.rng.unit() < st.flipChance { q = q * simd_quatf(angle: Float.pi, axis: SIMD3(0, 1, 0)) }   // cover-down: it turns over on the way
                 // (albumlook round 2: let go from a hand held just over the water, its lower part in view: a gentle
                 // start, 12 to 28 cm/s down, was 25 to 55 from 8 cm up; the fish see it held before it drops)
-                var v = SIMD3<Float>(ctx.rng.range(-8, 8), -ctx.rng.range(12, 28), ctx.rng.range(-6, 6))
+                // (round 6: the hold is off by default, so the release is the pre-round-2 one again: from above the frame,
+                // 25 to 55 cm/s down; with AQ_SLEEVE_HOLD=1 the round 2 low, gentle release)
+                let holdOn = ProcessInfo.processInfo.environment["AQ_SLEEVE_HOLD"] == "1"
+                var v = SIMD3<Float>(ctx.rng.range(-8, 8), holdOn ? -ctx.rng.range(12, 28) : -ctx.rng.range(25, 55), ctx.rng.range(-6, 6))
                 if st.sideOffset > 0 { v.x = -glideSide * ctx.rng.range(6, 14) }
                 let w = SIMD3<Float>(ctx.rng.gauss(), ctx.rng.gauss(), ctx.rng.gauss()) * 0.5
-                var x = SIMD3<Float>(aim0.x + glideSide * st.sideOffset, tank.waterline + 2.5 + physics.half * sin(pitch) + 1, aim0.z)
+                var x = SIMD3<Float>(aim0.x + glideSide * st.sideOffset, tank.waterline + (holdOn ? 2.5 : 7) + physics.half * sin(pitch) + 1, aim0.z)
                 // refine the release by the measured miss (the prediction is the real fall up to touchdown)
                 for _ in 0..<4 {
                     x.x = max(-tank.width / 2 + physics.half + 4, min(tank.width / 2 - physics.half - 4, x.x))
@@ -1682,7 +1685,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         s.state = .falling
         s.steerStart = simTime
         // albumlook round 2: a beat in view first (0.5 to 0.8 s, seeded per song), then let go exactly as planned
-        if AquariumSleeveModel.lookOn && ProcessInfo.processInfo.environment["AQ_SLEEVE_HOLD"] != "0" {
+        // (round 6: off by default, both reviewers read it as a sleeve appearing above the water held by nothing;
+        // AQ_SLEEVE_HOLD=1 turns it on)
+        if AquariumSleeveModel.lookOn && ProcessInfo.processInfo.environment["AQ_SLEEVE_HOLD"] == "1" {
             let u = Float((AquariumSleeveSticker.hash(s.track.key + "#hold") &* 0x9E37_79B9_7F4A_7C15) >> 54) / 1024
             s.release = (s.body.x, s.body.q, s.body.v, s.body.w)
             s.holdStart = simTime; s.holdUntil = simTime + 0.5 + 0.3 * u
@@ -2210,7 +2215,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         } else {
             s.shadeStamped = false
         }
-        dents.shadeLine(s.shadeLine.0, s.shadeLine.1, back: s.shadeLine.2, width: 3.6, amount: 1.0 * sign)   // (round 5: was 2.6, 0.75)
+        dents.shadeLine(s.shadeLine.0, s.shadeLine.1, back: s.shadeLine.2, width: 4.2, amount: 1.3 * sign)   // (round 6: was 3.6, 1.0; round 5: 2.6, 0.75)
     }
 
     private func rngCount(_ x0: Float) -> Int {
@@ -2279,7 +2284,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         var centroid = SIMD3<Float>(repeating: 0); var wsum: Float = 0
         for (pt, sp) in b.sandHits { centroid += pt * sp; wsum += sp }
         if wsum > 0 { centroid /= wsum }
-        for (k, hit) in b.sandHits.enumerated() {
+        // (round 6: only for the landing's first 1.2 s: while the steering and the contacts crept the board into its
+        // rest for up to 12 s these kept re-emitting, and a pale haze sat at the foot for 10 s and more)
+        let settling = s.landTime > 0 && simTime - s.landTime > 1.2
+        for (k, hit) in b.sandHits.enumerated() where !settling {
             let (pt, sp) = hit
             guard sp > 2.0 else { continue }
             let slot = k % s.hitCooldown.count
@@ -2302,7 +2310,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         }
         // squeeze: a plate settling face-down onto the bed blows a ring of silt out from under it
         let n = b.normal
-        if abs(n.y) > 0.75 && !b.asleep {
+        if abs(n.y) > 0.75 && !b.asleep && !settling {
             let gap = b.x.y - world.sand(b.x.x, b.x.z) - physics.thickness / 2
             let vn = -b.v.y
             s.squeezeClock -= dt
@@ -2419,7 +2427,9 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             guard let w = currentWorld else { return }
             silt.impact(from: p0, to: p1, out: out, twoSided: true, strength: k, sand: w.sand)
         }
-        net.siltPuff = { [unowned self] p, v, r, m in silt.emit(at: p, velocity: v, radius: r, mass: m) }
+        // (round 6: short puffs, gone in a few seconds: the long 15 to 25 s haze from the exit sat at the new album's foot
+        // like a fog sprite)
+        net.siltPuff = { [unowned self] p, v, r, m in silt.emit(at: p, velocity: v, radius: r, mass: m, short: true) }
         net.grains = { [unowned self] p, out, sp, n in particles.emitGrains(at: p, out: out, speed: sp, count: n) }
         net.bubble = { [unowned self] p, v, r in particles.addBubble(p: p, v: v, r: r) }
         net.plume = { [unowned self] p, e, l, v, n in particles.emitPlume(at: p, along: e, length: l, velocity: v, count: n) }
@@ -2798,7 +2808,7 @@ final class AquariumSandDents {
             let t = max(0, min(1, simd_dot(q - p0, ab) / L2))
             let d = q - (p0 + ab * t)
             let behind = simd_dot(d, back) > 0
-            let w = width * (behind ? 3.2 : 1.0)   // (albumlook: the leaning board shades the bed behind and under it; was 1.6 / 0.7)
+            let w = width * (behind ? 4.0 : 0.9)   // (albumlook: the leaning board shades the bed behind and under it; was 1.6 / 0.7)
             let k = j * W + i
             shade[k] = max(0, shade[k] + amount * exp(-simd_dot(d, d) / (w * w)))
         } }
@@ -2850,7 +2860,9 @@ final class AquariumSandDents {
         var px = [Float](repeating: 0, count: bw * bh * 2)
         for j in 0..<bh { for i in 0..<bw {
             let k = (box.j0 + j) * W + box.i0 + i
-            px[(j * bw + i) * 2] = h[k]; px[(j * bw + i) * 2 + 1] = dep[k] - shade[k]
+            // (round 6: the landing's own silt deposit cancelled the contact shade in the old dep - shade: the shade wins,
+            // and no pale film sits under it)
+            px[(j * bw + i) * 2] = h[k]; px[(j * bw + i) * 2 + 1] = shade[k] > 0.02 ? -shade[k] : dep[k]
         } }
         px.withUnsafeBytes { t.replace(region: MTLRegionMake2D(box.i0, box.j0, bw, bh), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: bw * 8) }
         dirty = false; depositDirty = false
