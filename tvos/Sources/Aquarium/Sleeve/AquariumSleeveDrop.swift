@@ -2479,7 +2479,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             tongs.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
             tongs.hard = { [unowned self] p in groundDistance(p) }
             // (the host anemone's crown and soft tentacles part round the jaws: its body and the firm reef bodies are avoided)
-            var avoid: [(SIMD3<Float>, Float, Float)] = scene?.hostAnemone.map { [($0.position - SIMD3(0, $0.radius * 0.6, 0), $0.radius * 1.2, $0.radius * 0.6)] } ?? []
+            var avoid: [(SIMD3<Float>, Float, Float)] = scene?.hostAnemone.map { [($0.position - SIMD3(0, $0.radius * 0.6, 0), $0.radius * 1.6, $0.radius * 0.85)] } ?? []
             avoid += (scene?.plantBed?.reef?.obstacles ?? []).filter { $0.softness < 0.5 }.map { ($0.base, $0.height, $0.radius * 0.75) }
             tongs.avoid = avoid
             if tongs.start(album: o, at: simTime, seed: seed, half: physics.half, thick: physics.thickness, mass: physics.mass, volume: physics.volume) { return }

@@ -114,7 +114,7 @@ final class AquariumTongsModel {
 
     {
         float tg_r = pow(1.0 - abs(dot(normalize(_surface.normal), normalize(_surface.view))), 2.0);
-        _surface.emission.rgb += tg_r * float3(0.07, 0.24, 0.09) + float3(0.006, 0.03, 0.01);
+        _surface.emission.rgb += tg_r * float3(0.06, 0.2, 0.08) + float3(0.003, 0.016, 0.005);
     }
     """
 
@@ -134,6 +134,17 @@ final class AquariumTongsModel {
         let padGeo = AquariumTongsModel.padGeometry()
 
         func material(water: Bool, pad: Bool) -> SCNMaterial {
+            if !water {
+                // above the water no SceneKit light reaches it (the key and the bar light the water): lit as the
+                // tank's other things in the air are, by the dim room, the tank glowing up from below and the bar's spill
+                let m = scene.tankGlass.airLit(base: pad ? SIMD3(0.035, 0.2, 0.065) : SIMD3(0.1, 0.5, 0.16), metal: 0, rough: pad ? 0.6 : 0.4, direct: 0.6)
+                var mods = m.shaderModifiers ?? [:]
+                mods[.surface] = AquariumNet.clipSurface
+                m.shaderModifiers = mods
+                m.setValue(NSNumber(value: -1), forKey: "nt_clip")
+                m.setValue(NSNumber(value: scene.tank.waterline), forKey: "nt_waterline")
+                return m
+            }
             let m = SCNMaterial()
             m.lightingModel = .physicallyBased
             // mid-green moulded plastic (it must read against dark water), semi-matte, wet: a soft clear-coat highlight

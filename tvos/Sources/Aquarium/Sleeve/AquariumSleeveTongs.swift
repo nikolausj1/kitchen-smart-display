@@ -138,6 +138,7 @@ final class AquariumSleeveTongs {
     // trace counts (this visit)
     private var cMovedEarly = 0, cFaster = 0, cGripGap = 0, cToolSolid = 0, cAlbumSolid = 0, cBar = 0, cInView = 0
     private var maxGap: Float = 0
+    private var livePen: [Float] = [], livePos: [SIMD3<Float>] = []
     private var prevJ = SIMD3<Float>(repeating: 0), prevGrip = SIMD3<Float>(repeating: 0)
 
     init(scene: AquariumScene, drops: AquariumAirDrops, buildVisuals: Bool) {
@@ -181,6 +182,8 @@ final class AquariumSleeveTongs {
         if trace && tries == 0 { let u = q0.act(SIMD3<Float>(0, 1, 0)), n = q0.act(SIMD3<Float>(0, 0, 1)); AquariumSleeveTongs.say(String(format: "  tongs plan album at (%.1f %.1f %.1f) up (%.2f %.2f %.2f) n (%.2f %.2f %.2f)", x0.x, x0.y, x0.z, u.x, u.y, u.z, n.x, n.y, n.z)) }
         search: for c in candidates(seed: seed) {
             for hv in handVariants(c) {
+                // (cheap first: the open jaws at the edge and at the hover above it, before the whole visit is run)
+                if !staticOK(c, hv) { continue }
                 tries += 1
                 if simulate(c, hand: hv, motion: motion) { ok = true; gripKind = c.kind; gripFrac = c.frac; break search }
                 if why.count < 6 { why.append(c.kind + String(format: " %.2f: ", c.frac) + refusal) }
@@ -330,6 +333,21 @@ final class AquariumSleeveTongs {
             if !out.contains(where: { simd_length($0 - d) < 0.03 }) { out.append(d) }
         }
         return out
+    }
+
+    /// The tool at the grip (open and closed) and at the hover above it clear of everything: most grips that cannot
+    /// work fail here, for a few hundred field samples instead of a whole simulated visit.
+    private func staticOK(_ c: Candidate, _ d: SIMD3<Float>) -> Bool {
+        let n0 = q0.act(SIMD3(0, 0, 1)), e0 = q0.act(c.eOut)
+        let g0 = x0 + q0.act(c.gl) - e0 * 0.3
+        let t0v = simd_normalize(simd_cross(e0, n0))
+        let pq = simd_quatf(simd_float3x3(columns: (t0v, e0, n0)))
+        for (j, o) in [(g0, openMax), (g0, thick), (g0 + d * 9, openMax)] {
+            let f = Frame(j: j, d: d, open: o, padQ: pq, ax: x0, aq: q0, phase: .descend, held: false, free: false)
+            if toolFault(f) != nil { return false }
+            if o > thick + 0.1, padsInAlbum(f) != nil { return false }
+        }
+        return true
     }
 
     // MARK: the plan (the whole visit, simulated and checked)
@@ -485,6 +503,19 @@ final class AquariumSleeveTongs {
                 // hanging from its back-set top edge it would otherwise swing back through what stands behind it
                 let behind = (x0.z - 1.0) - plate.x.z
                 if behind > 0 { latOff.z += behind * min(1, dt * 4) }
+                // and round the corals: the board drawn away from any reef body it comes within 3 cm of
+                if !avoid.isEmpty && step % 2 == 0 {
+                    for sm in samples {
+                        let p = plate.x + plate.q.act(sm.p)
+                        guard p.y < tank.waterline else { continue }
+                        for (b, hgt, rad) in avoid where p.y < b.y + hgt + 4 && p.y > b.y - 1 {
+                            let off = SIMD2<Float>(p.x - b.x, p.z - b.z)
+                            let dd = simd_length(off)
+                            let near = rad + 3 - dd
+                            if near > 0 && dd > 1e-3 { latOff += SIMD3(off.x, 0, off.y) / dd * (near * min(1, dt * 8)) }
+                        }
+                    }
+                }
                 if hiY > fixture.yBottom - 32 {
                     let need = fixture.laneBack(3.5) - zmin
                     if need > 0 { latOff.z += need * k }
@@ -564,6 +595,7 @@ final class AquariumSleeveTongs {
         }
         frames = recs
         gl = glLocal
+        livePen = basePen; livePos = basePos
         eOutL = c.eOut
         return true
     }
@@ -850,9 +882,16 @@ final class AquariumSleeveTongs {
             let inBed = p.y - thick / 2 < sand(p.x, p.z) + 0.05
             if pen > (inBed ? 0.8 : 0.35) { return String(format: "the album %.1f cm into %@", pen, inBed ? "the bed" : "stone, wood or glass") }
             if fixture.intrusion(p, margin: 0.5) > 0 { return "the album at the light bar" }
-            if simd_length(p - (x0 + q0.act(s.p))) > 2 {
+            // reef bodies: never deeper into one than it already stood at rest (it may have rested against a spine
+            // radius or a crown)
+            let rest = x0 + q0.act(s.p)
+            if simd_length(p - rest) > 2 {
                 for (b, hgt, rad) in avoid where p.y < b.y + hgt && p.y > b.y - 1 {
-                    if simd_length(SIMD2(p.x - b.x, p.z - b.z)) < rad * 0.8 { return "the album through a coral or anemone" }
+                    let depth = rad - simd_length(SIMD2(p.x - b.x, p.z - b.z))
+                    guard depth > 0 else { continue }
+                    let restIn = rest.y < b.y + hgt && rest.y > b.y - 1
+                    let restDepth = restIn ? rad - simd_length(SIMD2(rest.x - b.x, rest.z - b.z)) : -1
+                    if depth > max(0, restDepth) + 1.0 { return "the album through a coral or anemone" }
                 }
             }
         }
@@ -928,14 +967,7 @@ final class AquariumSleeveTongs {
         if idx % 4 == 0 {
             if toolFault(f) != nil { cToolSolid += 1 }
             for p in corners(f.ax, f.aq) where fixture.intrusion(p, margin: 0) > 0 { cBar += 1; break }
-            if f.held || f.free {
-                for s in samples {
-                    let p = f.ax + f.aq.act(s.p)
-                    let pen = penetration(p).0
-                    let inBed = p.y - thick / 2 < sand(p.x, p.z) + 0.05
-                    if pen > (inBed ? 0.85 : 0.45) && simd_length(f.ax - x0) > 1.2 { cAlbumSolid += 1; break }
-                }
-            }
+            if (f.held || f.free) && livePen.count == samples.count, albumFault(f, basePen: livePen, basePos: livePos) != nil { cAlbumSolid += 1 }
         }
         traceClock -= dt
         if traceClock <= 0 {
