@@ -458,6 +458,20 @@ final class AquariumSilt {
                  life: rng.range(15, 25), settle: rng.range(0.03, 0.16), coarse: false, seed: rng.range(0, 64), mass: 1)
     }
 
+    /// Albumlook round 5: a puff of silt the size of a fist where a corner strikes the bed: denser than the roll along
+    /// the edge, it billows up a few cm, drifts on the current and settles in 4 to 5 s (round 5: at first it hung as white blobs at the foot).
+    func puff(at p: SIMD3<Float>, out: SIMD3<Float>, strength k0: Float) {
+        guard enabled else { return }
+        let k = min(1.4, max(0.5, k0))
+        for _ in 0..<Int(40 * k) {
+            let j = SIMD3<Float>(rng.gauss(), abs(rng.gauss()) * 0.5, rng.gauss()) * 1.6
+            let jet = out * rng.range(2, 7) * k + SIMD3(rng.gauss() * 2.5, rng.range(3, 9) * k, rng.gauss() * 2.5)
+            add(Particle(p: p + j + SIMD3(0, 0.3, 0), v: jet, parcel: jet, parcelTau: rng.range(0.5, 1.0), r0: rng.range(1.2, 2.4), r: 0,
+                         a0: rng.range(0.08, 0.14), life: rng.range(3.5, 5.5), settle: rng.range(0.6, 1.2), coarse: false,
+                         seed: rng.range(0, 64), mass: 1, short: true), delay: rng.unit() < 0.3 ? rng.range(0.02, 0.15) : 0)
+        }
+    }
+
     /// The landing: the edge from `p0` to `p1` meets the bed; the water under and beside the plate is driven
     /// out along the bed on one side (`out`) or both (`twoSided`), `k` the impact strength (about 0.5 to 1.6).
     func impact(from p0: SIMD3<Float>, to p1: SIMD3<Float>, out: SIMD3<Float>, twoSided: Bool, strength k0: Float, sand: (Float, Float) -> Float) {

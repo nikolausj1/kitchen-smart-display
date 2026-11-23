@@ -436,7 +436,7 @@ enum AQSleeveShaders {
             float sl_gn = sl_vnoise(sl_gq) * 0.6 + sl_vnoise(sl_gq * 3.7) * 0.4;
             float sl_g = 1.0 - smoothstep(0.15, 0.85, sl_hb + (sl_gn - 0.5) * 0.7);
             float sl_gr = 0.7 + 0.6 * sl_vhash(floor(sl_gq * 6.0));
-            _surface.diffuse.rgb = mix(_surface.diffuse.rgb, sl_bed.rgb * 0.62 * sl_gr * sl_light, sl_g * sl_bed.w);
+            _surface.diffuse.rgb = mix(_surface.diffuse.rgb, sl_bed.rgb * 0.45 * sl_gr * sl_light, sl_g * sl_bed.w * 0.8);
             _surface.roughness = mix(_surface.roughness, 1.0, sl_g);
             _surface.clearCoat *= 1.0 - sl_g;
         }
@@ -459,7 +459,9 @@ enum AQSleeveShaders {
     _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.80, 0.84, 0.84), sl_pocket * 0.75);
     // silt: a fine, matte film; thicker in the low spots of the warp and toward the lower edge
     float sl_n = sl_vnoise(sl_uv * 23.0) * 0.55 + sl_vnoise(sl_uv * 71.0) * 0.30 + sl_vnoise(sl_uv * 6.0) * 0.15;
-    float sl_lower = mix(1.0, smoothstep(0.55, 1.0, sl_uv.y), sl_siltBottom);
+    // (round 5: on a standing board the film only over the last few centimetres, not the lower half: from the couch the
+    // pale film read as a white haze band dissolving the foot)
+    float sl_lower = mix(1.0, smoothstep(0.88, 1.0, sl_uv.y) * 0.7, sl_siltBottom);
     float sl_cov = saturate((sl_silt * sl_lower * 1.35 - (1.0 - sl_n) * 0.75) * 2.2);
     // a retired sleeve (round 3): the board soaked through and dull, its print sunk into wet grey-brown card
     // (it must never read as a second album), and sand creeping in over it from the edges as it goes under
@@ -605,7 +607,7 @@ enum AQSleeveShaders {
     _surface.diffuse.rgb *= 1.0 - 0.22 * sl_turned;
     float sl_dep = smoothstep(0.0, 1.0, sl_d.g);
     // contact shade under a resting sleeve's foot (negative values, round 3b)
-    _surface.diffuse.rgb *= 1.0 - 0.55 * saturate(-sl_d.g);
+    _surface.diffuse.rgb *= 1.0 - 0.68 * saturate(-sl_d.g);   // (round 5: was 0.55)
     _surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.47, 0.44, 0.38), sl_dep * 0.45);   // round 4: grey mulm film on gravel
     """
 }

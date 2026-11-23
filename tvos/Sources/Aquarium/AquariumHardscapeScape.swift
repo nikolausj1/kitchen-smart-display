@@ -1003,6 +1003,14 @@ public final class AquariumScape: AquariumHardscape, AquariumSleeveLandingSpots 
                 z.append(SIMD4(s.base.x - half * 0.7, s.base.x + half * 0.7, s.base.z - sleeveSide * 0.6, min(0, s.base.z + 2)))
             }
         }
+        // albumlook round 5: the carpet (gravel grass) is also cleared under a leaning board's real footprint (it showed
+        // through the base): the spot's width plus the turn and shift, from behind the board's foot to just in front of it
+        if !includeLeans {
+            for s in landingSpots where s.leanAngle > 0 && s.kind != .woodFork {
+                let half = sleeveSide / 2 + 6
+                z.append(SIMD4(s.base.x - half, s.base.x + half, s.base.z - sleeveSide * cos(min(s.leanAngle, 55 * Float.pi / 180)) - 12, min(0, s.base.z + 7)))
+            }
+        }
         if cave.width > 0 {
             z.append(SIMD4(cave.mouth.x - cave.width / 2 - 2, cave.mouth.x + cave.width / 2 + 2, cave.mouth.z - 14, min(0, cave.mouth.z + 9)))
         }
