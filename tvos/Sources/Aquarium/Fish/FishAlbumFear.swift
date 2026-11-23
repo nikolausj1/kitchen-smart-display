@@ -139,6 +139,10 @@ final class FishAlbumFear {
     private var lastDisturb: Double = -1
     private var lastMajor: Double = -1000
     private(set) var boards: [AquariumMovingObstacle] = []
+    /// Each moving board's acceleration (from the last frame): a board let go above the water speeds up for a few tenths
+    /// of a second, and a straight-line guess of its path put it far short of where it really went.
+    private(set) var boardAcc: [SIMD3<Float>] = []
+    private var lastBoards: [AquariumMovingObstacle] = []
     /// Round 2: boards in view above the water (the new album held before it is let go): their lowest point is above
     /// the waterline. Fish under one move off to the side before it comes down.
     private(set) var looming: [(o: AquariumMovingObstacle, since: Double)] = []
@@ -148,6 +152,7 @@ final class FishAlbumFear {
     private(set) var restID = 0
     private var restCenters: [SIMD3<Float>] = []
     private var wasMoving = false
+    private var lastFrameTime: Double = 0
     /// The last time something broke the surface (an album going in or coming out) and how hard: for a few seconds the
     /// fish near the top go down out of the way (they dive after a splash; the next board comes in from up there).
     private(set) var surfaceTime: Double = -100
@@ -231,6 +236,16 @@ final class FishAlbumFear {
         }
         wasMoving = moving
         looming = loomNow
+        let fdt = Float(max(1.0 / 120, min(0.1, time - lastFrameTime)))
+        boardAcc = boards.map { b in
+            guard let p = lastBoards.min(by: { simd_length($0.center - b.center) < simd_length($1.center - b.center) }),
+                  simd_length(p.center - b.center) < 15 else { return SIMD3<Float>(0, -300, 0) }   // (just let go: falling)
+            var a = (b.velocity - p.velocity) / fdt
+            if simd_length(a) > 900 { a = a / simd_length(a) * 900 }
+            return a
+        }
+        lastBoards = boards
+        lastFrameTime = time
         active = !looming.isEmpty || !events.isEmpty || moving || time - restTime < 25 || time - surfaceTime < 5
     }
 
@@ -276,17 +291,22 @@ final class FishAlbumFear {
         if now - st.lastAssess >= 1.0 / 31 {
             st.lastAssess = now
             var best: Float = 0, bdir = st.berthDir
-            for b in boards {
+            for (bi, b) in boards.enumerated() {
                 let speed = simd_length(b.velocity)
+                let acc = bi < boardAcc.count ? boardAcc[bi] : .zero
                 var d: Float = 1e4, tc: Float = 0
-                for ta0: Float in [0, 0.2, 0.4, 0.6, 0.9] {
-                    // (no further than 40 cm on: a board breaking the surface at 130 cm/s slows to a sink within half a second)
-                    let ta = min(ta0, 40 / speed)
-                    let dk = b.distance(to: pos, ahead: ta)
+                for ta: Float in [0, 0.15, 0.3, 0.45, 0.6, 0.8] {
+                    // where it will be, speeding up as it does now (decelerating boards stop, never reverse), no further
+                    // than 70 cm on
+                    var off = b.velocity * ta + acc * (0.5 * ta * ta)
+                    if simd_dot(off, b.velocity) < 0 { off = .zero }
+                    if simd_length(off) > 70 { off = off / simd_length(off) * 70 }
+                    var q = b; q.center = b.center + off; q.velocity = .zero
+                    let dk = q.distance(to: pos)
                     if dk < d { d = dk; tc = ta }
                 }
                 d -= 0.3 * L
-                let B = t.berth + 0.5 * L + min(14, 0.12 * speed)
+                let B = t.berth + 0.5 * L + min(25, 0.25 * speed)
                 guard d < B else { continue }
                 let w = 1 - max(0, d) / B
                 if w > best {
@@ -315,7 +335,7 @@ final class FishAlbumFear {
                     ea += 6 + 0.3 * L; en += 12 + 0.3 * L
                     let da = simd_dot(r, ah), dn = simd_dot(r, nh)
                     guard abs(da) < ea, abs(dn) < en else { continue }
-                    let delay = 0.08 + 0.35 * Double(depth / 35) + 0.1 * Double(st.hash(Int(since * 10), 9))
+                    let delay = 0.05 + 0.15 * Double(depth / 35) + 0.06 * Double(st.hash(Int(since * 10), 9))
                     guard now - since > delay else { continue }
                     let w = min(1, (1 - abs(dn) / en) * 1.5 + 0.3) * (1 - 0.5 * depth / 35)
                     if w > lw {
@@ -323,8 +343,12 @@ final class FishAlbumFear {
                         // across the thin way (along its normal) unless the board is held flat or the end is nearer
                         let outN = en - abs(dn), outA = ea - abs(da)
                         var d = outA < outN * 0.6 ? ah * (da >= 0 ? 1 : -1) : nh * (dn >= 0 ? 1 : -1)
+                        // (the near side shut by the glass: off along the board instead, never under it to the far side)
+                        let q = pos + d * (outN + 2)
+                        if q.z > -1 - 0.2 * L || q.z < -sc.tank.depth + 1 + 0.2 * L { d = ah * (da >= 0 ? 1 : -1) }
                         d.y = -0.25
-                        ldir = Self.wallSafe(sc, simd_normalize(d), at: pos, L: L)
+                        ldir = simd_normalize(d)
+                        if abs(pos.x + ldir.x * 20) > sc.tank.width / 2 - 4 { ldir.x = -ldir.x }
                     }
                 }
             }
@@ -371,16 +395,18 @@ final class FishAlbumFear {
         let nx = b.orientation.act(SIMD3<Float>(0, 0, 1))
         let ax = b.orientation.act(SIMD3<Float>(1, 0, 0)), ay = b.orientation.act(SIMD3<Float>(0, 1, 0))
         let tk = sc.tank
-        func open(_ d: SIMD3<Float>) -> Bool {
-            let q = p + d * (8 + 0.6 * L)
-            return abs(q.x) < tk.width / 2 - 2 - 0.4 * L && q.z < -1.5 - 0.3 * L && q.z > -tk.depth + 2 + 0.3 * L && q.y > 3 && q.y < tk.waterline - 2
+        // (room for the few centimetres it needs: a fish between a board and the front glass still has the gap)
+        func open(_ d: SIMD3<Float>, _ reach: Float) -> Bool {
+            let q = p + d * reach
+            return abs(q.x) < tk.width / 2 - 1 - 0.3 * L && q.z < -1 - 0.2 * L && q.z > -tk.depth + 1 + 0.2 * L && q.y > 2 && q.y < tk.waterline - 1
         }
         func clean(_ d0: SIMD3<Float>) -> SIMD3<Float>? {
             var d = d0
-            let back = simd_dot(d, vh)
-            if back < 0 { d -= vh * back }            // nothing against the board's motion
+            // across the board's motion only: nothing against it (into its path) and nothing along it (racing it down
+            // its path, the way a fish under a leaning, sinking board went)
+            d -= vh * simd_dot(d, vh)
             if d.y > 0.25 { d.y = 0.25 }             // nor up toward the splash
-            guard simd_length(d) > 0.2 else { return nil }
+            guard simd_length(d) > 0.3 else { return nil }
             return simd_normalize(d)
         }
         var cands: [SIMD3<Float>] = []
@@ -396,15 +422,15 @@ final class FishAlbumFear {
             edges.append((-a * sg, h + abs(da)))
         }
         edges.sort { $0.1 < $1.1 }
+        // (never through the board to its far side: that is straight across its path)
         if faceFirst {
             cands += edges.map { $0.0 }
             cands.append(nx * side)
         } else {
             cands.append(nx * side)
-            cands.append(-nx * side)                 // (only if the near side is shut by the glass)
             cands += edges.map { $0.0 }
         }
-        for d in cands { if let e = clean(d), open(e) { return e } }
+        for d in cands { if let e = clean(d), open(e, 3 + 0.3 * L) { return e } }
         for d in cands { if let e = clean(d) { return e } }
         return SIMD3(p.x >= c.x ? 1 : -1, 0, 0)
     }
@@ -451,7 +477,7 @@ final class FishAlbumFear {
         currentKind = kind
         f.assess(&st, pos: m.pos, L: m.L, temper: t)
         let L = m.L
-        if trace { currentPos = m.pos; currentLoom = st.loom; currentBerth = st.berth; currentFear = st.fear; currentFreeze = st.freeze; currentSpeed = simd_length(m.vel) }
+        if trace { currentPos = m.pos; currentDir = st.berthDir; currentVel = m.vel; currentLoom = st.loom; currentBerth = st.berth; currentFear = st.fear; currentFreeze = st.freeze; currentSpeed = simd_length(m.vel) }
         if trace { record(kind, speedBL: simd_length(m.vel) / L, cruiseBL: m.sp.cruiseBL, fleeing: st.fear > 0.15 || st.berth > 0.1, now: f.now) }
         guard enabled else { st.startle = nil; return }
         let scull = it.gait == .scull
@@ -486,11 +512,14 @@ final class FishAlbumFear {
             let d = d0 * (1 - mix) + away * mix
             it.direction = simd_length(d) > 1e-4 ? simd_normalize(d) : away
             let burst = max(0, (flee - 0.55) / 0.45)
-            let target = max(m.sp.cruiseBL * (1 + 1.6 * flee), t.burstBL * max(burst, bw)) * L
+            let target = max(m.sp.cruiseBL * (1 + 1.6 * flee), t.burstBL * burst, max(t.burstBL, 2.5) * bw) * L
             it.speed = max(it.speed, target)
             it.urgency = max(it.urgency, min(1, max(flee, bw)))
             if !scull, it.gait != .burstCoast, target > 1.6 * m.sp.cruiseBL * L { it.gait = t.burstBL >= 5 ? .burstCoast : .steady }
             if scull, (bw > 0.3 || flee > 0.5), f.now - st.darted > 0.9 { m.scull.dartRequest = max(m.scull.dartRequest, 0.7); st.darted = f.now }
+            // (a sculling disc rows too slowly to clear a board coming at it: with one close it swims off on its tail, as
+            // a startled angelfish or discus really does, then goes back to rowing)
+            if scull && bw > 0.4 { it.gait = .burstCoast; it.speed = max(it.speed, t.burstBL * L * bw) }
             it.direction = FishAlbumKeepOut.steer(scene, pos: m.pos, dir: it.direction, reach: 0.3 * L, look: 1.2 * L)
             // (never up into the path of a board coming down, nor toward the splash)
             if bw > 0.05 && it.direction.y > 0.12 { it.direction.y = 0.12; it.direction = simd_normalize(it.direction) }
@@ -501,7 +530,7 @@ final class FishAlbumFear {
             let d0 = simd_length(it.direction) > 1e-5 ? simd_normalize(it.direction) : m.forward
             let d = d0 * (1 - w) + st.loomDir * w
             it.direction = simd_normalize(d)
-            it.speed = max(it.speed, min(max(2.2 * m.sp.cruiseBL, 0.35 * t.burstBL), 4) * L * min(1, 0.5 + st.loom))
+            it.speed = max(it.speed, max(16, min(max(2.5 * m.sp.cruiseBL, 0.45 * t.burstBL), 6) * L) * min(1, 0.6 + st.loom))
             it.urgency = max(it.urgency, 0.4 * st.loom)
             if !scull, it.gait == .hover { it.gait = .steady }
         }
@@ -602,8 +631,8 @@ final class FishAlbumFear {
         let key = currentKind
         if (contactSaid[key] ?? 0) < 4 {
             contactSaid[key, default: 0] += 1
-            say(String(format: "albumfear: touch t=%.2f %@ v (%.0f %.0f %.0f) at (%.1f %.1f %.1f) board (%.1f %.1f %.1f) | last hook: loom %.2f berth %.2f fear %.2f freeze %.1f speed %.1f", lastFrame, key, v.x, v.y, v.z,
-                       p?.x ?? currentPos.x, p?.y ?? currentPos.y, p?.z ?? currentPos.z, c?.x ?? 0, c?.y ?? 0, c?.z ?? 0, currentLoom, currentBerth, currentFear, currentFreeze, currentSpeed))
+            say(String(format: "albumfear: touch t=%.2f %@ v (%.0f %.0f %.0f) at (%.1f %.1f %.1f) board (%.1f %.1f %.1f) | last hook: loom %.2f berth %.2f fear %.2f freeze %.1f speed %.1f dir (%.2f %.2f %.2f) vel (%.0f %.0f %.0f)", lastFrame, key, v.x, v.y, v.z,
+                       p?.x ?? currentPos.x, p?.y ?? currentPos.y, p?.z ?? currentPos.z, c?.x ?? 0, c?.y ?? 0, c?.z ?? 0, currentLoom, currentBerth, currentFear, currentFreeze, currentSpeed, currentDir.x, currentDir.y, currentDir.z, currentVel.x, currentVel.y, currentVel.z))
         }
         if v.y > 3 { contactRising = true; contactKindsUp.insert(currentKind) } else { contactKinds.insert(currentKind) }
     }
@@ -614,6 +643,7 @@ final class FishAlbumFear {
     /// The kind the last hook ran for (the brain's hard limits run right after it), to name who was touched.
     fileprivate static var currentKind = "?"
     fileprivate static var currentPos = SIMD3<Float>.zero
+    fileprivate static var currentDir = SIMD3<Float>.zero, currentVel = SIMD3<Float>.zero
     fileprivate static var currentLoom: Float = 0, currentBerth: Float = 0, currentFear: Float = 0, currentFreeze: Float = 0, currentSpeed: Float = 0
     private static var contactSaid: [String: Int] = [:]
     private static var contactKinds: Set<String> = []
