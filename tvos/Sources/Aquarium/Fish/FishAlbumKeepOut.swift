@@ -72,6 +72,11 @@ enum FishAlbumKeepOut {
     private static func resolveCore(_ obs: [AquariumMovingObstacle], pos: inout SIMD3<Float>, vel: inout SIMD3<Float>, offsets: [SIMD3<Float>],
                                     reaches: [Float], zMax: Float, yMin: Float, xAbs: Float) -> Float {
         var moved: Float = 0
+        // (albumfish r3: a board on the move may push an animal no faster than the animal's own burst: past that it would
+        // read as a slide, the bulldozer. Getting out of its way is swum, much earlier, in FishAlbumFear. A body actually
+        // inside the board is still put out at once.)
+        let limit = FishAlbumFear.enabled ? FishAlbumFear.pushLimit : Float(1e3)
+        var limited = false
         for _ in 0..<3 {
             var worst: Float = 0, n = SIMD3<Float>.zero, hit: AquariumMovingObstacle? = nil, hitQ = pos
             for o in obs {
@@ -102,7 +107,15 @@ enum FishAlbumKeepOut {
             if let o = hit, o.falling, simd_length(o.velocity) > 3 { FishAlbumFear.noteContact(o.velocity, at: pos, board: o.center) }
             // caught between the board and the front glass (or the gravel), the way out along the normal is shut: it
             // darts out sideways along the board instead, toward its nearer edge, half a centimetre a tick
-            let np = pos + n * (-worst + 0.02)
+            let movingHit = hit.map { $0.falling && simd_length($0.velocity) > 3 } ?? false
+            let bodyIn = hit.map { $0.distance(to: pos) < 0 } ?? false
+            // (every board, resting ones too: a settling board tips about its foot, its corners sweep fast while its
+            // centre hardly moves)
+            let budget: Float = !bodyIn ? max(0, limit - moved) : 1e3
+            _ = movingHit
+            if budget <= 1e-4 { limited = true; break }
+            let np = pos + n * min(-worst + 0.02, budget)
+            if -worst + 0.02 > budget { limited = true }
             // a board sweeping through (the album rising in the net, a falling one): carried along by it the fish would
             // be pinned under the surface or on the gravel, so it slips out sideways across the board's path, carried
             // only a little
@@ -115,8 +128,9 @@ enum FishAlbumKeepOut {
                     var way = simd_normalize(lat)
                     let t1 = pos + way * 0.4
                     if abs(t1.x) > xAbs || t1.z > zMax || t1.y < yMin { way = -way }
-                    pos += way * 0.4 + n * min(-worst, 0.25)
-                    moved += 0.4
+                    let k = min(1, budget / 0.45)
+                    pos += (way * 0.4 + n * min(-worst, 0.25)) * k
+                    moved += 0.45 * k
                     let vn = simd_dot(vel, n); if vn < 0 { vel -= n * vn }
                     break
                 }
@@ -127,7 +141,7 @@ enum FishAlbumKeepOut {
                 lat -= bn * simd_dot(lat, bn)
                 lat.y = min(lat.y, 0) * 0.3 + max(lat.y, 0)
                 if simd_length(lat) < 1e-3 { lat = SIMD3(pos.x >= o.center.x ? 1 : -1, 0, 0) }
-                let step: Float = 0.35
+                let step: Float = min(0.35, budget)
                 // (the first way along the board that stays in the water and off the glass: toward the nearer edge,
                 // up the board, or the other way)
                 var up = o.orientation.act(SIMD3<Float>(0, 1, 0)); up -= bn * simd_dot(up, bn); if up.y < 0 { up = -up }
@@ -142,9 +156,12 @@ enum FishAlbumKeepOut {
                 break
             }
             pos = np
-            moved += -worst
+            moved += min(-worst + 0.02, budget)
             let vn = simd_dot(vel, n); if vn < 0 { vel -= n * vn }
         }
+        // (trace: a push faster than its own burst, the slide a viewer sees)
+        if moved > limit * 1.05 { FishAlbumFear.noteShove() }
+        _ = limited
         return moved
     }
 
