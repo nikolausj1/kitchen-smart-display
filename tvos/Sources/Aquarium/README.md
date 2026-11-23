@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-22
-version: 2.15
+version: 2.16
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -1373,6 +1373,11 @@ at most 2400 particles, one draw call.
   coming in back-first). The exits' silt puffs are short (their 15 to 25 s haze sat at the new album's foot). The
   contact shade wins over the silt deposit in the dent texture (the deposit cancelled it) and is wider and darker
   behind the board. A falling board is published to the fish 3 cm thicker on each face.
+- **Round 7: never onto a big animal.** The plan snapshots the animals 8 to 60 cm long (`bigAnimalSnapshot`) and a
+  pose whose rest slab or way down holds one within 10 cm costs 12 or more (`bigAnimalRoom`), so it goes to another
+  spot when there is one. At release, when the fish worker's gate (`FishAlbumFear.corridorClear`) has waited 4 s, the
+  spot is banned for this song (with the old album's spot) and the drop is planned again off the render thread, up to
+  twice, then it goes regardless. Logged: `gate wait begins`, `re-planned (n)`, `let go regardless`.
 - **The pale disc.** The record's ring in the wrap's normal map caught the bright surround in the clear coat as a pale
   disc that popped in for a frame or two while the board rocked (gone with `AQ_SLEEVE_EXP=nocoat`); the coat's
   roughness is now at least 0.45 (a broad soft sheen).
