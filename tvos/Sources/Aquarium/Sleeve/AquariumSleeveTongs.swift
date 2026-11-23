@@ -108,6 +108,9 @@ final class AquariumSleeveTongs {
     private var gripKind = ""
     private var gripFrac: Float = 0
     private var gripIns: Float = 0
+    /// Planning tier (round 4): soft bodies are hard limits only in the first; the gravel plough limit (cm).
+    private var softStrict = true
+    private var plowTol: Float = 1.3
     private var visits = 0
     private var planMs: Double = 0
     private var tries = 0
@@ -241,16 +244,24 @@ final class AquariumSleeveTongs {
         for kind in ["top", "side", "flat"] {
             for ins: Float in [12, 8, 4.5, 1.5] { for inPlane in [true, false] { for var c in base where c.kind == kind { c.ins = ins; c.inPlane = inPlane; all.append(c) } } }
         }
-        search: for c in all {
+        // round 4 (zero fall-backs): (a) clear of rock, wood and the soft bodies; (b) brushing soft bodies (tentacles and
+        // leaves part round a short brush; rock, wood and glass still never cut); (c) as (b), the foot ploughing deeper
+        // through gravel as it is dragged clear (a furrow and silt, as a real board does)
+        search: for tier in 0..<3 {
+          softStrict = tier == 0
+          plowTol = tier == 2 ? 2.2 : 1.3
+          if tier > 0 && trace { AquariumSleeveTongs.say("  tongs: no clean path, tier \(tier) (\(tier == 1 ? "brushing soft bodies" : "ploughing deeper"))") }
+          for c in all {
             for hv in handVariants(c) {
                 // (cheap first: the open jaws at the edge and at the hover above it, before the whole visit is run)
                 if !staticOK(c, hv) { continue }
                 tries += 1
-                if simulate(c, hand: hv, motion: motion) { ok = true; gripKind = c.kind; gripFrac = c.frac; gripIns = c.ins; break search }
+                if simulate(c, hand: hv, motion: motion) { ok = true; gripKind = c.kind + (tier > 0 ? "/t\(tier)" : ""); gripFrac = c.frac; gripIns = c.ins; break search }
                 if why.count < 6 { why.append(c.kind + String(format: " %.2f: ", c.frac) + refusal) }
                 if trace { AquariumSleeveTongs.say(String(format: "  tongs try %d %@ %.2f d=(%.2f %.2f %.2f): %@", tries, c.kind, c.frac, hv.x, hv.y, hv.z, refusal)) }
-                if Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6 > 1500 { why.append("out of time"); break search }
+                if Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6 > 4000 { why.append("out of time"); break search }
             }
+          }
         }
         planMs = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
         if !ok { refusal = why.joined(separator: "; "); frames = [] }
@@ -549,7 +560,7 @@ final class AquariumSleeveTongs {
                 let tTakeEff = max(tTake, takeFwd / 9) * (slipping ? 1.4 : 1)
                 // round 3: under an overhanging soft body (an anemone's crown over the board's top) the hand first draws
                 // the board out toward the glass, holding the rise until it is clear (at most 2.5 s more)
-                if pt > tBeat && !avoid.isEmpty && step % 2 == 0 {
+                if pt > tBeat && softStrict && !avoid.isEmpty && step % 2 == 0 {
                     var push = SIMD3<Float>(repeating: 0)
                     for sm in samples where sm.p.y > -half * 0.2 {
                         let p = plate.x + plate.q.act(sm.p) + SIMD3(0, 4, 0)
@@ -736,7 +747,7 @@ final class AquariumSleeveTongs {
             let padQ = held || free ? plate.q * simd_quatf(simd_float3x3(columns: (simd_normalize(simd_cross(c.eOut, SIMD3(0, 0, 1))), c.eOut, SIMD3(0, 0, 1)))) : gripFrame
             let f = Frame(j: Jout, d: d, open: open, padQ: padQ, ax: plate.x, aq: plate.q, phase: phase, held: held, free: free)
             // --- the checks (the tool at 60 Hz, the album every step it moves)
-            if step % 2 == 0, let why = toolFault(f) { return fail(why) }
+            if let why = toolFault(f) { return fail(why) }
             if !held && !free, let why = padsInAlbum(f) { return fail(why) }
             if held || free, let why = albumFault(f, basePen: basePen, basePos: basePos) { return fail(why) }
             recs.append(f)
@@ -1014,7 +1025,7 @@ final class AquariumSleeveTongs {
             if p.z > -r - 0.2 || p.z < -tank.depth + r + 0.2 || abs(p.x) > tank.width / 2 - r - 0.2 { return "glass" }
             if p.y - sand(p.x, p.z) < r - 0.1 { return "gravel" }
             if hard(p) < r - 0.1 { return String(format: "stone or wood (%@ at %.0f %.0f %.0f, jaws %.0f %.0f %.0f)", isPad ? "pad" : "arm", p.x, p.y, p.z, f.j.x, f.j.y, f.j.z) }
-            for (b, hgt, rad) in avoid where p.y < b.y + hgt + r + 2 && p.y > b.y - 2 {
+            for (b, hgt, rad) in avoid where softStrict && p.y < b.y + hgt + r + 2 && p.y > b.y - 2 {
                 if simd_length(SIMD2(p.x - b.x, p.z - b.z)) < rad + r + 1.5 { return "a coral or anemone" }
             }
             // the arms never through the album
@@ -1046,13 +1057,13 @@ final class AquariumSleeveTongs {
             // (the foot ploughs the loose gravel as it is dragged out of it: up to 8 mm is that, not a fault; stone,
             // wood and glass are held to 3.5 mm, the contacts' slop)
             let inBed = p.y - thick / 2 < sand(p.x, p.z) + 0.05
-            if pen > (inBed ? (f.phase == .take ? 1.3 : 0.8) : 0.35) { return String(format: "the album %.1f cm into %@", pen, inBed ? "the bed" : "stone, wood or glass") }
+            if pen > (inBed ? (f.phase == .take ? plowTol : min(plowTol, 0.8)) : 0.35) { return String(format: "the album %.1f cm into %@", pen, inBed ? "the bed" : "stone, wood or glass") }
             if fixture.intrusion(p, margin: 0.5) > 0 { return "the album at the light bar" }
             // reef bodies: never deeper into one than it already stood at rest (it may have rested against a spine
             // radius or a crown)
             let rest = x0 + q0.act(s.p)
             if simd_length(p - rest) > 2 {
-                for (b, hgt, rad) in avoid where p.y < b.y + hgt && p.y > b.y - 1 {
+                for (b, hgt, rad) in avoid where softStrict && p.y < b.y + hgt && p.y > b.y - 1 {
                     let depth = rad - simd_length(SIMD2(p.x - b.x, p.z - b.z))
                     guard depth > 0 else { continue }
                     let restIn = rest.y < b.y + hgt && rest.y > b.y - 1
