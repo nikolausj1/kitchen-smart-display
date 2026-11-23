@@ -251,7 +251,8 @@ final class AquariumSleeveTongs {
           softStrict = tier == 0
           plowTol = tier == 2 ? 2.2 : 1.3
           if tier > 0 && trace { AquariumSleeveTongs.say("  tongs: no clean path, tier \(tier) (\(tier == 1 ? "brushing soft bodies" : "ploughing deeper"))") }
-          for c in all {
+          let tierEnd: Double = [1200, 2200, 3800][tier]
+          tierLoop: for c in all {
             for hv in handVariants(c) {
                 // (cheap first: the open jaws at the edge and at the hover above it, before the whole visit is run)
                 if !staticOK(c, hv) { continue }
@@ -259,7 +260,7 @@ final class AquariumSleeveTongs {
                 if simulate(c, hand: hv, motion: motion) { ok = true; gripKind = c.kind + (tier > 0 ? "/t\(tier)" : ""); gripFrac = c.frac; gripIns = c.ins; break search }
                 if why.count < 6 { why.append(c.kind + String(format: " %.2f: ", c.frac) + refusal) }
                 if trace { AquariumSleeveTongs.say(String(format: "  tongs try %d %@ %.2f d=(%.2f %.2f %.2f): %@", tries, c.kind, c.frac, hv.x, hv.y, hv.z, refusal)) }
-                if Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6 > 4000 { why.append("out of time"); break search }
+                if Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6 > tierEnd { why.append("tier \(tier) out of time"); break tierLoop }
             }
           }
         }
@@ -427,8 +428,11 @@ final class AquariumSleeveTongs {
         let g0 = x0 + q0.act(c.gl) - e0 * 0.3 + e0 * (AquariumSleeveTongs.padLen - 0.4 - c.ins)
         let t0v = simd_normalize(simd_cross(e0, n0))
         let pq = simd_quatf(simd_float3x3(columns: (t0v, e0, n0)))
-        let way = c.inPlane ? e0 * 15 + d * 2 : d * 15
-        for (j, o) in [(g0, openMax), (g0, thick), (g0 + way, openMax), (g0 + way * 0.5, openMax)] {
+        var dIn = d - n0 * simd_dot(d, n0)
+        dIn = simd_length(dIn) > 0.2 ? simd_normalize(dIn) : e0
+        if simd_dot(dIn, e0) < 0.25 { dIn = simd_normalize(dIn + e0 * (0.25 - simd_dot(dIn, e0))) }
+        let way = c.inPlane ? e0 * (c.ins + 3) + d * 1 : dIn * (c.ins + 3)
+        for (j, o) in [(g0, openMax), (g0, thick), (g0 + way, openMax), (g0 + way * 0.5, openMax), (g0 + way + n0 * 9 + SIMD3(0, 4, 0), openMax)] {
             let f = Frame(j: j, d: d, open: o, padQ: pq, ax: x0, aq: q0, phase: .descend, held: false, free: false)
             if toolFault(f) != nil { return false }
             if o > thick + 0.1, padsInAlbum(f) != nil { return false }
@@ -461,14 +465,23 @@ final class AquariumSleeveTongs {
         // the hover above the edge, the start above the frame
         // round 3 (lead: long jaws clamp deep): the jaws are 13 cm long, so the tool hovers 15 cm above the edge in the
         // board's plane and slides the open jaws down over it, one on the cover and one behind the board
-        let hover = c.inPlane ? g0 + e0 * 15 + d0 * 2 : g0 + d0 * 15
+        // (the second way in: along the arms' direction laid into the board's plane, so the long jaws still slide over
+        // the edge in its plane: from the side, under a branch that hangs over the top)
+        var dIn = d0 - n0 * simd_dot(d0, n0)
+        dIn = simd_length(dIn) > 0.2 ? simd_normalize(dIn) : e0
+        if simd_dot(dIn, e0) < 0.25 { dIn = simd_normalize(dIn + e0 * (0.25 - simd_dot(dIn, e0))) }
+        // (round 4: only as far above the edge as the jaws will slide in, plus a little: under a branch there is no
+        // 15 cm of room)
+        let hd = c.ins + 3
+        let hover = c.inPlane ? g0 + e0 * hd + d0 * 1 : g0 + dIn * hd
         var uS = simd_normalize(d0 + SIMD3(0, 0.6, 0.12))
         if uS.z < 0 { uS.z = 0; uS = simd_normalize(uS) }
         let kS = max(10, (tank.height + 22 - hover.y) / max(0.3, uS.y))
         let startP = hover + uS * kS
         var lat = simd_cross(d0, SIMD3(0, 0, 1)); lat = simd_length(lat) > 1e-3 ? simd_normalize(lat) : SIMD3(1, 0, 0)
         let ctrl1 = startP + (hover - startP) * 0.4 + lat * m.appCurve
-        let ctrl2 = hover + d0 * 6
+        // (the jaws come to the hover from in front of the board and a little above, not straight down from above it)
+        let ctrl2 = hover + n0 * 9 + SIMD3(0, 4, 0)
         var dStart = simd_quatf(angle: side * 0.12, axis: SIMD3(0, 1, 0)).act(d0)
         dStart = simd_normalize(dStart + SIMD3(0, 0, 0.05))
         let ts = m.ts
@@ -529,7 +542,7 @@ final class AquariumSleeveTongs {
                 if pt >= tApp { phase = .descend; pt = 0; anchor = target }
             case .descend:
                 let u = pt / tDesc
-                let deep = g0 - (c.inPlane ? e0 : d0) * 0.8
+                let deep = g0 - (c.inPlane ? e0 : dIn) * 0.8
                 if u < 0.78 { target = anchor + (deep - anchor) * ease(u / 0.78) } else { target = deep + (g0 - deep) * ease((u - 0.78) / 0.22) }
                 d = d0; open = openMax; wk = 0.6
                 if pt >= tDesc + tSettle { phase = .close; pt = 0 }
@@ -555,7 +568,11 @@ final class AquariumSleeveTongs {
                 }
             case .take:
                 wk = 0.35
-                let takeFwd: Float = 2.4
+                // (tier 3: first slide the board 12 cm along the bed toward the glass on its foot, out from under what hangs
+                // over it, then take it up)
+                let frontZ = corners(x0, q0).map(\.z).max() ?? -10
+                let room = max(0, (-3.5 - frontZ) / max(0.3, hn.z))
+                let takeFwd: Float = plowTol > 2 ? max(2.4, min(12, room)) : 2.4
                 let slipping = slipPlanned && !slipDone && !regrip
                 let tTakeEff = max(tTake, takeFwd / 9) * (slipping ? 1.4 : 1)
                 // round 3: under an overhanging soft body (an anemone's crown over the board's top) the hand first draws

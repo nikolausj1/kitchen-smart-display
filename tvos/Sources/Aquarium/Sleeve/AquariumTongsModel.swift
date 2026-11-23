@@ -28,8 +28,12 @@ final class AquariumTongsModel {
             let off = f.open / 2 + pt / 2
             let c = f.j + pz * (s * off) - py * (pl / 2 - 0.4)
             pads.append(Pad(c: c, x: px, y: py, z: pz, q: f.padQ))
-            let e = c + py * (pl / 2)
-            let a = simd_normalize(P - e)
+            // (round 4: the arms cross at the pivot as scissor blades do, side by side along the pivot's axis, so from the
+            // front both read: the front arm on the cover and the rear one beside it, a step where they overlap)
+            var w = simd_cross(f.d, pz)
+            w = simd_length(w) > 1e-3 ? simd_normalize(w) : px
+            let e = c + py * (pl / 2) + w * (s * 0.7)
+            let a = simd_normalize(P + w * (s * 0.7) - e)
             var z = pz * s - a * simd_dot(pz * s, a)
             z = simd_length(z) > 1e-3 ? simd_normalize(z) : simd_normalize(simd_cross(a, SIMD3(1, 0, 0)))
             let x = simd_cross(a, z)
