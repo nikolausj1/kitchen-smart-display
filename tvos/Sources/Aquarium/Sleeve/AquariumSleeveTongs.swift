@@ -387,7 +387,9 @@ final class AquariumSleeveTongs {
                 let t = SIMD3<Float>(-e.y, e.x, 0)
                 // the end of this edge nearer the top edge
                 let s: Float = simd_dot(t, top) > 0 ? 1 : -1
-                for f: Float in [0.12, 0.2, 0.28, 0.35] {
+                // (round 6: 0.45 and 0.55 last: nearer the middle of the side, further forward on a board leaning back under
+                // a branch)
+                for f: Float in [0.12, 0.2, 0.28, 0.35, 0.45, 0.55] {
                     out.append(Candidate(gl: e * half + t * (s * half * (1 - 2 * f)), eOut: e, kind: "side", frac: f))
                 }
             }
@@ -729,7 +731,7 @@ final class AquariumSleeveTongs {
                 sag += (sagT - sag) * min(1, dt * 4)
                 // (corrections at a hand's pace: at most 9 cm/s sideways, so the hanging board is not dragged)
                 let dl = latOff - latBefore
-                let cap: Float = (steered ? 16 : 9) * dt
+                let cap: Float = max(steered ? 16 : 9, v * 0.35) * dt
                 steered = false
                 if simd_length(dl) > cap { latOff = latBefore + dl * (cap / simd_length(dl)) }
                 // the hand draws the tongs out a little along their own lean (15 percent; more dragged the hanging board so
