@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-22
-version: 2.16
+version: 2.17
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -1378,6 +1378,8 @@ at most 2400 particles, one draw call.
   spot when there is one. At release, when the fish worker's gate (`FishAlbumFear.corridorClear`) has waited 4 s, the
   spot is banned for this song (with the old album's spot) and the drop is planned again off the render thread, up to
   twice, then it goes regardless. Logged: `gate wait begins`, `re-planned (n)`, `let go regardless`.
+- **Round 8.** `weakSpots[.d]` holds the stone under the driftwood arch again: the arch wood over a board there leaves
+  the tongs no grip (the invisible pull took it); it is taken only when no other spot is free.
 - **The pale disc.** The record's ring in the wrap's normal map caught the bright surround in the clear coat as a pale
   disc that popped in for a frame or two while the board rocked (gone with `AQ_SLEEVE_EXP=nocoat`); the coat's
   roughness is now at least 0.45 (a broad soft sheen).

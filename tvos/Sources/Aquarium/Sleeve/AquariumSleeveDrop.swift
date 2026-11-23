@@ -70,7 +70,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// anemone, fan and cave mouth, `KeepOut`.)
     public static var authoredSpotsOnly: Set<AquariumLayoutChoice> = [.g]
 
-    public static var weakSpots: [AquariumLayoutChoice: Set<String>] = [:]   // (round 4: the weak spots are back in the mix)
+    // (round 4: the weak spots are back in the mix; albumlook round 8: layout D's stone under the driftwood arch is weak
+    // again: the arch wood over a board resting there leaves the tongs no grip, and the old album left by the invisible
+    // pull, 3 of 13 Bright Water exits; it is taken only when no other spot is free)
+    public static var weakSpots: [AquariumLayoutChoice: Set<String>] = [.d: ["lean on the stone under the arch"]]
 
     /// How a sleeve flies on the way down (set from the arrival).
     struct FallStyle {
