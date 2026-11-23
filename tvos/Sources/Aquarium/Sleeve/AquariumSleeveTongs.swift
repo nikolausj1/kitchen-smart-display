@@ -239,7 +239,7 @@ final class AquariumSleeveTongs {
         var all: [Candidate] = []
         // the top edge at every depth first (the deepest first), then the side edges: a top grip hangs the board straight
         for kind in ["top", "side", "flat"] {
-            for ins: Float in [12, 8, 4.5] { for inPlane in [true, false] { for var c in base where c.kind == kind { c.ins = ins; c.inPlane = inPlane; all.append(c) } } }
+            for ins: Float in [12, 8, 4.5, 1.5] { for inPlane in [true, false] { for var c in base where c.kind == kind { c.ins = ins; c.inPlane = inPlane; all.append(c) } } }
         }
         search: for c in all {
             for hv in handVariants(c) {
