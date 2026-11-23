@@ -718,7 +718,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         if hitchMs != nil { hVis = DispatchTime.now().uptimeNanoseconds }
         let n1 = DispatchTime.now().uptimeNanoseconds
         if buildVisuals, let sc = scene { net.updateVisuals(camera: sc.cameraNode.simdWorldPosition) }
-        if buildVisuals { tongs.updateVisuals() }
+        if buildVisuals, let sc = scene { tongs.updateVisuals(sc) }
         if buildVisuals, let pl = peel, !pl.gone, pl.stage != .resting || !peelDrawnAtRest { pl.updateGeometry(); peelDrawnAtRest = pl.stage == .resting }
         netVisMs = Double(DispatchTime.now().uptimeNanoseconds - n1) / 1e6
         if buildVisuals {
@@ -2422,10 +2422,11 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         tongs.ripple = net.ripple
         tongs.disturb = net.disturb
         tongs.splash = net.splash
+        tongs.onNoGrip = { [unowned self] o, seed in tongsNoGrip(o, seed: seed) }
         if let tm = tongs.model {
             node.addChildNode(tm.waterNode)
             scene.airRoot.addChildNode(tm.airNode)
-            if buildVisuals { scene.markReflected(tm.waterNode) }
+            // (the water copy is in the sleeve category, lit like the album; AquariumTongsModel.followLight)
             if asynchronous && buildVisuals { scene.prepare(tm.waterNode); scene.prepare(tm.airNode) }
             if buildVisuals { tm.warmupNodes().forEach { scene.registerWarmup($0) } }
         }
@@ -2460,7 +2461,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     /// Starts the net for the old album when it is at rest.
     private func gateOpen(for s: Sleeve) -> Bool {
         let standing = sleeves.filter { $0 !== s && ($0.state == .resting || $0.state == .propped || $0.state == .knocked || $0.state == .falling) }
-        let exitActive = net.active || pull.active || tongs.active
+        let exitActive = net.active || pull.active || tongs.active || tongs.pending
         if standing.isEmpty && !exitActive { return true }
         if !exitActive, let o = standing.last {
             // (one still falling after a quick skip is taken once it is down, or after 12 s whatever it is doing)
@@ -2486,15 +2487,15 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // takes it only when its whole visit checks out against this album's pose, else the pull does
         let want = AquariumSleeveExit.next()
         if want == .tongs {
-            tongs.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
             tongs.hard = { [unowned self] p in groundDistance(p) }
             // (the host anemone's crown and soft tentacles part round the jaws: its body and the firm reef bodies are avoided)
             var avoid: [(SIMD3<Float>, Float, Float)] = scene?.hostAnemone.map { [($0.position - SIMD3(0, $0.radius * 0.6, 0), $0.radius * 1.6, $0.radius * 0.85)] } ?? []
             avoid += (scene?.plantBed?.reef?.obstacles ?? []).filter { $0.softness < 0.5 }.map { ($0.base, $0.height, $0.radius * 0.75) }
             tongs.avoid = avoid
-            if tongs.start(album: o, at: simTime, seed: seed, half: physics.half, thick: physics.thickness, mass: physics.mass, volume: physics.volume) { return }
-            tongsFallbacks += 1
-            AquariumSleeveTongs.say(String(format: "Aquarium: INVARIANT the tongs found no grip on album %d at (%.1f, %.1f, %.1f) (%@); the pull takes it (fallbacks %d)", o.id, o.body.x.x, o.body.x.y, o.body.x.z, tongs.refusal, tongsFallbacks))
+            // round 2: planned off the render thread; the pull takes it if no grip passes (`tongsNoGrip`)
+            tongs.begin(album: o, at: simTime, seed: seed, half: physics.half, thick: physics.thickness, mass: physics.mass, volume: physics.volume,
+                        dents: { [dents] x, z in dents.offset(x: x, z: z) }, base: { [baseSand] x, z in baseSand.height(x, z) })
+            return
         }
         if want == .net {
             net.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
@@ -2507,10 +2508,21 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             let u0 = o.body.up, r0 = o.body.right
             print(String(format: "Aquarium: the net has no clean way to album %d at (%.1f, %.1f, %.1f) up (%.3f, %.3f, %.3f) right (%.3f, %.3f, %.3f) (%@); the pull takes it", o.id, o.body.x.x, o.body.x.y, o.body.x.z, u0.x, u0.y, u0.z, r0.x, r0.y, r0.z, net.refusal)); fflush(stdout)
         }
+        startPull(o, seed: seed)
+    }
+
+    private func startPull(_ o: Sleeve, seed: UInt64) {
         pull.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
         pull.hard = { [unowned self] p in groundDistance(p) }
         pull.start(album: o, at: simTime, seed: seed, half: physics.half, thick: physics.thickness)
         print(String(format: "Aquarium: album %d leaves by the pull t=%.2f", o.id, simTime)); fflush(stdout)
+    }
+
+    /// The tongs found no grip anywhere (expected never): the pull takes the album, logged and counted.
+    private func tongsNoGrip(_ o: Sleeve, seed: UInt64) {
+        tongsFallbacks += 1
+        AquariumSleeveTongs.say(String(format: "Aquarium: INVARIANT the tongs found no grip on album %d at (%.1f, %.1f, %.1f) (%@); the pull takes it (fallbacks %d)", o.id, o.body.x.x, o.body.x.y, o.body.x.z, tongs.refusal, tongsFallbacks))
+        startPull(o, seed: seed)
     }
 
     /// The net's step (its own fixed 120 Hz clock), what it publishes, and the album it has taken.
@@ -2518,7 +2530,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         let pulling = pull.active
         pull.update(time: t)
         tongs.update(time: t)
-        guard net.active || pulling || tongs.active || net.drops.count > 0 else { scene?.net = nil; return }
+        guard net.active || pulling || tongs.active || tongs.pending || net.drops.count > 0 else { scene?.net = nil; return }
         if net.active || !pulling {
             net.sand = { [baseSand, dents] x, z in baseSand.height(x, z) + dents.offset(x: x, z: z) }
             net.hard = { [unowned self] p in groundDistance(p) }
@@ -2532,7 +2544,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             b.immersion = max(0, min(1, (tank.waterline - b.x.y) / physics.half * 0.5 + 0.5))
             let inNet = net.active && net.album === s && !net.albumOut
             let inPull = pull.active && pull.album === s && !pull.albumOut
-            let inTongs = tongs.active && tongs.album === s && !tongs.albumOut
+            let inTongs = (tongs.active || tongs.pending) && tongs.album === s && !tongs.albumOut
             if !inNet && !inPull && !inTongs {
                 // (QA D11: nothing is removed while it can be seen: the camera sees up to the tank's top rim)
                 var low: Float = 1e3

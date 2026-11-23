@@ -2,13 +2,16 @@ import Foundation
 import SceneKit
 import simd
 
-/// How the tongs look (`AquariumSleeveTongs` moves them). Built in code: two slim flat arms of mid-green plastic
-/// (1.4 cm wide so they hold up at the TV's 900p, 4.5 mm thick, rounded edges) and two small ribbed jaw pads. The
-/// pads swivel on the arm tips so they lie flat on the board. Semi-matte plastic with a soft wet highlight and a rim
-/// from the tank light along the silhouette (the net's look, so it reads against the dark water of Night Reef and
-/// Cardinal Stream). Drawn twice like the net and the sleeve crossing the surface: a copy in the water (the water's
-/// haze, apparent depth) clipped below the waterline and a copy in the air clipped above it, so the arms break at
-/// the surface as a real stick does. Eight draw calls in all (two arms and two pads, two copies).
+/// How the tongs look (`AquariumSleeveTongs` moves them). Built in code, round 2 (lead review: the first arms read as a
+/// bright, striped, see-through green ribbon, one more leaf among the vallisneria): a manufactured tool. Two straight,
+/// rigid arms of dark emerald moulded plastic (a cheap aquarium tool's green, not a plant's), 1.9 cm wide and 6 mm
+/// thick, faceted: bevelled edges and a moulded ridge down the outer face that catches one hard highlight line; the
+/// last 6 cm (the jaw section and the pads) pale grey, the pads ribbed, as on real plastic plant tongs. Fully opaque.
+/// Under water lit like the album, by the key without its caustic gobo (no stripes) scaled to the tank's own key;
+/// above it, like the tank's other things in the air. Drawn twice like the net and the sleeve crossing the surface: a
+/// copy in the water (haze, apparent depth) clipped below the waterline and a copy in the air clipped above it, so the
+/// arms break at the surface as a real stick does. Eight nodes (two arms of two materials, two pads, two copies). The
+/// pivot and the handles stay above the frame (a 118 cm reach), so no rivet is ever drawn.
 final class AquariumTongsModel {
     struct Arm { var e: SIMD3<Float>; var a: SIMD3<Float>; var q: simd_quatf }
     struct Pad { var c: SIMD3<Float>; var x: SIMD3<Float>; var y: SIMD3<Float>; var z: SIMD3<Float>; var q: simd_quatf }
@@ -35,58 +38,67 @@ final class AquariumTongsModel {
         return Layout(arms: arms, pads: pads)
     }
 
-    private static func sources(_ pos: [Float], _ nrm: [Float], _ idx: [UInt32]) -> ([SCNGeometrySource], SCNGeometryElement) {
-        func src(_ a: [Float], _ s: SCNGeometrySource.Semantic, _ c: Int) -> SCNGeometrySource {
-            let d = a.withUnsafeBufferPointer { Data(buffer: $0) }
-            return SCNGeometrySource(data: d, semantic: s, vectorCount: a.count / c, usesFloatComponents: true, componentsPerVector: c, bytesPerComponent: 4, dataOffset: 0, dataStride: c * 4)
-        }
-        var uv: [Float] = []
-        for k in 0..<(pos.count / 3) { uv += [pos[k * 3], pos[k * 3 + 1]] }
-        return ([src(pos, .vertex, 3), src(nrm, .normal, 3), src(uv, .texcoord, 2)], SCNGeometryElement(indices: idx, primitiveType: .triangles))
+    private static func src(_ a: [Float], _ s: SCNGeometrySource.Semantic, _ c: Int) -> SCNGeometrySource {
+        let d = a.withUnsafeBufferPointer { Data(buffer: $0) }
+        return SCNGeometrySource(data: d, semantic: s, vectorCount: a.count / c, usesFloatComponents: true, componentsPerVector: c, bytesPerComponent: 4, dataOffset: 0, dataStride: c * 4)
     }
 
-    /// The arm along +y: a rounded-rectangle section (width across x, thickness across z), narrower at the tip.
-    static func armGeometry() -> ([SCNGeometrySource], SCNGeometryElement) {
-        var pos: [Float] = [], nrm: [Float] = [], idx: [UInt32] = []
-        let ys: [Float] = [-1.0, 0, 2, 4.5, 8, 30, 80, AquariumSleeveTongs.armLen - 1]
+    /// The arm along +y (x across its width, +z its outer face), flat-shaded facets so the bevels and the ridge read
+    /// as hard edges. Two elements: the pale jaw section (y below 3 cm) and the emerald arm.
+    static func armGeometry() -> ([SCNGeometrySource], [SCNGeometryElement]) {
+        var pos: [Float] = [], nrm: [Float] = [], uv: [Float] = []
+        var jaw: [UInt32] = [], arm: [UInt32] = []
         let ht = AquariumSleeveTongs.armThick / 2
-        let per = 4
-        var ring = 0
-        for y in ys {
-            let u = max(0, min(1, (y + 1) / 9))
-            let hw = AquariumSleeveTongs.armWidth / 2 * (0.68 + 0.32 * u * u * (3 - 2 * u))
-            let rc = min(ht * 0.9, hw * 0.5)
-            let cx = hw - rc, cz = ht - rc
-            let centres: [(Float, Float)] = [(cx, cz), (-cx, cz), (-cx, -cz), (cx, -cz)]
-            for q in 0..<4 {
-                for k in 0...per {
-                    let a = (Float(q) + Float(k) / Float(per)) * Float.pi / 2
-                    let nx = cos(a), nz = sin(a)
-                    pos += [centres[q].0 + rc * nx, y, centres[q].1 + rc * nz]
-                    nrm += [nx, 0, nz]
-                }
-            }
-            ring += 1
+        func section(_ hw: Float) -> [SIMD2<Float>] {
+            let c: Float = 0.14, rw: Float = 0.24, rh: Float = 0.07
+            return [SIMD2(hw, ht - c), SIMD2(hw - c, ht), SIMD2(rw, ht), SIMD2(0, ht + rh), SIMD2(-rw, ht), SIMD2(-hw + c, ht),
+                    SIMD2(-hw, ht - c), SIMD2(-hw, -ht + c), SIMD2(-hw + c, -ht), SIMD2(hw - c, -ht), SIMD2(hw, -ht + c)]
         }
-        let n = 4 * (per + 1)
-        for r in 0..<(ring - 1) {
+        func hw(_ y: Float) -> Float {
+            let u = max(0, min(1, (y + 1) / 6))
+            return AquariumSleeveTongs.armWidth / 2 * (0.78 + 0.22 * u * u * (3 - 2 * u))
+        }
+        let rings: [Float] = [-1.0, 1.0, 3.0, 3.0, 5.0, 9.0, 40, AquariumSleeveTongs.armLen - 1]
+        for r in 0..<(rings.count - 1) {
+            let y0 = rings[r], y1 = rings[r + 1]
+            guard y1 > y0 else { continue }
+            let s0 = section(hw(y0)), s1 = section(hw(y1))
+            let n = s0.count
             for k in 0..<n {
-                let a = UInt32(r * n + k), b = UInt32(r * n + (k + 1) % n), c = UInt32((r + 1) * n + k), d = UInt32((r + 1) * n + (k + 1) % n)
-                idx += [a, c, b, b, c, d]
+                let a0 = s0[k], b0 = s0[(k + 1) % n], a1 = s1[k], b1 = s1[(k + 1) % n]
+                let e = b0 - a0
+                var nn = SIMD3<Float>(e.y, 0, -e.x)
+                let mid = (a0 + b0) * 0.5
+                if simd_dot(SIMD2(nn.x, nn.z), mid) < 0 { nn = -nn }
+                nn = simd_normalize(nn)
+                let base = UInt32(pos.count / 3)
+                for (p, y) in [(a0, y0), (b0, y0), (a1, y1), (b1, y1)] {
+                    pos += [p.x, y, p.y]; nrm += [nn.x, nn.y, nn.z]; uv += [p.x, y]
+                }
+                // winding so the face points along nn
+                let pa = SIMD3<Float>(a0.x, y0, a0.y), pb = SIMD3<Float>(b0.x, y0, b0.y), pc = SIMD3<Float>(a1.x, y1, a1.y)
+                let tri: [UInt32] = simd_dot(simd_cross(pb - pa, pc - pa), nn) > 0 ? [0, 1, 2, 1, 3, 2] : [0, 2, 1, 1, 2, 3]
+                let idx = tri.map { $0 + base }
+                if y1 <= 3.0 { jaw += idx } else { arm += idx }
             }
         }
-        // the cap at the tip end
+        // the cap at the tip
+        let s0 = section(hw(-1))
         let base = UInt32(pos.count / 3)
-        pos += [0, ys[0], 0]; nrm += [0, -1, 0]
-        let cap0 = UInt32(pos.count / 3)
-        for k in 0..<n { pos += [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]]; nrm += [0, -1, 0] }
-        for k in 0..<n { idx += [base, cap0 + UInt32(k), cap0 + UInt32((k + 1) % n)] }
-        return sources(pos, nrm, idx)
+        pos += [0, -1, 0]; nrm += [0, -1, 0]; uv += [0, 0]
+        for p in s0 { pos += [p.x, -1, p.y]; nrm += [0, -1, 0]; uv += [p.x, 0] }
+        for k in 0..<s0.count {
+            let a = base + 1 + UInt32(k), b = base + 1 + UInt32((k + 1) % s0.count)
+            let pa = SIMD3<Float>(0, -1, 0), pb = SIMD3<Float>(s0[k].x, -1, s0[k].y), pc = SIMD3<Float>(s0[(k + 1) % s0.count].x, -1, s0[(k + 1) % s0.count].y)
+            jaw += simd_cross(pb - pa, pc - pa).y < 0 ? [base, a, b] : [base, b, a]
+        }
+        return ([src(pos, .vertex, 3), src(nrm, .normal, 3), src(uv, .texcoord, 2)],
+                [SCNGeometryElement(indices: jaw, primitiveType: .triangles), SCNGeometryElement(indices: arm, primitiveType: .triangles)])
     }
 
-    /// The pad: a block (x along the edge, y along the arm, z across the board) with six ribs across both faces.
-    static func padGeometry() -> ([SCNGeometrySource], SCNGeometryElement) {
-        var pos: [Float] = [], nrm: [Float] = [], idx: [UInt32] = []
+    /// The pad: a block (x along the edge, y along the arm, z across the board) with seven ribs across both faces.
+    static func padGeometry() -> ([SCNGeometrySource], [SCNGeometryElement]) {
+        var pos: [Float] = [], nrm: [Float] = [], uv: [Float] = [], idx: [UInt32] = []
         func box(_ c: SIMD3<Float>, _ h: SIMD3<Float>) {
             let faces: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)] = [
                 (SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)), (SIMD3(-1, 0, 0), SIMD3(0, 0, 1), SIMD3(0, 1, 0)),
@@ -95,76 +107,81 @@ final class AquariumTongsModel {
             for (nn, u, v) in faces {
                 let b = UInt32(pos.count / 3)
                 for (su, sv) in [(Float(-1), Float(-1)), (1, -1), (1, 1), (-1, 1)] {
-                    let p = c + nn * h + u * (su) * h + v * (sv) * h
-                    pos += [p.x, p.y, p.z]; nrm += [nn.x, nn.y, nn.z]
+                    let p = c + nn * h + u * su * h + v * sv * h
+                    pos += [p.x, p.y, p.z]; nrm += [nn.x, nn.y, nn.z]; uv += [p.x, p.y]
                 }
                 idx += [b, b + 1, b + 2, b, b + 2, b + 3]
             }
         }
         let pw = AquariumSleeveTongs.padWidth, pl = AquariumSleeveTongs.padLen, pt = AquariumSleeveTongs.padThick
         box(.zero, SIMD3(pw / 2, pl / 2, pt / 2))
-        for i in 0..<6 {
-            box(SIMD3(0, -pl / 2 + 0.38 + Float(i) * 0.42, 0), SIMD3(pw * 0.45, 0.065, pt / 2 + 0.06))
+        for i in 0..<7 {
+            box(SIMD3(0, -pl / 2 + 0.3 + Float(i) * 0.4, 0), SIMD3(pw * 0.46, 0.08, pt / 2 + 0.09))
         }
-        return sources(pos, nrm, idx)
+        return ([src(pos, .vertex, 3), src(nrm, .normal, 3), src(uv, .texcoord, 2)], [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
     }
 
-    /// The net's rim from the tank light, stronger: the arms are thinner than the hoop and must read in the dark tanks.
+    /// A rim from the tank light along the silhouette, faint: enough for the arm to read in the dark tanks.
     static let rim = """
 
     {
-        float tg_r = pow(1.0 - abs(dot(normalize(_surface.normal), normalize(_surface.view))), 2.0);
-        _surface.emission.rgb += tg_r * float3(0.06, 0.2, 0.08) + float3(0.003, 0.016, 0.005);
+        float tg_r = pow(1.0 - abs(dot(normalize(_surface.normal), normalize(_surface.view))), 3.0);
+        _surface.emission.rgb += tg_r * float3(0.03, 0.09, 0.05);
     }
     """
+
+    static let emerald = SIMD3<Float>(0.02, 0.27, 0.11)
+    static let paleGrey = SIMD3<Float>(0.50, 0.53, 0.51)
 
     let waterNode = SCNNode()
     let airNode = SCNNode()
     private var water: [SCNNode] = []     // arm, arm, pad, pad
     private var air: [SCNNode] = []
     private var shown = true
+    private var waterMats: [SCNMaterial] = []
+    private var lightShown = SIMD3<Float>(-1, -1, -1)
 
     init(scene: AquariumScene) {
         waterNode.name = "tongs.water"
         airNode.name = "tongs.air"
-        // the arm: a flat strip with rounded edges, narrowing to the tip; its origin 1 cm up from its lower end (it
-        // overlaps the pad's back). The pad: a small rounded block with ribs across both faces. Raw sources (an
-        // SCNBox copy with chamfers drew nothing in this scene).
+        // (raw sources: an SCNBox copy with chamfers drew nothing in this scene)
         let armGeo = AquariumTongsModel.armGeometry()
         let padGeo = AquariumTongsModel.padGeometry()
 
-        func material(water: Bool, pad: Bool) -> SCNMaterial {
-            if !water {
-                // above the water no SceneKit light reaches it (the key and the bar light the water): lit as the
-                // tank's other things in the air are, by the dim room, the tank glowing up from below and the bar's spill
-                let m = scene.tankGlass.airLit(base: pad ? SIMD3(0.035, 0.2, 0.065) : SIMD3(0.1, 0.5, 0.16), metal: 0, rough: pad ? 0.6 : 0.4, direct: 0.6)
-                var mods = m.shaderModifiers ?? [:]
-                mods[.surface] = AquariumNet.clipSurface
-                m.shaderModifiers = mods
-                m.setValue(NSNumber(value: -1), forKey: "nt_clip")
-                m.setValue(NSNumber(value: scene.tank.waterline), forKey: "nt_waterline")
-                return m
-            }
+        func waterMaterial(_ base: SIMD3<Float>, rough: Float, coat: Float, coatRough: Float) -> SCNMaterial {
             let m = SCNMaterial()
             m.lightingModel = .physicallyBased
-            // mid-green moulded plastic (it must read against dark water), semi-matte, wet: a soft clear-coat highlight
-            m.diffuse.contents = pad ? AQColor.aq(0.035, 0.2, 0.065) : AQColor.aq(0.1, 0.5, 0.16)
-            m.roughness.contents = NSNumber(value: pad ? 0.62 : 0.46)
+            m.diffuse.contents = AQColor.aq(Double(base.x), Double(base.y), Double(base.z))
+            m.roughness.contents = NSNumber(value: rough)
             m.metalness.contents = NSNumber(value: 0)
-            m.clearCoat.contents = NSNumber(value: pad ? 0.08 : (water ? 0.55 : 0.7))
-            m.clearCoatRoughness.contents = NSNumber(value: 0.16)
-            let mods: [SCNShaderModifierEntryPoint: String] = [.surface: AquariumNet.clipSurface + AquariumTongsModel.rim]
-            if water { scene.medium.apply(to: m, extra: mods) } else { m.shaderModifiers = mods }
-            m.setValue(NSNumber(value: water ? 1 : -1), forKey: "nt_clip")
+            m.clearCoat.contents = NSNumber(value: coat)
+            m.clearCoatRoughness.contents = NSNumber(value: coatRough)
+            scene.medium.apply(to: m, extra: [.surface: AquariumNet.clipSurface + AquariumTongsModel.rim])
+            m.setValue(NSNumber(value: 1), forKey: "nt_clip")
+            m.setValue(NSNumber(value: scene.tank.waterline), forKey: "nt_waterline")
+            waterMats.append(m)
+            return m
+        }
+        func airMaterial(_ base: SIMD3<Float>, rough: Float) -> SCNMaterial {
+            // above the water no SceneKit light reaches it (the key and the bar light the water): lit as the tank's
+            // other things in the air are, by the dim room, the tank glowing up from below and the bar's spill
+            let m = scene.tankGlass.airLit(base: base, metal: 0, rough: rough, direct: 0.6)
+            var mods = m.shaderModifiers ?? [:]
+            mods[.surface] = AquariumNet.clipSurface
+            m.shaderModifiers = mods
+            m.setValue(NSNumber(value: -1), forKey: "nt_clip")
             m.setValue(NSNumber(value: scene.tank.waterline), forKey: "nt_waterline")
             return m
         }
         for isWater in [true, false] {
-            let armM = material(water: isWater, pad: false), padM = material(water: isWater, pad: true)
+            // moulded emerald with a wet, hard clear coat (the ridge's highlight line); the jaw section and the pads pale grey
+            let armM = isWater ? waterMaterial(AquariumTongsModel.emerald, rough: 0.34, coat: 0.85, coatRough: 0.05) : airMaterial(AquariumTongsModel.emerald, rough: 0.3)
+            let jawM = isWater ? waterMaterial(AquariumTongsModel.paleGrey, rough: 0.5, coat: 0.3, coatRough: 0.2) : airMaterial(AquariumTongsModel.paleGrey, rough: 0.5)
             var nodes: [SCNNode] = []
             for k in 0..<4 {
-                let g = SCNGeometry(sources: (k < 2 ? armGeo : padGeo).0, elements: [(k < 2 ? armGeo : padGeo).1])
-                g.materials = [k < 2 ? armM : padM]
+                let src = k < 2 ? armGeo : padGeo
+                let g = SCNGeometry(sources: src.0, elements: src.1)
+                g.materials = k < 2 ? [jawM, armM] : [jawM]
                 let n = SCNNode(geometry: g)
                 n.name = (isWater ? "tongs." : "tongs.air.") + (k < 2 ? "arm" : "pad")
                 n.castsShadow = isWater
@@ -173,9 +190,37 @@ final class AquariumTongsModel {
             }
             if isWater { water = nodes } else { air = nodes }
         }
-        // out of the mirror passes above the water (as the net's and the sleeve's air copies)
+        // out of the mirror passes above the water (as the net's and the sleeve's air copies); the water copy lit like
+        // the album (the gobo-free key) and reflected
         airNode.enumerateHierarchy { n, _ in n.categoryBitMask = 1 }
+        waterNode.enumerateHierarchy { n, _ in n.categoryBitMask = AquariumScene.sleeveCategory | AquariumScene.reflectedCategory }
         park()
+    }
+
+    /// Under water the tool is lit like the album: by the key without its caustic gobo (the sleeve category; the
+    /// gobo laid straight stripes down the arms), scaled to the tank's own key (Night Reef's blue, a dim tank's level).
+    func followLight(_ scene: AquariumScene) {
+        let want = AquariumScene.sleeveCategory | AquariumScene.reflectedCategory
+        if water.first?.categoryBitMask != want { waterNode.enumerateHierarchy { n, _ in n.categoryBitMask = want } }
+        let lit = scene.lighting
+        func rgb(_ c: Any?) -> SIMD3<Float> {
+            var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
+            #if os(macOS)
+            (c as? AQColor)?.usingColorSpace(.sRGB)?.getRed(&r, green: &g, blue: &b, alpha: &a)
+            #else
+            _ = (c as? AQColor)?.getRed(&r, green: &g, blue: &b, alpha: &a)
+            #endif
+            return SIMD3(Float(r), Float(g), Float(b))
+        }
+        let k = rgb(lit.key.color) * Float(lit.key.intensity)
+        let kc = rgb(lit.keyClean.color) * Float(max(1, lit.keyClean.intensity))
+        var ratio = simd_clamp(k / simd_max(kc, SIMD3(repeating: 1e-3)), SIMD3(repeating: 0.02), SIMD3(repeating: 2.5))
+        let lum = simd_dot(ratio, SIMD3<Float>(0.2126, 0.7152, 0.0722))
+        if lum < 0.3 { ratio *= 0.3 / max(1e-3, lum) }
+        guard simd_reduce_max(simd_abs(ratio - lightShown)) > 0.01 else { return }
+        lightShown = ratio
+        let c = AQColor.aq(Double(ratio.x), Double(ratio.y), Double(ratio.z))
+        for m in waterMats { m.multiply.contents = c }
     }
 
     /// Between visits: shrunk to a speck inside the sand, so the pipelines stay compiled and nothing is seen.

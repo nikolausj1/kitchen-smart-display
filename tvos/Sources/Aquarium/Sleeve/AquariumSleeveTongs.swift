@@ -77,7 +77,9 @@ final class AquariumSleeveTongs {
     let trace = ProcessInfo.processInfo.environment["AQ_TONGS_TRACE"] != nil
     /// AQ_TONGS_LOG=<path>: the tongs' lines are also appended to this file (the simulator's stdout is not always kept).
     private static let logPath = ProcessInfo.processInfo.environment["AQ_TONGS_LOG"]
+    private static let sayLock = NSLock()
     static func say(_ line: String) {
+        sayLock.lock(); defer { sayLock.unlock() }
         print(line); fflush(stdout)
         guard let path = logPath, let data = (line + "\n").data(using: .utf8) else { return }
         if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(data); h.closeFile() }
@@ -88,8 +90,8 @@ final class AquariumSleeveTongs {
     /// Jaws to the pivot. Long enough to reach an album lying on the bed with the pivot above the frame.
     let reach: Float = 118
     let openMax: Float = 7
-    static let padLen: Float = 3.0, padWidth: Float = 1.7, padThick: Float = 0.38
-    static let armWidth: Float = 1.4, armThick: Float = 0.45, armLen: Float = 150
+    static let padLen: Float = 3.0, padWidth: Float = 2.0, padThick: Float = 0.45
+    static let armWidth: Float = 1.9, armThick: Float = 0.6, armLen: Float = 150
 
     // the album
     private var half: Float = 23.5, thick: Float = 0.55
@@ -167,19 +169,64 @@ final class AquariumSleeveTongs {
 
     /// Plan a visit for the resting `album` and start it. False (nothing changes) when no grip anywhere passes the
     /// checks: the owner uses the pull.
-    func start(album s: AquariumSleeveDrop.Sleeve, at time: Float, seed: UInt64, half: Float, thick: Float,
-               mass: Float, volume: Float) -> Bool {
+    /// Round 2 (lead: no frame may spend more than about 2 ms on planning): `begin` takes the album's pose, a copy
+    /// of the bed under it and the seeded choices on the render thread (well under a millisecond), and the grip
+    /// search with its simulated visits runs on a background queue. The tongs appear when the plan is ready (in the
+    /// simulator 15 to 250 ms later); `update` picks it up. While it plans the album stays as it rests, `pending`.
+    /// If no grip passes, `onNoGrip` hands the album to the owner (the pull).
+    private(set) var pending = false
+    var onNoGrip: ((AquariumSleeveDrop.Sleeve, UInt64) -> Void)?
+    private var pendingSeed: UInt64 = 0
+    private let planLock = NSLock()
+    private var planDone: Bool?
+    private static let planQueue = DispatchQueue(label: "aquarium.tongs.plan", qos: .userInitiated)
+    /// The worst time a single frame spent on this visit's planning (begin and the pick-up), ms.
+    private var frameMs: Double = 0
+
+    func begin(album s: AquariumSleeveDrop.Sleeve, at time: Float, seed: UInt64, half: Float, thick: Float,
+               mass: Float, volume: Float, dents: @escaping (Float, Float) -> Float, base: @escaping (Float, Float) -> Float) {
         let t0 = DispatchTime.now().uptimeNanoseconds
         self.half = half; self.thick = thick; self.mass = mass; self.volume = volume
         x0 = s.body.x; q0 = s.body.q
+        samples = AquariumSleeveTongs.makeSamples(half: half)
         (style, side, slipPlanned) = AquariumSleeveTongs.choose(seed: seed)
+        // a copy of the dents in the bed round the album (they change as silt settles; the plan reads its own copy)
+        let x0c = x0
+        let gx0 = x0c.x - 60, gz0 = -tank.depth, step: Float = 1.5
+        let nx = 81, nz = Int(tank.depth / step) + 2
+        var grid = [Float](repeating: 0, count: nx * nz)
+        for iz in 0..<nz { for ix in 0..<nx { grid[iz * nx + ix] = dents(gx0 + Float(ix) * step, gz0 + Float(iz) * step) } }
+        let snap = grid
+        sand = { x, z in
+            let fx = (x - gx0) / step, fz = (z - gz0) / step
+            guard fx >= 0, fz >= 0, fx < Float(nx - 1), fz < Float(nz - 1) else { return base(x, z) }
+            let ix = Int(fx), iz = Int(fz), ux = fx - Float(ix), uz = fz - Float(iz)
+            let a = snap[iz * nx + ix], b = snap[iz * nx + ix + 1], c = snap[(iz + 1) * nx + ix], d = snap[(iz + 1) * nx + ix + 1]
+            return base(x, z) + (a + (b - a) * ux) * (1 - uz) + (c + (d - c) * ux) * uz
+        }
+        album = s
+        albumOut = false
+        albumHiddenTime = -1
+        pending = true
+        pendingSeed = seed
+        planLock.lock(); planDone = nil; planLock.unlock()
+        frameMs = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+        AquariumSleeveTongs.planQueue.async { [self] in
+            let ok = self.plan(seed: seed)
+            self.planLock.lock(); self.planDone = ok; self.planLock.unlock()
+        }
+    }
+
+    /// The grip search (background queue): reads the configuration `begin` set, writes `frames`, `gl`, the counts.
+    private func plan(seed: UInt64) -> Bool {
+        let t0 = DispatchTime.now().uptimeNanoseconds
         var r = AquariumRandom(seed: seed).fork("tongs.motion")
         let motion = Motion(r: &r, style: style)
         tries = 0
         refusal = ""
         var why: [String] = []
         var ok = false
-        if trace && tries == 0 { let u = q0.act(SIMD3<Float>(0, 1, 0)), n = q0.act(SIMD3<Float>(0, 0, 1)); AquariumSleeveTongs.say(String(format: "  tongs plan album at (%.1f %.1f %.1f) up (%.2f %.2f %.2f) n (%.2f %.2f %.2f)", x0.x, x0.y, x0.z, u.x, u.y, u.z, n.x, n.y, n.z)) }
+        if trace { let u = q0.act(SIMD3<Float>(0, 1, 0)), n = q0.act(SIMD3<Float>(0, 0, 1)); AquariumSleeveTongs.say(String(format: "  tongs plan album at (%.1f %.1f %.1f) up (%.2f %.2f %.2f) n (%.2f %.2f %.2f)", x0.x, x0.y, x0.z, u.x, u.y, u.z, n.x, n.y, n.z)) }
         search: for c in candidates(seed: seed) {
             for hv in handVariants(c) {
                 // (cheap first: the open jaws at the edge and at the hover above it, before the whole visit is run)
@@ -188,18 +235,26 @@ final class AquariumSleeveTongs {
                 if simulate(c, hand: hv, motion: motion) { ok = true; gripKind = c.kind; gripFrac = c.frac; break search }
                 if why.count < 6 { why.append(c.kind + String(format: " %.2f: ", c.frac) + refusal) }
                 if trace { AquariumSleeveTongs.say(String(format: "  tongs try %d %@ %.2f d=(%.2f %.2f %.2f): %@", tries, c.kind, c.frac, hv.x, hv.y, hv.z, refusal)) }
-                // (the budget: a frame's worth of planning at most, then the pull)
-                if Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6 > 900 { why.append("out of time"); break search }
+                if Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6 > 1500 { why.append("out of time"); break search }
             }
         }
         planMs = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
-        if !ok {
-            refusal = why.joined(separator: "; ")
-            frames = []
-            return false
+        if !ok { refusal = why.joined(separator: "; "); frames = [] }
+        return ok
+    }
+
+    /// The render thread: the plan is in; start the visit (or hand the album back).
+    private func pickUp(at time: Float) {
+        planLock.lock(); let done = planDone; planLock.unlock()
+        guard let ok = done else { return }
+        let t0 = DispatchTime.now().uptimeNanoseconds
+        pending = false
+        guard ok, let s = album else {
+            if let s = album { onNoGrip?(s, pendingSeed) }
+            album = nil
+            return
         }
         visits += 1
-        album = s
         active = true
         albumOut = false
         albumHiddenTime = -1
@@ -207,7 +262,7 @@ final class AquariumSleeveTongs {
         clearedInView = false
         startTime = time; sceneTime = time
         clock = 0; acc = 0; idx = 0
-        rng = AquariumRandom(seed: seed).fork("tongs.fx")
+        rng = AquariumRandom(seed: pendingSeed).fork("tongs.fx")
         tipsUnder = false; rippleClock = 0; siltClock = 0; footOnBed = true; leftBed = false; leftBedTime = -1
         crossedTop = false; crossedAll = false; trickleCarry = 0; dripCarry = 0; toolDripCarry = 0; tipsOutTime = -1
         wasFree = false; traceClock = 0
@@ -218,11 +273,11 @@ final class AquariumSleeveTongs {
         let order = (0..<4).sorted { cs[$0].y < cs[$1].y }
         let a = cs[order[0]], b = cs[order[1]]
         footLine = (SIMD3(a.x, sand(a.x, a.z), a.z), SIMD3(b.x, sand(b.x, b.z), b.z))
+        frameMs = max(frameMs, Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
         let dur = Float(frames.count) / 120
-        AquariumSleeveTongs.say(String(format: "Aquarium: tongs %@ from the %@, album %d at (%.1f, %.1f, %.1f), grip %@ %.2f%@, visit %.2f s, t=%.2f (planned in %.1f ms, %d tries)",
+        AquariumSleeveTongs.say(String(format: "Aquarium: tongs %@ from the %@, album %d at (%.1f, %.1f, %.1f), grip %@ %.2f%@, visit %.2f s, t=%.2f (planned in %.1f ms off the frame, %d tries)",
                      style.rawValue, side > 0 ? "right" : "left", s.id, x0.x, x0.y, x0.z, gripKind, gripFrac, slipPlanned ? ", a slip" : "",
                      dur, time, planMs, tries))
-        return true
     }
 
     /// Seeded motion of the hand for one visit.
@@ -410,6 +465,8 @@ final class AquariumSleeveTongs {
         var liftY: Float = 0
         var latOff = SIMD3<Float>(repeating: 0)
         var corr = SIMD3<Float>(repeating: 0)
+        let frames0D = d0
+        var steered = false
         var sag: Float = 0
         var outFrac: Float = 0
         var baseGap: Float = 0
@@ -461,30 +518,36 @@ final class AquariumSleeveTongs {
                 }
             case .take:
                 wk = 0.35
+                let takeFwd: Float = 2.4
+                let slipping = slipPlanned && !slipDone && !regrip
+                let tTakeEff = max(tTake, takeFwd / 9) * (slipping ? 1.4 : 1)
                 if pt < tBeat { target = gripJ } else {
-                    let u = ease((pt - tBeat) / tTake)
-                    target = gripJ + hn * (2.4 * u) + SIMD3(0, 2.6 * u, 0)
+                    let u = ease((pt - tBeat) / tTakeEff)
+                    // (a visit that slips takes it higher before it goes: the board is off its foot by 5 cm)
+                    let rise: Float = slipping ? 7.0 : 2.6
+                    target = gripJ + hn * (takeFwd * u) + SIMD3(0, rise * u, 0)
                 }
-                if slipPlanned && !slipDone && !regrip && pt > tBeat && footGap(plate) - baseGap > 0.7 {
+                if slipPlanned && !slipDone && !regrip && pt > tBeat && (footGap(plate) - baseGap > 4.0 || pt >= tBeat + tTakeEff * 0.97) {
                     // the weight comes on and the board slides out of the jaws, back onto its foot
                     slipDone = true; held = false; free = true
                     slipFrom = (plate.x, plate.q); slipT = 0
                     phase = .slip; pt = 0; anchor = target
                     break
                 }
-                if pt >= tBeat + tTake { phase = .lift; pt = 0; liftY = target.y; anchor = target }
+                if pt >= tBeat + tTakeEff { phase = .lift; pt = 0; liftY = target.y; anchor = target }
             case .slip:
                 // the jaws snap shut on nothing, the hand flinches up; then they reopen and go down for a new grip
                 wk = 0.5
-                target = anchor + SIMD3(0, 1.6 * ease(pt / 0.25), 0)
+                // (then back up over the edge, to the hover above it, before the new descent: a diagonal straight back
+                // down cut through the board)
+                let flinch = anchor + SIMD3(0, 1.6 * ease(pt / 0.25), 0)
+                target = flinch + (hover + SIMD3(0, 1.5, 0) - flinch) * ease((pt - 0.35) / 1.0)
                 if slipLanded < 0 { open = thick }
                 else if pt < slipLanded + 0.12 { open = thick + (0.3 - thick) * ease((pt - slipLanded) / 0.12) }
-                else if pt > 0.75 { open = 0.3 + (openMax - 0.3) * ease((pt - 0.75) / 0.3) } else { open = 0.3 }
-                if pt >= 1.15 {
+                else if pt > 0.7 { open = 0.3 + (openMax - 0.3) * ease((pt - 0.7) / 0.35) } else { open = 0.3 }
+                // (round 2: the jaws stand wide open a moment, seen, before they go down for the new grip)
+                if pt >= 1.5 {
                     regrip = true; phase = .descend; pt = 0; anchor = target
-                    // (shorter: the second descent starts close)
-                    pt = tDesc * 0.45
-                    anchor = target
                 }
             case .lift:
                 wk = 0.75
@@ -499,10 +562,12 @@ final class AquariumSleeveTongs {
                 var zmin = Jout.z - 1.5, zmax = Jout.z + 1.5, xmin = Jout.x - 2, xmax = Jout.x + 2
                 for p in cs { zmin = min(zmin, p.z - thick); zmax = max(zmax, p.z + thick); xmin = min(xmin, p.x); xmax = max(xmax, p.x) }
                 let k = min(1, dt * 6)
-                // the hand draws it toward the room as it lifts (a person lifts a board up and toward themselves):
-                // hanging from its back-set top edge it would otherwise swing back through what stands behind it
-                let behind = (x0.z - 1.0) - plate.x.z
-                if behind > 0 { latOff.z += behind * min(1, dt * 4) }
+                let latBefore = latOff
+                // round 2: the hand draws the grip toward the room over the first two seconds of the lift, to above
+                // where the board's middle rested (a person lifts a board up and toward themselves), planned, not
+                // chased: chasing the board's centre ran away (the hand moved forward, the hanging foot trailed back,
+                // the centre stayed back) and the board ended tilted top-forward, its foot 10 cm behind its rest
+                let fwd = max(0, x0.z - anchor.z) * ease(pt / 2.2)
                 // and round the corals: the board drawn away from any reef body it comes within 3 cm of
                 if !avoid.isEmpty && step % 2 == 0 {
                     for sm in samples {
@@ -516,7 +581,27 @@ final class AquariumSleeveTongs {
                         }
                     }
                 }
-                if hiY > fixture.yBottom - 32 {
+                // and out from under stone and wood: where the arms above the jaws or the board's upper half come within
+                // 3 cm of the hardscape, the hand draws them away from it (sideways, mostly toward the room) before it
+                // climbs on, as a person eases a board out from under a branch
+                if step % 2 == 0 {
+                    var push = SIMD3<Float>(repeating: 0)
+                    func feel(_ p: SIMD3<Float>, _ r: Float) {
+                        guard p.y < tank.height else { return }
+                        let dd = hard(p)
+                        guard dd < r + 3 else { return }
+                        let e: Float = 0.6
+                        var g = SIMD3<Float>(hard(p + SIMD3(e, 0, 0)) - dd, 0, hard(p + SIMD3(0, 0, e)) - dd)
+                        g = simd_length(g) > 1e-5 ? simd_normalize(g) : SIMD3(0, 0, 1)
+                        push += (g + SIMD3(0, 0, 0.6)) * (r + 3 - dd)
+                    }
+                    let arm = frames0D
+                    var sArm: Float = 2
+                    while sArm < 80 { let p = Jout + arm * sArm + SIMD3(0, 4, 0); if p.y > tank.height { break }; feel(p, AquariumSleeveTongs.armWidth / 2 + 1); sArm += 3 }
+                    for sm in samples where sm.p.y > 0 { feel(plate.x + plate.q.act(sm.p) + SIMD3(0, 4, 0), thick / 2) }
+                    if simd_length(push) > 0 { push.y = 0; latOff += push * min(1, dt * 10); steered = true }
+                }
+                if hiY > fixture.yBottom - 45 {
                     let need = fixture.laneBack(3.5) - zmin
                     if need > 0 { latOff.z += need * k }
                 }
@@ -528,7 +613,16 @@ final class AquariumSleeveTongs {
                 outFrac += (of - outFrac) * min(1, dt * 3)
                 let sagT = 1.3 * outFrac * (1 - 0.6 * outFrac)
                 sag += (sagT - sag) * min(1, dt * 4)
-                target = SIMD3(anchor.x, liftY - sag, anchor.z) + latOff
+                // (corrections at a hand's pace: at most 9 cm/s sideways, so the hanging board is not dragged)
+                let dl = latOff - latBefore
+                let cap: Float = (steered ? 16 : 9) * dt
+                steered = false
+                if simd_length(dl) > cap { latOff = latBefore + dl * (cap / simd_length(dl)) }
+                // the hand draws the tongs out along their own lean (70 percent), not straight up: straight up, the arms'
+                // crossing at the height of a branch over the album slid back into the branch
+                let rise = liftY - anchor.y
+                let lean = SIMD2<Float>(frames0D.x, frames0D.z) / max(0.5, frames0D.y) * 0.7
+                target = SIMD3(anchor.x + lean.x * rise, liftY - sag, anchor.z + fwd + lean.y * rise) + latOff
                 // done: the album and the jaws above the frame
                 let low = cs.map(\.y).min() ?? 0
                 if low > tank.height + 7 && Jout.y > tank.height + 10 { phase = .done }
@@ -577,10 +671,10 @@ final class AquariumSleeveTongs {
                     if slipLanded < 0 { slipLanded = pt }
                     // a small rock as it lands on its foot and settles back against its support
                     let since = slipT - (2 * dist / aEff).squareRoot()
-                    let rock = 0.012 * sin(since * 14) * exp(-since * 6)
+                    let rock = 0.03 * sin(since * 13) * exp(-since * 5)
                     plate.q = simd_quatf(angle: rock, axis: simd_normalize(simd_cross(e0, n0))) * q0
                     plate.x = x0
-                    if since > 0.5 { free = false; plate.q = q0; plate.x = x0 }
+                    if since > 0.7 { free = false; plate.q = q0; plate.x = x0 }
                 }
                 plate.w = .zero
             }
@@ -612,14 +706,15 @@ final class AquariumSleeveTongs {
     // MARK: the album, a rigid plate hung from the jaws
 
     /// Mass samples over the plate (Simpson weights on a 5 x 5 grid: exact inertia for the square).
-    private lazy var samples: [(p: SIMD3<Float>, w: Float, edge: Bool)] = {
-        var out: [(SIMD3<Float>, Float, Bool)] = []
+    private var samples: [(p: SIMD3<Float>, w: Float, edge: Bool)] = AquariumSleeveTongs.makeSamples(half: 23.5)
+    static func makeSamples(half: Float) -> [(p: SIMD3<Float>, w: Float, edge: Bool)] {
+        var out: [(p: SIMD3<Float>, w: Float, edge: Bool)] = []
         let c: [Float] = [-1, -0.5, 0, 0.5, 1], sw: [Float] = [1, 4, 2, 4, 1]
         for i in 0..<5 { for j in 0..<5 {
             out.append((SIMD3(c[i] * half, c[j] * half, 0), sw[i] * sw[j] / 144, i == 0 || i == 4 || j == 0 || j == 4))
         } }
         return out
-    }()
+    }
 
     private func corners(_ x: SIMD3<Float>, _ q: simd_quatf) -> [SIMD3<Float>] {
         [SIMD3<Float>(-half, -half, 0), SIMD3(half, -half, 0), SIMD3(half, half, 0), SIMD3(-half, half, 0)].map { x + q.act($0) }
@@ -847,7 +942,7 @@ final class AquariumSleeveTongs {
             guard p.y < tank.height else { continue }
             if p.z > -r - 0.2 || p.z < -tank.depth + r + 0.2 || abs(p.x) > tank.width / 2 - r - 0.2 { return "glass" }
             if p.y - sand(p.x, p.z) < r - 0.1 { return "gravel" }
-            if hard(p) < r - 0.1 { return "stone or wood" }
+            if hard(p) < r - 0.1 { return String(format: "stone or wood (%@ at %.0f %.0f %.0f, jaws %.0f %.0f %.0f)", isPad ? "pad" : "arm", p.x, p.y, p.z, f.j.x, f.j.y, f.j.z) }
             for (b, hgt, rad) in avoid where p.y < b.y + hgt + r + 2 && p.y > b.y - 2 {
                 if simd_length(SIMD2(p.x - b.x, p.z - b.z)) < rad + r + 1.5 { return "a coral or anemone" }
             }
@@ -902,6 +997,7 @@ final class AquariumSleeveTongs {
 
     /// Advance to scene time `time` in fixed 1/120 s steps.
     func update(time: Float) {
+        if pending { pickUp(at: time) }
         guard active else { if time > sceneTime { sceneTime = time }; return }
         let h: Float = 1.0 / 120
         if time < sceneTime { return }
@@ -940,9 +1036,9 @@ final class AquariumSleeveTongs {
         albumOut = true
         active = false
         outTime = now
-        let line = String(format: "Aquarium: tongs invariants: visit %d album %d (%@, grip %@ %.2f, side %@%@): moved-early %d, faster %d, grip-gap %d (max %.2f cm), tool-solid %d, album-solid %d, bar %d, in-view-at-end %d; visit %.2f s",
+        let line = String(format: "Aquarium: tongs invariants: visit %d album %d (%@, grip %@ %.2f, side %@%@): moved-early %d, faster %d, grip-gap %d (max %.2f cm), tool-solid %d, album-solid %d, bar %d, in-view-at-end %d; visit %.2f s; planning %.1f ms off the frame, worst frame %.2f ms",
                           visits, album?.id ?? -1, style.rawValue, gripKind, gripFrac, side > 0 ? "right" : "left", slipPlanned ? ", slip" : "",
-                          cMovedEarly, cFaster, cGripGap, maxGap, cToolSolid, cAlbumSolid, cBar, cInView, now - startTime)
+                          cMovedEarly, cFaster, cGripGap, maxGap, cToolSolid, cAlbumSolid, cBar, cInView, now - startTime, planMs, frameMs)
         if trace || log { AquariumSleeveTongs.say(line) }
         let faults = cMovedEarly + cFaster + cGripGap + cToolSolid + cAlbumSolid + cBar
         if faults > 0 { invariantFaults += faults; if !(trace || log) { AquariumSleeveTongs.say(line) } }
@@ -1077,12 +1173,13 @@ final class AquariumSleeveTongs {
         }
         // the slip: it lands back on its foot
         if f.free && !fp.free { wasFree = true }
-        if wasFree && !f.free {
+        if wasFree && f.free && simd_length(f.ax - x0) < 0.08 {
+            // it lands back on its foot: a jolt of silt and grains along the edge it lands on
             wasFree = false
             var nh = SIMD3<Float>(b.normal.x, 0, b.normal.z); nh = simd_length(nh) > 0.1 ? simd_normalize(nh) : SIMD3(0, 0, 1)
-            siltImpact(footLine.0, footLine.1, nh, 0.55)
-            grains((footLine.0 + footLine.1) * 0.5, nh, 7, 4)
-            disturb(x0, 0.4)
+            siltImpact(footLine.0, footLine.1, nh, 0.9)
+            grains((footLine.0 + footLine.1) * 0.5, nh, 12, 9)
+            disturb(x0, 0.6)
             leftBed = false; footOnBed = true
         }
         // the surface: a splash as its top edge comes out, water sheeting and dripping off the lower edge, rings
@@ -1173,6 +1270,7 @@ final class AquariumSleeveTongs {
 
     /// Clear for the new album: the old one has left the frame (and a beat after). Fallback 25 s.
     func clearForDrop(targetX: Float?) -> Bool {
+        if pending { return false }
         if active && sceneTime - startTime > 25 {
             if !clearedInView { clearedInView = true; invariantFaults += 1; AquariumSleeveTongs.say("Aquarium: INVARIANT the tongs let the next album go with the old one in view") }
             return true
@@ -1183,8 +1281,9 @@ final class AquariumSleeveTongs {
 
     // MARK: visuals
 
-    func updateVisuals() {
+    func updateVisuals(_ scene: AquariumScene) {
         guard let m = model else { return }
+        m.followLight(scene)
         if let f = current { m.show(AquariumTongsModel.layout(f, reach: reach)) } else { m.park() }
     }
 }
