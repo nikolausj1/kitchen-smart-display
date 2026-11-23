@@ -111,6 +111,7 @@ final class AquariumSleeveTongs {
     /// Planning tier (round 4): soft bodies are hard limits only in the first; the gravel plough limit (cm).
     private var softStrict = true
     private var plowTol: Float = 1.3
+    private var slideMax: Float = 12
     private var visits = 0
     private var planMs: Double = 0
     private var tries = 0
@@ -250,12 +251,23 @@ final class AquariumSleeveTongs {
         // round 4 (zero fall-backs): (a) clear of rock, wood and the soft bodies; (b) brushing soft bodies (tentacles and
         // leaves part round a short brush; rock, wood and glass still never cut); (c) as (b), the foot ploughing deeper
         // through gravel as it is dragged clear (a furrow and silt, as a real board does)
-        search: for tier in 0..<3 {
+        // round 7: (d) as (c), over small variations of every grip (the grip a centimetre and a half either way along the
+        // edge, the hover 3 cm higher, the arms turned 6 degrees either way) and a longer slide toward the glass where
+        // the bed is open: a pose on a knife edge (one passed, another 3 mm away failed) is taken by its neighbours
+        var varied: [Candidate] = []
+        for c in all where c.appr != 2 {
+            for (jit, hov, yaw) in [(Float(1.5), Float(0), Float(0)), (-1.5, 0, 0), (0, 3, 0), (0, 0, 0.1), (0, 0, -0.1), (1.5, 3, 0.1), (-1.5, 3, -0.1)] {
+                var v = c; v.jit = jit; v.hov = hov; v.yaw = yaw; varied.append(v)
+            }
+        }
+        search: for tier in 0..<4 {
           softStrict = tier == 0
-          plowTol = tier == 2 ? 2.2 : 1.3
-          if tier > 0 && trace { AquariumSleeveTongs.say("  tongs: no clean path, tier \(tier) (\(tier == 1 ? "brushing soft bodies" : "ploughing deeper"))") }
-          let tierEnd: Double = [1200, 2200, 3800][tier]
-          tierLoop: for c in all {
+          plowTol = tier >= 2 ? 2.2 : 1.3
+          slideMax = tier == 3 ? 25 : 12
+          let names = ["", "brushing soft bodies", "ploughing deeper", "varying the grip"]
+          if tier > 0 && trace { AquariumSleeveTongs.say("  tongs: no clean path, tier \(tier) (\(names[tier]))") }
+          let tierEnd: Double = [1200, 2200, 3800, 7000][tier]
+          tierLoop: for c in (tier == 3 ? varied : all) {
             for hv in handVariants(c) {
                 // (cheap first: the open jaws at the edge and at the hover above it, before the whole visit is run)
                 if !staticOK(c, hv) { continue }
@@ -353,6 +365,19 @@ final class AquariumSleeveTongs {
         /// How the open jaws come in to the hover: 0 down in front and straight back in, 1 a curve in from the front,
         /// 2 straight down along the arms.
         var appr = 0
+        /// Round 7 variations (the last tier): the grip slid along the edge (cm), the hover higher (cm), the arms
+        /// turned about the vertical (rad).
+        var jit: Float = 0
+        var hov: Float = 0
+        var yaw: Float = 0
+        /// The grip point with its slide along the edge, kept on the rim.
+        var glJ: SIMD3<Float> {
+            guard jit != 0 else { return gl }
+            let t = SIMD3<Float>(-eOut.y, eOut.x, 0)
+            var g = gl + t * jit
+            g.x = max(-23, min(23, g.x)); g.y = max(-23, min(23, g.y))
+            return g
+        }
     }
 
     /// Where the jaws may take it, best first: the top edge 25 to 40 percent in from the seeded corner, the rest of
@@ -412,7 +437,9 @@ final class AquariumSleeveTongs {
         // (the last ones lean well toward the room: in under a branch or past a coral over the album, the pads
         // swivelling to lie on the board)
         let tries: [(Float, Float, Float)] = [(side * 0.22, 0.28, 0.3), (side * 0.22, 0.45, 0.45), (-side * 0.15, 0.3, 0.45), (0, 0.15, 0.2),
-                                              (side * 0.15, 0.62, 0.62), (-side * 0.15, 0.62, 0.62), (side * 0.1, 0.85, 0.78), (-side * 0.25, 0.85, 0.78)]
+                                              (side * 0.15, 0.62, 0.62), (-side * 0.15, 0.62, 0.62), (side * 0.1, 0.85, 0.78), (-side * 0.25, 0.85, 0.78),
+                                              // (round 7: leaning hard to the side, for a side grip low on the edge under a branch)
+                                              (0.85, 0.25, 0.78), (-0.85, 0.25, 0.78)]
         for (hx, hz, lim) in tries {
             var d = simd_normalize(SIMD3<Float>(hx, 1, hz))
             for _ in 0..<4 {
@@ -424,6 +451,7 @@ final class AquariumSleeveTongs {
                 if d.y < 0.55 { d.y = 0.55 }
                 d = simd_normalize(d)
             }
+            if c.yaw != 0 { d = simd_normalize(simd_quatf(angle: c.yaw, axis: SIMD3(0, 1, 0)).act(d)) }
             if !out.contains(where: { simd_length($0 - d) < 0.03 }) { out.append(d) }
         }
         return out
@@ -433,13 +461,13 @@ final class AquariumSleeveTongs {
     /// work fail here, for a few hundred field samples instead of a whole simulated visit.
     private func staticOK(_ c: Candidate, _ d: SIMD3<Float>) -> Bool {
         let n0 = q0.act(SIMD3(0, 0, 1)), e0 = q0.act(c.eOut)
-        let g0 = x0 + q0.act(c.gl) - e0 * 0.3 + e0 * (AquariumSleeveTongs.padLen - 0.4 - c.ins)
+        let g0 = x0 + q0.act(c.glJ) - e0 * 0.3 + e0 * (AquariumSleeveTongs.padLen - 0.4 - c.ins)
         let t0v = simd_normalize(simd_cross(e0, n0))
         let pq = simd_quatf(simd_float3x3(columns: (t0v, e0, n0)))
         var dIn = d - n0 * simd_dot(d, n0)
         dIn = simd_length(dIn) > 0.2 ? simd_normalize(dIn) : e0
         if simd_dot(dIn, e0) < 0.25 { dIn = simd_normalize(dIn + e0 * (0.25 - simd_dot(dIn, e0))) }
-        let way = c.inPlane ? e0 * (c.ins + 3) + d * 1 : dIn * (c.ins + 3)
+        let way = c.inPlane ? e0 * (c.ins + 3 + c.hov) + d * 1 : dIn * (c.ins + 3 + c.hov)
         var pts: [(SIMD3<Float>, Float)] = [(g0, openMax), (g0, thick), (g0 + way, openMax), (g0 + way * 0.5, openMax)]
         if c.appr == 0 { pts += [(g0 + way + n0 * 12 + SIMD3(0, 2, 0), openMax), (g0 + way + n0 * 6 + SIMD3(0, 1, 0), openMax)] }
         for (j, o) in pts {
@@ -469,7 +497,7 @@ final class AquariumSleeveTongs {
         let n0 = q0.act(SIMD3(0, 0, 1))
         let e0 = q0.act(c.eOut)
         // the jaw point: where the arms meet the jaws, above the edge by as much of the 13 cm jaws as is not slid over it
-        let g0 = x0 + q0.act(c.gl) - e0 * 0.3 + e0 * (AquariumSleeveTongs.padLen - 0.4 - c.ins)
+        let g0 = x0 + q0.act(c.glJ) - e0 * 0.3 + e0 * (AquariumSleeveTongs.padLen - 0.4 - c.ins)
         let t0v = simd_normalize(simd_cross(e0, n0))
         let gripFrame = simd_quatf(simd_float3x3(columns: (t0v, e0, n0)))
         // the hover above the edge, the start above the frame
@@ -482,7 +510,7 @@ final class AquariumSleeveTongs {
         if simd_dot(dIn, e0) < 0.25 { dIn = simd_normalize(dIn + e0 * (0.25 - simd_dot(dIn, e0))) }
         // (round 4: only as far above the edge as the jaws will slide in, plus a little: under a branch there is no
         // 15 cm of room)
-        let hd = c.ins + 3
+        let hd = c.ins + 3 + c.hov
         let hover = c.inPlane ? g0 + e0 * hd + d0 * 1 : g0 + dIn * hd
         var uS = simd_normalize(d0 + SIMD3(0, 0.6, 0.12))
         if uS.z < 0 { uS.z = 0; uS = simd_normalize(uS) }
@@ -519,7 +547,7 @@ final class AquariumSleeveTongs {
         var d = dStart
         var held = false, free = false
         var plate = Plate(q: q0, w: .zero, x: x0)
-        var glLocal = c.gl
+        var glLocal = c.glJ
         var gripJ = g0
         var slipDone = false
         var slipFrom = (x: x0, q: q0)
@@ -592,7 +620,7 @@ final class AquariumSleeveTongs {
                 // over it, then take it up)
                 let frontZ = corners(x0, q0).map(\.z).max() ?? -10
                 let room = max(0, (-3.5 - frontZ) / max(0.3, hn.z))
-                let takeFwd: Float = plowTol > 2 ? max(2.4, min(12, room)) : 2.4
+                let takeFwd: Float = plowTol > 2 ? max(2.4, min(slideMax, room)) : 2.4
                 let slipping = slipPlanned && !slipDone && !regrip
                 let tTakeEff = max(tTake, takeFwd / 9) * (slipping ? 1.4 : 1)
                 // round 3: under an overhanging soft body (an anemone's crown over the board's top) the hand first draws
