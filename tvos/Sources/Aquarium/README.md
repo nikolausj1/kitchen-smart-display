@@ -985,10 +985,12 @@ Justin, 2026-11-22: a pair of long green aquarium tongs, held by a person who is
 Exit); a `pull` stored by an earlier build is cleared once (`aquarium.sleeveExit.tongsMigrated`). The pull and the net
 stay selectable.
 
-**The tool.** Long-reach scissor tongs: two flat arms of mid-green plastic, 1.4 cm wide and 4.5 mm thick, narrowing
-at the tips, running 118 cm from the jaws to a pivot that is always above the frame, and two small ribbed pads (1.7 x
-3 cm) that swivel on the tips to lie on the board; the tips open 7 cm. Semi-matte plastic with a wet clear coat and the
-net's rim from the tank light. Drawn twice (a copy in the water with the haze and apparent depth, clipped below the
+**The tool** (round 2). Long-reach scissor tongs: two straight arms of dark emerald moulded plastic, 1.9 cm wide and
+6 mm thick, faceted (bevelled edges, a moulded ridge down the outer face that catches one hard highlight line), running
+118 cm from the jaws to a pivot that is always above the frame (no rivet is ever drawn); the last 6 cm (the jaw section
+and two ribbed pads, 2 x 3 cm, swivelling to lie on the board) pale grey; the tips open 7 cm. Under water lit like the
+album, by the key without its caustic gobo (the gobo striped the arms), at the tank key's level with most of its tint
+taken out (green times Night Reef's blue was black). Drawn twice (a copy in the water with the haze and apparent depth, clipped below the
 waterline, and one in the air above it), four nodes each: eight draw calls. The meshes are raw geometry sources (an
 `SCNBox` with chamfers drew nothing in this scene). Parked as a speck in the sand between visits.
 
@@ -1011,7 +1013,8 @@ hand's slow twist about the vertical; then contacts as impulses on its spin agai
 (Coulomb friction: the foot drags). In the air it is a lightly damped pendulum (about 1.1 s); gripped off centre it
 hangs corner-down.
 
-**Planned, then replayed.** `start` simulates the whole visit at 120 Hz exactly as it will run and checks every step:
+**Planned off the render thread, then replayed.** `begin` takes the album's pose and a copy of the bed's dents (under
+0.15 ms on the render thread); a background queue simulates the whole visit at 120 Hz exactly as it will run and checks every step:
 tool (pads and arms) against glass, gravel, stone and wood, the bar (`Fixture.laneBack`), firm reef bodies and the host
 anemone's body; the open pads never into the board; the album never more than 3.5 mm into stone, wood or glass or 8 mm
 into the gravel (ploughing); the lift steers forward into the lane near the bar and off the glass. The first grip that
@@ -1019,7 +1022,10 @@ passes is recorded and replayed (the album's pose is set from the record each st
 point, then 0.15 to 0.5 from either corner), then the upper part of either side edge; a flat album by its edges, the
 highest first; for each, eight arm directions, the last ones leaning well toward the room (in under a branch). Only if
 none passes does the pull take it (logged as an INVARIANT and counted in `--sleeve-check`'s `invariants:` line).
-Planning took 13 to 65 ms in the simulator (1 to 85 tries).
+Planning took 13 to 360 ms off the frame in the simulator; the tongs appear when it is done (the album rests,
+`pending`). The lift draws the grip toward the room on a planned ease (round 2: chasing the board's centre ran away and
+left the board tilted with its foot behind its rest), corrections capped at a hand's pace, and steers away from reef
+bodies and from stone and wood. A slip lifts the board about 5 cm before it drops back with silt.
 
 **Published.** `AquariumScene.net` (the jaws as a small hoop while they come in, the album as the hoop once held), the
 jaws and the arms' wet length in `movingObstacles`, two plant pushers, splashes. `clearForDrop`: the old album has left

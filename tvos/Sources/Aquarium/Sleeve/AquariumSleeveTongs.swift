@@ -567,7 +567,7 @@ final class AquariumSleeveTongs {
                 // where the board's middle rested (a person lifts a board up and toward themselves), planned, not
                 // chased: chasing the board's centre ran away (the hand moved forward, the hanging foot trailed back,
                 // the centre stayed back) and the board ended tilted top-forward, its foot 10 cm behind its rest
-                let fwd = max(0, x0.z - anchor.z) * ease(pt / 2.2)
+                let fwd = max(0, x0.z - anchor.z) * ease(pt / 5.0)
                 // and round the corals: the board drawn away from any reef body it comes within 3 cm of
                 if !avoid.isEmpty && step % 2 == 0 {
                     for sm in samples {
@@ -618,10 +618,10 @@ final class AquariumSleeveTongs {
                 let cap: Float = (steered ? 16 : 9) * dt
                 steered = false
                 if simd_length(dl) > cap { latOff = latBefore + dl * (cap / simd_length(dl)) }
-                // the hand draws the tongs out along their own lean (70 percent), not straight up: straight up, the arms'
-                // crossing at the height of a branch over the album slid back into the branch
+                // the hand draws the tongs out a little along their own lean (15 percent; more dragged the hanging board so
+                // fast that it tilted top-forward, its face turned down into the dark)
                 let rise = liftY - anchor.y
-                let lean = SIMD2<Float>(frames0D.x, frames0D.z) / max(0.5, frames0D.y) * 0.7
+                let lean = SIMD2<Float>(frames0D.x, frames0D.z) / max(0.5, frames0D.y) * 0.15
                 target = SIMD3(anchor.x + lean.x * rise, liftY - sag, anchor.z + fwd + lean.y * rise) + latOff
                 // done: the album and the jaws above the frame
                 let low = cs.map(\.y).min() ?? 0
