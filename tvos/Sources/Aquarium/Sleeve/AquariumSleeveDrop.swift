@@ -184,6 +184,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         }
     }
     private var siltTick = 0
+    private var solverSteps = 0, solverReportAt: Float = 0
     /// Round 4: the net that lifts the old album out (AquariumNet.swift).
     let net: AquariumNet
     /// Overnight build: the other exit, no net: the album pulled straight out by an invisible grip
@@ -475,18 +476,26 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         // the ease off a stone the baked field let the board sink into: one cheap twig test per update
         if let e = sleeves.first(where: { $0.easeLeft > 0 && $0.state == .resting }) {
             e.easeLeft -= 1
-            if twigThrough(e.body.x, e.body.q) {
+            let th = throughAt(e.body.x, e.body.q)
+            if th.hit {
                 // album landing: stood up a little about its foot (it stays on the bed) rather than slid off its foot
                 // along its face: on the reef the spire's rock showed through the card's face near its top
                 // (-0.6 cm on the exact rock), and 12 slides of 0.25 cm were not enough
+                // (albumlook round 4: a stone through the LOWER half barely moves when the board stands up about its foot,
+                // and 30 steps ran out with a rock tip through the cover on Cardinal Stream: low hits slide the whole board
+                // forward along its face normal instead, the foot on the bed; up to 80 steps)
                 let b = e.body
-                if leanDegrees(b) < 84 {
+                if th.ly > -physics.half * 0.2 && leanDegrees(b) < 84 {
                     let foot = b.x - b.up * physics.half
                     let r = simd_quatf(angle: 0.6 * .pi / 180, axis: b.right)
                     b.x = foot + r.act(b.x - foot); b.q = simd_normalize(r * b.q)
-                } else { b.x += b.normal * 0.25 }
-                if log && e.easeLeft == 0 { print(String(format: "  album %d: still through the hardscape after easing (lean %.1f)", e.id, leanDegrees(b))) }
-            } else { e.easeLeft = 0 }
+                } else {
+                    var fwd = SIMD3<Float>(b.normal.x, 0, b.normal.z)
+                    fwd = simd_length(fwd) > 1e-3 ? simd_normalize(fwd) : SIMD3(0, 0, 1)
+                    b.x += fwd * 0.25
+                }
+                if e.easeLeft == 0 { logClearance(e, "still through after easing") }
+            } else { e.easeLeft = 0; logClearance(e, "at rest") }
         }
         hPre = DispatchTime.now().uptimeNanoseconds - pre0
         while simTime + dt <= t + 1e-6 {
@@ -543,6 +552,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
             // (a sleeve being buried moves on its own, down into the bed: no contacts for it)
             let solid = live
             if solid.contains(where: { !$0.body.asleep }) {
+                solverSteps += 1
                 let steers: [AquariumSleeveSteer?] = solid.map { s in { [unowned self] b, time in self.steer(s, b, time) } }
                 solver.step(solid.map(\.body), world: world, time: simTime, steer: steers)
             }
@@ -581,6 +591,19 @@ public final class AquariumSleeveDrop: AquariumSleeve {
         stepPeel(t, world: world)
         netStepMs = Double(DispatchTime.now().uptimeNanoseconds - n0) / 1e6
         if hitchMs != nil { hPhys = DispatchTime.now().uptimeNanoseconds }
+        // round 3: how much contact physics runs (sub-steps a second with any board awake), printed every 10 s, so a board
+        // that never settles shows; and no board stays awake on the bed for more than 12 s after it landed: the steering
+        // or a slow creep held three Bright Water boards awake at 600 Hz for a whole song
+        // (round 4: only a board that is clear of stone and wood; one the contacts are still pushing out stays awake)
+        for b in sleeves where b.state == .falling && b.landTime > 0 && simTime - b.landTime > 12 && !b.body.asleep && b.holdUntil < 0 && !throughAt(b.body.x, b.body.q).hit {
+            b.body.asleep = true; b.body.v = .zero; b.body.w = .zero
+            print(String(format: "Aquarium: album %d still awake 12 s after landing: put to rest", b.id))
+        }
+        if simTime - solverReportAt >= 10 {
+            let awake = sleeves.filter { !$0.body.asleep && $0.state != .buried }.map { "\($0.id) \($0.state)" }
+            print(String(format: "Aquarium: sleeve contacts %.0f sub-steps/s over the last 10 s; awake now: %@", Float(solverSteps) / (simTime - solverReportAt), awake.isEmpty ? "none" : awake.joined(separator: ", ")))
+            solverSteps = 0; solverReportAt = simTime
+        }
         // obstacles for the fish: every sleeve in the water
         scene?.movingObstacles = sleeves.compactMap { s in
             // (albumlook round 2: from the first frame it is in view: held over the water, and falling to it)
@@ -1020,8 +1043,10 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // (albumlook: the gentle pose of a dive or a glide is turned too, was within 6 degrees either
                 // way: those were the square, upright rests in Night Reef and Bright Water; round 2: 15 to 21 degrees,
                 // since a board the steering lets go settles a few degrees squarer than planned)
-                var turn = brisk ? side * ctx.rng.range(0.26, 0.36) : side * ctx.rng.range(0.26, 0.40) * (attempt < 8 ? 1 : 0.8)
-                if s.imperfect { turn = side * ctx.rng.range(0.2, 0.62) }
+                // (round 3: at least 0.30 rad planned, about 17 degrees, every try: rests on the stone at the left foot
+                // settled 6 to 8 degrees squarer than planned, an imperfect one from 0.2 rad to 3 degrees)
+                var turn = brisk ? side * ctx.rng.range(0.30, 0.38) : side * ctx.rng.range(0.30, 0.42)
+                if s.imperfect { turn = side * ctx.rng.range(0.32, 0.62) }
                 let yaw = sp.yaw + turn
                 let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * -(s.imperfect ? ctx.rng.range(4, 16) : (brisk ? 0 : ctx.rng.range(2, 10)) * wide)
                 let base = sp.base + right * ctx.rng.range(-5, 5) * wide + back
@@ -1235,6 +1260,32 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     }
 
     /// A twig or stone just in front of the cover (14 x 14 samples): the cheap half of `coverHiddenReason`.
+    /// Albumlook round 4: like `twigThrough`, and how low on the board the lowest hit is (local y, cm).
+    private func throughAt(_ center: SIMD3<Float>, _ q: simd_quatf) -> (hit: Bool, ly: Float) {
+        guard let sc = ground as? AquariumScape else { return (false, 0) }
+        var hit = false, low: Float = 1e3
+        for j in 0...14 { for i in 0...14 {
+            let l = SIMD3<Float>((Float(i) / 14 - 0.5) * physics.side * 0.96, (Float(j) / 14 - 0.5) * physics.side * 0.96, physics.thickness / 2 + 0.6)
+            if sc.exactDistance(to: center + q.act(l)) < 0.9 { hit = true; low = min(low, l.y) }
+        } }
+        return (hit, low)
+    }
+
+    /// Albumlook round 4: at rest, the board's mid-plane against the exact hardscape (15 x 15 samples): the deepest
+    /// penetration (cm, 0 when clear) and the least clearance in front of the cover (the drawn rock stands up to a
+    /// centimetre proud of the field), printed once per landing.
+    private func logClearance(_ s: Sleeve, _ what: String) {
+        guard let sc = ground as? AquariumScape else { return }
+        var mid: Float = 1e3, front: Float = 1e3
+        for j in 0...14 { for i in 0...14 {
+            let u = (Float(i) / 14 - 0.5) * physics.side * 0.96, v = (Float(j) / 14 - 0.5) * physics.side * 0.96
+            mid = min(mid, sc.exactDistance(to: s.body.world(SIMD3(u, v, 0))))
+            front = min(front, sc.exactDistance(to: s.body.world(SIMD3(u, v, physics.thickness / 2 + 0.6))) - 0.6)
+        } }
+        print(String(format: "Aquarium: album %d %@: deepest penetration %.1f mm (mid-plane), least clearance in front of the cover %.1f mm, lean %.0f deg",
+                     s.id, what, max(0, -mid) * 10, front * 10, leanDegrees(s.body)))
+    }
+
     private func twigThrough(_ center: SIMD3<Float>, _ q: simd_quatf) -> Bool {
         guard let sc = ground as? AquariumScape else { return false }
         for j in 0...14 { for i in 0...14 {
@@ -2072,7 +2123,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
                 // millimetres through the board; ease it off along its face normal (round 3b; at most 3 cm)
                 // (round 4, the stutter: this was a loop of full checks inside one update, up to 50 ms; now one
                 // cheap twig test per update until it is clear, at most 12 steps of 0.25 cm)
-                s.easeLeft = 30
+                s.easeLeft = 80
                 stampShade(s, 1)
                 if log {
                     let foot = b.x - b.up * physics.half
@@ -2413,6 +2464,7 @@ public final class AquariumSleeveDrop: AquariumSleeve {
     }
 
     private func startNet(_ o: Sleeve) {
+        if o.easeLeft > 0 { logClearance(o, "taken before its ease finished"); o.easeLeft = 0 }   // (albumlook round 4)
         if o.shadeStamped { stampShade(o, -1) }
         o.state = .netted
         o.retireStart = simTime

@@ -2,7 +2,7 @@
 title: "Aquarium scene code and look-development harness"
 created: 2026-11-11
 modified: 2026-11-22
-version: 2.11
+version: 2.13
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [aquarium, scenekit, apple-tv, look-development, rendering]
 ---
@@ -1325,7 +1325,7 @@ at most 2400 particles, one draw call.
 - **Round 2 (lead review).** Air part: the tank's own light thrown up off the surface and bed (`sl_airUp`, the key's
   colour and level times `AQ_SLEEVE_AIRUP` 0.6, cubed down in a dim tank), so the print keeps its hue in the air in a
   bright tank and is near a silhouette in Night Reef; running water is a faint vertical darkening with a rare glint.
-  Brightness: `sl_light` gain 0.75 with a soft shoulder (`sl_ceil` = `AQ_SLEEVE_CEIL` 0.21 x the bed's luminance x the
+  Brightness: `sl_light` gain (`AQ_SLEEVE_LIGHT`, 0.75) with a soft shoulder (`sl_ceil` = `AQ_SLEEVE_CEIL`, 0.21 x the bed's luminance x the
   light): tones below half the ceiling pass, highlights roll off, so white card sits below the lit bed. Soak: a wide,
   blotchy front (about 9 cm across, at most 8 percent), done within about 80 s, then evenly about 15 percent darker.
   Caustics: the key's gobo texture at the same (x, z), straight down (continuous with the bed, stretched down a steep
@@ -1342,6 +1342,18 @@ at most 2400 particles, one draw call.
   restored and it falls as predicted. `AQ_SLEEVE_HOLD=0` drops the hold. It is in `AquariumScene.movingObstacles`
   from its first frame in view (held or falling to the water, not only once in it), `falling = true`, velocity zero
   while held. The app prints `Aquarium: album N held x s above the water before it is let go`.
+- **Round 3.** Every board that lands is put to rest at the latest 12 s after it touched the bed (some stayed awake
+  on the steering at 600 Hz for a whole song); `Aquarium: sleeve contacts N sub-steps/s` is printed every 10 s. The
+  planned turn is at least 0.30 rad (imperfect 0.32). The sticker takes no shoulder (its white type and red ground
+  both came out at the ceiling: a dark blot), only a plain gain putting its white at 2.4 times the board's ceiling.
+  The plant clear zones (`AquariumScape.inSleeveVolume`,
+  `clearZones`, the rosette check in `AquariumPlantBed`) reach as far back as a board leaning 55 degrees, 3 cm wider.
+- **Round 4.** Back to print gain 0.75 and shoulder 0.21 (round 3's 0.58 and 0.15 flattened the covers); the sticker
+  keeps its plain gain and is drawn opaque (its geometry is die-cut; in the blended pass the clinging bubbles over it
+  left a dark disc for the first second). The ease off the hardscape at rest now slides a board whose hit is in its
+  lower half forward along its face (standing it up about its foot barely moved a low rock tip), up to 80 steps; the
+  12 s forced rest only freezes a board that is clear. Every rest prints `deepest penetration X mm (mid-plane)` and
+  the least clearance in front of the cover (`logClearance`).
 - **The pale disc.** The record's ring in the wrap's normal map caught the bright surround in the clear coat as a pale
   disc that popped in for a frame or two while the board rocked (gone with `AQ_SLEEVE_EXP=nocoat`); the coat's
   roughness is now at least 0.45 (a broad soft sheen).
