@@ -510,6 +510,48 @@ describe('buildCountdowns', () => {
     assert.equal(out[0].daysLeft, 7)
   })
 
+  describe('multi-day events stay through their last day', () => {
+    // Fri 2026-09-25 to Sun 2026-09-27 (Google's endDate is exclusive).
+    const visit = { id: 'v', title: 'Nana & Pop', description: 'countdown 14', allDay: true, startDate: '2026-09-25', endDate: '2026-09-28' }
+    const on = (d) => buildCountdowns([visit], { now: new Date(2026, 8, d, 9) })
+
+    it('counts down to the first day with moreDays null', () => {
+      const [c] = on(24)
+      assert.equal(c.daysLeft, 1)
+      assert.equal(c.lastDate, '2026-09-27')
+      assert.equal(c.moreDays, null)
+    })
+
+    it('shows daysLeft 0 and the days still to come on each day it covers', () => {
+      assert.deepEqual([25, 26, 27].map((d) => [on(d)[0].daysLeft, on(d)[0].moreDays]), [[0, 2], [0, 1], [0, 0]])
+    })
+
+    it('drops it the day after its last day', () => {
+      assert.deepEqual(on(28), [])
+    })
+
+    it('a one-day event has lastDate = date and moreDays 0 on the day', () => {
+      const [c] = buildCountdowns([{ id: 'o', title: 'Party', description: 'countdown', allDay: true, startDate: '2026-09-24', endDate: '2026-09-25' }], { now })
+      assert.equal(c.lastDate, '2026-09-24')
+      assert.equal(c.moreDays, 0)
+      assert.deepEqual(buildCountdowns([{ id: 'o', title: 'Party', description: 'countdown', startDate: '2026-09-23' }], { now }), [])
+    })
+
+    it('a timed event of a day or more runs to the day it ends; a shorter one is one day', () => {
+      const long = { id: 't', title: 'Trip', description: 'countdown', start: new Date(2026, 8, 23, 8).toISOString(), end: new Date(2026, 8, 26, 0).toISOString() }
+      const [c] = buildCountdowns([long], { now })
+      assert.equal(c.lastDate, '2026-09-25') // ends at midnight: the 25th is the last day
+      assert.equal(c.moreDays, 1)
+      const late = { id: 's', title: 'Late show', description: 'countdown', start: new Date(2026, 8, 23, 20).toISOString(), end: new Date(2026, 8, 24, 1).toISOString() }
+      assert.deepEqual(buildCountdowns([late], { now }), [])
+    })
+
+    it('an in-progress event sorts ahead of upcoming ones', () => {
+      const out = buildCountdowns([events[0], visit], { now: new Date(2026, 8, 26), artIndex })
+      assert.deepEqual(out.map((c) => c.id), ['v', '1'])
+    })
+  })
+
   it('honours a custom artUrl callback', () => {
     const out = buildCountdowns([events[0]], { now, artIndex, artUrl: (e) => `custom/${e.file}` })
     assert.equal(out[0].image, 'custom/a4.png')

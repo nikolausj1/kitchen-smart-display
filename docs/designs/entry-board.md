@@ -1,8 +1,8 @@
 ---
 title: "Entry board - the front-door Today layout, calendar, countdowns, headline"
 created: 2026-09-24
-modified: 2026-09-28
-version: 1.10
+modified: 2026-11-25
+version: 1.11
 author: Claude Fable 5.1 (claude-fable-5-1)
 tags: [design, entry, echo-show, today, layouts, calendar, calendar-views, google-calendar, countdowns, countdown-tiles, headline, weather, nws, legibility, scrims, frameserver]
 ---
@@ -112,7 +112,8 @@ for less than `days=6`.
   events: [ { id, calendarId, calendarLabel, color, title, description, location,
               allDay, start, end, startDate, endDate, status,
               alsoOn: [{ calendarId, calendarLabel, color }] } ],
-  countdowns: [ { id, title, date: 'YYYY-MM-DD', daysLeft, leadDays,
+  countdowns: [ { id, title, date: 'YYYY-MM-DD', lastDate: 'YYYY-MM-DD',
+                  daysLeft, moreDays: number | null, leadDays,
                   image: '/countdown-art/<file>' | null, emoji: string | null,
                   calendarLabel, color, tileColor: '#rrggbb' | null } ]
 }
@@ -134,8 +135,13 @@ for less than `days=6`.
   (`panels-and-controls.md`, chunk 3).
 - `countdowns` looks at everything cached from today on (60 days ahead),
   whatever the query, for events whose description carries the marker,
-  keeps those with `0 <= daysLeft <= leadDays`, sorts by date, caps at
-  `countdownMax`. Multi-day events count to the start. `color` is the
+  keeps those within `leadDays` of their first day and not past their last,
+  sorts by first day, caps at `countdownMax`. Multi-day events count to the
+  start, then stay up through their last day (2026-11-25): `lastDate` is the
+  last day (equal to `date` for a one-day event), `daysLeft` is 0 on every
+  day the event covers, and `moreDays` counts the days after today it still
+  runs (null before it starts). The tile shows "Today" over "2 more days",
+  "1 more day", then "Last day". `color` is the
   event's calendar colour (the tiles' edge, the dashboard's dot);
   `tileColor` is the `color:` marker's (below), null without one.
 - Google is fetched at most every 5 minutes (per process cache, plus a disk

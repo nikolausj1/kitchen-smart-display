@@ -7,7 +7,8 @@ import { hubUrl } from '../../../lib/hub.js'
 //
 // A countdown is the hub's (GET /api/calendar, frameserver/lib/countdowns.mjs,
 // with daysLeft recounted by lib/agenda.js countdownsFor):
-//   { id, title, date, daysLeft, image, emoji, calendarLabel, color, tileColor }
+//   { id, title, date, lastDate, daysLeft, moreDays, image, emoji, calendarLabel,
+//     color, tileColor }
 
 // '/countdown-art/x.png' -> the hub's URL for it. Absolute and data: URLs are
 // left alone, so a fixture can point anywhere.
@@ -37,14 +38,26 @@ export function hasArt(countdown) {
 }
 
 // dayCount(countdown) -> { days, today, text, unit }: the number a tile shows
-// and the word under it. '--' and DAYS with no count, the word Today (no
-// unit) on the day, then DAY and DAYS.
+// and the word under it. '--' and DAYS with no count, the word Today on the
+// day, then DAY and DAYS. On a multi-day event's days (moreDays set, lib/
+// agenda.js countdownsFor) Today stays and the unit says how long is left:
+// '2 MORE DAYS', '1 MORE DAY', then 'LAST DAY'; a one-day event has no unit.
 export function dayCount(countdown) {
   const n = countdown && countdown.daysLeft
   const days = typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.round(n)) : null
   if (days == null) return { days, today: false, text: '--', unit: 'DAYS' }
-  if (days === 0) return { days, today: true, text: 'Today', unit: '' }
+  if (days === 0) return { days, today: true, text: 'Today', unit: moreUnit(countdown) }
   return { days, today: false, text: String(days), unit: days === 1 ? 'DAY' : 'DAYS' }
+}
+
+function moreUnit(countdown) {
+  const m = countdown && countdown.moreDays
+  if (typeof m !== 'number' || !Number.isFinite(m) || m < 0) return ''
+  const multi = typeof countdown.lastDate === 'string' && countdown.lastDate > (countdown.date || '')
+  if (!multi) return ''
+  const more = Math.round(m)
+  if (more === 0) return 'LAST DAY'
+  return `${more} MORE ${more === 1 ? 'DAY' : 'DAYS'}`
 }
 
 function folded(s) {
