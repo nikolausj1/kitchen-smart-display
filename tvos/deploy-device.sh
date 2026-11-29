@@ -8,7 +8,7 @@
 set -e
 cd "$(dirname "$0")"
 
-DEVICE_ID="1E4E3F1F-DB68-5049-AFB7-244A8E91C5C5"   # Living Room Apple TV
+DEVICE_ID="00008150-0012614821C2401C"   # Living Room Apple TV
 BUNDLE_ID="com.nikolaus.kitchendisplay.tv"
 SCHEME="KitchenDisplayTV"
 # Release by default: the Aquarium simulates fish, plants and caustics on the CPU every frame, and an unoptimized

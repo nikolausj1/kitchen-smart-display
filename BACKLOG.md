@@ -1,8 +1,8 @@
 ---
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
-modified: 2026-11-18
-version: 9.17
+modified: 2026-11-29
+version: 9.42
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -87,7 +87,331 @@ refresh, resolve the flags. Full flow:
 
 ## Active design topics (in discussion)
 
-### Aquarium: a living tank Now Playing (DESIGN, decided 2026-11-11, look development)
+### Aquarium: a living tank Now Playing (overnight rebuild, evening fixes, new Bright Water fish and silver dollars and a fish pass BUILT 2026-11-20/21, the album round with the tongs BUILT 2026-11-22/23, merged to `main` and pushed 2026-11-29; 508dcad installed on the TV, frame rate not measured)
+
+The Apple TV music style that turns the Frame into a life-size planted tank
+(rounds 1 to 4 and tap the glass are in the earlier section, "Aquarium: a
+living tank Now Playing (DESIGN ...)", below; design: `docs/designs/aquarium.md`).
+Since 2026-11-29 all of this is on `main`; the notes below that say "local
+only" or "not pushed" describe the branch at the time.
+
+**State, 2026-11-20 morning:** an overnight build (a lead plus thirteen Opus
+build workers, branches `aqm/*`) rebuilt the Aquarium on `feature/aquarium-music`
+(worktree `.claude/worktrees/aquarium-music`). Nothing is merged to `main` and
+nothing is pushed; every commit is a local checkpoint. The workers' reports are
+in `_review/aquarium-overnight/reports/`, before and after screenshots in
+`_review/aquarium-overnight/shots/`.
+
+**Evening round, 2026-11-20:** Justin reported from the TV a yellow thing
+flashing "like a spider" in the middle of Night Reef ("It does not look real").
+It was a rendering bug, not an animal: the giant host anemone's tentacle shader
+divided by the length of a pulled-in tentacle and threw one vertex out as a
+glowing triangle whenever the anemone was startled. Fixed; the host also no
+longer reacts to fish passing over it. Three outside reviews by agents who had
+not seen the build, each on 45 to 48 s clips at the TV's quality tier, scored
+out of 10 (Bright Water, Cardinal Stream, Night Reef, album change): first 5,
+6, 2, not scored; second 6, 6, 4, 3; third 6, 5, 4, 4. Merged on
+`feature/aquarium-music` (tip 618b675, which also holds the other session's
+Mixtape merge 2216475): the anemone fix; the arowana off Bright Water's roster
+(it stuck in one spot under the two-piece arch and its body ends in a stump);
+the reef shark off Night Reef's roster (a 50 cm shark does not fit: the open
+water in front of the reef is 20 to 28 cm deep and the album lands in it; new
+steering is on `aqm/shark` 1857382, unmerged); a slim light bar at the back of
+the rim, with the album passing in a 44 cm strip in front of it; the corydoras
+dive capped at 39 degrees; large fish kept below the surface and above the
+gravel; every own-brain fish keeps a body-and-fin capsule clear of the album;
+the album's fall misses the anemone crown, every card rests with its foot on the
+bed, and the landing puff reads as silt. Nothing from this round is installed
+on the TV: the install waits on Justin's go-ahead, and the frame rate on the TV
+has not been re-measured since these changes. The last install by this work was
+968ca91 at 04:48; another session may have installed its own build since.
+
+**Bright Water fish, 2026-11-20/21:** Justin, from the TV on 2026-11-20, on the arowana (a blunt
+cap of a head with no lower jaw, a stump for a tail; already off the roster in
+the fixed build): "is missing its bottom jaw, and the mechanics of the fish are
+not that great." From a page of ten candidates with photos
+(`_review/aquarium-overnight/bright-water-fish-candidates.html`) he chose an
+angelfish, a German blue ram pair and silver dollars (2026-11-20, about 23:45).
+Built after midnight, on 2026-11-21, on
+`feature/aquarium-music` (tip b61cb86, local only): an angelfish pair and a
+German blue ram pair are on Bright Water's roster (both species also live in
+Cardinal Stream). To make room on the TV preset the schools were trimmed:
+harlequins 46 to 40, tiger barbs 16 to 14, danios 18 to 16. A new grade value
+`paleFish` (0.6 in Bright Water, 0 elsewhere) stops the two pale species
+washing out under Bright Water's light; Cardinal Stream is unchanged. The
+silver dollars were first built as a new skin on the discus body
+(`scripts/aquarium/paint_silverdollar.py`, since deleted) and kept off the roster: they read as
+grey clay discs. Finding: the fish that look real were never photo-textured;
+each came from the generated-model pipeline in `scripts/aquarium/`
+(`gen_fish_assets.py`: OpenAI Images plates, Meshy image-to-3D with its own PBR
+maps; then `convert_fish_mesh.py` and `decimate_fish_mesh.py` in Blender;
+`pack_fish_assets.py`). The arowana, the stingray, the shark, the moray and
+every new skin from the overnight build skipped it because Blender was off
+limits, which is a large part of why they read as drawn. A proper silver dollar
+(or arowana, or bala shark) needs that pipeline: Justin's OpenAI and Meshy keys
+(about 30 Meshy credits a try) and Blender; he said go on 2026-11-21 (below). A fourth
+outside review (Bright Water only, three 48 s clips at tier 5, before the
+pale-fish fix) scored the first ten seconds 6 out of 10 and the album change 3;
+its large fish: pearl gourami 7, archerfish 6, clown loach 6, angelfish 5
+("grey-white and washed out, with glassy fins"). The angelfish and rams have not
+been reviewed again since the fix. The album change has now scored 3, 4 and 3
+in three reviews; another round on it waits on Justin. Nothing from this round
+is on the TV.
+
+**Silver dollars, 2026-11-21:** Justin approved the generated-model pipeline
+with his OpenAI and Meshy keys and Blender ("Yes, make them"). The silver dollar
+(Metynnis argenteus) was regenerated through `scripts/aquarium/`
+(`gen_fish_assets.py`, Meshy image-to-3D, headless Blender convert and
+decimate, pack). Spend: 2 OpenAI images (medium), 1 Meshy task (30 credits;
+balance 5,040 before, 5,010 after), Blender headless only. The hand-painted
+version and `paint_silverdollar.py` are gone. A shoal of five (about 8 to 11
+cm) is on Bright Water's roster, with a new species shader `silverScaleSurface`
+(no emission) and a TV level with a 1024 atlas and a normal map (texture memory
+for this fish on the TV about 11 MB, was about 1.4 MB). Also fixed in the same
+branch, from two outside reviews: the betta's fins (rooted on the body, one blue
+colour family, solid; every tank with a betta); the archer fish (on the
+`paleFish` grade in Bright Water so they no longer burn white, and a minimum
+spacing so they no longer stack; the spacing applies in every tank with
+archers); the angelfish pair in Bright Water kept forward of the stem plants at
+the back (`AquariumAngelfishPair.backLimit`). The "see-through" angelfish body
+was stems in front of a fish that had fled to the back; the body was always
+opaque. Merged locally on `feature/aquarium-music` at 9c34bba (not pushed, not
+on the TV; the Living Room TV still runs an older build; frame rate of this
+build on the TV not measured). Two outside reviews by reviewers who had not
+seen the build notes, one 46 s clip each, tier 5, tvOS simulator, scores out of
+10 (comparable only within one review; the reviewers differ in strictness):
+sweep 5 (`reports/fresh-eyes-sweep-5.md`, before the betta, archer and
+angelfish fixes) tank 4, silver dollar 6, archer fish 5, gourami 5, clown loach
+5, pleco 5, angelfish 3, betta 2, album change 2; sweep 6
+(`fresh-eyes-sweep-6.md`, the merged build) tank 4, angelfish 6, gourami 6,
+clown loach 6, silver dollar 5, archer fish 4, betta 4, album change 3. Worker
+report: `reports/silverdollar.md` (version 3.0). Sweep 5 called the tank
+crowded ("like a fish store display"); not changed, Justin likes a full tank.
+
+**Fish pass, 2026-11-21 afternoon and evening:** Justin said "Yes, install
+it", and 9c34bba (the silver dollars) was installed on the Living Room Apple
+TV. Its frame rate could not be measured: the Apple TV was asleep, and after it
+was woken through Home Assistant the app still drew no frames (the television
+was probably not showing the Apple TV's input). The Apple TV was put back to
+sleep. Nothing later than 9c34bba is on the TV. Justin then asked for "another
+pass on all the fish that need higher scores" and approved credits and tokens.
+Two reviewed rounds and a round of fixes ran, with five workers on `aqm/betta`,
+`aqm/reefremake`, `aqm/fishlook`, `aqm/motion2` and `aqm/critters2`, all merged
+locally on `feature/aquarium-music` at d49fd1c (not pushed, not on the TV).
+Remade as generated models (OpenAI plate, Meshy, headless Blender): the betta
+(one mesh with its veil fins), the yellow tang, the royal gramma and the blue
+tang (its cartoon look was a hand-painted skin over its generated bake). Spend:
+4 Meshy tasks (120 credits; balance 5,010 to 4,890) and 8 OpenAI images
+(medium); reports `betta-remake.md` and `reef-remake.md`. Skin and fins
+(`fishlook.md`): fin rims fade instead of dotting (`FishFinEdge`); a shared skin
+light (`FishSkinLight`: top-lit, a caustic dapple that only adds light, pale
+skin keeps its fill, a Night Reef fish light); ten species draw their full mesh
+level on the TV; a per-species `meshNeon` scale for the neon-stripe test; new
+cost switches `-debug.aqFinEdge`, `-debug.aqFishCaustics` and
+`-debug.aqFishFull`. Motion (`motion-3.md`): a turn-radius limit and a cap on
+body bend, idle fin and tail motion for hovering fish, bigger fish solid to
+smaller ones, the album keep-out along the bent spine, gourami feeler threads
+visible (they were a fifth of a pixel wide), a calmer puffer (inflation 6
+percent per album change, was 45) with eyes that stand proud and fins that
+scull, a side-on lionfish, pleco life, archer arcs. Bottom animals
+(`critters-2.md`): the crayfish reads as a crayfish (was "a spider"),
+corydoras, shrimp sit side-on and walk, no marine decor in the freshwater tanks
+(urchins and the anemone are out of Bright Water and Cardinal Stream;
+`AQ_FRESH_REEF=1` restores them), mushroom corals off Night Reef, no sword or
+crypt leaf through the album (the "green sliver"; `AQ_SWORD_BY_COVER=1`
+restores them). Night Reef fish: tangs row and sweep their tails, mandarins
+keep to the bottom, the gramma holds station at the rock, the moray gapes and
+reads as one eel, the lionfish's fans have a membrane and it keeps clear of
+corals and anemones. Outside reviews, one reviewer each, tier 5, tvOS
+simulator (scores compare only within one review), per animal from the
+baseline to the final sweeps 10 and 11: puffer 4 to 6, betta 2 to 6, blue tang
+3 to 5, royal gramma 3 to 5, crayfish 3 to 5, discus 6 to 7, cardinal tetras 6
+to 7, archer fish 5 to 6, yellow tang 3 to 3, lionfish 5 to 4, mandarin 5 to 4,
+angelfish 4 (3 to 6 across reviews), clown loach 6 to 4 in Cardinal Stream,
+silver dollars 6, 5, 5 then 3, shrimp 2 (first time scored); the album change 3
+to 4 in every tank. Fixed after the final reviews and not re-reviewed by an
+outside reviewer (the lead checked crops only): the silver dollars back to a
+bright flat silver (the pass's own skin light had darkened their bellies and
+the mirror flank reflected green plants), the lionfish's fan membranes and
+coral avoidance, the shrimp's heading and walk, the crayfish off the cave roof,
+smoky angelfish fins. Tank scores out of 10:
+
+| Review | Build | Bright Water | Cardinal Stream | Night Reef |
+|---|---|---|---|---|
+| Sweeps 5 and 6 | before the pass | 4 and 4 | | |
+| Sweep 7 (baseline) | 9c34bba | | 5 | 3 |
+| Sweeps 8 and 9 | after round 1 | 5 | 5 | 4 |
+| Sweeps 10 and 11 | after round 2 (c6f59d3) | 4 | 5 | 4 |
+
+**Album round, 2026-11-22/23:** how the playing song's record sleeve leaves,
+arrives and rests in the tank. Built by Opus workers on `aqm/tongs`,
+`aqm/albumlook` and `aqm/albumfish`, merged locally on `feature/aquarium-music`
+at 508dcad (not pushed). Reports: `reports/tongs.md`, `album-look.md`,
+`album-fish.md`, `fresh-eyes-sweep-12.md`, `fresh-eyes-sweep-13.md`.
+
+- **Tongs exit** (Justin's choice, 2026-11-22; the default exit, pull and net
+  stay selectable in Settings, and a stored `pull` is cleared once): long green
+  aquarium tongs come down, grip the album's edge with a long pale jaw, and the
+  album hangs from them as a passive plate. It lifts at a hand's pace to the
+  surface, pauses to drain with its top edge 2 cm out and the jaws in view, and
+  once the jaws pass the top of the frame the last corner leaves 0.28 to 0.40 s
+  later. The visit is planned off the main thread (worst successful plan
+  0.67 s), and its paths keep clear of rock, wood, glass and anemones. In dim
+  tanks the arms turn a paler green so they read in Night Reef. A carried
+  board now tells the fish and plants its real velocity.
+- **Album look and arrival:** the print takes the tank's light, with a ceiling
+  for pale covers (0.21 of the lit sand), and the part above the water has its
+  own dim wet look. Every rest leans back about 30 degrees and stands turned off
+  the glass. Boards keep 1.1 cm off the rock (`AquariumSleeveDrop.rockPad`):
+  the drawn rock stands up to about 1 cm proud of the physics field, and by eye
+  0 of 30 rests show rock through the face. Every board settles (a board still
+  awake 12 s after landing is put to rest once it is clear). Silt at the foot
+  clears in seconds. The held beat before the drop was tried and removed (off by
+  default, `AQ_SLEEVE_HOLD=1` turns it on). The planner scores room from large
+  animals, and after a 4 s wait bans the spot and re-plans (at most twice)
+  rather than drop onto one. The stone under Bright Water's driftwood arch is a
+  last-choice spot.
+- **Fish reaction:** one shared helper with a temperament per kind. Animals
+  drift off the planned landing, escape off the board's face and give the tongs
+  room; the gap behind a leaning album is off limits to animals over 8 cm.
+
+Outside reviews (reviewers with no knowledge of the build; tier 5, tvOS
+simulator; scores out of 10 compare only loosely between reviewers). Sweep 12,
+before the last fixes: tanks at a glance / second look Bright Water 4/2,
+Cardinal Stream 5/3, Night Reef 3/2; the sleeve leaving 2, arriving 3, at rest 3
+in every tank. Sweep 13: tanks unchanged; leaving 3, 4, 3; arriving 3, 3, 3; at
+rest 5, 5, 4 (Bright Water, Cardinal Stream, Night Reef). No outside review
+has seen the fixes made after sweep 13. Both reviewers' top suggestion for the
+arrival is that the tongs bring the new album in; sweep 13 ranks fish material
+and motion (matte, rigid bodies, stiff fins) as the next biggest thing after
+the album. On the TV: 556b085 and then 508dcad were
+installed on the Living Room Apple TV on 2026-11-23; both times the Apple TV was
+asleep, so the app was not launched and no frame rate was measured.
+
+The swipe now offers three tanks, in this order:
+
+- **Bright Water** (about 90 animals on the Apple TV preset; 96 overnight, 71
+  before): harlequin rasboras (40), tiger barbs (14), danios (16), a betta, a
+  pearl gourami pair, three archerfish, three clown loaches, an angelfish pair
+  and a German blue ram pair (since 2026-11-21), a pleco, corydoras and the
+  snail, and a shoal of five silver dollars (since 2026-11-21, generated model). The
+  **arowana** (46 cm, 17 bones, mirror scales) was on the roster overnight and
+  is off since the evening round (it stuck under the arch, its body ends in a
+  stump); its code is kept. The driftwood arch is now two crossing pieces
+  with snapped tips and forks; the treasure chest is rebuilt (oak, wrought iron,
+  brass, gold inside) and its lid is lifted by trapped air, with its own bubble
+  system.
+- **Cardinal Stream**: the cardinal and other schools unchanged; its large fish
+  are the discus pair, the angelfish and a **pufferfish**, plus two clown
+  loaches. The freshwater stingray is built (code and a reworked glide on the
+  branch) but on no roster: from the couch it reads as a brown patch. Rocks
+  re-textured from CC0 scans (ochre dragon stone, blue-grey seiryu) with baked
+  occlusion.
+- **Night Reef**: new purple coralline live rock with a **central spire**, two
+  arches, caves and rubble; a **giant host anemone** (46 cm) with a pair of
+  **clownfish**; two **pink bubble-tip anemones**; a **long-spined urchin**
+  (Diadema); torch coral; a **snowflake moray** that lives in a den and now and
+  then swims to the other den; the lionfish with real ray fans; a blue tang, a yellow
+  tang and two royal grammas (generated models since 2026-11-21); rippled sand with shell and rubble. Off the
+  roster with code kept: the **juvenile blacktip reef shark** (too big for the
+  open water in front of the reef), the **cuttlefish** (a grey blob at TV
+  distance) and the chromis (flat cut-outs). Toadstool and xenia corals are out of the reef
+  mix, and mushroom corals since 2026-11-21.
+
+Across all three: the glass runs to the picture's edges with a slim LED bar at
+the back of the rim, lily pipes, heater cap and a stick-on thermometer above the water;
+the gravel is about 45k real stones; per-tank photographic grade, with SSAO and
+depth of field at the top quality tier only; fish never fade out in open water
+(they leave only behind cover, big fish never leave); corydoras, pleco,
+crayfish, clown loach and angelfish motion fixed; feather-duster tube worms
+(the grey and white tufts in the freshwater tanks) are marine only now.
+
+**Album exit:** since 2026-11-22 the tongs are the default exit (album round
+above); a stored `pull` is cleared once, and the pull and the net stay
+selectable in Settings ("Album Exit"). The pull lifts the album straight up out
+of the water with nothing visible holding it, and it is still the fall-back
+when the tongs cannot plan a visit (1 of 17 exits in Bright Water, from the
+stone under the arch; 0 in the other tanks). The big net is not delivered: the
+"hook and scoop" reported on the morning of 2026-11-20 never netted the album,
+that carry is removed, and Justin chose the tongs over a third try at the net.
+
+**On the Apple TV** (Living Room, Apple TV 4K 4th generation; measured by the
+device worker, `reports/device.md`, `device-2.md`, `device-3.md` and `device-4.md`): 60 fps is out of
+reach on this box with the current scene. With a 60 fps cap at the top tier:
+Night Reef 31 to 34 fps, Bright Water 15.5, Cardinal Stream 13; with every
+switch off (mirrors, shadows, shafts, AO, depth of field, MSAA, gravel stones,
+motes) about 34, 34 and 25. The GPU is the limit: a base load of roughly 29 ms
+(Night Reef, Bright Water) and 40 ms (Cardinal Stream) at 1080p that no switch
+reaches. It is not fill: resolution alone changes nothing (1080p, 900p and
+720p measured the same with the same effects), and 1080p with the same cuts
+did not lock (24 to 30 fps). The plants were never the cost. Installed at
+04:48: 968ca91 (the branch tip's tree is identical), 30 fps cap. On the new box
+the Aquarium starts at tier 5 (MSAA 2x; no ambient occlusion or depth of field;
+shadows, mirrors and shafts on), a 900p drawable, 512 caustics, plant density
+0.5 (the same as before tonight) and gravel stones on the front 13 cm of the
+bed. Measured on the installed build, governor free, 45 s with one album exit:
+Cardinal Stream and Bright Water (chest opening included) hold 30.0 fps in
+every 10 s window, worst frames 33.4 ms, the governor staying at tier 5. On the
+build before it (same preset, tier 6) Cardinal Stream, Night Reef, and Bright
+Water with the net forced (the carry since removed) all held 30.0.
+Night Reef was not re-run at tier 5 on the final build; pinned at tier 2 it
+held 30.0. Headroom at the same preset: Cardinal Stream and Night Reef hold 30.0
+at tier 2 (the full fish population, MSAA 4x); Bright Water does not (29.0 to
+30.0 at tier 2, 28.7 to 30.0 at tier 4), so tier 5 shipped. Stones to 25 cm
+dropped frames in Bright Water, so 13 cm shipped; 1024 caustics do not hold
+even at tier 6 (25.8 to 29.2 fps). Tiers 1 and 0 were not measured. The cost
+on the TV, for Justin to judge in daylight: 900p, softer caustics, no ambient
+occlusion or depth of field, fewer fish than the full population, and gravel
+stones only on the front 13 cm (a flat bed behind that). The first test also found a saved quality
+tier from an older build that started every launch at 720p; it is cleared. The
+app was closed on the TV at 04:50, with no saved tier and no debug key left;
+`-debug.aq<Name>` launch arguments switch each cost off for measuring. None of
+these numbers covers the evening round.
+
+Blackwater Creek, Coral Reef, Stone Garden, Jungle, Mangrove, Jellyfish, River
+Rock, Twilight Ledge and Moon Pool left the swipe; their code is kept, and a
+saved tank that no longer exists opens Bright Water.
+
+Shared files changed (for the merge with the Mixtape session):
+`tvos/Sources/RootView.swift` (two `case .aquariumExit` lines in the settings
+select and adjust switches; the simulator-only `#if` around `debug.view`
+removed so `-debug.view music` works on the device; the knock case and Mixtape
+wiring untouched) and `tvos/Sources/SettingsView.swift` (the Album Exit row).
+`tvos/project.yml` is unchanged. Downloads, all CC0 from Poly Haven:
+`rough_wood` and `rust_coarse_01` (chest), `coral_ground_02` and
+`marble_rock_02` (stones), listed in `tvos/Resources/Aquarium/textures/CREDITS.md`;
+everything else is generated in the repo.
+
+How to see it:
+- Final merged build: `_review/aquarium-overnight/shots/integrated/final-{bright-water,cardinal-stream,night-reef}-0{1,2}-*.png`;
+  the net clips `i3net-*-clip.mov` there show the carry that was later removed.
+  The evening reviews' strips are in `shots/sweep3/`. Other folders hold each
+  package's shots; `baseline/` is before. These simulator shots show the
+  full-quality build (gravel stones across the bed, top tier with ambient
+  occlusion and depth of field, 1024 caustics), so the TV will not match them
+  exactly.
+- Simulator: `_review/aquarium-overnight/tools/aqshoot.sh --worktree
+  .claude/worktrees/aquarium-music --tank "Night Reef"` (usage in
+  `tools/README.md`).
+- Apple TV: Kitchen Display, Music (with the Framed mat on), centre button
+  until the tank shows; swipe left or right on the touch surface to change
+  tank; Settings has "Album Exit". The last install by this work is 508dcad
+  on 2026-11-23 (556b085 earlier that day, 9c34bba on 2026-11-21; none
+  launched or measured; before them 968ca91 at 04:48 on 2026-11-20, 30 fps
+  cap, the TV starting configuration above).
+
+Open questions for Justin: the TV on and showing the Apple TV input, so the
+frame rate of 508dcad can be measured (no build after 968ca91 has a frame rate
+measured on the TV); then whether the tongs should also bring the new album in;
+and Night Reef's look: the corals "glow as if lit from inside", it "does not
+look like night" and the yellow tang reads olive under the blue light, while
+Justin liked the dark glowing tank (a look decision, asked several times).
+The urchin question is closed: marine decor is out of the freshwater tanks
+since 2026-11-21. The crowding question stays Justin's.
+
+Open work: see "Aquarium overnight follow-ups" under Backlog, Apple TV.
+
+### Aquarium: a living tank Now Playing (DESIGN, decided 2026-11-11, look development; rounds 1 to 4, history, kept from `feature/aquarium`'s copy at the 2026-11-29 merge)
 
 A new Apple TV music style: the 65 inch Frame becomes a life-size planted tropical
 tank (144 x 81 x 55 cm), fixed camera through the front glass, built natively in
@@ -280,6 +604,206 @@ artist text, with new concepts including a full-bleed art label with text over
 the art. Concepts sheet: `_review/mockups/mixtape-label-concepts.html`
 (six concepts on real deck and tape pixels). Justin picks, then it is built
 and redeployed; merge after that.
+
+### Mixtape: knock on the TV, the tape unspools (opened 2026-11-19, look approved and INSTALLED on the Living Room TV 2026-11-20 09:13, real knock confirmed by Justin, committed and merged into `feature/aquarium-music` 2026-11-20)
+
+Justin: with the tape deck on screen, a knock on the TV (the vibration sensor that
+already drives the Aquarium's tap the glass) pops the deck door open; the cassette
+stays in, but its tape springs out in loose loops; after a few seconds a pencil
+comes in, goes into one of the hubs and twists the tape back in; the door closes.
+The knock needs no new plumbing: the hub's tap queue and the TV's long-poll
+exist; Mixtape only has to listen while it is on show.
+
+State, 2026-11-19 late: the whole gag runs in the simulator on `feature/aquarium`
+(`tvos/Sources/Mixtape/MixtapeUnspool.swift` plus small changes in
+`MixtapeModel.swift`, `MixtapeView.swift`, `RootView.swift`), started only by
+debug launch arguments. Nothing listens to the vibration sensor yet, and it is
+not on the TV. Review clips are in `_review/unspool/`: the live ribbon at three
+mess sizes (`1-live-small`, `2-live-medium`, `3-live-large`) and the Blender
+render laid over the app's own recording (`4-blender`). The Blender scripts are
+in `scripts/mixtape/unspool/` (a full render is about 70 minutes).
+The centre button fix and the tapes by decade are committed as 687f865; Justin
+confirmed the centre button on the TV.
+
+Decided by Justin, 2026-11-19 (answers to Claude's ten questions):
+
+- The music keeps playing; this is a visual gag only. No sounds from the TV.
+- Reels, VU needles and counter freeze while the tape is out.
+- The pencil: a classic yellow hex pencil, no hand, now and then a Bic pen; it
+  comes in tilted and twirls (straight on it would show only its eraser end).
+- The mess sits about 3 seconds before the pencil arrives (to be judged on screen).
+- A song change mid-way snaps the tape back in and ejects as normal.
+- A knock on an empty deck may open and close the door; optional.
+
+Also decided by Justin, 2026-11-19: no remote trigger for the gag, and review
+clips come before anything is wired.
+
+Chosen by Justin from the clips, 2026-11-19 late: **the Blender tape** ("much
+more real"). The live ribbon stays in the code as the reference it was compared
+against. His two corrections: the tape went through the clear plastic door, which
+is a solid (the tape has to go up and over it), and the tape itself should look
+as real as possible (the image's own light sources, textures, physics). Agreed
+for the next render:
+
+- Some tape piles in the pocket behind the open door, seen through the plastic;
+  the rest is flung over the door's top edge and hangs down the front.
+- A short exaggerated burst so the knock reads, then the tape settles limp under
+  gravity and sways a little.
+- About twice the tape of the first Blender clip.
+- Dark brown Type I tape, glossy backing, duller oxide side.
+- One mess at 1080p first; two or three variations and 4K after the look is
+  approved.
+
+Committed on `feature/aquarium` as 1beb7e5 (the gag code and the Blender
+scripts). The realism round is uncommitted work in `scripts/mixtape/unspool/`.
+
+**Realism round 2, rendered overnight 2026-11-19/20** (Fable lead, one Opus
+worker, three fresh-eyed Opus reviews). The clip is
+`_review/unspool/7-blender-r2.mp4` (the render laid over the app's own
+recording), with stills `5-blender-r2-rest.jpg` and `6-blender-r2-pencil.jpg`.
+What changed against the first Blender clip:
+
+- The door is a solid: the app's own door pose and spring are rebuilt per frame,
+  and a per-frame check finds no tape passing through it. Tape behind the
+  plastic is drawn behind it, tape in front in front.
+- The tape is a true strip: two rails held at fixed length with fixed rungs and
+  diagonals (`strip_relax.py`), so it bends only across its width, shows a thin
+  edge where a loop lies flat to the camera, and twists slowly. The first try (a
+  frame fitted onto a simulated centreline) gave flat brush strokes, then
+  crinkled streamer; the rails fixed both.
+- Material: opaque, near-black brown, glossy backing with a narrow highlight,
+  duller oxide side. Light measured from the deck plate; soft shadows on the
+  label, the faceplate and the keys.
+- The pile rests low (nothing stands over the label), five loops hang over the
+  door's top edge, and nothing is near the right hub.
+- The pencil (Justin, 2026-11-20: "needs to come in more direct" and "the yellow
+  part turns the gear"): a used pencil about 110 mm long, 14 degrees off the hub
+  axis so it points out of the screen, flat worn eraser seen nearly head-on, the
+  hex body seated in the hole with a dark gap around it, pencil-yellow paint and
+  its own soft shadow. It pushes in along its own axis.
+- A full render is now about 100 minutes (315 frames, about 19 s each). The
+  render sits 1.41 s after the start of `background-noribbon.mp4`, not 1.50 s.
+
+A fresh-eyed review of the round 2 clip (2026-11-20, about 05:55): the held
+stills pass (the drape at rest "looks photographed"), the motion does not,
+5 out of 10. The spill read as a rising cloud and the wind-in as a pile that
+shrinks where it lies.
+
+**Round 3 (motion), rendered 2026-11-20 by 08:20. The clip to look at is
+`_review/unspool/8-blender-r3.mp4`** (stills `8a-blender-r3-rest.jpg`,
+`8b-blender-r3-pencil.jpg`). What changed against round 2:
+
+- The wind-in is an ordered pull: the reel takes tape in at the hub's rate, a
+  release point walks along the tape from the right exit, tape it has not
+  reached stays where it lies, and freed tape is tethered to the exit by its own
+  length. Loops go in order from the right; the left hanging loop comes up over
+  the door last; the last run flicks in between the exits.
+- The spill pours forward out of the cassette's two exits and falls; it no
+  longer rises over the label. Motion blur is shorter so the edges stay crisp.
+- The hanging loops sway a little after landing.
+- The pencil is pencil yellow (measured on screen), has a metal ferrule, and
+  backs straight out of the hub before it leaves.
+- Two post steps on the finished frames (`scripts/mixtape/unspool/bake_shadow.py`):
+  a soft shadow under the tape (the render's shadow-only light also lights the
+  tape, so it could not be raised in the render), and the tape's dark tones taken
+  down about a quarter so it reads near-black with its glints kept.
+
+A fresh-eyed review of the round 3 clip before the darker grade (about 08:25):
+6 out of 10, "a fun CG gag", not yet "photographed". What it named, for a
+round 4 if Justin wants one:
+
+- The tape read as grey-brown satin ribbon (the darker grade was applied after
+  this review and has not been reviewed).
+- Curls stand up over the door's top edge and hold round shapes; real tape
+  drapes flat and hangs in straight runs.
+- No clear strand runs to the cassette's bottom slot at rest, and the last loops
+  of the wind-in still thin out more than they are dragged.
+- The pencil's shadow is missing again in round 3, and its ferrule and eraser
+  are fatter than the body (the app's close camera magnifies the near end).
+- The first half second of the spill still jumps up toward the hubs.
+- Tape behind the door plastic has no door reflection lying over it.
+- One loop moves 32 mm in a single frame during the wind-in (about 7.1 s).
+
+Technical notes for whoever renders next: the overlay starts 1.41 s into
+`background-noribbon.mp4`; a full render is about 100 minutes; Cycles light
+linking did not keep the shadow-only lights off the tape, so a real fix for
+shadows is a separate shadow pass; the world shader's Mix node may have the
+same socket-naming slip that greyed the pencil paint (set Mix inputs by type,
+not by the name "A"/"B").
+
+**Approved and installed, 2026-11-20.** Justin watched `8-blender-r3.mp4` on the
+MacBook: "It looks good enough to deploy to device." Built the same morning on
+`feature/mixtape-unspool` (worktree `.claude/worktrees/mixtape-unspool`, cut from
+`feature/aquarium-music` at c7fede1, the tree that was on the TV, so the
+overnight Aquarium is unchanged) and installed on the Living Room Apple TV at
+09:13 (signed Release, relaunched, running). Committed the same day, see below.
+
+- The render is `tvos/Resources/MixtapeUnspool.mov`: HEVC with premultiplied
+  alpha, 1920 x 1080, 30 fps, 10.5 s, 7 MB. Masters (that file and a straight
+  alpha ProRes 4444) are in `_review/unspool/master/`; the PNG frames were
+  deleted in the 2026-11-20 cleanup, so the ProRes file is the master of record.
+  The same folder holds the app recording the review clips were laid over
+  (`background-noribbon.mp4`) and the realism checklist.
+- `MixtapeUnspoolVideo.swift` plays it in an `AVPlayerLayer` over the whole
+  deck, above the door, prerolled and hidden while the deck shows. A knock
+  pins video time 0 to the gag's own start with `setRate(_:time:atHostTime:)`,
+  so the video and the door share one clock. In the simulator it starts 0 to
+  1 ms after the knock and is 0 ms off at 1 s and at 8 s; the tape and pencil
+  sit at 0 px from the reference stills (`_review/unspool/9-in-app-sim.mp4`,
+  `9a-compare-3.0.jpg`, `9b-compare-6.5.jpg`).
+- The real knock: while the deck is on show it holds the hub's tap long-poll
+  (its own `AquariumTapListener`; the Aquarium's is untouched) and starts the
+  gag only with a cassette seated and playing. `mixtape.knockEnabled` now
+  defaults ON; set it to NO to switch the knock off.
+- `debug.mixtapeLiveRibbon YES` brings back the live ribbon and drawn pencil; a
+  missing video file does the same.
+- A song change mid-gag hides the tape and pencil in the same frame and ejects
+  as normal; one landing while the door is closing (10.04 s) lets the gag end,
+  then ejects. Both tested in the simulator.
+
+**Real knock confirmed, committed and merged, 2026-11-20.** Justin knocked on
+the TV: "it works, commit it and merge". Commits: 0542fb5 (the app: video
+overlay, tap listener) on `feature/mixtape-unspool`; e54947f (the Blender
+pipeline in `scripts/mixtape/unspool/`) on `feature/aquarium`, merged into
+`feature/mixtape-unspool` (4f48848); `feature/mixtape-unspool` merged into
+`feature/aquarium-music` (2216475). `tvos/` at 2216475 is identical to the build
+on the TV, so the next Aquarium install from that branch keeps the gag. Nothing
+pushed.
+
+Still not measured: start latency, sync and memory on the real Apple TV (the
+gag's log lines go to the system log, which the install script does not
+capture). Leftovers: `tvos/deploy-device.sh` on these branches still carries the
+old box's device ID; `feature/aquarium` has the scripts but not the app change
+(it predates `feature/aquarium-music`).
+
+**Disk cleanup, 2026-11-20 (Justin: "Yes, delete them").** About 29 GB freed
+(13 GB free before, 42 GB after). Deleted: `_review/aquarium/` (phase 0 to
+round 4 review clips), everything in `_review/aquarium-overnight/shots/` except
+the six `integrated/final-*.png` stills, `_review/mixtape/mixtape-cycle.mp4`,
+and this thread's temp render frames and test recordings. Removed the 25
+finished worker worktrees (`aq4-*`, `aqm-*`, `mixtape-unspool`); every one of
+those branches is merged into `feature/aquarium-music` and all 25 branches are
+kept. Left in place: `_review/aquarium-overnight/tools/`, `reports/` and
+`logs/`, the worktrees `aquarium` and `aquarium-music`, the simulator data.
+Paths elsewhere in this file that point into the deleted folders are history.
+
+Not done, by design, until Justin approves the look: variations, 4K, playing it
+in the app, the sensor.
+
+To do before it ships:
+
+- Listen to the hub's tap long-poll from Mixtape and set `mixtape.knockEnabled`
+  (default off: with it off the app builds nothing for the gag).
+- Measure on the Apple TV. In the simulator the large mess holds about 60 fps
+  while the tape is out and dips to about 32 to 35 fps during the wind-in; the
+  cause of the dip is not found.
+- Play the Blender overlay in the app: an alpha video (HEVC with alpha) drawn
+  over the open door, in place of the live ribbon and the drawn pencil.
+- Test a song change landing while the gag's door is closing (9.6 to 10.2 s).
+- Later: the Bic pen now and then, and the knock on an empty deck.
+
+Repeat knocks are off the table with this sensor: see the 2026-11-19 finding in
+the Decisions Log (it reports about once a minute at most).
 
 ### Music Videos: muted video backdrop for the Apple TV (phase 1 BUILT 2026-10-16 on `feature/music-videos`, hub deployed and reaching the NAS since 2026-11-11, TV not installed)
 
@@ -500,6 +1024,98 @@ Remaining:
 
 ### Apple TV / Frame TV app
 
+- **Aquarium overnight follow-ups** (TODO, from the 2026-11-20 build and its
+  evening round on `feature/aquarium-music`; detail in
+  `_review/aquarium-overnight/reports/`)
+  - Still open after the album round (2026-11-22/23, 508dcad; sweeps 12 and 13; reports `tongs.md`, `album-look.md`, `album-fish.md`):
+    - Frame rate on the TV: 508dcad was installed on the Living Room TV on 2026-11-23 (and 556b085 earlier that day); both times the Apple TV was asleep, so the app was not launched and the frame rate was not measured. No build after 968ca91 has a frame rate measured on the TV; the fish pass's full-mesh switch (`-debug.aqFishFull`) adds up to about 27 k triangles and about 11 MB of texture memory per species, for ten species. Needs the TV on and showing the Apple TV input.
+    - The album above the waterline still reads as a separate slab over the light bar and, once the jaws leave the frame, as held by nothing. Kept by Justin's decision on the waterline (2026-11-22); the exposure on the way out is now about 0.4 s.
+    - The new album arrives with no visible holder and is called too fast for a card in water. Both reviewers' top suggestion: the tongs bring it in. Not started.
+    - Bright Water: 1 of 17 exits still falls back to the invisible pull, from the stone under the driftwood arch (the 13 cm jaws have no room under the wood; round 2's 3 cm pads took that pose). The stone is now a last-choice spot.
+    - Re-planning away from a large fish can delay the new album by up to 12 s; the tongs can appear up to 3.5 s after the song starts while they plan.
+    - Faint contact shadow under the leaning album; no sag in a hanging album; a flat-lying album and a back-first entry have not been seen on screen since the changes.
+    - Night Reef: the lionfish was still inside a resting album once in ten song changes before the last planner fix (8 frames, one event); none in the 12 album episodes of a run after it.
+    - Outside reviewers now rank fish material and motion (matte, rigid bodies, stiff fins) as the next biggest thing after the album.
+  - Still open after the fish pass (2026-11-21 evening, d49fd1c; sweeps 7 to 11):
+    - Picture quality at tier 5: stair-stepped and "pixel noise" edges on fins, plants and rock, named in every review; the price of the 30 fps preset (900p, MSAA 2x).
+    - Night Reef's look: corals "glow as if lit from inside", it "does not look like night", the yellow tang reads olive under the blue light. Justin's decision, asked several times.
+    - Yellow tang 3 (brass-olive, a toy eye); mandarins 4.
+    - Silver dollars: no visible scales or flash; the anal fin "hangs like a flap". Their bright flat silver fix is not re-reviewed.
+    - Angelfish edge-on is a paper-thin sliver and its fins lack rays; clown loach fins are flat pink tabs.
+    - Pleco reads grey when it leaves the wood and sits nose-up in the plants; the betta still hangs still for long stretches; a falling album or the net still shoves fish hard.
+    - Night Reef has no marine shrimp, crab or other small animal besides the snail; the starfish appears in about 30 percent of layouts.
+    - Not verified: Coral Reef's mandarins (they share the new behaviour); the crayfish with the album landing directly on it; a glass knock with the new shrimp; any fix made after sweeps 10 and 11 (silver dollars, lionfish, shrimp, crayfish, angelfish fins), checked by the lead from crops only.
+  - Still open after the fifth and sixth outside reviews (2026-11-21, Bright Water, 9c34bba):
+    - Silver dollar: the flank reads as matte grey, not mirror silver; single scales do not show at 1080p; fin edges are ragged; the turn flash is a brief brightening only.
+    - Archer fish: one folds into a sharp kink in a hairpin turn (sweep 6, 33.5 s); the pectoral fins read flat white. Done in the fish pass (turn-radius limit, bend cap, pectoral fix).
+    - Betta: no visible eye; parks near the top of the album card for long stretches; a one-frame pink-white highlight (sweep 6, 33.8 s). Done in the fish pass (remade as a generated model, no longer parks at the card); it still hangs still for long stretches (above).
+    - Gourami pair: sit stacked in nearly the same pose and hold still for long stretches. Done in the fish pass (feelers visible, idle motion, the pair kept apart).
+    - Clown loach: tail showed through the front of the album card (sweep 6, 41.5 s).
+    - Angelfish: at the back of their range they read blue-grey from the water haze; "glassy edge-on" and "hang motionless" from sweep 5 were not looked at. The "ghost" look and the motionless hover are done in the fish pass; edge-on it is still a paper-thin sliver (above).
+    - Sweep 5 called the tank crowded ("like a fish store display"). Not changed: Justin likes a full tank; his call.
+    - Edges are stair-stepped at tier 5 (the price of the locked 30 fps preset).
+  - Still open after the fourth outside review (2026-11-21, Bright Water):
+    - Archerfish hold a nose-to-tail line at the surface for whole clips.
+    - A gourami hangs in front of the trunk for 9 s.
+    - Ram spangles do not show (the 512 TV texture is too coarse).
+    - Rams not reviewed again since the `paleFish` fix (the angelfish were: 3 in sweep 5, 6 in sweep 6).
+  - Still open after the third outside review (2026-11-20 evening):
+    - A white fringe round the puffer's outline.
+    - Plants look sliced off at the card's edge.
+    - Night Reef corals glow like neon and the sea fans read as flat plastic: a look decision for Justin, who liked the dark glowing tank.
+  - Bright Water:
+    - Arowana, off the roster since the evening round: no lower jaw, a stump for a tail, stuck under the two-piece arch; replaced by Justin's 2026-11-20 picks. A proper one needs the generated-model pipeline.
+    - Silver dollars: done 2026-11-21 through the generated-model pipeline (a shoal of five on the roster, 9c34bba); the painted discus-body skin is deleted. Their open faults are listed under the fifth and sixth reviews above.
+    - Arch: the right piece's tip runs near the waterline (about 66 of 73 cm).
+    - Mangrove shares layout D, so its wood changed too; not shot.
+    - Third anemone not seen (probably behind the album).
+    - The album sleeve looks flat and milky under the grade.
+    - "More bubbles in the tank" (Justin's note) still open: two air stone tries were reverted (the album hid the column at the first spot, the back vallisneria at the back left); needs a spot in open water toward the front and a denser stream. The chest's own burst on opening is done.
+  - Cardinal Stream:
+    - Stingray, on no roster: reads as a brown patch from the couch; needs more contrast or size, a faster glide, and a free area that excludes the grass tufts (they show through the disc); the glass climb's face turn still spins on the spot.
+    - The lower wood trunk is always behind the album; capstone top still blotchy at a grazing angle.
+  - Night Reef:
+    - Cuttlefish off the roster: reads as a grey blob at TV distance (Justin chose it as a hero).
+    - Chromis off the roster: the shared skin shader lights blue-green pixels as a neon stripe; they also school loosely and sit on the host crown.
+    - Moray: no clear still of its head out of the den; the left den mouth is mostly hidden by front rock; breathing, tracking and withdraw unverified.
+    - Reef shark off the roster: a 50 cm shark does not fit the 20 to 28 cm of open water in front of the reef, where the album lands; new steering on `aqm/shark` 1857382 is unmerged. A shark that fits (a small bottom-resting kind) is for a later round.
+    - Lionfish: pale vertical strip under the chin, cause not found.
+    - Urchin sits on the ledge where the lionfish often hovers in front of it.
+    - Left-ledge pink bubble tip still reads a little like a cup.
+    - Blue tang: host keep-out checked in one frame only; tail wedge sits slightly low; grazing, lionfish stalk tilt and night sleep not seen.
+    - Clownfish colour under actinic: check on the TV.
+    - Sand glints never seen; rubble barely visible.
+  - Album exit:
+    - The tongs are the default exit since 2026-11-22 (album round, above, lists what is open). The big net is not delivered and stays selectable in Settings; Justin chose the tongs over a third try at the net, so a real net is not planned.
+    - The net cloth colour cap and the new from-behind visit have never run on screen.
+    - `--sleeve-check` not run after the new rock, wood and gravel.
+    - The equipment bubbler's `releaseBurst` is unused now and drops bursts silently when full.
+  - Performance on the Apple TV:
+    - 60 fps out of reach: with every switch off, about 34 fps (Night Reef, Bright Water) and 25 (Cardinal Stream); a base load of roughly 29 and 40 ms at 1080p that no switch reaches, and not fill (resolution alone changes nothing).
+    - 968ca91 (tier 5, 900p, 512 caustics, plants 0.5, stones on the front 13 cm, installed 04:48) held 30.0 fps in Cardinal Stream and Bright Water with album exits; Night Reef not re-run at tier 5 (held 30.0 pinned at tier 2).
+    - Re-measure the latest build on the TV. 9c34bba (the silver dollars' 1024 atlas) was installed on 2026-11-21 but not measured: the Apple TV was asleep and, once woken through Home Assistant, the app drew no frames (the television was probably on another input). 556b085 and then 508dcad (the album round, which holds the fish pass's ten species at full mesh level) were installed on 2026-11-23 and not launched or measured: the Apple TV was asleep both times.
+    - Find what Bright Water costs at tiers 4 and 2 so the full fish population can come back on the TV (Justin: the fish were too sparse).
+    - Find what in the gravel stones costs frames beyond 13 cm (vertex load, or the shadow and mirror passes) and push the reach back toward 40 cm.
+    - 1024 caustics do not hold even at tier 6 (25.8 to 29.2 fps); find why.
+    - A Metal frame capture on the TV for the road to 60 fps.
+    - Unmeasured costs: gravel stones (about 0.9 M triangles, 22 MB), live rock plus host (about 214k triangles), chest (about 60k), fixture, SSAO and depth of field.
+  - Fish:
+    - Clown loach rest on its side never seen; the glass dance always cut short.
+    - Pleco: small speed dip at touch-down; crayfish walking on open sand not re-filmed.
+    - Gourami and puffer exits use a default 3.5 cm door radius.
+    - The simulator governor sheds schools (shots used `AQ_SHED=0`); check on the TV.
+  - Rendering:
+    - Camera lookup table off (`AQ_GRADE_LUT`); the sRGB fix is untested.
+    - Suspended particles: higher count only, no depth shading.
+    - Shadow softness about half on the 4096 map.
+    - Chest bubble refraction bends a procedural surround, not the real frame; the lower bubble tier not shot.
+    - The LED fixture shows only in the top 2 to 3 percent of the picture; a TV that overscans may crop it.
+    - Nothing seen at native 4K (the simulator renders 1080p); thermometer fixed at 78 F.
+    - Long-spined urchin also appears in both freshwater tanks: done 2026-11-21, urchins and the anemone are out of Bright Water and Cardinal Stream (`AQ_FRESH_REEF=1` restores them).
+  - Harness and code:
+    - A `-Onone` Debug build overflows the stack (`AquariumFishSchool.hideIntent`); harness builds use Debug with `-O`, device builds Release.
+    - No hook for a fixed seed or scene time; the seed changes at midnight; the app's stdout is not captured in the simulator.
+    - Dead name checks for the removed tanks (`floatingPlants`, `livingDecor`, canopy and moon disc); harmless.
 - **Music Videos backdrop + backdrop pruning** (DESIGN, decided 2026-10-16,
   waits on Justin's OK to build) - see Active design topics and
   `docs/designs/music-videos.md`. Phase 1 starts with the NAS service-account
@@ -1106,6 +1722,132 @@ Append-only, newest first. Locked product decisions also live in
 `PRD - Smart Displays.md` ("Decisions Made") and `docs/Apple-TV-Display-PRD.md`; this log
 captures decisions made during working sessions.
 
+- **2026-11-25 - Countdowns: a multi-day event stays a tile through its last
+  day.** Justin: show it "for the duration of the days, not just the first
+  day", with how many days are left. The tile keeps "Today" on every day the
+  event covers and the line under it reads "2 more days", "1 more day", then
+  "Last day". A one-day event shows "Today" alone, as before. An event already
+  under way sorts ahead of upcoming ones.
+
+- **2026-11-22 - Aquarium: the lead plans and reviews, Opus workers execute.**
+  Justin restated it for the album round: the lead session writes the work
+  packages and reviews the results; Opus workers do the building.
+- **2026-11-22 - Aquarium: keep the water line.** Justin: "I want to keep the
+  water line. Let's leave it for now". No black top trim and no camera crop to
+  hide the part of the album above the water.
+- **2026-11-22 - Aquarium: tongs take the old album out.** Justin chose long
+  green aquarium tongs over a third try at the net, a gloved arm, or keeping the
+  invisible pull. The tongs are the default exit; the pull and the net stay
+  selectable in Settings, and a stored "pull" is cleared once. Built on
+  `feature/aquarium-music` (508dcad, local only).
+- **2026-11-21 - Aquarium: install 9c34bba, then another fish pass.** Justin:
+  "Yes, install it"; 9c34bba went onto the Living Room Apple TV (frame rate not
+  measured, the TV was not on the Apple TV's input). Then "another pass on all
+  the fish that need higher scores", with credits and tokens approved: five
+  workers, 4 Meshy tasks (120 credits) and 8 OpenAI images; merged locally at
+  d49fd1c, not on the TV. Marine decor (urchins, the anemone) is out of the
+  freshwater tanks. The crowding question and the Night Reef look stay Justin's.
+- **2026-11-21 - Aquarium: silver dollars through the generated-model
+  pipeline.** Justin approved it with his OpenAI and Meshy keys and Blender:
+  "Yes, make them". Built the same day: a shoal of five generated-model silver
+  dollars in Bright Water (2 OpenAI images, 1 Meshy task of 30 credits, Blender
+  headless only); the hand-painted version is deleted. Merged locally at
+  9c34bba, not on the TV. The tank stays full although an outside review called
+  it crowded: Justin likes a full tank.
+- **2026-11-20 - Aquarium: Bright Water's new fish.** Justin, after seeing the
+  arowana's missing lower jaw on the TV, chose from ten candidates at about
+  23:45: "angelfish +
+  german blue ram pair + silver dollars". Built on 2026-11-21: an angelfish pair and a German
+  blue ram pair on Bright Water's roster (schools trimmed to make room). Not met
+  for the silver dollars: built as a painted skin on the discus body, they read
+  as grey clay discs and are off the roster; a proper one needs the
+  generated-model pipeline (OpenAI and Meshy keys, Blender); he said go on
+  2026-11-21 (above).
+- **2026-11-20 - Aquarium: three tanks.** The swipe keeps Bright Water, Cardinal
+  Stream and Night Reef. Blackwater Creek, Coral Reef, Stone Garden, Jungle,
+  Mangrove, Jellyfish, River Rock, Twilight Ledge and Moon Pool leave the swipe;
+  their code is kept. A saved tank that no longer exists opens Bright Water.
+- **2026-11-20 - Aquarium hero animals.** Freshwater: arowana, freshwater
+  stingray, betta, pufferfish. Night Reef: a central rock spire, a moray eel and
+  a cuttlefish, a small reef shark; clownfish with a giant host anemone, a
+  long-spined urchin, a pink bubble-tip anemone. On screen after the evening
+  round: betta, puffer (Cardinal Stream), spire, moray, clownfish and host,
+  urchin, bubble tips. Built but on no roster, code kept: the stingray (a brown
+  patch from the couch), the cuttlefish (a grey blob at TV distance), the
+  arowana (stuck under the arch, body ends in a stump) and the reef shark (too
+  big for the open water in front of the reef). Not met yet for those four. In
+  Bright Water the arowana is replaced by Justin's 2026-11-20 picks.
+- **2026-11-20 - Aquarium album exit: two versions.** After each song the album
+  leaves either by an invisible pull straight out of the water or in a big
+  realistic net; they alternate song by song, and a setting picks one
+  (Settings, "Album Exit": pull, alternate, net). The decision stands as the
+  goal and is not met: version 2, the net, is not delivered (the morning's hook
+  and scoop never netted the album and was removed; every remaining net visit
+  is refused), so the pull takes every album and the default is `pull`.
+- **2026-11-20 - Aquarium holds 60 fps; heavy effects sit behind quality
+  tiers.** SSAO and depth of field run at tier 0 only, the big shadow map at
+  tiers 0 and 1. The decision stands as the goal but is not met: on the Apple
+  TV 4K (4th generation) the GPU is the limit (with every switch off about 34
+  fps in Night Reef and Bright Water, 25 in Cardinal Stream), so the shipped cap
+  is 30 fps, and reaching 60 needs GPU work first.
+- **2026-11-20 - CC0 textures and models from Poly Haven and ambientCG are
+  allowed**, every file listed with its source and licence in
+  `tvos/Resources/Aquarium/textures/CREDITS.md`. Used so far: Poly Haven
+  `rough_wood`, `rust_coarse_01`, `coral_ground_02`, `marble_rock_02`.
+- **2026-11-20 - Aquarium fish never fade out in open water.** They leave only
+  where the whole body is hidden behind rock or weeds, and large fish stay.
+- **2026-11-19 - Finding: the vibration sensor reports a knock about once a
+  minute at most.** Justin: a second knock on the fish tank does not register.
+  Not a Home Assistant reset setting: the automation already listens to the raw
+  ZHA event as well as the binary sensor, so HA's 70 s hold on the binary sensor
+  is not what blocks it. The recorder shows the sensor itself going quiet after
+  each report: over two days of knocking, no two vibration reports are closer
+  than about 66 s, and when it was knocked repeatedly (2026-11-18, 16:59 to
+  17:02) the reports came 66 and 71 s apart. That matches this model (Aqara
+  DJT11LM, `lumi.vibration.aq1`); its only setting is sensitivity, already high.
+  Not proven with a timed test. Consequences: the Aquarium's "a knock while they
+  hide restarts the clock" can hardly ever happen, and the tape unspooling treats
+  each knock as one whole gag. Every knock registering (and its strength) would
+  take different hardware; not planned.
+- **2026-11-19 - Mixtape: the song's decade chooses the tape; the centre button
+  always leaves the Aquarium.** Two requests from Justin, both built on
+  `feature/aquarium`, checked in the simulator, installed on the Living Room TV
+  at 17:37, not committed.
+  (1) Tape age: older songs get the beat-up tapes, newer songs the clean ones.
+  Decided with Justin: no new art and no new wear effects, because the wear is
+  already in the fourteen tapes' pictures; the decade only narrows the choice.
+  1979 and before the four battered tapes, 1980 to 1999 the four used ones, 2000
+  on the six clean ones (the four tagged light plus the two test tapes, which are
+  tagged medium but look clean). The hash and the no-repeat rule work inside the
+  group; a song with no year gets any tape, as before. The year comes from one
+  iTunes Search lookup per song, cached on the TV (the TV asks Apple directly, like
+  it asks Open-Meteo; it can move to the hub if the kitchen ever gets Mixtape).
+  Claude first built extra scratches and a continuous label wear; Justin said that
+  was not the ask and it was removed. Detail: `docs/designs/mixtape.md`, "Tape
+  age". (2) Centre button: on the TV it would not cycle away from the Aquarium. In
+  the simulator the backdrop change itself works, so the press was being lost on
+  the real remote; the cause was not proven (no remote presses can be sent to the
+  simulator on this Mac). Two things changed: the press is now also caught by a
+  presses-only recognizer that a resting or sliding thumb cannot fail, and the
+  rule that dropped a centre click within half a second of a tank swipe is gone (a
+  move around a centre click is dropped instead). Remote events now log one line
+  each (`remote:`), so if it still fails on the TV the console will say where.
+  Open: Justin tries both on the TV.
+- **2026-11-18 - Aquarium tap the glass, round 5: everyone hides.** Justin, after
+  the first live knocks: the fish must all go and hide, fast, like they are scared
+  and finding shelter, then slowly come back out. Decided: every knock is a full
+  scare (no strength grading, no habituation); every animal bolts into real cover
+  within about 1.5 s; everyone holds 6 to 8 s; the boldest peek out first and the
+  rest follow over 20 to 30 s; a knock while they hide restarts the clock; the
+  snail clamps in place; clownfish keep their anemone; big fish hide the whole
+  body or fade into the murk at the back. Sensor fixed side: right; strength fixed
+  0.7 (ignored by the tank). Design: `docs/designs/aquarium-tap-the-glass.md`.
+- **2026-11-18 - Home Assistant feeds the hub for tap the glass.** The one place
+  HA pushes into the hub: an HA automation calls `POST /api/aquarium/tap` through
+  `rest_command.aquarium_tap` (an HA package), chosen over the hub watching HA
+  itself (built, lowest latency, no hub code). Triggered by both the vibration
+  binary sensor and the raw ZHA event, because the ZHA binary sensor stays on for
+  about 70 s after a report.
 - **2026-11-14 - The kitchen Pi is pinned to one eero radio and does not roam.**
   The profile carries `802-11-wireless.bssid 98:ED:7E:13:6E:28` (the gateway
   eero's 5 GHz radio on channel 100). Unpinned, it scanned every five minutes
@@ -1723,6 +2465,27 @@ captures decisions made during working sessions.
 
 Newest first.
 
+- **2026-11-25 - Multi-day countdowns stay up for the whole event (hub
+  deployed 2026-11-27, kitchen 2026-11-28).** `frameserver/lib/countdowns.mjs` `buildCountdowns` keeps a
+  marked event until its last day (all-day: the day before Google's exclusive
+  `endDate`; timed: the day its end falls on when it runs 24 hours or more)
+  and adds `lastDate` and `moreDays` to each countdown. `daysLeft` is 0 on
+  every day of the event. The client recounts both at midnight
+  (`lib/agenda.js` `countdownsFor`), and `countdownParts.js` `dayCount` puts
+  "2 MORE DAYS" / "1 MORE DAY" / "LAST DAY" in the unit line under "Today".
+  The tiles and the art-above cards both read it. Hub tests 88/88 in
+  `countdowns.test.mjs`; client tests 337/337. Checked in record mode on the
+  Entry layout at 1920x1080 and at the Echo's 1280x800 with a temporary
+  fixture: "2 MORE DAYS" fits. Committed as ca27b23 on `chore/immich-v3`.
+  Deployed to the hub 2026-11-27 17:01 from a detached snapshot of what was
+  live (647b473, `feature/aquarium` with the Immich v3 fix and the tap route)
+  plus this commit (b2873ab, the hub's build stamp); the live Entry board
+  showed "Alex & Katie Visit / TODAY / 1 MORE DAY". The Echos load the app
+  from the hub, so they have it. The kitchen Pi got the same snapshot on
+  2026-11-28 at 01:37 (it had been on 5c762f0 from 2026-10-16; only the app
+  bundle changed, every Pi script already matched). Merged to `main`
+  2026-11-29 (94b46ca), so a deploy from `main` carries it.
+
 - **2026-11-17 - Immich upgraded to v3.4.1 on the NAS, hub first.** Immich
   v3 removed `assets` from album responses and face boxes from asset
   `people`, which the photo build (`code/scripts/lib/immich.mjs`,
@@ -2316,6 +3079,60 @@ Newest first.
 
 ## Housekeeping / Ops
 
+- **2026-11-29 - One branch again: everything is on `main`, pushed.** At
+  Justin's direction ("push to github lets clean up"), `main` was
+  fast-forwarded to `feature/aquarium-music` (508dcad: the Aquarium, the
+  Mixtape unspool, the Apple TV swap work, the Immich v3 fix), the countdown
+  branch merged (94b46ca), this checkout's newer BACKLOG / STATUS and the new
+  Apple TV's device ID in `tvos/deploy-device.sh` committed, and `main`
+  pushed to GitHub (the repository is public). `main` matches what the hub
+  and the kitchen run (b2873ab = 647b473 + ca27b23; nothing in `frameserver/`,
+  `code/src` or `pi/` changed between 647b473 and 508dcad) and what the
+  Living Room TV runs (508dcad, plus the device-ID line, which only the
+  deploy script reads). Deleted: the merged local branches (`feature/aquarium`,
+  `feature/aquarium-music`, `feature/mixtape-unspool`, the older feature,
+  chore and triage branches, every `aq4/*` and `aqm/*` except `aqm/shark`)
+  and the 16 worktrees under `.claude/worktrees/`, none with uncommitted work
+  but the same device-ID line. Kept: `aqm/shark` (1857382, the reef shark
+  planner rewrite, unmerged, the shark is off the roster) and the remote
+  branches already on GitHub (`feature/apple-tv-display`,
+  `frameserver-migration`, `wip/uncommitted-snapshot-2026-08-12`). Deploy
+  from `main` from now on.
+
+- **2026-11-23 - The Living Room Apple TV has Aquarium 508dcad installed** -
+  the album round with the tongs (556b085 was installed earlier the same day).
+  Both times the Apple TV was asleep, so the app was not launched and the frame
+  rate was not measured. No build after 968ca91 has a frame rate measured on the
+  TV; it needs the TV on and showing the Apple TV input.
+- **2026-11-21 - A line in `~/.secrets/api-keys.env` does not parse as shell**
+  (seen during the Aquarium silver dollar work) - line 18 has broken quoting,
+  and sourcing the file printed part of that line into a worker's output.
+  Justin was told on 2026-11-21. He should fix the quoting and consider
+  rotating that key. Source the file with stderr silenced until then.
+- **2026-11-21 - The Living Room Apple TV runs Aquarium 9c34bba** - installed
+  at Justin's "Yes, install it" (the silver dollars). Not measured: the Apple TV
+  was asleep, and after a wake through Home Assistant the app drew no frames
+  (the television was probably on another input); it was put back to sleep.
+  Replaced on 2026-11-23 by 508dcad (entry above).
+- **2026-11-21 - The Mac's data volume fell under 1 GB free** (about 17:27,
+  during the Aquarium fish pass) - five workers kept 300 MB clips and 4K frame
+  dumps. About 4.9 GB of old clips and scratch were deleted, the workers pruned
+  theirs, and `aqshoot.sh` now refuses to record below 3 GB free.
+- **2026-11-20 - The last Aquarium install on the Living Room Apple TV by the
+  overnight work** - installed at 04:48: 968ca91, 30 fps cap, starting at tier 5 (MSAA 2x) with a
+  900p drawable, 512 caustics, plants 0.5 and gravel stones on the front 13 cm. The app is closed; no saved tier and no debug key is left. The saved quality tier from an
+  older build, which started every launch at 720p, is cleared; builds from
+  `feature/aquarium-music` drop any tier saved under the old schema at launch.
+  The evening round (2026-11-20), the new Bright Water fish and the silver dollars (2026-11-21, 9c34bba) were
+  installed on 2026-11-21 as 9c34bba (entry above), which replaces this
+  install. No hub deploy was made from
+  this branch.
+- **2026-11-18 - The hub runs `feature/aquarium` (647b473)** - deployed for tap the
+  glass, with `main` merged in. A `./deploy.sh hub` from any branch that lacks
+  the Aquarium (including `main` until Aquarium merges) removes
+  `/api/aquarium/tap`, and knocks stop reaching the TV (Home Assistant's
+  automation then logs a failed `rest_command`). Deploy the hub from
+  `feature/aquarium`, or merge it first.
 - **2026-11-17 - Branches older than the Immich v3 fix must not deploy the
   hub** (until each has merged `main`) - Immich is v3.4.1 since 2026-11-17
   and only commit `169fd7d` (on `main`) reads it correctly. A
