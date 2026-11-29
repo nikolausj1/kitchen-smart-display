@@ -155,21 +155,31 @@ export function buildAgendaDays(events, today, count = AGENDA_DAYS) {
   return out
 }
 
-// Countdowns with daysLeft recounted against `today` from each one's `date`,
-// so the tile turns over at midnight rather than at the hub's next fetch.
-// Anything already past is dropped; the hub's order and cap are kept.
+// Countdowns with daysLeft (and moreDays) recounted against `today` from each
+// one's `date` and `lastDate`, so the tile turns over at midnight rather than
+// at the hub's next fetch. A multi-day event stays through its lastDate with
+// daysLeft 0 and moreDays the days after today it still runs (null before it
+// starts); anything past its last day is dropped. The hub's order and cap are
+// kept (frameserver/lib/countdowns.mjs buildCountdowns).
 export function countdownsFor(countdowns, today) {
   const todayKey = dateKey(today)
   const out = []
   for (const c of Array.isArray(countdowns) ? countdowns : []) {
     if (!c || typeof c !== 'object') continue
-    const left = DATE_KEY_RE.test(c.date || '')
-      ? daysBetweenKeys(todayKey, c.date)
-      : Number.isFinite(c.daysLeft)
-        ? c.daysLeft
-        : null
+    let left = null
+    let more = Number.isFinite(c.moreDays) ? c.moreDays : null
+    if (DATE_KEY_RE.test(c.date || '')) {
+      const toStart = daysBetweenKeys(todayKey, c.date)
+      const last = DATE_KEY_RE.test(c.lastDate || '') && c.lastDate > c.date ? c.lastDate : c.date
+      const toEnd = daysBetweenKeys(todayKey, last)
+      if (toEnd < 0) continue
+      left = Math.max(0, toStart)
+      more = toStart <= 0 ? toEnd : null
+    } else if (Number.isFinite(c.daysLeft)) {
+      left = c.daysLeft
+    }
     if (left == null || left < 0) continue
-    out.push(left === c.daysLeft ? c : { ...c, daysLeft: left })
+    out.push(left === c.daysLeft && more === (Number.isFinite(c.moreDays) ? c.moreDays : null) ? c : { ...c, daysLeft: left, moreDays: more })
   }
   return out
 }

@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { artUrl, dayCount, emojiOf, hasArt, pickCountdown, titleOf } from './countdownParts.js'
+import { countdownsFor } from '../lib/agenda.js'
 
 const cd = (title, extra) => ({ id: title, title, daysLeft: 3, ...extra })
 
@@ -33,6 +34,28 @@ test('dayCount: the number and its word, as the tiles have always shown them', (
   assert.deepEqual(dayCount({ daysLeft: -2 }), { days: 0, today: true, text: 'Today', unit: '' })
   assert.deepEqual(dayCount({}), { days: null, today: false, text: '--', unit: 'DAYS' })
   assert.deepEqual(dayCount(null), { days: null, today: false, text: '--', unit: 'DAYS' })
+})
+
+test('dayCount: a multi-day event keeps Today and says how long is left', () => {
+  const visit = { date: '2026-11-27', lastDate: '2026-11-29', daysLeft: 0 }
+  assert.equal(dayCount({ ...visit, moreDays: 2 }).unit, '2 MORE DAYS')
+  assert.equal(dayCount({ ...visit, moreDays: 1 }).unit, '1 MORE DAY')
+  assert.equal(dayCount({ ...visit, moreDays: 0 }).unit, 'LAST DAY')
+  assert.equal(dayCount({ ...visit, moreDays: 0 }).text, 'Today')
+  assert.equal(dayCount({ date: '2026-11-27', lastDate: '2026-11-27', daysLeft: 0, moreDays: 0 }).unit, '')
+  assert.equal(dayCount({ ...visit, daysLeft: 3, moreDays: null }).unit, 'DAYS')
+})
+
+test('countdownsFor: recounts at midnight and keeps a multi-day event through its last day', () => {
+  const visit = { id: 'v', title: 'Nana & Pop', date: '2026-11-27', lastDate: '2026-11-29', daysLeft: 2, moreDays: null }
+  const single = { id: 's', title: 'Party', date: '2026-11-26', lastDate: '2026-11-26', daysLeft: 1, moreDays: null }
+  const on = (d) => countdownsFor([visit, single], new Date(2026, 10, d, 9))
+  assert.deepEqual(on(26).map((c) => [c.id, c.daysLeft, c.moreDays]), [['v', 1, null], ['s', 0, 0]])
+  assert.deepEqual(on(27).map((c) => [c.id, c.daysLeft, c.moreDays]), [['v', 0, 2]])
+  assert.deepEqual(on(29).map((c) => [c.id, c.daysLeft, c.moreDays]), [['v', 0, 0]])
+  assert.deepEqual(on(30), [])
+  // An older hub's countdown (no lastDate) still drops after its day.
+  assert.deepEqual(countdownsFor([{ id: 'o', date: '2026-11-26', daysLeft: 0 }], new Date(2026, 10, 27)), [])
 })
 
 test('pickCountdown: next is the first, the soonest', () => {

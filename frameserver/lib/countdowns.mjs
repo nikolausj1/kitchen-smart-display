@@ -301,11 +301,30 @@ export function daysBetween(fromKey, toKey) {
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/
 
 // The local date an event counts down to: its start (a multi-day event counts
-// to its first day).
+// to its first day, then shows how many more days it runs).
 function eventDate(e) {
   if (typeof e.startDate === 'string' && DATE_KEY_RE.test(e.startDate)) return e.startDate
   const d = typeof e.start === 'string' ? new Date(e.start) : null
   return d && !Number.isNaN(d.getTime()) ? dateKey(d) : null
+}
+
+// The local date an event's last day falls on, never before its first.
+// All-day: the day before its exclusive endDate. Timed: a day-long or longer
+// event runs to the day its end falls on (an end at midnight belongs to the
+// day before); anything shorter is a one-day event, even across midnight.
+function eventLastDate(e, first) {
+  let last = null
+  if (typeof e.startDate === 'string' && typeof e.endDate === 'string' && DATE_KEY_RE.test(e.endDate) && e.allDay !== false) {
+    const [y, m, d] = e.endDate.split('-').map(Number)
+    last = dateKey(new Date(y, m - 1, d - 1))
+  } else if (typeof e.start === 'string' && typeof e.end === 'string') {
+    const s = new Date(e.start)
+    const en = new Date(e.end)
+    if (!Number.isNaN(s.getTime()) && !Number.isNaN(en.getTime()) && en - s >= 86_400_000) {
+      last = dateKey(new Date(en.getTime() - 1))
+    }
+  }
+  return last && last > first ? last : first
 }
 
 const defaultArtUrl = (entry) => `/countdown-art/${encodeURIComponent(entry.file)}`
@@ -316,13 +335,18 @@ function count(v, fallback) {
 }
 
 // Normalized calendar events -> the countdown tiles:
-//   [{ id, title, date, daysLeft, leadDays, image, emoji, calendarLabel, color,
-//      tileColor }]
+//   [{ id, title, date, lastDate, daysLeft, moreDays, leadDays, image, emoji,
+//      calendarLabel, color, tileColor }]
+// `date` is the first day, `lastDate` the last (the same for a one-day
+// event). A multi-day event stays a tile through its last day (decided
+// 2026-11-25): daysLeft is 0 on every day it covers, and moreDays counts the
+// days after today it still runs (2 on the first of three days, 0 on the
+// last); moreDays is null before it starts.
 // `color` is the event's calendar colour (the tiles' edge, the dashboard's
 // dot); `tileColor` the marker's `color:`, '#rrggbb' or null (the art-above
 // tile's own colour, over the art's and the calendar's).
-// Only marked events with 0 <= daysLeft <= leadDays, by date then title, at
-// most `max`. A recurring series shows only its next instance.
+// Only marked events within leadDays of their first day and not past their
+// last, by first day then title, at most `max`. A recurring series shows only its next instance.
 export function buildCountdowns(
   events,
   { now = new Date(), artIndex = [], defaultLeadDays = 30, max = 3, artUrl = defaultArtUrl } = {},
@@ -337,10 +361,13 @@ export function buildCountdowns(
     if (!marker) continue
     const date = eventDate(e)
     if (!date) continue
-    const daysLeft = daysBetween(today, date)
-    if (daysLeft < 0 || daysLeft > marker.leadDays) continue
+    const lastDate = eventLastDate(e, date)
+    const toStart = daysBetween(today, date)
+    if (toStart > marker.leadDays || today > lastDate) continue
+    const daysLeft = Math.max(0, toStart)
+    const moreDays = toStart <= 0 ? daysBetween(today, lastDate) : null
     const shown = marker.label || String(e.title ?? '')
-    candidates.push({ e, marker, date, daysLeft, title: stripEmoji(shown) })
+    candidates.push({ e, marker, date, lastDate, daysLeft, moreDays, title: stripEmoji(shown) })
   }
   candidates.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.title.localeCompare(b.title)))
 
@@ -363,7 +390,9 @@ export function buildCountdowns(
       id: e.id ?? null,
       title: c.title,
       date: c.date,
+      lastDate: c.lastDate,
       daysLeft: c.daysLeft,
+      moreDays: c.moreDays,
       leadDays: marker.leadDays,
       image: art?.file ? artUrl(art) : null,
       emoji: titleEmoji(marker.label) || titleEmoji(e.title),
