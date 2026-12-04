@@ -513,10 +513,26 @@ const manifest = {
   photos: entries,
 }
 
+// Windows refuses to rename over a file another process has open (EPERM,
+// EBUSY or EACCES), and briefly is enough: an antivirus scan, a screen
+// mid-download from the hub. Retry for about half a minute, then give up, so
+// the hub records the build as failed and the dashboard shows it.
+async function renameRetry(from, to, tries = 8) {
+  for (let i = 1; ; i++) {
+    try {
+      return await rename(from, to)
+    } catch (e) {
+      if (i >= tries || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e
+      console.warn(`  rename ${to} failed (${e.code}), retry ${i}/${tries - 1}`)
+      await new Promise((r) => setTimeout(r, 1000 * i))
+    }
+  }
+}
+
 // Atomic replace: clients polling manifest.json never see a partial write.
 const manifestPath = join(PUBLIC_DIR, 'manifest.json')
 await writeFile(`${manifestPath}.tmp`, JSON.stringify(manifest, null, 2) + '\n')
-await rename(`${manifestPath}.tmp`, manifestPath)
+await renameRetry(`${manifestPath}.tmp`, manifestPath)
 
 // Only now is it safe to drop photos the new manifest no longer references.
 let pruned = 0

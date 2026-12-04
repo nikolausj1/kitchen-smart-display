@@ -70,7 +70,8 @@
 //                                     long-poll: answers the moment a tap newer than
 //                                     seq N arrives (the TV holds it while the
 //                                     Aquarium is on screen)
-//   GET  /healthz                     liveness + a glance at everything
+//   GET  /healthz                     liveness + a glance at everything,
+//                                     incl. photoBuild {ok, lastRun, manifestAt, error}
 //
 // Secrets and keys come from the environment or the service root's .env
 // (lib/env.mjs; the environment wins): IMMICH_URL, IMMICH_API_KEY,
@@ -104,7 +105,7 @@
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
 import { Readable } from 'node:stream'
-import { createReadStream, existsSync, readFileSync, readdirSync, writeFileSync, renameSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync, writeFileSync, renameSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -225,6 +226,26 @@ function writeStatus(obj) {
   const tmp = STATUS_FILE + '.tmp'
   writeFileSync(tmp, JSON.stringify(obj))
   renameSync(tmp, STATUS_FILE) // atomic; clients poll this while a build runs
+}
+
+const PHOTO_IDLE_MS = 2 * 60 * 1000
+
+// For /healthz and the dashboard: whether the last photo build worked, and
+// when the manifest the screens read was last written. A failed nightly build
+// leaves the old manifest serving, so without this nothing shows it.
+function photoBuildBrief() {
+  const s = readStatus()
+  let manifestAt = null
+  try {
+    manifestAt = statSync(join(PHOTOS_DIR, 'manifest.json')).mtime.toISOString()
+  } catch {}
+  return {
+    ok: s.ok ?? null,
+    lastRun: s.lastRun ?? null,
+    trigger: s.trigger ?? null,
+    manifestAt,
+    error: s.ok === false ? String(s.error || '').replace(/\s+/g, ' ').trim().slice(0, 300) : null,
+  }
 }
 
 function countPhotos() {
@@ -707,6 +728,12 @@ function sendFile(req, res, full, st, headers, { ranges = false } = {}) {
   // this one response, not crash the service on an unhandled stream error.
   const stream = createReadStream(full, { start, end })
   stream.on('error', () => res.destroy())
+  // A screen that drops the connection mid-download must not leave the file
+  // open: pipe() unpipes but never closes it, and on Windows one open handle
+  // on manifest.json makes the photo build's rename over it fail (EPERM)
+  // until the process restarts. From 2026-11-20 to 2026-12-04 no build could
+  // write the manifest because of this. After a normal finish it is a no-op.
+  res.on('close', () => stream.destroy())
   stream.pipe(res)
 }
 
@@ -726,6 +753,12 @@ async function serveFile(req, res, urlPath) {
   if (!st) return json(res, 404, { error: 'not found' })
 
   const isManifest = hit.full.endsWith('manifest.json')
+  // A screen that stops reading but keeps the connection open would hold the
+  // file open too (see sendFile). Photos and the manifest are small, so two
+  // idle minutes means the screen is gone. (Node postpones a socket timeout
+  // once if the kernel took more bytes since the last check, so it can take
+  // about four; measured 2026-12-04.)
+  res.setTimeout(PHOTO_IDLE_MS, () => res.destroy())
   return sendFile(req, res, hit.full, st, {
     'Content-Type': MIME[extname(hit.full).toLowerCase()] || 'application/octet-stream',
     // The manifest is polled every 5 min and must never be stale. The JPEGs are
@@ -979,6 +1012,7 @@ async function handle(req, res) {
       photos: countPhotos(),
       photosDir: PHOTOS_DIR,
       refreshRunning: running,
+      photoBuild: photoBuildBrief(),
       app: appDeployed(),
       sonosUpstream: SONOS_UPSTREAM,
       sonos: { upstream: SONOS_UPSTREAM, ...sonosWatchdog.status() },

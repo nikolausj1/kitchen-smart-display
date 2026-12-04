@@ -1,9 +1,9 @@
 ---
 title: "Photo-Refresh Automation - FrameServer Build"
 created: 2026-06-09
-modified: 2026-08-18
-version: 2.1
-author: Claude Opus 5 (claude-opus-5)
+modified: 2026-12-04
+version: 2.2
+author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [design, photos, immich, frameserver, nuc, automation, kitchen-display]
 ---
 
@@ -253,3 +253,31 @@ Rollback, valid while the Pi's build stays installed: re-enable
 - **`nuc.local` needed a `known_hosts` entry** before scripted `scp` would work
   under `BatchMode`; its key was verified against the one already trusted for
   `192.168.4.61`.
+
+## The two-week silent failure (fixed 2026-12-04)
+
+From 2026-11-20 to 2026-12-04 every build failed at its last step, the
+atomic replace of `photos/manifest.json`, with `EPERM: operation not
+permitted, rename 'manifest.json.tmp' -> 'manifest.json'`. The hub kept
+serving the 2026-11-20 manifest, so the screens looked fine and nothing
+showed the failure except `/api/photos/refresh/status`.
+
+- **Cause:** `sendFile` in `frameserver/server.mjs` served files with
+  `createReadStream(...).pipe(res)`. When a screen dropped a download
+  partway, `pipe` unpiped but never closed the file, and Windows will not
+  rename over a file that has an open handle. A local test showed 3 open
+  handles after 3 dropped downloads with the old code, 0 with the new.
+- **Fix, in the hub:** `sendFile` destroys the read stream when the response
+  closes, and photo responses (`serveFile`) get a 2-minute idle timeout, so
+  a screen that stops reading but keeps the connection open lets go too
+  (measured: released at about 4 minutes, since Node postpones a socket
+  timeout once while the kernel still takes bytes).
+- **Fix, in the build:** `build-photo-manifest.mjs` retries the final
+  rename for about 30 seconds on EPERM, EBUSY or EACCES (an antivirus scan
+  can hold a file briefly), then fails so the failure is recorded.
+- **Visibility:** `/healthz` carries `photoBuild: { ok, lastRun, trigger,
+  manifestAt, error }`, and the dashboard header turns warn-coloured with
+  "last build failed" when the last build failed (hover for the error, or
+  for when the manifest was written).
+- Verified on the hub after the deploy: three manifest downloads dropped
+  partway, then a build, which wrote the manifest (61 s, no retry delay).

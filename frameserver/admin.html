@@ -35,6 +35,7 @@
   }
   header h1 { font-size: 1rem; margin: 0; letter-spacing: .01em; }
   header .stat { color: var(--muted); font-size: .85rem; }
+  header .stat.bad { color: var(--warn); }
   header .spacer { flex: 1; }
   .layout {
     display: grid; grid-template-columns: 230px 1fr; gap: 1.25rem;
@@ -419,8 +420,22 @@ async function loadAll(opts = {}) {
     api('/api/devices'), api('/api/albums').catch(() => ({ albums: [] })), api('/healthz'),
   ])
   albums = a.albums || []
-  $('#stat').textContent = `${h.photos} photos`
+  paintPhotoStat(h)
   applyDevices(d, opts.background)
+}
+
+// The header's photo count, warn-coloured with "last build failed" when the
+// last photo build failed: the screens then keep the old manifest, and from
+// 2026-11-20 to 2026-12-04 nightly builds failed with nothing to show it.
+// Hover for the error, or for when the manifest was written.
+function paintPhotoStat(h) {
+  const el = $('#stat')
+  const pb = h.photoBuild || {}
+  const failed = pb.ok === false
+  el.textContent = `${h.photos ?? '?'} photos` + (failed ? ' · last build failed' : '')
+  el.classList.toggle('bad', failed)
+  const written = pb.manifestAt ? `manifest written ${new Date(pb.manifestAt).toLocaleString()}` : ''
+  el.title = failed ? `${pb.error || 'build failed'}${written ? `\n${written}` : ''}` : written
 }
 
 // The 10s background tick: the device list only, to keep lastSeenAt fresh.
