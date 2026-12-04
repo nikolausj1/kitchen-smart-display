@@ -1,5 +1,5 @@
 {
-  "_comment": "Curated metadata for Immich 'Art *' albums, keyed by originalFileName (NFC). Joined into the photo manifest by build-photo-manifest.mjs; pipeline in docs/designs/art-albums.md; tone + field rules in docs/designs/art-metadata-style-guide.md. 'year' is the display string; 'sortYear' drives chronological ordering; 'facts' rotate on the TV mat (Art Facts toggle).",
+  "_comment": "Curated metadata for Immich 'Art *' albums, keyed by originalFileName (NFC). Joined into the photo manifest by build-photo-manifest.mjs; pipeline in docs/designs/art-albums.md; tone + field rules in docs/designs/art-metadata-style-guide.md. 'year' is the display string; 'sortYear' drives chronological ordering; 'facts' rotate on the TV mat (Art Facts toggle). 'themeAlbums' (optional) lists the theme albums a piece also belongs to (e.g. 'Art - Winter', 'Art - Christmas'); the build ignores it, it records membership so those albums can be rebuilt from this file.",
   "pieces": {
     " A Sou' Wester - David James  c.1897.png": {
       "title": "A Sou'wester",
@@ -136,7 +136,10 @@
         "She switched from oil to acrylic in 2015, won over by the water cleanup in a home studio and the much faster drying.",
         "She buys heavy body acrylic in big jugs, thins it with water, and decants it into small tubes to carry outdoors."
       ],
-      "rights": "in-copyright"
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Almond Blossom - Vincent van Gogh February 1890.jpg": {
       "title": "Almond Blossom",
@@ -427,6 +430,26 @@
       ],
       "rights": "in-copyright"
     },
+    "Blue Snow, The Battery - George Bellows 1910.jpg": {
+      "title": "Blue Snow, The Battery",
+      "artist": "George Bellows",
+      "year": "1910",
+      "sortYear": 1910,
+      "movement": "American Realism",
+      "facts": [
+        "The Battery is the park at the southern tip of Manhattan, named for the rows of cannons, called batteries, that once guarded New York Harbor.",
+        "Shadows on sunlit snow really do look blue, because they are lit mostly by the blue light of the open sky.",
+        "From 1907 to 1915 Bellows painted New York under snow again and again, setting blue-white drifts against the city's dark, grimy buildings.",
+        "Small figures in dark coats trudge across the wide snowfield, and a horse team waits beside a little snow-covered shed.",
+        "Bellows grew up in Columbus, Ohio, and the city's art museum, which owns this painting, holds a major collection of his work.",
+        "At Ohio State he played baseball and basketball, and he turned down a pro baseball scout's offer before leaving for art school in New York.",
+        "In New York he studied with Robert Henri, whose circle painted the city's everyday life and became known as the Ashcan School."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
     "Blue--A - Georgia O'Keeffe 1959.jpg": {
       "title": "Blue--A",
       "artist": "Georgia O'Keeffe",
@@ -495,6 +518,25 @@
         "It has become one of the most beloved images of nineteenth-century American life and now hangs in the National Gallery of Art."
       ],
       "rights": "public-domain"
+    },
+    "Breton Village in the Snow - Paul Gauguin c. 1894.jpg": {
+      "title": "Breton Village in the Snow",
+      "artist": "Paul Gauguin",
+      "year": "c. 1894",
+      "sortYear": 1894,
+      "movement": "Post-Impressionism",
+      "facts": [
+        "The village has thatched cottages, a low stone wall and a church spire, but not a single person or animal is in sight.",
+        "Gauguin first went to Pont-Aven in Brittany, in northwest France, in 1886, partly because living there was cheap.",
+        "He spent the summer and autumn of 1894 in Brittany, between his two long stays in Tahiti.",
+        "Experts still disagree about when and where he painted it: in Brittany around 1894, or years later from memory in the South Pacific.",
+        "The French navy doctor and writer Victor Segalen bought it at that sale, and it stayed with his family until 1952.",
+        "Since 2016 it has been on loan from Paris to the museum in Pont-Aven, the Breton town where Gauguin often painted."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Bridge to the City - Brooke Borcherding.jpg": {
       "title": "Bridge to the City",
@@ -570,6 +612,28 @@
       ],
       "rights": "in-copyright"
     },
+    "Central Park, Winter - The Skating Pond - Charles Parsons 1862.jpg": {
+      "title": "Central Park, Winter: The Skating Pond",
+      "artist": "Charles Parsons",
+      "year": "1862",
+      "sortYear": 1862,
+      "movement": "American genre art",
+      "facts": [
+        "The graceful bridge in the background is Bow Bridge, finished in 1862, the same year this print came out.",
+        "Skaters first took to Central Park's Lake in December 1858, before the rest of the park was even finished.",
+        "On the very first morning the ice opened, an estimated 8,000 people came to skate.",
+        "In Olmsted and Vaux's original plan for Central Park, the Lake was simply labeled the 'Skating Pond.'",
+        "A red ball raised high in the park told New Yorkers the ice was safe, and 'The ball is up!' meant time to skate.",
+        "Parsons drew the scene, and lithographer Lyman Atwater copied it onto the printing stone, signing it with his initials, LWA.",
+        "Born in England, Parsons came to New York as a boy and trained with the lithographer George Endicott.",
+        "From 1863 he ran the art department at the publisher Harper & Brothers for 26 years, guiding young illustrators.",
+        "Central Park's Lake no longer freezes solidly enough for skating, so crowds like this one are now part of history."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
     "Champs Élysées - Maurice Prendergast c. 1907.jpg": {
       "title": "Champs Élysées",
       "artist": "Maurice Prendergast",
@@ -584,6 +648,90 @@
         "He was one of The Eight, the group whose 1908 New York show challenged the conservative American art establishment."
       ],
       "rights": "public-domain"
+    },
+    "Christmas Eve - Archibald J. Motley Jr. 1945.jpg": {
+      "title": "Christmas Eve",
+      "artist": "Archibald J. Motley Jr.",
+      "year": "1945",
+      "sortYear": 1945,
+      "movement": "Chicago Black Renaissance",
+      "facts": [
+        "A sidewalk Santa rings his bell high in the air while shoppers carry home trees from a shop marked 'Christmas Trees.'",
+        "Deep, electric blue was one of Motley's signatures, and it bathes this busy holiday street at night.",
+        "Motley was famous for crowded, lively scenes of Bronzeville, the Black neighborhood on Chicago's South Side.",
+        "His family moved from New Orleans to Chicago when he was a small child, and his father worked as a Pullman railroad porter.",
+        "He trained at the School of the Art Institute of Chicago, graduating in 1918.",
+        "In 1929 he became one of the first African American artists to win a Guggenheim Fellowship, which took him to Paris for a year.",
+        "Motley wanted to paint every skin tone of Black Americans, to show the beauty in all of them.",
+        "The painting belongs to the DuSable Museum of African American History in Chicago."
+      ],
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
+    },
+    "Christmas in Vienna (Weihnachten in Wien) - Carl Wenzel Zajicek 1910.jpg": {
+      "title": "Christmas in Vienna (Weihnachten in Wien)",
+      "artist": "Carl Wenzel Zajicek",
+      "year": "1910",
+      "sortYear": 1910,
+      "movement": "Veduta",
+      "facts": [
+        "A man carries a small Christmas tree across the snowy street while horse-drawn cabs wait at the curb.",
+        "It is a small watercolor on paper, about 17 by 23 centimeters, with warm lights glowing in the windows through the falling snow.",
+        "Zajicek trained as a watchmaker, as his father wished, and worked at that trade until 1900 before painting full time.",
+        "To learn watercolor technique, he studied the works of earlier masters in Vienna's great museums, the Albertina and the Kunsthistorisches Museum.",
+        "He specialized in views of Vienna, carefully recording its streets, squares and churches during the reign of Emperor Franz Joseph.",
+        "He first made his name in 1896 with a large circular panorama of Vienna, based on a drawing by Emil Hütter.",
+        "Vienna's horse-drawn cabs are called Fiaker, and they still carry visitors through the old city today."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
+    },
+    "Christmas Market Am Hof in Vienna (Weihnachtsmarkt am Hof in Wien) - Ernst Juch 1883-1909.jpg": {
+      "title": "Christmas Market Am Hof in Vienna (Weihnachtsmarkt am Hof in Wien)",
+      "artist": "Ernst Juch",
+      "year": "1883-1909",
+      "sortYear": 1883,
+      "movement": "Realism",
+      "facts": [
+        "This bustling crowd scene is a tiny oil sketch on a wooden panel, only about 13 by 18 centimeters, about the size of a greeting card.",
+        "The museum that owns it dates the sketch to after 1883, because one of the buildings on the square was only finished that year.",
+        "Vienna's Christmas market moved to the Am Hof square in 1842 and was held there every December until 1918.",
+        "Each year, about 130 market stalls filled the square from December 5 until New Year's Day.",
+        "Am Hof means 'at the court': in the Middle Ages, Austria's ruling Babenberg dukes had their castle on this square.",
+        "Juch was born in Gotha, Germany, was orphaned at two, and trained as a sculptor before settling in Vienna in 1859.",
+        "He earned his living mostly as a cartoonist, drawing political caricatures for Viennese humor magazines such as Figaro.",
+        "He also drew caricatures on postcards, a brand-new invention in Austria in 1869, and mailed them to his friends.",
+        "Juch painted this same Christmas market again on a larger wooden panel, which now belongs to the Wien Museum in Vienna.",
+        "Look for the dogs weaving through the crowd, including a long, low dachshund trotting across the snow."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
+    },
+    "Christmas Trio - Norman Rockwell 1923.jpg": {
+      "title": "Christmas Trio",
+      "artist": "Norman Rockwell",
+      "year": "1923",
+      "sortYear": 1923,
+      "movement": "American illustration",
+      "facts": [
+        "In 1923 The Saturday Evening Post printed its covers in only red and black ink, but Rockwell painted this one in full color anyway, to make the original look better.",
+        "None of the three models could really sing or play, and Rockwell joked that posing for this cover was the closest they ever came to a musical performance.",
+        "It was the Post's Christmas cover for December 8, 1923, one of a run of holiday covers Rockwell based on the stories of Charles Dickens.",
+        "In 1920 Rockwell pitched the Post's editor, a big Dickens fan, a series of Dickens-style Christmas covers that would carry on for about ten years.",
+        "Rockwell especially admired the street-corner musicians in Dickens's stories of Victorian London, and they inspired these three carolers.",
+        "The scroll across the bottom reads 'Christmas sing merrilie' in old-fashioned lettering, above a line of painted musical notes.",
+        "The original painting is cared for by the Norman Rockwell Museum in Stockbridge, Massachusetts, the town where Rockwell spent his later years."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
     },
     "Chromatastic Paintings in Hospitals - Ian Davenport 2016.jpg": {
       "title": "Chromatastic (Paintings in Hospitals)",
@@ -767,6 +915,25 @@
         "The painting is held by the Albertina museum in Vienna."
       ],
       "rights": "public-domain"
+    },
+    "Coming into Giverny in Winter - Claude Monet 1885.jpg": {
+      "title": "Coming into Giverny in Winter",
+      "artist": "Claude Monet",
+      "year": "1885",
+      "sortYear": 1885,
+      "movement": "Impressionism",
+      "facts": [
+        "The pink and lilac glow of a winter evening sky is reflected in the snowy road, painted with rough, confident brushstrokes.",
+        "A tall, bare tree trunk and a sharp bend in the road give the picture its strong, almost decorative design.",
+        "Giverny sits where the little Epte River meets the Seine, about 80 kilometers (50 miles) west-northwest of Paris.",
+        "When Monet arrived in 1883, Giverny was a farming village of only about 300 people; he stayed for the rest of his life.",
+        "Monet's household in Giverny was a big one: his two sons plus the six children of Alice Hoschedé, whom he later married.",
+        "The Museum Barberini in Potsdam, Germany, which owns it, holds the largest group of Monet paintings in Europe outside France."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Compenetrazione iridescente n. 4 (Studio della luce) - Giacomo Balla 1912-1913.jpg": {
       "title": "Compenetrazione iridescente n. 4 (Studio della luce)",
@@ -1014,6 +1181,26 @@
       ],
       "rights": "in-copyright"
     },
+    "Deer Santy Claus - Norman Rockwell c. 1921.jpg": {
+      "title": "Deer Santy Claus",
+      "artist": "Norman Rockwell",
+      "year": "c. 1921",
+      "sortYear": 1921,
+      "movement": "American illustration",
+      "facts": [
+        "Rockwell painted it for the Western Newspaper Union, and in December 1921 it ran as a cover picture in small local newspapers.",
+        "The note hanging from the bedpost, spelled 'Deer Santy Claus' the way a little child might write it, is the sleeping girl's Christmas wish list.",
+        "The only light in the dark bedroom seems to come from a soft glow around Santa's head and the stars twinkling outside the window.",
+        "Rockwell built the picture mostly from Christmas red and green, from Santa's coat and the patchwork quilt to the green curtains at the window.",
+        "In 1986 the Rockwell Society of America reproduced this painting on a commemorative Christmas plate.",
+        "Rockwell's very first paid job, in 1911, was designing Christmas cards, back when he was still a teenager.",
+        "Santa Claus fascinated Rockwell throughout his long career, and he painted him again and again for magazine covers and advertisements."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
+    },
     "Demon Sitting - Mikhail Vrubel 1890.jpg": {
       "title": "The Demon Seated",
       "artist": "Mikhail Vrubel",
@@ -1099,6 +1286,9 @@
         "The painting belongs to Doolittle's signature 'camouflage' style, where the background resolves into a hidden animal once your eye adjusts.",
         "Like most of her work, it was painted in watercolor, a medium she brought into a Western-art genre long dominated by oils.",
         "It was published as a limited-edition print by The Greenwich Workshop, the Connecticut firm that issued nearly all of Doolittle's editions."
+      ],
+      "themeAlbums": [
+        "Art - Winter"
       ]
     },
     "Dusty Road II - Mihály Munkácsy 1884.jpg": {
@@ -1187,6 +1377,27 @@
         "The painting was shown at London's Royal Academy in 1904, part of the artist's run of European exhibitions."
       ],
       "rights": "public-domain"
+    },
+    "Enjoying the Ice near a Town - Hendrick Avercamp c. 1620.jpg": {
+      "title": "Enjoying the Ice near a Town",
+      "artist": "Hendrick Avercamp",
+      "year": "c. 1620",
+      "sortYear": 1620,
+      "movement": "Dutch Golden Age",
+      "facts": [
+        "A few well-to-do ladies on the ice wear velvet masks to protect their skin from the cold.",
+        "One man has cut a hole in the ice hoping to catch fish, while a beggar asks the skaters for coins.",
+        "The crowd shows every level of society: poorer people work, others play, and the richest gentleman, at right, simply looks on.",
+        "In his later ice scenes like this one, Avercamp swapped crowded bird's-eye views full of tiny people for wide waterways and larger figures.",
+        "Avercamp grouped the figures along diagonal lines that lead your eye from the foreground deep into the scene.",
+        "Figures up front are crisp and detailed, while those farther away grow softer and paler, a trick that creates a feeling of distance.",
+        "Avercamp could not speak and was probably deaf, and he was known as 'the Mute of Kampen,' the Dutch town where he lived.",
+        "He built paintings like this in his studio from watercolor sketches of figures, and collectors pasted his drawings into albums."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Envelop Me - Brooke Borcherding.jpg": {
       "title": "Envelop Me",
@@ -1363,6 +1574,48 @@
         "She grew up in Southern California and began painting in high school; she now works out of Wallingford in Seattle."
       ],
       "rights": "in-copyright"
+    },
+    "Evening Snow at Kanbara - Utagawa Hiroshige c. 1833-1834.jpg": {
+      "title": "Evening Snow at Kanbara",
+      "artist": "Utagawa Hiroshige",
+      "year": "c. 1833-1834",
+      "sortYear": 1833,
+      "movement": "Ukiyo-e",
+      "facts": [
+        "Kanbara was the 15th of 53 post towns along the Tōkaidō, the great highway linking Edo (now Tokyo) with Kyoto.",
+        "The full series has 55 prints: one for each station, plus the starting point at Nihonbashi in Edo and the finish in Kyoto.",
+        "Snow is extremely rare in the real Kanbara, a mild coastal town, so Hiroshige may have imagined this scene or borrowed it from another source.",
+        "Three travelers trudge through the falling snow, leaving a trail of footprints past the snowbound village.",
+        "The small red label beside the title reads 'Yoru no yuki,' which means 'Night Snow,' the print's subtitle.",
+        "The Tōkaidō series was a runaway hit that made Hiroshige the best-known printmaker of his time.",
+        "In 1996 the rock band Weezer used this print as the cover of their album Pinkerton.",
+        "Kanbara is now part of the city of Shizuoka, in Shizuoka Prefecture on Japan's Pacific coast."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Evening Snow on Mount Hira - Utagawa Hiroshige c. 1835.jpg": {
+      "title": "Evening Snow on Mount Hira",
+      "artist": "Utagawa Hiroshige",
+      "year": "c. 1835",
+      "sortYear": 1835,
+      "movement": "Ukiyo-e",
+      "facts": [
+        "The Hira Mountains rise along the western shore of Lake Biwa, the largest lake in Japan.",
+        "The Eight Views of Ōmi borrow an old Chinese theme, the Eight Views of Xiaoxiang, and set it around Lake Biwa.",
+        "Of the eight traditional Ōmi views, from autumn moon to returning sails, evening snow at Hira is the only winter scene.",
+        "The Hira area has hard winters, when monsoon winds from the Asian mainland bring heavy snow.",
+        "Hiroshige left the snowy peaks as bare paper, so the white of the mountains is the color of the sheet itself.",
+        "Travelers with packhorses head along the shore past a snowbound village, while two boats rest on the deep blue water.",
+        "The panel in the upper left holds a poem about the view; the Eight Views were a favorite theme of poets as well as painters.",
+        "Hiroshige returned to this theme again and again, designing nearly 20 different sets of the Eight Views of Ōmi."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Everybody Stops - Brooke Borcherding March 2021.jpg": {
       "title": "Everybody Stops",
@@ -1552,7 +1805,10 @@
         "He had settled in Giverny in 1883, renting the house and grounds he would later buy and transform into his famous garden.",
         "Monet returned to frozen and snow-covered fields again and again, fascinated by how white surfaces catch tints of blue, rose, and gold."
       ],
-      "rights": "public-domain"
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Futurist Composition - Joseph Stella 1914.jpg": {
       "title": "Futurist Composition",
@@ -1609,6 +1865,24 @@
         "The National Gallery of Art in Washington acquired the painting in 1982."
       ],
       "rights": "public-domain"
+    },
+    "Girl in Snow With Dog - Norman Rockwell 1916.jpg": {
+      "title": "Girl in Snow With Dog",
+      "artist": "Norman Rockwell",
+      "year": "1916",
+      "sortYear": 1916,
+      "movement": "American illustration",
+      "facts": [
+        "The painted lettering makes this little oil look like a January 1916 cover of St. Nicholas, a popular American magazine for children.",
+        "As a young artist, Rockwell drew pictures for children's magazines like St. Nicholas and Boys' Life before he became famous for his Post covers.",
+        "Rockwell painted it in 1916, the same year he sold his very first Saturday Evening Post cover, for which he was paid $75.",
+        "Rockwell was only in his early twenties when he painted this snowy sledding scene.",
+        "The painting is tiny, only about nine inches tall, and it belongs to the Norman Rockwell Museum in Stockbridge, Massachusetts."
+      ],
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Grainstacks at Giverny, the Evening Sun - Claude Monet 1888.jpg": {
       "title": "Grainstacks at Giverny, the Evening Sun",
@@ -1667,6 +1941,28 @@
         "American Art Collector magazine featured her work in 2019."
       ],
       "rights": "in-copyright"
+    },
+    "Happy Christmas (Glade jul) - Viggo Johansen 1891.jpg": {
+      "title": "Happy Christmas (Glade jul)",
+      "artist": "Viggo Johansen",
+      "year": "1891",
+      "sortYear": 1891,
+      "movement": "Skagen Painters",
+      "facts": [
+        "The dancers are the painter's own family: his wife, Martha, and their children, circling the tree in their Copenhagen home.",
+        "The candles on the tree are the only light in the room, leaving the corners in deep shadow.",
+        "In Denmark, families still join hands and dance around the Christmas tree on Christmas Eve, singing carols as they go.",
+        "Johansen was nicknamed the 'Painter of the Home' and the 'Lamplight Painter' for his glowing scenes of family life.",
+        "He married Martha Møller in 1880; she was a cousin of the painter Anna Ancher, and the couple met in Skagen.",
+        "Martha was his model and also managed his career, and she and their six children appear in many of his paintings.",
+        "Johansen belonged to the Skagen Painters, a group of artists who gathered each summer in a fishing village at Denmark's northern tip.",
+        "In English, this painting is also known by two other names, Merry Christmas and Silent Night.",
+        "He later taught at the Royal Danish Academy's school for women and for a time served as one of the Academy's directors."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
     },
     "Haystacks, End of Summer - Claude Monet 1891.jpg": {
       "title": "Haystacks, End of Summer",
@@ -1755,6 +2051,26 @@
         "She had spent the prior years on the somber brown 'Umber' or 'Night Journeys' paintings before returning to strong color here."
       ],
       "rights": "in-copyright"
+    },
+    "Ice Floes - Claude Monet 1893.jpg": {
+      "title": "Ice Floes",
+      "artist": "Claude Monet",
+      "year": "1893",
+      "sortYear": 1893,
+      "movement": "Impressionism",
+      "facts": [
+        "In January 1893 the frozen Seine near Giverny began to break up, and Monet hurried out to paint the floating chunks of ice.",
+        "He made thirteen paintings of the ice floes that winter, most of them showing the village of Bennecourt across the river from Giverny.",
+        "The thaw left him only a few days outdoors, so he finished the canvases in his studio as distinct variations.",
+        "Monet had painted river ice before, at Bougival in the winter of 1867 to 1868 and at Vétheuil in 1879 to 1880; this was his final group.",
+        "At the same time he was in the middle of his famous Rouen Cathedral series, another study of how light transforms a single subject.",
+        "Almost the whole canvas is pale lilac, blue and white, with misty trees mirrored upside down in the still, icy water.",
+        "It came to the Metropolitan Museum in 1929 from Louisine Havemeyer, who built her great collection with advice from her friend, the painter Mary Cassatt."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Il bevitore - Umberto Boccioni 1914.jpg": {
       "title": "Il bevitore (The Drinker)",
@@ -2044,6 +2360,25 @@
       ],
       "rights": "public-domain"
     },
+    "Landscapes - Sledding - Norman Rockwell 1959.jpg": {
+      "title": "Landscapes: Sledding",
+      "artist": "Norman Rockwell",
+      "year": "1959",
+      "sortYear": 1959,
+      "movement": "American illustration",
+      "facts": [
+        "This was the winter picture in the 1959 Four Seasons calendar that Rockwell painted for the Brown & Bigelow company.",
+        "From 1948 to 1964, Rockwell painted Brown & Bigelow's Four Seasons calendar every year, with one scene for each season.",
+        "Rockwell took nearly forty photographs to plan this painting, including one of himself posing for the tumbling man in the center.",
+        "The other pictures in that calendar showed children leaving school in spring, a boy and his dog watching a train in summer, and kids heading back to class in autumn.",
+        "Rockwell also made two oil studies for this scene, and one of them belongs to the Norman Rockwell Museum in Stockbridge, Massachusetts.",
+        "The whole busy hillside of sledders, walkers and dogs fits on a canvas just 14 inches square."
+      ],
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
     "Large Blue Anthropometry [ANT 105] - Yves Klein 1999.jpg": {
       "title": "Large Blue Anthropometry [ANT 105]",
       "artist": "Yves Klein",
@@ -2073,6 +2408,27 @@
       ],
       "rights": "in-copyright"
     },
+    "Late Afternoon, New York, Winter - Childe Hassam 1900.jpg": {
+      "title": "Late Afternoon, New York, Winter",
+      "artist": "Childe Hassam",
+      "year": "1900",
+      "sortYear": 1900,
+      "movement": "American Impressionism",
+      "facts": [
+        "Hassam laid a veil of pale blue paint over the whole scene, dotted with pink and yellow, to capture the hush of a snowy winter day.",
+        "Warm lights glow in the windows and street lamps as dusk falls, while horse-drawn carriages push slowly through the snow.",
+        "In 1900 there were only about 8,000 cars in the whole United States, so horse-drawn carriages like these were an everyday sight.",
+        "Hassam's first name was Frederick, but he went by Childe, a name taken from his uncle, and signed his paintings that way.",
+        "After three years in Paris, where he switched to a lighter Impressionist palette, Hassam came home in 1889 and made New York his great subject.",
+        "He called New York 'the most beautiful city in the world' and painted its avenues and squares in sun, rain and snow.",
+        "In 1897 Hassam helped found The Ten, a group of American painters who broke away from an established art society to show their work together.",
+        "Over his long career Hassam made more than 3,000 works, including oil paintings, watercolors, etchings and lithographs."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
     "Lavacourt under Snow - Claude Monet c. 1881.jpg": {
       "title": "Lavacourt under Snow",
       "artist": "Claude Monet",
@@ -2085,7 +2441,10 @@
         "Monet often signed and dated works long after finishing them, so his dates are sometimes off by a year or more.",
         "He was among the painters most drawn to snow, returning to winter scenes for the way pale light reveals hidden color."
       ],
-      "rights": "public-domain"
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Le Château de Chaumont sur les Bords de la Loire - Raoul Dufy 1937.jpg": {
       "title": "Le Château de Chaumont sur les Bords de la Loire",
@@ -2244,6 +2603,26 @@
         "He works mostly with spray cans and an airbrush, building photo-real detail across walls many stories tall."
       ]
     },
+    "Merry Christmas - Concert Trio - Norman Rockwell 1931.jpg": {
+      "title": "Merry Christmas: Concert Trio",
+      "artist": "Norman Rockwell",
+      "year": "1931",
+      "sortYear": 1931,
+      "movement": "American illustration",
+      "facts": [
+        "It appeared on the cover of The Saturday Evening Post on December 12, 1931.",
+        "Three musicians in white wigs and Colonial-era coats play side by side, with a violin on one side and a big cello on the other.",
+        "Rockwell was not a musician himself, but he grew up in a family that loved opera, and music shows up in many of his paintings.",
+        "Rockwell once sang in the choir at New York's Cathedral Church of St. John the Divine, and he also worked briefly at the Metropolitan Opera House.",
+        "Rockwell painted more than 300 covers for the Post, and his Christmas covers were by far the most popular with readers.",
+        "One writer said that in many American homes, Christmas did not feel official until the Post arrived with a Rockwell holiday cover.",
+        "The original painting is about 40 by 30 inches, many times larger than the magazine cover it became."
+      ],
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
+    },
     "Migrants - Son Bong-chae 2009-2010.jpg": {
       "title": "Migrants",
       "artist": "Son Bong-chae",
@@ -2327,6 +2706,27 @@
         "As Slade professor from 1876 to 1893 he added etching and modelling to the curriculum."
       ],
       "rights": "public-domain"
+    },
+    "Mountains and Rivers on the Kiso Road - Utagawa Hiroshige 1857.jpg": {
+      "title": "Mountains and Rivers on the Kiso Road",
+      "artist": "Utagawa Hiroshige",
+      "year": "1857",
+      "sortYear": 1857,
+      "movement": "Ukiyo-e",
+      "facts": [
+        "Late in his career, Hiroshige made three triptychs on the classic theme 'snow, moon and flowers,' and this snowy panorama is the 'snow.'",
+        "Its partners show the moon over Kanazawa and the swirling whirlpools of Naruto in Awa Province, standing in for flowers.",
+        "It is a triptych: three separate prints, each on its own sheet, placed side by side to make one wide picture.",
+        "The Kiso Road, or Nakasendō, wound through the mountains of central Japan, an inland route between Edo and Kyoto.",
+        "Years earlier, Hiroshige designed 47 of the 71 prints in a famous series on the post stations along this road.",
+        "It was published about a year before Hiroshige's death in 1858, near the very end of his long career.",
+        "Look for the waterfall pouring down the snowy cliffs on the right, feeding the dark river that winds across all three sheets.",
+        "Vincent van Gogh admired Hiroshige so much that in 1887 he copied two of his prints in oil paint."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Movement in Squares - Bridget Riley 1961.jpg": {
       "title": "Movement in Squares",
@@ -2417,6 +2817,26 @@
       ],
       "rights": "in-copyright"
     },
+    "New York - George Bellows 1911.jpg": {
+      "title": "New York",
+      "artist": "George Bellows",
+      "year": "1911",
+      "sortYear": 1911,
+      "movement": "American Realism",
+      "facts": [
+        "The view looks uptown toward Madison Square from Broadway and 23rd Street, but it does not show one real spot.",
+        "Bellows combined pieces of several busy districts into one imaginary scene to capture the rush and noise of the whole city.",
+        "Trolleys, wagons, a policeman and crowds of people jam the street, while patches of snow cling to the square behind them.",
+        "Signs and billboards painted high on the buildings advertise to the crowds below, a picture of a booming commercial city.",
+        "Bellows finished it in February 1911, when he was 28, and showed it that spring at the National Academy of Design in New York.",
+        "At five feet wide, it was one of the largest and most ambitious city scenes Bellows had yet attempted.",
+        "The collector Paul Mellon bought it in 1961 and gave it to the National Gallery of Art in Washington in 1986."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
     "Night Drive 2 - Brooke Borcherding December 2021.jpg": {
       "title": "Night Drive 2",
       "artist": "Brooke Borcherding",
@@ -2504,6 +2924,47 @@
         "The painting now hangs at the RISD Museum in Providence, Rhode Island."
       ],
       "rights": "public-domain"
+    },
+    "Out for Christmas Trees - Grandma Moses 1946.jpg": {
+      "title": "Out for Christmas Trees",
+      "artist": "Grandma Moses",
+      "year": "1946",
+      "sortYear": 1946,
+      "movement": "American folk art",
+      "facts": [
+        "Moses mixed real glitter into this painting, a trick she used to make her snowy hills sparkle in the light.",
+        "She first hesitated to paint Christmas because it happens indoors; reminded that the holiday starts outdoors, she began painting families gathering trees.",
+        "Hallmark put this painting on a greeting card in 1951, and it was an instant hit.",
+        "Look for the horse hauling a freshly cut tree home, and the woodcutter at work in the bottom right corner.",
+        "Anna Mary Robertson Moses took up painting seriously in her late seventies, after arthritis made her embroidery too painful.",
+        "It came to the Smithsonian American Art Museum as a gift from the family of Otto Kallir, the dealer who gave Moses her first solo show."
+      ],
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
+    },
+    "Over the River Through the Snow, to Grandma's House We Go on Thanksgiving Day in the Morning - Grandma Moses April 1943.jpg": {
+      "title": "Over the River Through the Snow, to Grandma's House We Go on Thanksgiving Day in the Morning",
+      "artist": "Grandma Moses",
+      "year": "April 1943",
+      "sortYear": 1943,
+      "movement": "American folk art",
+      "facts": [
+        "The title echoes Lydia Maria Child's 1844 Thanksgiving poem, better known today as the song 'Over the River and Through the Wood.'",
+        "Two horse-drawn sleighs dash across the snow toward the farmhouse, just like the sleigh ride in the old song.",
+        "A label on the back is dated April 12, 1943, and gives the painting number 345 in her own running count of her works.",
+        "Moses painted from memory, picturing the farm life she had known as a girl in upstate New York.",
+        "In 1938 an art collector spotted her paintings in a drugstore window in Hoosick Falls, New York, and bought every one.",
+        "Her first solo show, called 'What a Farm Wife Painted,' opened in New York in 1940, when she was 80.",
+        "It once belonged to Joan Whitney Payson, the art collector who co-founded the New York Mets baseball team.",
+        "She painted it on Masonite, a stiff board of pressed wood fibers, instead of canvas.",
+        "Grandma Moses lived to 101 and painted more than 1,500 pictures in about three decades."
+      ],
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Painting No. 1 - Gordon Walters 1965.jpg": {
       "title": "Painting No. 1",
@@ -2738,6 +3199,26 @@
       ],
       "rights": "public-domain"
     },
+    "Road to Louveciennes, Snow Effect - Alfred Sisley 1874.jpg": {
+      "title": "Road to Louveciennes, Snow Effect",
+      "artist": "Alfred Sisley",
+      "year": "1874",
+      "sortYear": 1874,
+      "movement": "Impressionism",
+      "facts": [
+        "Louveciennes is a hilltop village in the western suburbs of Paris, between Versailles and Saint-Germain-en-Laye, where Sisley lived in the early 1870s.",
+        "Between them, Sisley, Pissarro, Renoir and Monet made more than 120 paintings of Louveciennes and its country roads.",
+        "Sisley was born in Paris to British parents and stayed a British citizen all his life, even after applying to become French.",
+        "The Franco-Prussian War of 1870 wrecked his father's business, and from then on Sisley had to live on what his paintings earned.",
+        "Sisley painted this in the same year he showed work at the first Impressionist exhibition in Paris, alongside Monet, Renoir and Pissarro.",
+        "Sisley kept this canvas for seventeen years before the art dealer Paul Durand-Ruel bought it from him in 1891.",
+        "Not long after painting it, Sisley moved a few minutes away to Marly-le-Roi, where he went on painting snowy village streets."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
     "Rocks at Jávea. The White Boat - Joaquín Sorolla y Bastida 1905.jpg": {
       "title": "Rocks at Jávea. The White Boat",
       "artist": "Joaquín Sorolla y Bastida",
@@ -2766,6 +3247,26 @@
         "She first took her easel outdoors in 2009 and is largely self-taught as a landscape painter, learning from her plein air peers."
       ],
       "rights": "in-copyright"
+    },
+    "Rooftops in the Snow (Snow Effect) - Gustave Caillebotte 1878.jpg": {
+      "title": "Rooftops in the Snow (Snow Effect)",
+      "artist": "Gustave Caillebotte",
+      "year": "1878",
+      "sortYear": 1878,
+      "movement": "Impressionism",
+      "facts": [
+        "Instead of a street-level view, Caillebotte looked across Paris from high up, over a jumble of snowy roofs, chimneys and dormer windows.",
+        "The colors are mostly soft greys under a winter sky, brightened by small touches of pink and the orange of clay chimney pots.",
+        "Caillebotte showed it at the fourth Impressionist exhibition in 1879, among more than two dozen of his works, but critics barely noticed it.",
+        "This rooftop scene was an early step toward his famous later views looking down on Paris from balconies high above the boulevards.",
+        "Like his friends Monet, Sisley and Pissarro, Caillebotte was fascinated by the way winter weather changes the light on a scene.",
+        "After Caillebotte died in 1894, his brother Martial gave this painting to the French national museums.",
+        "It is one of the few Caillebotte paintings the public could see for many decades, because most of his work stayed with his family."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Roses - Vincent van Gogh 1890.jpg": {
       "title": "Roses",
@@ -3054,7 +3555,10 @@
         "He returned to the Maslenitsa theme repeatedly, painting separate versions in 1916, 1919 and 1920.",
         "The glowing pink-and-gold sky over the snowbound town shows his love of an idealized, festive old Russia rather than any single real place."
       ],
-      "rights": "in-copyright"
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Simultaneous Windows (2nd Motif, 1st Part) (Fenetres simultanees) - Robert Delaunay 1912.jpg": {
       "title": "Simultaneous Windows (1st Part, 2nd Motif) (Les Fenêtres simultanées sur la ville)",
@@ -3085,6 +3589,65 @@
       ],
       "rights": "in-copyright"
     },
+    "Snow at Hashidate - Kawase Hasui 1921.jpg": {
+      "title": "Snow at Hashidate",
+      "artist": "Kawase Hasui",
+      "year": "1921",
+      "sortYear": 1921,
+      "movement": "Shin-hanga",
+      "facts": [
+        "Amanohashidate is a pine-covered sandbar about 3.3 kilometers (2 miles) long that stretches across Miyazu Bay in northern Kyoto Prefecture.",
+        "It is one of the Three Views of Japan, the country's most celebrated scenic spots, along with Matsushima and Itsukushima (Miyajima).",
+        "Its name means roughly 'bridge standing toward heaven,' and visitors bend over to view it upside down between their legs so it seems to float in the sky.",
+        "Travelers with an umbrella and a wide hat trudge through the falling snow, leaving footprints behind them.",
+        "Shin-hanga, or 'new prints,' revived Japan's woodblock tradition in the 20th century, blending old craftsmanship with Western-style light and atmosphere.",
+        "Each print was a team effort: Hasui drew the design, a carver cut the blocks, a printer applied the colors, and publisher Watanabe Shōzaburō ran it all.",
+        "Hasui traveled all over Japan filling sketchbooks, then turned his sketches into prints like those in his Souvenirs of Travel series.",
+        "In the 1923 Great Kantō earthquake, Watanabe's workshop and many woodblocks were destroyed, and Hasui lost 188 sketchbooks.",
+        "In 1956 the Japanese government named Hasui a Living National Treasure for his woodblock prints."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Snow Fantasy - Lawren Harris c. 1917.jpg": {
+      "title": "Snow Fantasy",
+      "artist": "Lawren Harris",
+      "year": "c. 1917",
+      "sortYear": 1917,
+      "movement": "Group of Seven",
+      "facts": [
+        "This canvas is only part of a bigger painting Harris exhibited in 1917; by 1963 it had been cut down to its present size.",
+        "Nobody knows who cut away the snowy lower section, or when, or what became of the missing piece.",
+        "Harris and his friend Dr. James MacCallum paid to build the Studio Building, a home for artists' studios that still stands in Toronto.",
+        "Harris was the driving force behind the Group of Seven, which formed in 1920 and became Canada's most famous group of landscape painters.",
+        "In 1930 he traveled to the Arctic to paint, and later in life he turned to completely abstract pictures."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Snow Scene at Argenteuil - Claude Monet 1875.jpg": {
+      "title": "Snow Scene at Argenteuil",
+      "artist": "Claude Monet",
+      "year": "1875",
+      "sortYear": 1875,
+      "movement": "Impressionism",
+      "facts": [
+        "The winter of 1874 to 1875 was unusually snowy, and Monet painted eighteen views of Argenteuil under snow; this is the largest of them.",
+        "The road is the boulevard Saint-Denis, the street where Monet lived, seen running down toward the Seine.",
+        "The colors are almost all whites, blues and greys, warmed with pink to capture a dim, overcast afternoon as the light fades.",
+        "Touches of red in the trees show up again in the cart tracks, a repeated color that ties the whole picture together.",
+        "He probably painted the sky and ground first, then added the bare branches and cart tracks with quick, sparse strokes, almost like handwriting.",
+        "It came to the National Gallery in London in 2006, left in the will of the collector Simon Sainsbury."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
     "Snow White without the Dwarves - Ghada Amer.jpg": {
       "title": "Snow White without the Dwarves",
       "artist": "Ghada Amer",
@@ -3098,6 +3661,26 @@
       ],
       "rights": "in-copyright"
     },
+    "Snow-Covered Field with a Harrow (after Millet) - Vincent van Gogh January 1890.jpg": {
+      "title": "Snow-Covered Field with a Harrow (after Millet)",
+      "artist": "Vincent van Gogh",
+      "year": "January 1890",
+      "sortYear": 1890,
+      "movement": "Post-Impressionism",
+      "facts": [
+        "Van Gogh worked from a black-and-white print of Winter, the Plain of Chailly, by Jean-François Millet, the French painter of farm life he deeply admired.",
+        "He did not think of it as simple copying: he called it translating black and white into another language, the language of color.",
+        "Stuck indoors at the asylum in Saint-Rémy through a cold winter with no models, he painted about twenty-one of these translations of Millet.",
+        "Van Gogh made the scene bleaker than Millet's, adding a flock of black crows over the empty, frozen field.",
+        "A harrow is a farm tool dragged over plowed soil to break up the clumps; here a harrow and a plow lie abandoned in the frost.",
+        "Far off on the horizon a ruined tower rises above the frozen furrows, which van Gogh painted with restless, rippling strokes.",
+        "His brother Theo wrote that the copies after Millet were perhaps the best things Vincent had done yet."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
     "Snow, Boulevard de Clichy, Paris - Paul Signac 1886.jpg": {
       "title": "Snow, Boulevard de Clichy, Paris",
       "artist": "Paul Signac",
@@ -3109,7 +3692,29 @@
         "Signac met Seurat in 1884 and, struck by his color theories, traded Impressionism's loose strokes for tiny dots of pure pigment.",
         "He was self-taught, turning to painting at eighteen after Monet's first solo show convinced him to give up plans to be an architect."
       ],
-      "rights": "public-domain"
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Snowy Forest Road in Sunlight - Peder Mønsted 1908.jpg": {
+      "title": "Snowy Forest Road in Sunlight",
+      "artist": "Peder Mønsted",
+      "year": "1908",
+      "sortYear": 1908,
+      "movement": "Naturalism",
+      "facts": [
+        "Look down the snowy path: two children with a sled are making their way between the old, mossy trees.",
+        "The canvas is large, about 1.2 by 2 meters, so the picture is wider than a grown-up is tall.",
+        "Mønsted trained at the Royal Danish Academy of Fine Arts and later in Paris with William-Adolphe Bouguereau, learning a polished, highly detailed style.",
+        "Winter scenes were a favorite subject in Mønsted's large and popular output of idyllic landscapes.",
+        "In Greece he was a guest of King George I, a former Danish prince, and painted portraits of the Greek royal family.",
+        "He was especially popular in Germany, where he held several exhibitions at the Glass Palace in Munich."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Sonata de la piedra y de la carne - Mario Carreño 1967.jpg": {
       "title": "Sonata de la piedra y de la carne",
@@ -3339,6 +3944,25 @@
         "The island of La Grande Jatte sits in the Seine just west of Paris, a popular spot for Sunday strollers in Seurat's day."
       ],
       "rights": "public-domain"
+    },
+    "Study for Adirondack Winter - Norman Rockwell 1968.jpg": {
+      "title": "Study for Adirondack Winter",
+      "artist": "Norman Rockwell",
+      "year": "1968",
+      "sortYear": 1968,
+      "movement": "American illustration",
+      "facts": [
+        "This is a study for Adirondack Winter, a painting Rockwell made as an advertisement for sporting goods sold by a company called ATO.",
+        "ATO hired Rockwell to paint five full-color oils advertising products from its companies, from sporting goods to fire protection equipment.",
+        "A study is a practice version an artist makes to work out the colors and poses before painting the final picture.",
+        "Rockwell painted this study in oil on photographic paper, which was then mounted on board, instead of on canvas.",
+        "The word Adirondack is lettered across the curled front of the toboggan, right below the dog riding up front.",
+        "The Adirondacks are a mountain range in northern New York State, known for long, snowy winters."
+      ],
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Study for Improvisation 31 (Sea Battle) - Wassily Kandinsky 1913.jpg": {
       "title": "Study for Improvisation 31 (Sea Battle)",
@@ -3575,7 +4199,10 @@
         "The high viewpoint and the long, receding sweep of the boulevard give the scene its simple, dramatic perspective.",
         "This canvas is held by the Metropolitan Museum of Art in New York."
       ],
-      "rights": "public-domain"
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "The Bridge at Villeneuve-la-Garenne - Alfred Sisley 1872.jpg": {
       "title": "The Bridge at Villeneuve-la-Garenne",
@@ -3653,6 +4280,47 @@
         "Turner crossed the English Channel repeatedly in his final years, sketching the changing light over open water from the deck."
       ],
       "rights": "public-domain"
+    },
+    "The Christmas Coach - Norman Rockwell 1930.jpg": {
+      "title": "The Christmas Coach",
+      "artist": "Norman Rockwell",
+      "year": "1930",
+      "sortYear": 1930,
+      "movement": "American illustration",
+      "facts": [
+        "This painting illustrated the December 1930 issue of Ladies' Home Journal, a popular American magazine of the time.",
+        "Rockwell gave the painting to his friend and studio mate Clyde Forsythe, a fellow illustrator, and it stayed in Forsythe's family for decades.",
+        "Rockwell's father read Charles Dickens aloud to his children at the dining room table, and young Norman drew the characters as he listened.",
+        "His parents agreed to send him to art school after seeing a drawing of Ebenezer Scrooge he made while his father read A Christmas Carol.",
+        "Look for the plump Christmas goose hanging off the side of the U.S. Mail coach, and the patterned gift box on the young woman's lap.",
+        "The coachman wears a heavy greatcoat and a top hat tucked with a sprig of holly, like a driver from an old English Christmas story.",
+        "Rockwell painted similar holiday coach scenes for Saturday Evening Post covers in 1925 and 1935, since going home for Christmas was a favorite theme."
+      ],
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
+    },
+    "The Christmas Tree - Albert Chevallier Tayler 1911.jpg": {
+      "title": "The Christmas Tree",
+      "artist": "Albert Chevallier Tayler",
+      "year": "1911",
+      "sortYear": 1911,
+      "movement": "Newlyn School",
+      "facts": [
+        "Real candles light this tree; electric Christmas lights did not become common in homes until the 1930s.",
+        "At right, a young woman reaches up to finish decorating the tree as a crowd of children presses close to watch.",
+        "By the fireplace at left, an old man sits with a small boy, a little apart from the glow of the tree.",
+        "Look for the small figure perched at the very top of the tree and the wooden toy horse on wheels nearby.",
+        "Tayler won a scholarship to London's Slade School of Fine Art in 1879, then continued his training in Paris.",
+        "In 1884 he joined the Newlyn School, artists who painted outdoors in a Cornish fishing village, and stayed for more than ten years.",
+        "He was also known for cricket pictures, including a famous painting of Kent playing Lancashire at Canterbury in 1906.",
+        "In 1905 he painted watercolor portraits of cricketers that a soap company later used in its advertisements."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
     },
     "The City of Paris - Robert Delaunay c. 1911.jpg": {
       "title": "The City of Paris",
@@ -3780,6 +4448,27 @@
         "The work became one of Doolittle's most famous images and the subject of a 1998 book pairing the painting with text by Elise Maclay.",
         "It is a defining example of her camouflage technique, which rewards slow looking by revealing images the first glance misses.",
         "Doolittle painted it in watercolor and it was issued as a signed, numbered limited edition by The Greenwich Workshop."
+      ]
+    },
+    "The Fox Hunt - Winslow Homer 1893.jpg": {
+      "title": "The Fox Hunt",
+      "artist": "Winslow Homer",
+      "year": "1893",
+      "sortYear": 1893,
+      "movement": "American Realism",
+      "facts": [
+        "Half-starved crows swoop down on a fox struggling through deep snow, turning the usual roles of hunter and hunted upside down.",
+        "Homer puts us down low at the fox's level, so we see the swooping crows almost from the fox's point of view.",
+        "Homer painted it at Prouts Neck, Maine, in the winter of 1893, setting the chase above a rocky shore and crashing surf.",
+        "At about 97 by 174 centimeters (38 by 68.5 inches), it was the largest painting Homer had made up to that time.",
+        "The bold red fox against white snow and the crows cut off by the picture's edges show the influence of Japanese woodblock prints.",
+        "Homer draped a fox pelt over a barrel in the snow to study how its colors looked against real snow.",
+        "A twig of wild rose with red hips pokes through the snow at lower left; one early critic called it a 'grace note.'",
+        "The Pennsylvania Academy of the Fine Arts bought it right after showing it, the first Homer painting to enter a public collection."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
       ]
     },
     "The Grand Canal, Venice - Claude Monet 1908.jpg": {
@@ -3933,7 +4622,10 @@
         "It contains some of his earliest colored shadows - blue and violet rather than black - a hallmark the Impressionists would make their own.",
         "The official Salon rejected it as too coarse; today it is one of the best-loved paintings at the Musée d'Orsay."
       ],
-      "rights": "public-domain"
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "The Mellow Pad - Stuart Davis Helen Stuart Davis 1945.jpg": {
       "title": "The Mellow Pad",
@@ -4323,6 +5015,26 @@
         "She developed this signature abstract style only after retiring from teaching, late in her seventies."
       ],
       "rights": "in-copyright"
+    },
+    "Tired Salesgirl on Christmas Eve - Norman Rockwell 1947.jpg": {
+      "title": "Tired Salesgirl on Christmas Eve",
+      "artist": "Norman Rockwell",
+      "year": "1947",
+      "sortYear": 1947,
+      "movement": "American illustration",
+      "facts": [
+        "It ran on the cover of The Saturday Evening Post on December 27, 1947, two days after Christmas.",
+        "The crooked sign behind her says the store closes at 5 p.m. on Christmas Eve, and the watch pinned to her dress reads 5:05.",
+        "Rockwell traveled to Chicago and used the Marshall Field department store as the setting for this scene.",
+        "He used what seemed like every doll and toy the store had, then bought even more, and said he ended up owning $48 worth of dolls.",
+        "After trying out several real salesgirls, Rockwell chose a 17-year-old waitress from a nearby diner, who had to be talked into posing.",
+        "The leftover dolls flop over just like the salesgirl, but their painted smiles make a funny contrast with her worn-out face.",
+        "Starting in 1937, Rockwell planned his scenes with photographs, arranging the models and props while a hired photographer took the pictures."
+      ],
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Christmas"
+      ]
     },
     "Tram kaleidoscope - Frank Hinder 1948.jpg": {
       "title": "Tram Kaleidoscope",
@@ -4866,6 +5578,26 @@
       ],
       "rights": "public-domain"
     },
+    "Wheatstacks, Snow Effect, Morning - Claude Monet 1891.jpg": {
+      "title": "Wheatstacks, Snow Effect, Morning",
+      "artist": "Claude Monet",
+      "year": "1891",
+      "sortYear": 1891,
+      "movement": "Impressionism",
+      "facts": [
+        "In the fall of 1890, Monet paid to have the stacks near his home left standing through the winter so he could keep painting them.",
+        "The stacks belonged to a farmer neighbor and stood in a field called the Clos Morin, just west of Monet's house.",
+        "Look closely: there is no pure white in this snow, only light blues, pinks and yellows.",
+        "The pinks in the sky echo the reflections in the snow, while blue shadows stretch from the stacks across the frosty ground.",
+        "Monet wrote to a friend that he was chasing 'instantaneity', the look of one passing moment, but the winter sun set so fast he could hardly keep up.",
+        "He started each canvas outdoors, then reworked it in his studio to bring its colors into harmony.",
+        "Though often called haystacks, the stacks held sheaves of grain, most likely wheat for bread, rather than hay for feeding animals."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
     "Whidbey Wood 2 - Brooke Borcherding.jpg": {
       "title": "Whidbey Wood 2",
       "artist": "Brooke Borcherding",
@@ -4895,6 +5627,216 @@
       ],
       "rights": "in-copyright"
     },
+    "Winter - Ivan Shishkin 1890.jpg": {
+      "title": "Winter",
+      "artist": "Ivan Shishkin",
+      "year": "1890",
+      "sortYear": 1890,
+      "movement": "Russian Realism",
+      "facts": [
+        "Snow scenes are rare in Shishkin's work, which makes this big winter forest unusual among his paintings.",
+        "Look closely for the only animal in the scene: a small bird perched on a high branch.",
+        "A ray of winter sunlight tints a clearing faint pink, which makes the shadowed snow look even bluer.",
+        "Shishkin painted several versions of this scene and made many drawings for it outdoors in the forest.",
+        "It is a big canvas, about 1.25 meters tall and more than 2 meters wide (roughly 4 by 6.7 feet).",
+        "Shishkin was a founding member of the Peredvizhniki, or 'Wanderers,' artists who sent exhibitions touring around Russia.",
+        "Shishkin was also a master etcher and spent almost as much time on prints as on painting.",
+        "His best-known painting, Morning in a Pine Forest, with its bear cubs, became the picture on the wrapper of a Russian candy called Mishka Kosolapy, or Clumsy Bear."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter at the River Simoa - Frits Thaulow 1883.jpg": {
+      "title": "Winter at the River Simoa",
+      "artist": "Frits Thaulow",
+      "year": "1883",
+      "sortYear": 1883,
+      "movement": "Naturalism",
+      "facts": [
+        "Thaulow painted it at Modum, Norway, where in 1883 he gathered younger artists for an informal 'open-air academy' of painting outdoors.",
+        "A lone rower crosses the dark, still river, while red cabins sit on the snowy bank beyond.",
+        "Thin ice edges the far side of the river, breaking up the mirror-like reflections of the cabins and trees.",
+        "Thaulow became famous across Europe for snow scenes and moving water, especially rivers and their shimmering reflections.",
+        "Through his first marriage, Thaulow became the brother-in-law of the French painter Paul Gauguin, though their art stayed very different.",
+        "Thaulow, a relative of the young Edvard Munch, supported him early on and gave him money to travel.",
+        "In 1882 Thaulow helped found Høstutstillingen, the Autumn Exhibition, an annual showcase for Norwegian artists.",
+        "In 1892 Thaulow moved to France, where he painted rivers in towns such as Montreuil-sur-Mer and Dieppe."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter Harmony - John Henry Twachtman c. 1890-1900.jpg": {
+      "title": "Winter Harmony",
+      "artist": "John Henry Twachtman",
+      "year": "c. 1890-1900",
+      "sortYear": 1890,
+      "movement": "American Impressionism",
+      "facts": [
+        "The pool in the middle is the Hemlock Pool, a widened, rocky stretch of Horseneck Brook on Twachtman's farm in Greenwich, Connecticut.",
+        "Twachtman bought his Greenwich farm in 1890 and painted its brook, pool and gardens again and again, often under snow.",
+        "'We must have snow and lots of it,' Twachtman wrote to his friend J. Alden Weir in 1891, adding that nature is never lovelier than in a snowfall.",
+        "The trees, snow and sky appear twice, once along the banks and again as soft reflections in the still water of the pool.",
+        "He trained in Munich and Paris before developing his own soft, pale style of Impressionism on the Connecticut farm.",
+        "Twachtman taught painting at the Art Students League in New York from 1889 until his death in 1902.",
+        "Its title came later: when it was sold at auction in 1963, it was called simply Winter Scene.",
+        "For decades it belonged to a family in Ridgefield, Connecticut, whose estate later became the town's Ballard Park."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter in the Country - A Cold Morning - Currier & Ives 1863.jpg": {
+      "title": "Winter in the Country: A Cold Morning",
+      "artist": "Currier & Ives",
+      "year": "1863",
+      "sortYear": 1863,
+      "movement": "American genre art",
+      "facts": [
+        "The print credits its original painting to George Henry Durrie, a Connecticut artist famous for snowy New England farm scenes.",
+        "A man with a basket walks home through the snow toward the farmhouse, his little dog trotting behind him.",
+        "Currier & Ives made ten prints from Durrie's paintings; Durrie died in 1863, and six of them came out after his death.",
+        "About two-thirds of the paintings credited to Durrie are snow scenes, the subject that became his specialty.",
+        "Durrie started out painting portraits, then turned to landscapes as photography made painted portraits less popular.",
+        "Prints like this came off the press in black and white; teams of women then colored them by hand, each adding one color.",
+        "This is a large folio, the biggest standard size of print that Currier & Ives sold."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter Landscape with Church - Caspar David Friedrich c. 1811.jpg": {
+      "title": "Winter Landscape with Church",
+      "artist": "Caspar David Friedrich",
+      "year": "c. 1811",
+      "sortYear": 1811,
+      "movement": "Romanticism",
+      "facts": [
+        "A traveler has set his crutches aside in the snow and leans against a rock, praying before a wayside crucifix sheltered by fir trees.",
+        "Behind him a Gothic church rises out of the mist, its pointed spires echoing the shapes of the fir trees.",
+        "Friedrich painted it as a pair with a bleaker winter scene, now in Schwerin, Germany, where a man on a crutch wanders among dead oaks.",
+        "Beside that gloomy partner, this picture is about hope: green shoots poke through the snow, the firs stay green, and dawn tints the sky pink.",
+        "Friedrich made the shimmering mist by dabbing on tiny dots of smalt, a blue pigment made from powdered glass.",
+        "Infrared photographs reveal a careful drawing hidden under the paint, especially for the church, which Friedrich then veiled in misty sky color.",
+        "The painting resurfaced in Paris in 1982, and in 1987 it became the first Friedrich to enter a British public collection.",
+        "A nearly identical version in Dortmund, found in 1940, is now thought more likely to be a copy by a pupil or imitator.",
+        "Friedrich said his aim was not to copy nature exactly but to show the feelings it stirred in the artist's soul."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter Landscape with Ice Skaters - Hendrick Avercamp c. 1608.jpg": {
+      "title": "Winter Landscape with Ice Skaters",
+      "artist": "Hendrick Avercamp",
+      "year": "c. 1608",
+      "sortYear": 1608,
+      "movement": "Dutch Golden Age",
+      "facts": [
+        "From a high viewpoint, Avercamp fits hundreds of people onto the ice, from wealthy townsfolk in fine clothes to fishermen at work.",
+        "Some figures are playing kolf, a Dutch stick-and-ball game that was a forerunner of golf.",
+        "Look for a bird trap ringed by footprints, a detail Avercamp borrowed from the winter scenes of Pieter Bruegel the Elder.",
+        "Instead of dark patches, Avercamp painted the skaters' shadows as delicate horizontal lines streaking across the ice.",
+        "Some details, like the small tree in the foreground, were scratched into the paint while it was still wet.",
+        "This early work is Avercamp's largest and most ambitious winter scene, painted on three oak planks about 1.3 meters (over 4 feet) wide.",
+        "Avercamp was born in 1585, during one of the coldest periods of the Little Ice Age, when European winters were unusually harsh.",
+        "Look for ice-boats sailing in the distance and a fisherman carrying a spear for catching eels."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter Landscape with Skaters and a Bird Trap - Pieter Bruegel the Elder 1565.jpg": {
+      "title": "Winter Landscape with Skaters and a Bird Trap",
+      "artist": "Pieter Bruegel the Elder",
+      "year": "1565",
+      "sortYear": 1565,
+      "movement": "Northern Renaissance",
+      "facts": [
+        "The bird trap at lower right is an old door propped up on a stick, with a rope running to a house and birds pecking at bait beneath it.",
+        "Bruegel added the trap late: it is missing from his underdrawing and was painted on top of the finished snow.",
+        "Look closely: the birds in the nearest trees are painted as large as the skaters on the river below.",
+        "It is often read as a gentle warning: the carefree skaters and the hungry birds near the trap are both unaware of the dangers around them.",
+        "The scene may reflect the very hard winter of 1564 to 1565, when northern Europe saw a sharp drop in temperatures.",
+        "More than 120 early copies of this scene are known, and about 45 of them are by Bruegel's son, Pieter Brueghel the Younger.",
+        "Bruegel painted five snowy landscapes within a few years, helping turn winter into a subject for paintings in its own right.",
+        "It is painted on a small oak panel, only about 37 by 56 centimeters (15 by 22 inches)."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter Morning in the Country - Currier & Ives 1873.jpg": {
+      "title": "Winter Morning in the Country",
+      "artist": "Currier & Ives",
+      "year": "1873",
+      "sortYear": 1873,
+      "movement": "American genre art",
+      "facts": [
+        "A pair of horses pulls a sleigh loaded with tall metal milk cans past the snowy farmhouse and barn.",
+        "At about 8 by 12 inches, this is a small folio print, one of the cheaper sizes Currier & Ives sold.",
+        "No artist is named on this print; only the publisher's name and its New York address appear in the margin.",
+        "Currier & Ives called their prints 'cheap and popular,' and they hung in ordinary homes all across America.",
+        "Over more than seventy years, from 1835 to 1907, the firm published at least 7,500 different prints.",
+        "James Merritt Ives began as the company's bookkeeper and became Nathaniel Currier's partner in 1857.",
+        "Lithographs like this are printed from a drawing made with a greasy crayon on a flat slab of limestone.",
+        "Currier & Ives winter scenes like this one are still favorite images on American Christmas cards today."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter Night - Edvard Munch c. 1900.jpg": {
+      "title": "Winter Night",
+      "artist": "Edvard Munch",
+      "year": "c. 1900",
+      "sortYear": 1900,
+      "movement": "Symbolism",
+      "facts": [
+        "Munch painted a group of similar views in 1900 and 1901 at Ljan, just outside Oslo, looking out over the Oslofjord.",
+        "Dark, swirling trees fill the foreground and frame a view down to the pale fjord and a low island.",
+        "In 1904 it was a great success at the Vienna Secession exhibition, where it hung as 'Winter Landscape in Moonlight.'",
+        "The Austrian painter Carl Moll bought it from that Vienna show, and the Kunsthaus Zürich acquired it in 1931.",
+        "Munch is best known for The Scream, but he also painted many quiet landscapes of Norway's coast and forests.",
+        "Art historians see these muted views as the high point of Munch's Symbolist landscapes, which aim to capture a mood rather than every detail."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter Night in the Mountains - Harald Sohlberg 1914.jpg": {
+      "title": "Winter Night in the Mountains",
+      "artist": "Harald Sohlberg",
+      "year": "1914",
+      "sortYear": 1914,
+      "movement": "Norwegian Neo-Romanticism",
+      "facts": [
+        "Sohlberg found this view of the Rondane mountains on an Easter ski trip and made his first sketch of it on the train home in 1899.",
+        "He returned to the scene for about 15 years, producing paintings, drawings and a popular color print of it.",
+        "In 1900 he moved to Atna, close to the mountains, and spent two years making studies in charcoal, crayon, oil and watercolor.",
+        "Sohlberg went back to Rondane several times and photographed the mountains to use as study material.",
+        "A single bright star shines in the gap between two peaks, right at the center of the picture.",
+        "Dark, bare trees frame both sides of the view like a stage curtain opening onto the snowy peaks.",
+        "Sohlberg wanted the foreground kept open, saying it 'must not give a desolate and wild effect.'",
+        "It was finished for the 1914 Jubilee Exhibition, which celebrated 100 years of Norway's constitution, and was a hit with critics and public.",
+        "A shipowner bought the painting in 1915 and gave it to Norway's National Gallery in 1918.",
+        "Today a lookout named Sohlbergplassen, beside Lake Atnsjøen, is a stop on one of Norway's National Tourist Routes."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
     "Winter Shadows - Alma Thomas c. 1960.jpg": {
       "title": "Winter Shadows",
       "artist": "Alma Thomas",
@@ -4907,7 +5849,51 @@
         "The work is held by the National Gallery of Art in Washington as part of its Corcoran Collection.",
         "Thomas arrived at her signature abstract style only around 1960, after retiring from a long career teaching art."
       ],
-      "rights": "in-copyright"
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter Woods - Lawren Harris 1915.jpg": {
+      "title": "Winter Woods",
+      "artist": "Lawren Harris",
+      "year": "1915",
+      "sortYear": 1915,
+      "movement": "Group of Seven",
+      "facts": [
+        "Harris first exhibited this painting as Snow I; its companion, Snow II, belongs to the National Gallery of Canada.",
+        "He set a screen of snow-laden trees right across the front of the picture, so we look through the branches.",
+        "Harris painted his snowy woods in the studio from memory and drawings, then destroyed the drawings once each painting was done.",
+        "His snowy forest scenes grew from studies made close to home, in Toronto's ravines and the Don Valley.",
+        "In 1913 Harris and fellow painter J. E. H. MacDonald saw a show of Scandinavian art in Buffalo that changed how they painted northern landscapes.",
+        "Harris came from the wealthy family behind the Massey-Harris farm machinery company, which let him devote his life to painting.",
+        "In 1920 Harris helped found the Group of Seven, painters who set out to create a distinctly Canadian style of landscape art."
+      ],
+      "rights": "public-domain",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
+    },
+    "Winter's Day at the Plaza - Guy Carleton Wiggins 1955.jpg": {
+      "title": "Winter's Day at the Plaza",
+      "artist": "Guy Carleton Wiggins",
+      "year": "1955",
+      "sortYear": 1955,
+      "movement": "American Impressionism",
+      "facts": [
+        "Looking down Fifth Avenue from the Plaza, you can spot the twin spires of St. Patrick's Cathedral through the falling snow.",
+        "Horse-drawn cabs wait at the curb in the storm, their horses wrapped in blankets against the cold.",
+        "Wiggins said he began painting New York snowstorms in 1912, after glimpsing an elevated train through a blizzard.",
+        "His father, Carleton Wiggins, was a landscape painter and gave him his very first painting lessons.",
+        "His son, Guy A. Wiggins, also became a painter, making three generations of artists in one family.",
+        "The letters NA after his signature show he was an elected member of the National Academy of Design.",
+        "In 1912 the Metropolitan Museum of Art bought one of his New York paintings, while he was still in his twenties.",
+        "He was one of the youngest members of the Old Lyme art colony in Connecticut, where he painted alongside Childe Hassam."
+      ],
+      "rights": "in-copyright",
+      "themeAlbums": [
+        "Art - Winter"
+      ]
     },
     "Woman with a Parasol in a Garden - Pierre-Auguste Renoir 1875.jpg": {
       "title": "Woman with a Parasol in a Garden",
@@ -4935,6 +5921,9 @@
         "She used the dense pattern of the winter trees to deliberately break the traditional rules about how space is composed in a painting.",
         "The work is an early, key example of the camouflage approach that became Doolittle's signature.",
         "It was painted in watercolor and published as a limited-edition print by The Greenwich Workshop."
+      ],
+      "themeAlbums": [
+        "Art - Winter"
       ]
     },
     "Yellow-Red-Blue - Wassily Kandinsky 1925.jpg": {

@@ -1,8 +1,8 @@
 ---
 title: "Art Metadata Style Guide - Tone + Rules for art-metadata.json"
 created: 2026-06-15
-modified: 2026-06-29
-version: 1.5
+modified: 2026-12-04
+version: 1.6
 author: Claude Opus 4.8 (claude-opus-4-8)
 tags: [design, art, metadata, curation, style-guide, tone, apple-tv, kitchen-display]
 ---
@@ -93,6 +93,9 @@ Both displays read the same entry, so write once for both:
 - **Self-contained:** each fact stands alone (they rotate independently).
 - **No trailing source citations** in the string. Verify privately, then write
   the clean sentence.
+- **No hedged hearsay.** A fact that needs "is said to", "reportedly" or
+  "perhaps" to be safe is not verified: cut it (golden rule 1) rather than
+  soften it.
 
 ## What makes a good fun fact
 
@@ -150,15 +153,29 @@ Where art comes from, by copyright status, and the tool for each. Always downloa
 to a staging folder under `_inbox/art-downloads/` (gitignored, transient) - never
 straight into Immich.
 
+**Resolution floor (the 4K TV).** Target a master at least **3840 wide and
+2160 tall**, both at once, so the TV's Crop mode (which fills the mat opening)
+stays true 4K. Label anything under the floor on the review sheet: **soft** is
+at least 2880 x 1620; **low** is below that.
+
 **Public-domain works** (artist died >95 years ago, or published pre-1929) -
 prefer a clean open-access original:
 - **Wikimedia Commons** - use the direct `upload.wikimedia.org/...` original-file
   URL (from the Commons file page). Wikimedia's CDN blocks default curl and HEAD
   requests, so download with a real browser User-Agent and a normal GET, and set
   `--connect-timeout` / `--max-time` so one stalled connection cannot hang a
-  whole batch.
+  whole batch. **Download one file at a time, 20 s or more apart.** In the
+  winter-2026 round three workers downloading in parallel got HTTP 429 from
+  `upload.wikimedia.org` per IP for 30 to 45 minutes. When it does throttle,
+  fall back to the owning museum's open access.
 - **Owning-museum open access** (NGA, Art Institute of Chicago, Met, Rijksmuseum,
   ...) when Commons has only a small file.
+
+**Prints: crop to the picture area.** Woodblock prints and lithographs come
+with a paper margin, a printed title, a keyblock border or notched corners.
+Crop each to the picture itself, so Crop mode on the TV fills with the image
+and not the paper. Keep the uncropped original alongside (the winter-2026
+round used an `_originals/` folder per batch).
 
 **Google Arts & Culture** (the high-zoom "gigapixel" pages) - use `dezoomify-rs`,
 the Rust CLI (`brew install dezoomify-rs`). The web / browser-extension version
@@ -185,6 +202,14 @@ than the gallery/retailer fallback below. Christie's image pattern is
   is usually the work itself, later indices are framed/installation shots.
 - Lot metadata for naming sits in the page's `og:description` / `description`
   meta tag (title, medium, dimensions, "Executed in <year>").
+- **Christie's is off-limits for Claude-run scripted fetching** unless Justin
+  decides otherwise: during the winter-2026 round a search tool reported that
+  christies.com blocks Anthropic's crawler. Prefer other sources; the Christie's
+  notes above stay for reference.
+- **Sotheby's masters are often bigger than the page shows.** Newer Sotheby's
+  lot pages and articles often hold 4000 to 6000 px masters: strip the resize
+  wrapper from the `brightspotcdn` image URL and fetch the underlying
+  `sothebys-brightspot.s3.amazonaws.com` file.
 
 **Commercial / living-artist prints** (e.g. Bev Doolittle) - when no auction or
 open source exists, the work was never digitized openly. Best available is
@@ -231,9 +256,12 @@ full-res master.
 This is a personal display only the household views, so copyrighted and
 public-domain art are treated identically - both archived, indexed, and shown.
 There is no copyright-based folder split. Art is organized by **movement** on the
-NAS into four albums - `Art - Impressionism & Post-Impressionism`, `Art -
+NAS into four folders - `Art - Impressionism & Post-Impressionism`, `Art -
 Romantic, Symbolist & Landscape`, `Art - Early Modern & Abstraction (pre-1945)`,
-and `Art - Postwar & Contemporary (1945+)` - which become the Immich albums; see
+and `Art - Postwar & Contemporary (1945+)` - plus Brooke Borcherding's own
+folder; the folders become the Immich albums. Immich-only theme albums
+(`Art - Winter`, `Art - Christmas`) cut across them, recorded per piece in the
+optional `themeAlbums` field; see
 [art-collection-lifecycle.md](art-collection-lifecycle.md).
 
 Optionally record copyright status in `art-metadata.json` via a `rights` field

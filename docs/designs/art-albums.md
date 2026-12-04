@@ -1,8 +1,8 @@
 ---
 title: "Art Albums - Museum Placards + Shadow-Box Rendering"
 created: 2026-06-10
-modified: 2026-06-16
-version: 1.3
+modified: 2026-12-04
+version: 1.4
 author: Claude Fable 5 (claude-fable-5)
 tags: [design, art, photos, immich, apple-tv, kitchen-display, curation]
 ---
@@ -12,12 +12,16 @@ tags: [design, art, photos, immich, apple-tv, kitchen-display, curation]
 Immich albums whose name starts with **"Art"** (regex `^Art\b`: the four
 movement albums "Art - Impressionism & Post-Impressionism", "Art - Romantic,
 Symbolist & Landscape", "Art - Early Modern & Abstraction (pre-1945)",
-"Art - Postwar & Contemporary (1945+)") hold professional copies of famous
+"Art - Postwar & Contemporary (1945+)", plus "Art - Brooke Borcherding" and
+the theme albums "Art - Winter" and "Art - Christmas") hold professional copies of famous
 artworks. Their photos display as gallery art instead of family photos:
 
 - **Museum placard** instead of location/date captions: title, artist, year,
   movement.
-- **Never cropped** - the whole canvas always shows, on both displays.
+- **Never cropped by default** - the whole canvas shows on the kitchen, and on
+  the TV in its Full mode ("Shadow Box"). The TV's art view also has a Crop
+  mode ("Fill", "Fill + Music") that fills the mat opening, center-cropped;
+  the remote's center button switches between them (see Rendering).
 - **Shadow box on the TV** (decided from HTML comps 2026-06-10): fixed mat
   opening, blurred wash of the painting filling it, the crisp canvas floating
   centered with a soft drop shadow - the Framed Now Playing treatment.
@@ -55,9 +59,16 @@ is NFC. ~15% of the current filenames are affected.
     "sortYear": 1872,            // int; drives chronological ordering
     "movement": "Impressionism",
     "rights": "public-domain",   // optional: "public-domain" | "in-copyright"; status only, display-neutral
-    "facts": ["curated strings; rotate on the TV mat (count/tone per style guide)"]
+    "facts": ["curated strings; rotate on the TV mat (count/tone per style guide)"],
+    "themeAlbums": ["Art - Winter"] // optional: theme albums the piece also belongs to; ignored by the build
 } } }
 ```
+
+`themeAlbums` (added 2026-12-04) records which Immich-only theme albums
+("Art - Winter", "Art - Christmas") a piece belongs to, on top of the folder
+album its file sits in. The build never reads it; it exists so a theme album
+can be rebuilt from this file if Immich is lost or the album is emptied. See
+[art-collection-lifecycle.md](art-collection-lifecycle.md#theme-albums).
 
 ## Data flow
 
@@ -128,8 +139,12 @@ photos:
    style guide), append to `art-metadata.json`. Follow the tone + field rules in
    [art-metadata-style-guide.md](art-metadata-style-guide.md). Re-run the check
    until clean.
-4. `npm run deploy` (syncs the metadata to the Pi) + "Refresh photos" (or
-   the nightly run). Both displays update within ~5 min of the rebuild.
+4. Copy the metadata to the hub before the new pieces go into any album
+   (`scp -i ~/.ssh/sportsbox_nuc_ed25519 art-metadata.json
+   micro@nuc.local:C:/Services/FrameServer/`; the hub reads it fresh on every
+   photo build, no restart), then the album step and the hub's photo build
+   (nightly at 02:00). Order and detail:
+   [art-collection-lifecycle.md](art-collection-lifecycle.md#per-piece-lifecycle).
 
 ## Future (backlogged)
 

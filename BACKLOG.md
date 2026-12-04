@@ -1,8 +1,8 @@
 ---
 title: "Kitchen Smart Display - Backlog & Tracker"
 created: 2026-06-08
-modified: 2026-11-29
-version: 9.42
+modified: 2026-12-04
+version: 9.48
 author: Claude Opus 5.5 (claude-opus-5-5)
 tags: [backlog, roadmap, decisions, progress, apple-tv, kitchen-display]
 ---
@@ -57,19 +57,24 @@ any finished import on its own.
 ### 2. Add art to the collection
 
 The art collection lives as a single full-res copy in the NAS `Art/` folder,
-indexed in place by an **Immich external library** ("Art (NAS)"), organized into
-four **movement-based** `Art - <movement>` albums (full design:
+indexed in place by an **Immich external library** ("Art (NAS)"), filed in five
+folder albums (four **movement-based** `Art - <movement>` folders plus
+`Art - Brooke Borcherding`) and, since 2026-12-04, Immich-only **theme albums**
+(`Art - Winter`, `Art - Christmas`) that cut across the folders (full design:
 `docs/designs/art-collection-lifecycle.md`; acquisition + naming + tone:
 `docs/designs/art-metadata-style-guide.md`). Flow: Claude acquires into
 `_inbox/art-downloads/` (`dezoomify-rs` for Google Arts & Culture, Wikimedia for
-public-domain originals), names them `Title - Artist Year.ext`, and builds a
-review contact sheet in `_review/art-review.html`. **You review/cull and assign
-the movement** (exported to `_inbox/art-decisions.json`); then approved files
-drop into `Art/Art - <movement>/`, the Immich external library scans them in
-(auto or on demand), Claude curates `art-metadata.json`
+public-domain originals, one file at a time), names them `Title - Artist Year.ext`, and builds a
+review sheet (latest: `_review/art-review-winter/build_sheet.py`, Full and Crop
+previews). **You review/cull and assign the movement** (exported to
+`_inbox/art-decisions-<batch>.json`); then approved files go to
+`Art/Art - <movement>/` by rsync, Claude curates `art-metadata.json`
 (`scripts/art-metadata-check.mjs` -> fill missing
-title/artist/year/movement + optional `rights` + fun facts), and a photo refresh
-lands it on both screens. Family photos still use the separate `immich-go`
+title/artist/year/movement + optional `rights` + fun facts + optional
+`themeAlbums`) and copies it to the hub **before** any piece reaches an album,
+the external library scans the files in (nightly at 00:00 PT, or on demand),
+`scripts/art_albums.py` adds the new pieces to their albums through the Immich
+API (with the persistent `claude-art` write key), and the hub's 02:00 photo build lands them on every screen. Family photos still use the separate `immich-go`
 managed import. Rendering/schema detail: `docs/designs/art-albums.md`.
 
 ### 3. Triage place corrections
@@ -1236,6 +1241,20 @@ progress bar). Remaining:
   + timer mirroring are unit-tested but not confirmed on a real morning.
 - **Polish** (POLISH) - tune Framed handwritten metadata size/placement on the real
   screen; gradient-fill alternative to the blurred Framed background.
+- **Per-piece crop focus for the TV's Crop mode** (TODO, small, future; Justin's
+  idea from the winter-2026 art round, 2026-12-04) - the art view's Crop mode
+  ("Fill" and "Fill + Music" in the app) fills the mat opening by cropping
+  around the canvas centre (`ArtStage` in `tvos/Sources/PhotosView.swift`), and
+  the centre is not always the best part of a piece. Justin may want help
+  choosing a better focus per piece. Shape: an optional focus point in
+  `art-metadata.json` (for example `cropFocus: {x, y}` as fractions of the
+  canvas), sitting beside the existing fields the way `themeAlbums` does; the
+  build passes it through in the manifest's `art` object and `ArtStage`
+  anchors the Fill crop on it, centre when absent. Choosing the points could
+  reuse the review sheet's Crop previews. Related: **Per-photo display
+  override** under Shared / infrastructure. Worth knowing: the build caps art
+  at a 3840 px long edge (`ART_MAX_EDGE` in `build-photo-manifest.mjs`), so a
+  portrait piece in Crop is upscaled on the TV whatever the master's size.
 
 ### Shared / infrastructure
 
@@ -1698,6 +1717,11 @@ progress bar). Remaining:
   already stores per-device config and the dashboard edits it. Precedence:
   per-photo and device, then per-photo, then the device default. The "Barack
   Obama portrait should not be cropped on the TV" case.
+- **Rockwell's *Home for Christmas* through paid licensing** (DECISION,
+  possible future item, from the winter-2026 art round, 2026-12-04) - *Home
+  for Christmas (Stockbridge Main Street at Christmas)* was not found at a
+  usable size anywhere open. The only route is the Norman Rockwell Museum's
+  paid image licensing. Open: whether one piece is worth the fee.
 
 ### Cross-cutting themes (design once, use on both surfaces)
 
@@ -1721,6 +1745,20 @@ progress bar). Remaining:
 Append-only, newest first. Locked product decisions also live in
 `PRD - Smart Displays.md` ("Decisions Made") and `docs/Apple-TV-Display-PRD.md`; this log
 captures decisions made during working sessions.
+
+- **2026-12-03/04 - Art: the folder scheme is unchanged; theme albums are
+  Immich-only and cut across the folders.** Justin kept every file in its
+  movement folder on the NAS (the four movement folders, plus Brooke
+  Borcherding's own). Seasonal sets are Immich albums with no NAS folder of
+  their own ("Art - Winter", "Art - Christmas") that hold pieces from any
+  folder. Membership is recorded in `art-metadata.json` (`themeAlbums`) so the
+  albums can be rebuilt. Design: `docs/designs/art-collection-lifecycle.md`,
+  "Theme albums".
+- **2026-12-03/04 - Art: no religious Christmas art.** Justin: the Christmas
+  pieces are cozy and secular only.
+- **2026-12-03/04 - Art: separate Winter and Christmas albums.** Justin chose
+  two theme albums over one, so "Art - Christmas" can be switched off after the
+  holidays while "Art - Winter" keeps showing.
 
 - **2026-11-25 - Countdowns: a multi-day event stays a tile through its last
   day.** Justin: show it "for the duration of the days, not just the first
@@ -2465,6 +2503,73 @@ captures decisions made during working sessions.
 
 Newest first.
 
+- **2026-12-04 - Hub photo builds work again: the manifest file-handle leak
+  is fixed (hub deployed 2026-12-04).** From 2026-11-20 to 2026-12-04 every
+  photo build failed at its last step, `EPERM ... rename
+  'manifest.json.tmp' -> 'manifest.json'`, so every screen showed the
+  2026-11-20 photo list and nothing showed the failure. Cause: `sendFile` in
+  `frameserver/server.mjs` served files with `stream.pipe(res)`, which never
+  closes the file when a screen drops a download partway, and Windows will
+  not rename over a file with an open handle (a local test: 3 handles left
+  open after 3 dropped downloads before, 0 after). Fixed: `sendFile`
+  destroys the read stream when the response closes; photo responses get a
+  2-minute idle timeout for screens that stop reading without hanging up
+  (releases in about 4 minutes, measured); `build-photo-manifest.mjs`
+  retries the final rename for about 30 s; `/healthz` carries `photoBuild {
+  ok, lastRun, trigger, manifestAt, error }` and the dashboard header shows
+  "last build failed" in the warn colour. Deployed with `./deploy.sh hub`
+  (689 hub tests pass); on the hub, three dropped manifest downloads and
+  then a build: it wrote the manifest. Still to see: the 2026-12-05 02:00
+  build writes it too. Design note: `docs/designs/photo-refresh-automation.md`.
+  Committed f6c7cc9, pushed.
+
+- **2026-12-03/04 - Art, winter-2026 round: 47 new pieces for December, filed
+  on the NAS with metadata, in their albums and in the hub's manifest.**
+  53 candidates went to Justin's review sheet; he kept 39 and cut 14. A second
+  pass added 8 Norman Rockwell pieces (5 Christmas, 3 Winter). Of the 47 new
+  pieces, 36 go to the new theme album "Art - Winter" and 11 to
+  "Art - Christmas". "Art - Winter" also takes 10 existing winter pieces, for
+  46: Monet's *The Magpie*, *Frost at Giverny* and *Lavacourt under Snow*,
+  Signac's *Snow, Boulevard de Clichy*, Pissarro's *Boulevard Montmartre on a
+  Winter Morning*, Kustodiev's *Shrovetide*, Alma Thomas's *Winter Shadows*,
+  Doolittle's *Doubled Back* and *Woodland Encounter*, and Borcherding's
+  *Alaska in Winter*. `art-metadata.json` grew from 348 to 395 entries; the 57
+  theme-album entries carry a new optional `themeAlbums` field (for example
+  `["Art - Winter"]`), which the build ignores and which records membership so
+  the theme albums can be rebuilt (documented in the file's `_comment`).
+  Filed by rsync over `ssh nas` with `--ignore-existing` into
+  `/volume1/Media/Art/Art - <Movement>/`, all names NFC; the folders now hold
+  Impressionism 109, Romantic 96, Early Modern 66, Postwar 60, Borcherding 64.
+  Metadata goes to the hub before any piece reaches an album (`scp -i
+  ~/.ssh/sportsbox_nuc_ed25519 art-metadata.json
+  micro@nuc.local:C:/Services/FrameServer/`; read fresh on every photo build,
+  no restart), since a piece in an album without its entry shows with no
+  placard: the 395-entry file, Rockwell pieces included, is on the hub
+  (verified byte-identical 2026-12-04). Album step done 2026-12-04: nothing
+  moves assets into albums automatically and the `kitchen_display` key in
+  `code/.env` is read-only, so it used the write key Justin saved with
+  `scripts/save-immich-key.sh` (Housekeeping). `scripts/art_albums.py scan`
+  picked up all 395, then `apply` created "Art - Winter"
+  (`71ce5eba-8046-4785-b685-772ac28e393b`, 46) and "Art - Christmas"
+  (`359f8573-e3eb-4806-93eb-9df22c684e98`, 11) and added the 47 to their
+  folder albums (+10 Impressionism, +28 Romantic, +3 Early Modern, +6
+  Postwar); a second `plan` found nothing left. `art-metadata-check.mjs`:
+  395 in Immich, 395 curated, clean. A manual hub build at 09:04 PT put all
+  395 art pieces in the manifest, both theme albums listed, every piece from
+  this round with a placard. That build only went through after a hub
+  restart: builds had been failing since 2026-11-20 (the manifest
+  file-handle leak, fixed the same day, entry above). The screens show the new albums once they are
+  picked per screen on the dashboard. Not found at a usable
+  size: Rockwell's *Home for Christmas* (Backlog, Shared / infrastructure).
+  The review sheet builder `_review/art-review-winter/build_sheet.py`
+  (gitignored, reusable) makes a self-contained page with Full and Crop
+  previews and a Keep/Cut export (`art-decisions-<batch>.json`). Docs: the
+  art lifecycle (counts, theme albums, filing, timing), art-albums
+  (`themeAlbums` in the schema), the style guide (resolution floor, serial
+  Wikimedia downloads, print crops, auction-house notes, hedged facts), and
+  the TV PRD, which wrongly said the TV shows art uncropped: the art view has
+  Full and Crop modes, switched with the remote.
+
 - **2026-11-25 - Multi-day countdowns stay up for the whole event (hub
   deployed 2026-11-27, kitchen 2026-11-28).** `frameserver/lib/countdowns.mjs` `buildCountdowns` keeps a
   marked event until its last day (all-day: the day before Google's exclusive
@@ -3078,6 +3183,40 @@ Newest first.
 ---
 
 ## Housekeeping / Ops
+
+- **2026-12-04 - Stale album ids in three screens' album selections** (seen
+  during the winter-2026 art round, not acted on) - `living-room-tv` lists
+  `a928adb3-da52-4427-9e11-04e09140ec43`; `kitchen` and `family-room-echo`
+  both list `3d79e6ff-8236-487c-a1de-898cc921eec5` and
+  `a826b0ff-f024-4a87-8748-de2b97fa58b4` (the kitchen's pair was first noted
+  2026-11-14, below). Pick each screen's albums again on the dashboard, which
+  is also where the new "Art - Winter" and "Art - Christmas" albums get turned
+  on once they exist, or remove the dead ids.
+- **2026-12-04 - The Immich write key: how to save or replace it** - the
+  key saved on 2026-12-04 is not the planned `claude-art` key: Justin saved
+  the "Immich-go API Key" (all permissions, created 2026-06-09), which looks
+  like the full-permission import key flagged for rotation. It works for the
+  art work; swapping in a scoped `claude-art` key is a 5-minute job with the
+  steps below. The plan was a persistent scoped key, kept for every art round (not deleted after
+  use), with 8 permissions: asset.read, album.read, album.create,
+  album.update, albumAsset.create, albumAsset.delete, library.read,
+  library.update. To save it, or to replace it after a rotation, run
+  `scripts/save-immich-key.sh` FIRST (it prints the Immich steps and waits,
+  watching the clipboard), then create the key in Immich (Account Settings >
+  API Keys) and click Copy. The script checks the key with Immich (saves
+  nothing if rejected), writes it into `~/.secrets/api-keys.env`
+  as `IMMICH_WRITE_KEY` (replacing any earlier one), lists any permission it
+  lacks and clears the clipboard; the key never shows on screen and never
+  goes in chat. `scripts/art_albums.py` (`status`, `plan`, `scan`, `apply`)
+  reads it from that file itself. The read-only `kitchen_display` key in
+  `code/.env` stays for builds, `status` and `plan`.
+- **2026-12-04 - Empty the winter-2026 art staging** -
+  `_inbox/art-downloads/winter-2026/` still holds the round's staging: the
+  kept pieces, the 14 cut candidates, the `_rejected/` folder and the
+  `_originals/` folders. Emptying waits on Justin's go-ahead. The
+  `_originals/` folders hold the uncropped originals of the pieces that were
+  cropped to the picture area, which the style guide says to keep: decide
+  where they live before staging goes.
 
 - **2026-11-29 - One branch again: everything is on `main`, pushed.** At
   Justin's direction ("push to github lets clean up"), `main` was
